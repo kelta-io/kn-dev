@@ -25,6 +25,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/ses-feedback.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: SES bounce and complaint feedback through the SNS fixture (21 cases) |
 | `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases) |
 | `tests/mcp-automation.spec.ts` | [p5/16](../../specs/p5/16-mcp-automation-tools.md) §6: kn-mcp's flow, approval, search and module-action tools as the caller, and the direct action call's refusals (20 cases) |
+| `tests/mcp-operations.spec.ts` | [p8/05](../../specs/p8/05-mcp-operation-tools.md) §6: kn-mcp's generated operation tools as the caller: the catalog by toolset and gate, record history, revert and aggregate, approval decisions, flow cancel and signals, documents and checks, the member's own rows, and the toolsets setting (14 cases; C9's kn-files cases are deferred, spec §10 N1) |
 | `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, tenant isolation, export, seed records and the configuration docs (22 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
@@ -135,6 +136,7 @@ and remove all of them at the end, and restore the install's settings.
 cd acceptance/platform-modules && npm ci && KN_PHASE=5 KN_SLICES=p5/17 npx playwright test
 KN_PHASE=5 KN_SLICES=p5/14 npx playwright test tests/mcp.spec.ts
 KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
+KN_PHASE=8 KN_SLICES=p8/05 npx playwright test tests/mcp-operations.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
@@ -193,6 +195,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
 | `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources` |
 | `tests/mcp-automation.spec.ts` | `mcp.user-automation-tools`, `mcp.user-search-tools` |
+| `tests/mcp-operations.spec.ts` | `mcp.operation-tools` |
 | `tests/mcp-config.spec.ts` | `mcp.admin-schema-tools`, `mcp.admin-ui-tools`, `mcp.admin-flow-tools`, `mcp.admin-package-tools` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |

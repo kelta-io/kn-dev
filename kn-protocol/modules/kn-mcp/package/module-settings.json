@@ -80,6 +80,49 @@
         "maximum": 1000
       },
       "default": 200
+    },
+    {
+      "key": "operation-toolsets",
+      "displayName": "Operation toolsets",
+      "description": "The toolsets whose tools named after API operations the catalog lists (kn-dev spec p8/05 C7); [] lists none. The kn://docs/operations resource names each toolset.",
+      "schema": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "records",
+            "config",
+            "approvals",
+            "flows",
+            "documents",
+            "checks",
+            "me",
+            "files"
+          ]
+        },
+        "uniqueItems": true,
+        "maxItems": 8
+      },
+      "default": [
+        "records",
+        "config",
+        "approvals",
+        "flows",
+        "documents",
+        "checks",
+        "me",
+        "files"
+      ]
+    },
+    {
+      "key": "max-operation-tools",
+      "displayName": "Most operation tools",
+      "description": "The most tools named after API operations in one catalog, in toolset order, then by name; 0 lists none.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 100
     }
   ]
 }

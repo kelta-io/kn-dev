@@ -1161,9 +1161,9 @@ fn user_collections_widens() {
     assert_ne!(assembly.finish().digest, without);
 }
 
-/// Kn-dev spec p5/15 C1: kn-mcp's delegated setup grants are exactly its three named grants, each
-/// setup-grade and delegation-grantable in core's seeded catalog, and the consenting admin must
-/// hold every one of them.
+/// Kn-dev spec p5/15 C1, p8/05 C10: kn-mcp's delegated system grants are exactly its three setup
+/// grants, each setup-grade, and `GENERATE_DOCUMENTS`, which is not; every one is
+/// delegation-grantable in core's seeded catalog, and the consenting admin must hold every one.
 #[test]
 fn delegated_setup_grants_are_setup_grade_and_bound() {
     let manifest: Value = serde_json::from_str(include_str!("../../../../modules/kn-mcp/kn-module.json")).unwrap();
@@ -1179,14 +1179,17 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
     let delegated = grants::declared_delegated(&manifest);
     assert_eq!(
         delegated.system,
-        ["VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_WORKFLOWS"]
+        [
+            "VIEW_SETUP",
+            "CUSTOMIZE_APPLICATION",
+            "MANAGE_WORKFLOWS",
+            "GENERATE_DOCUMENTS"
+        ]
     );
     for name in &delegated.system {
         let facts = &catalog.permissions[name];
-        assert!(
-            facts.setup_grade && facts.delegation_grantable && !facts.platform_only,
-            "{name}"
-        );
+        assert!(facts.delegation_grantable && !facts.platform_only, "{name}");
+        assert_eq!(facts.setup_grade, name != "GENERATE_DOCUMENTS", "{name}");
     }
     let system = |found: Vec<Finding>| -> Vec<(String, Option<String>)> {
         found
@@ -1217,6 +1220,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
             ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/0")),
             ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/1")),
             ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/2")),
+            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/3")),
         ]
     );
     caller.grants.held = delegated.system.iter().cloned().collect();
@@ -1342,7 +1346,7 @@ fn delegated_consent_discloses_approvals() {
     let consent = grants::delegated_consent(&with, false, &catalog, &owned).unwrap();
     assert_eq!(
         consent["disclosure"],
-        "This module can submit, read and answer approvals as each caller."
+        "This module can submit, read, recall and decide approvals assigned to each caller, as that caller."
     );
     let acting_only = grants::delegated_consent(&json!({}), true, &catalog, &owned).unwrap();
     assert_eq!(acting_only["disclosure"], grants::APPROVALS_DISCLOSURE);

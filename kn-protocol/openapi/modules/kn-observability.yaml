@@ -36,7 +36,7 @@ paths:
   /requests:
     get:
       operationId: listRequests
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
       summary: The tenant's requests (entry spans), newest first.
       x-kn-caller: admin
       parameters:
@@ -63,7 +63,7 @@ paths:
   /requests/{traceId}:
     get:
       operationId: getRequest
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
       summary: One request's trace, the tenant's spans only.
       x-kn-caller: admin
       parameters:
@@ -88,7 +88,7 @@ paths:
   /logs:
     get:
       operationId: listLogs
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
       summary: The tenant's visible log records (`kn.visible`, C7), newest first.
       x-kn-caller: admin
       parameters:
@@ -112,7 +112,7 @@ paths:
   /metrics/summary:
     get:
       operationId: getMetricSummary
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
       summary: The tenant's request counts, errors and latency over a range (spec p5/18 C8).
       x-kn-caller: admin
       parameters:
@@ -131,7 +131,7 @@ paths:
   /metrics/series:
     get:
       operationId: listMetricSeries
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
       summary: One metric's time series, one point per step (spec p5/18 C8).
       x-kn-caller: admin
       parameters:
@@ -153,7 +153,7 @@ paths:
   /metrics/endpoints:
     get:
       operationId: listMetricEndpoints
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
       summary: The tenant's endpoints (route and method) with requests in the range (spec p5/18 C8).
       x-kn-caller: admin
       parameters:

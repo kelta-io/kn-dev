@@ -58,5 +58,11 @@
     "title": "Flows, approvals, search and module actions",
     "description": "Launching and reading flow runs (the run state's $.input, statuses, waiting, test runs), approvals (submit, the record lock, assignments), search (the minimum length, labels, hits to records) and module-action tools (outcome versus error).",
     "file": "automation.md"
+  },
+  {
+    "topic": "operations",
+    "title": "Tools named after API operations",
+    "description": "The generated operation tools: their names, arguments (path parameters, the JSON:API families, attributes and relationships), results and done, toolsets and the cut list, and that an approval decision or a flow signal is your own.",
+    "file": "operations.md"
   }
 ]

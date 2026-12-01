@@ -8,7 +8,8 @@
       "path": "/api/approval-assignments",
       "operationId": "listApprovalAssignments",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/approvals",
@@ -17,7 +18,9 @@
       "path": "/api/approval-assignments/{id}",
       "operationId": "getApprovalAssignment",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "approvals"
     },
     {
       "area": "core/approvals",
@@ -26,7 +29,9 @@
       "path": "/api/approval-assignments/{id}",
       "operationId": "decideApprovalAssignment",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "approvals"
     },
     {
       "area": "core/approvals",
@@ -35,7 +40,8 @@
       "path": "/api/approval-requests",
       "operationId": "listApprovalRequests",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/approvals",
@@ -44,7 +50,8 @@
       "path": "/api/approval-requests",
       "operationId": "createApprovalRequest",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none"
     },
     {
       "area": "core/approvals",
@@ -53,7 +60,9 @@
       "path": "/api/approval-requests/{id}",
       "operationId": "getApprovalRequest",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "approvals"
     },
     {
       "area": "core/approvals",
@@ -62,7 +71,9 @@
       "path": "/api/approval-requests/{id}",
       "operationId": "updateApprovalRequest",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "approvals"
     },
     {
       "area": "core/audit",
@@ -109,7 +120,8 @@
       "path": "/api/collection-definitions",
       "operationId": "listCollectionDefinitions",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/collections",
@@ -118,7 +130,10 @@
       "path": "/api/collection-definitions",
       "operationId": "createCollectionDefinition",
       "expose": "config",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/collections",
@@ -127,7 +142,8 @@
       "path": "/api/collection-definitions/{name}",
       "operationId": "getCollectionDefinition",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/config",
@@ -136,7 +152,11 @@
       "path": "/api/admin/config/graph",
       "operationId": "getConfigGraph",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config",
@@ -145,7 +165,10 @@
       "path": "/api/admin/config/item-resets",
       "operationId": "createConfigItemReset",
       "expose": "config",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/config",
@@ -154,7 +177,10 @@
       "path": "/api/admin/config/types",
       "operationId": "listConfigTypes",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/config",
@@ -163,7 +189,10 @@
       "path": "/api/admin/config/types/{type}",
       "operationId": "getConfigType",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/config",
@@ -172,7 +201,10 @@
       "path": "/api/admin/config/types/{type}/items",
       "operationId": "listConfigItems",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/config",
@@ -181,7 +213,11 @@
       "path": "/api/admin/config/types/{type}/items/{key}/dependants",
       "operationId": "listConfigItemDependants",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config",
@@ -190,7 +226,11 @@
       "path": "/api/admin/config/types/{type}/items/{key}/dependencies",
       "operationId": "listConfigItemDependencies",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config",
@@ -199,7 +239,11 @@
       "path": "/api/admin/config/types/{type}/items/{key}/packaged",
       "operationId": "getPackagedConfigItem",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config",
@@ -217,7 +261,11 @@
       "path": "/api/admin/config/audit",
       "operationId": "listConfigAuditEntries",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config-audit",
@@ -226,7 +274,11 @@
       "path": "/api/admin/config/audit/{id}",
       "operationId": "getConfigAuditEntry",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config-exports",
@@ -236,7 +288,10 @@
       "operationId": "exportConfigTree",
       "expose": "config",
       "tier": "read",
-      "detail": "Serializes the config tree; stores nothing."
+      "detail": "Serializes the config tree; stores nothing.",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/config-git",
@@ -245,7 +300,11 @@
       "path": "/api/config-git-pushes",
       "operationId": "listConfigGitPushes",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config-git",
@@ -254,7 +313,10 @@
       "path": "/api/config-git-pushes",
       "operationId": "createConfigGitPush",
       "expose": "config",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/config-git",
@@ -263,7 +325,11 @@
       "path": "/api/config-git-pushes/{id}",
       "operationId": "getConfigGitPush",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config-plans",
@@ -272,7 +338,11 @@
       "path": "/api/admin/config/applies",
       "operationId": "listConfigApplies",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config-plans",
@@ -281,7 +351,10 @@
       "path": "/api/admin/config/applies",
       "operationId": "applyConfigTree",
       "expose": "config",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/config-plans",
@@ -290,7 +363,11 @@
       "path": "/api/admin/config/applies/{id}",
       "operationId": "getConfigApply",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/config-plans",
@@ -310,7 +387,10 @@
       "operationId": "planConfigTree",
       "expose": "config",
       "tier": "read",
-      "detail": "Computes the plan and its digest; stores nothing."
+      "detail": "Computes the plan and its digest; stores nothing.",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/config-plans",
@@ -319,7 +399,11 @@
       "path": "/api/admin/config/state",
       "operationId": "getConfigState",
       "expose": "config",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "config"
     },
     {
       "area": "core/credentials",
@@ -328,7 +412,10 @@
       "path": "/api/credential-tests",
       "operationId": "listCredentialTests",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -338,7 +425,10 @@
       "operationId": "createCredentialTest",
       "expose": "tool",
       "tier": "plan",
-      "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1)."
+      "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1).",
+      "gate": {
+        "system": "MANAGE_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -347,7 +437,10 @@
       "path": "/api/credential-tests/{id}",
       "operationId": "getCredentialTest",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -356,7 +449,10 @@
       "path": "/api/credential-types",
       "operationId": "listCredentialTypes",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -365,7 +461,10 @@
       "path": "/api/credential-types/{id}",
       "operationId": "getCredentialType",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -374,7 +473,10 @@
       "path": "/api/credentials",
       "operationId": "listCredentials",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -393,7 +495,10 @@
       "path": "/api/credentials/{id}",
       "operationId": "getCredential",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_CREDENTIALS"
+      }
     },
     {
       "area": "core/credentials",
@@ -412,7 +517,10 @@
       "path": "/api/credentials/{id}",
       "operationId": "deleteCredential",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_CREDENTIALS"
+      }
     },
     {
       "area": "core/documents",
@@ -422,7 +530,11 @@
       "operationId": "previewDocument",
       "expose": "tool",
       "tier": "read",
-      "detail": "Renders a preview of the template; stores nothing."
+      "detail": "Renders a preview of the template; stores nothing.",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      },
+      "toolset": "checks"
     },
     {
       "area": "core/documents",
@@ -431,7 +543,11 @@
       "path": "/api/document-template-options",
       "operationId": "listDocumentTemplateOptions",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "GENERATE_DOCUMENTS"
+      },
+      "toolset": "documents"
     },
     {
       "area": "core/documents",
@@ -440,7 +556,9 @@
       "path": "/api/documents",
       "operationId": "listDocuments",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "documents"
     },
     {
       "area": "core/documents",
@@ -449,7 +567,11 @@
       "path": "/api/documents",
       "operationId": "generateDocument",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "system": "GENERATE_DOCUMENTS"
+      },
+      "toolset": "documents"
     },
     {
       "area": "core/documents",
@@ -458,7 +580,9 @@
       "path": "/api/documents/{id}",
       "operationId": "getDocument",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "documents"
     },
     {
       "area": "core/documents",
@@ -487,7 +611,9 @@
       "path": "/api/documents/{id}/pages/{n}",
       "operationId": "getDocumentPage",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "documents"
     },
     {
       "area": "core/flow-runs",
@@ -496,7 +622,11 @@
       "path": "/api/flow-run-steps/{id}",
       "operationId": "getFlowRunStep",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "flows"
     },
     {
       "area": "core/flow-runs",
@@ -505,7 +635,10 @@
       "path": "/api/flow-runs",
       "operationId": "listFlowRuns",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      }
     },
     {
       "area": "core/flow-runs",
@@ -514,7 +647,10 @@
       "path": "/api/flow-runs",
       "operationId": "createFlowRun",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      }
     },
     {
       "area": "core/flow-runs",
@@ -523,7 +659,9 @@
       "path": "/api/flow-runs/_aggregate",
       "operationId": "aggregateFlowRuns",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "flows"
     },
     {
       "area": "core/flow-runs",
@@ -532,7 +670,10 @@
       "path": "/api/flow-runs/{id}",
       "operationId": "getFlowRun",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      }
     },
     {
       "area": "core/flow-runs",
@@ -541,7 +682,11 @@
       "path": "/api/flow-runs/{id}",
       "operationId": "cancelFlowRun",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "flows"
     },
     {
       "area": "core/flow-runs",
@@ -550,7 +695,11 @@
       "path": "/api/flow-runs/{id}/signals",
       "operationId": "listFlowRunSignals",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "flows"
     },
     {
       "area": "core/flow-runs",
@@ -559,7 +708,10 @@
       "path": "/api/flow-runs/{id}/steps",
       "operationId": "listFlowRunSteps",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      }
     },
     {
       "area": "core/flow-runs",
@@ -568,7 +720,11 @@
       "path": "/api/flow-signals",
       "operationId": "listFlowSignals",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "flows"
     },
     {
       "area": "core/flow-runs",
@@ -577,7 +733,11 @@
       "path": "/api/flow-signals",
       "operationId": "createFlowSignal",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "flows"
     },
     {
       "area": "core/flow-runs",
@@ -586,7 +746,11 @@
       "path": "/api/flow-signals/{id}",
       "operationId": "getFlowSignal",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "flows"
     },
     {
       "area": "core/formulas",
@@ -596,7 +760,11 @@
       "operationId": "createFormulaCheck",
       "expose": "tool",
       "tier": "read",
-      "detail": "Compiles and checks the formula; stores nothing."
+      "detail": "Compiles and checks the formula; stores nothing.",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      },
+      "toolset": "checks"
     },
     {
       "area": "core/me",
@@ -605,7 +773,9 @@
       "path": "/api/me",
       "operationId": "getMe",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/me",
@@ -614,7 +784,9 @@
       "path": "/api/me/permissions",
       "operationId": "getMyPermissions",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/module-action-calls",
@@ -623,7 +795,8 @@
       "path": "/api/module-action-calls",
       "operationId": "createModuleActionCall",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none"
     },
     {
       "area": "core/module-actions",
@@ -632,7 +805,8 @@
       "path": "/api/module-actions",
       "operationId": "listModuleActions",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/module-actions",
@@ -641,7 +815,8 @@
       "path": "/api/module-actions/{id}",
       "operationId": "getModuleAction",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/module-events",
@@ -659,7 +834,10 @@
       "path": "/api/tenant-module-dead-letter-replays",
       "operationId": "createTenantModuleDeadLetterReplay",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_MODULES"
+      }
     },
     {
       "area": "core/module-events",
@@ -668,7 +846,10 @@
       "path": "/api/tenant-module-dead-letters",
       "operationId": "listTenantModuleDeadLetters",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/module-events",
@@ -677,7 +858,10 @@
       "path": "/api/tenant-module-dead-letters/{id}",
       "operationId": "getTenantModuleDeadLetter",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/module-events",
@@ -686,7 +870,10 @@
       "path": "/api/tenant-module-dead-letters/{id}",
       "operationId": "deleteTenantModuleDeadLetter",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_MODULES"
+      }
     },
     {
       "area": "core/module-quota-consumptions",
@@ -741,7 +928,10 @@
       "operationId": "createTenantModuleHealthCheck",
       "expose": "tool",
       "tier": "read",
-      "detail": "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted."
+      "detail": "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted.",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/module-versions",
@@ -795,7 +985,10 @@
       "path": "/api/module-versions",
       "operationId": "listModuleVersions",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/module-versions",
@@ -804,7 +997,10 @@
       "path": "/api/module-versions",
       "operationId": "fetchModuleVersion",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_MODULES"
+      }
     },
     {
       "area": "core/module-versions",
@@ -813,7 +1009,10 @@
       "path": "/api/module-versions/{id}",
       "operationId": "getModuleVersion",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/module-versions",
@@ -822,7 +1021,10 @@
       "path": "/api/module-versions/{id}",
       "operationId": "deleteModuleVersion",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_MODULES"
+      }
     },
     {
       "area": "core/oidc-provider-discoveries",
@@ -831,7 +1033,10 @@
       "path": "/api/oidc-provider-discoveries",
       "operationId": "createOidcProviderDiscovery",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "core/platform-admin",
@@ -1038,7 +1243,11 @@
       "path": "/api/{collection}",
       "operationId": "listRecords",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      }
     },
     {
       "area": "core/records",
@@ -1047,7 +1256,11 @@
       "path": "/api/{collection}",
       "operationId": "createRecord",
       "expose": "records",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "collection": "{collection}",
+        "action": "create"
+      }
     },
     {
       "area": "core/records",
@@ -1056,7 +1269,12 @@
       "path": "/api/{collection}/_aggregate",
       "operationId": "aggregateRecords",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      },
+      "toolset": "records"
     },
     {
       "area": "core/records",
@@ -1065,7 +1283,12 @@
       "path": "/api/{collection}/_history",
       "operationId": "listCollectionVersions",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      },
+      "toolset": "records"
     },
     {
       "area": "core/records",
@@ -1074,7 +1297,11 @@
       "path": "/api/{collection}/{id}",
       "operationId": "getRecord",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      }
     },
     {
       "area": "core/records",
@@ -1083,7 +1310,11 @@
       "path": "/api/{collection}/{id}",
       "operationId": "patchRecord",
       "expose": "records",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "collection": "{collection}",
+        "action": "edit"
+      }
     },
     {
       "area": "core/records",
@@ -1092,7 +1323,11 @@
       "path": "/api/{collection}/{id}",
       "operationId": "deleteRecord",
       "expose": "records",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "collection": "{collection}",
+        "action": "delete"
+      }
     },
     {
       "area": "core/records",
@@ -1101,7 +1336,12 @@
       "path": "/api/{collection}/{id}/_diff",
       "operationId": "diffRecordVersions",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      },
+      "toolset": "records"
     },
     {
       "area": "core/records",
@@ -1110,7 +1350,12 @@
       "path": "/api/{collection}/{id}/_history",
       "operationId": "listRecordVersions",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      },
+      "toolset": "records"
     },
     {
       "area": "core/records",
@@ -1119,7 +1364,12 @@
       "path": "/api/{collection}/{id}/_history/{version}",
       "operationId": "getRecordVersion",
       "expose": "records",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "collection": "{collection}",
+        "action": "read"
+      },
+      "toolset": "records"
     },
     {
       "area": "core/records",
@@ -1128,7 +1378,12 @@
       "path": "/api/{collection}/{id}/_revert",
       "operationId": "revertRecord",
       "expose": "records",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "collection": "{collection}",
+        "action": "edit"
+      },
+      "toolset": "records"
     },
     {
       "area": "core/sandboxes",
@@ -1137,7 +1392,10 @@
       "path": "/api/admin/sandboxes",
       "operationId": "listSandboxes",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1146,7 +1404,10 @@
       "path": "/api/admin/sandboxes",
       "operationId": "createSandbox",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1155,7 +1416,10 @@
       "path": "/api/admin/sandboxes/{id}",
       "operationId": "getSandbox",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1164,7 +1428,10 @@
       "path": "/api/admin/sandboxes/{id}",
       "operationId": "updateSandbox",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1173,7 +1440,10 @@
       "path": "/api/admin/sandboxes/{id}",
       "operationId": "deleteSandbox",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1182,7 +1452,10 @@
       "path": "/api/admin/sandboxes/{id}/archives",
       "operationId": "archiveSandbox",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1192,7 +1465,10 @@
       "operationId": "planSandboxRefresh",
       "expose": "tool",
       "tier": "read",
-      "detail": "Computes the refresh plan; stores nothing."
+      "detail": "Computes the refresh plan; stores nothing.",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/sandboxes",
@@ -1201,7 +1477,10 @@
       "path": "/api/admin/sandboxes/{id}/refreshes",
       "operationId": "refreshSandbox",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_SANDBOXES"
+      }
     },
     {
       "area": "core/search",
@@ -1210,7 +1489,8 @@
       "path": "/api/_search",
       "operationId": "search",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/search",
@@ -1219,7 +1499,10 @@
       "path": "/api/admin/search-indexes",
       "operationId": "listSearchIndexes",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/search",
@@ -1228,7 +1511,10 @@
       "path": "/api/admin/search-reindexes",
       "operationId": "startSearchReindex",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/search",
@@ -1237,7 +1523,10 @@
       "path": "/api/admin/search-reindexes/{id}",
       "operationId": "getSearchReindex",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/settings",
@@ -1246,7 +1535,10 @@
       "path": "/api/admin/setting-values",
       "operationId": "listSettingValues",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/settings",
@@ -1255,7 +1547,10 @@
       "path": "/api/admin/setting-values",
       "operationId": "createSettingValue",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/settings",
@@ -1264,7 +1559,10 @@
       "path": "/api/admin/setting-values/{id}",
       "operationId": "getSettingValue",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/settings",
@@ -1273,7 +1571,10 @@
       "path": "/api/admin/setting-values/{id}",
       "operationId": "updateSettingValue",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/settings",
@@ -1282,7 +1583,10 @@
       "path": "/api/admin/setting-values/{id}",
       "operationId": "deleteSettingValue",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      }
     },
     {
       "area": "core/settings",
@@ -1291,7 +1595,10 @@
       "path": "/api/admin/settings",
       "operationId": "listAdminSettings",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/settings",
@@ -1300,7 +1607,10 @@
       "path": "/api/admin/settings/{key}",
       "operationId": "getAdminSetting",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/settings",
@@ -1309,7 +1619,9 @@
       "path": "/api/me/setting-values",
       "operationId": "listOwnSettingValues",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/settings",
@@ -1318,7 +1630,9 @@
       "path": "/api/me/setting-values",
       "operationId": "createOwnSettingValue",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/settings",
@@ -1327,7 +1641,9 @@
       "path": "/api/me/setting-values/{id}",
       "operationId": "getOwnSettingValue",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/settings",
@@ -1336,7 +1652,9 @@
       "path": "/api/me/setting-values/{id}",
       "operationId": "updateOwnSettingValue",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/settings",
@@ -1345,7 +1663,9 @@
       "path": "/api/me/setting-values/{id}",
       "operationId": "deleteOwnSettingValue",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/settings",
@@ -1354,7 +1674,9 @@
       "path": "/api/me/settings",
       "operationId": "listMySettings",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/settings",
@@ -1363,7 +1685,9 @@
       "path": "/api/me/settings/{key}",
       "operationId": "getMySetting",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/tenant-modules",
@@ -1372,7 +1696,10 @@
       "path": "/api/tenant-module-applies",
       "operationId": "listTenantModuleApplies",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/tenant-modules",
@@ -1381,7 +1708,10 @@
       "path": "/api/tenant-module-applies",
       "operationId": "applyTenantModulePlan",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_MODULES"
+      }
     },
     {
       "area": "core/tenant-modules",
@@ -1390,7 +1720,10 @@
       "path": "/api/tenant-module-applies/{id}",
       "operationId": "getTenantModuleApply",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/tenant-modules",
@@ -1400,7 +1733,10 @@
       "operationId": "planTenantModule",
       "expose": "tool",
       "tier": "read",
-      "detail": "Computes the install plan and its digest; stores nothing."
+      "detail": "Computes the install plan and its digest; stores nothing.",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/tenant-modules",
@@ -1409,7 +1745,10 @@
       "path": "/api/tenant-modules",
       "operationId": "listTenantModules",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/tenant-modules",
@@ -1418,7 +1757,10 @@
       "path": "/api/tenant-modules/{id}",
       "operationId": "getTenantModule",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_SETUP"
+      }
     },
     {
       "area": "core/tenant-modules",
@@ -1427,7 +1769,10 @@
       "path": "/api/tenant-modules/{id}",
       "operationId": "updateTenantModule",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_MODULES"
+      }
     },
     {
       "area": "core/tenant-settings",
@@ -1616,7 +1961,9 @@
       "path": "/api/me/list-views",
       "operationId": "listOwnListViews",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1625,7 +1972,9 @@
       "path": "/api/me/list-views",
       "operationId": "createOwnListView",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1634,7 +1983,9 @@
       "path": "/api/me/list-views/{id}",
       "operationId": "getOwnListView",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1643,7 +1994,9 @@
       "path": "/api/me/list-views/{id}",
       "operationId": "updateOwnListView",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1652,7 +2005,9 @@
       "path": "/api/me/list-views/{id}",
       "operationId": "deleteOwnListView",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1661,7 +2016,9 @@
       "path": "/api/me/ui-menus",
       "operationId": "listOwnMenus",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1670,7 +2027,9 @@
       "path": "/api/me/ui-menus",
       "operationId": "createOwnMenu",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1679,7 +2038,9 @@
       "path": "/api/me/ui-menus/{id}",
       "operationId": "getOwnMenu",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1688,7 +2049,9 @@
       "path": "/api/me/ui-menus/{id}",
       "operationId": "updateOwnMenu",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1697,7 +2060,9 @@
       "path": "/api/me/ui-menus/{id}",
       "operationId": "deleteOwnMenu",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": "none",
+      "toolset": "me"
     },
     {
       "area": "core/ui",
@@ -1795,7 +2160,10 @@
       "path": "/{slug}/account-unlocks",
       "operationId": "requestAccountUnlock",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "identity/admin",
@@ -1804,7 +2172,10 @@
       "path": "/{slug}/admin-password-resets",
       "operationId": "requestAdminPasswordReset",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "identity/admin",
@@ -1813,7 +2184,10 @@
       "path": "/{slug}/claim-links",
       "operationId": "mintClaimLink",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "identity/admin",
@@ -1822,7 +2196,10 @@
       "path": "/{slug}/email-verifications",
       "operationId": "requestEmailVerification",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "identity/admin",
@@ -1831,7 +2208,10 @@
       "path": "/{slug}/user-delivery-work/{operationId}",
       "operationId": "getUserDeliveryWork",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "identity/admin",
@@ -1840,7 +2220,10 @@
       "path": "/{slug}/user-invitations",
       "operationId": "requestUserInvitation",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_USERS"
+      }
     },
     {
       "area": "identity/app-consents",
@@ -1876,7 +2259,10 @@
       "path": "/{slug}/connected-app-grants",
       "operationId": "listConnectedAppGrants",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_CONNECTED_APPS"
+      }
     },
     {
       "area": "identity/connected-apps",
@@ -1885,7 +2271,10 @@
       "path": "/{slug}/connected-app-grants/{id}",
       "operationId": "getConnectedAppGrant",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "MANAGE_CONNECTED_APPS"
+      }
     },
     {
       "area": "identity/connected-apps",
@@ -1894,7 +2283,10 @@
       "path": "/{slug}/connected-app-grants/{id}",
       "operationId": "revokeConnectedAppGrant",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "MANAGE_CONNECTED_APPS"
+      }
     },
     {
       "area": "identity/connected-apps",
@@ -2047,7 +2439,10 @@
       "path": "/attachments",
       "operationId": "listAttachments",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_FILES__USE"
+      }
     },
     {
       "area": "modules/kn-files",
@@ -2055,8 +2450,9 @@
       "method": "POST",
       "path": "/attachments",
       "operationId": "createAttachment",
-      "expose": "tool",
-      "tier": "write"
+      "expose": "never",
+      "reason": "secret",
+      "detail": "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."
     },
     {
       "area": "modules/kn-files",
@@ -2065,7 +2461,10 @@
       "path": "/attachments/{id}",
       "operationId": "getAttachment",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_FILES__USE"
+      }
     },
     {
       "area": "modules/kn-files",
@@ -2074,7 +2473,10 @@
       "path": "/attachments/{id}",
       "operationId": "deleteAttachment",
       "expose": "tool",
-      "tier": "write"
+      "tier": "write",
+      "gate": {
+        "system": "KN_FILES__USE"
+      }
     },
     {
       "area": "modules/kn-files",
@@ -2082,8 +2484,9 @@
       "method": "POST",
       "path": "/attachments/{id}/completions",
       "operationId": "completeAttachment",
-      "expose": "tool",
-      "tier": "write"
+      "expose": "never",
+      "reason": "secret",
+      "detail": "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."
     },
     {
       "area": "modules/kn-files",
@@ -2092,7 +2495,10 @@
       "path": "/attachments/{id}/content",
       "operationId": "getAttachmentContent",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_FILES__USE"
+      }
     },
     {
       "area": "modules/kn-files",
@@ -2100,9 +2506,9 @@
       "method": "POST",
       "path": "/attachments/{id}/download-links",
       "operationId": "createAttachmentDownloadLink",
-      "expose": "tool",
-      "tier": "read",
-      "detail": "Mints a presigned read link to an attachment the caller may read; stores nothing but its audit event."
+      "expose": "never",
+      "reason": "secret",
+      "detail": "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."
     },
     {
       "area": "modules/kn-mcp",
@@ -2129,7 +2535,10 @@
       "path": "/logs",
       "operationId": "listLogs",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      }
     },
     {
       "area": "modules/kn-observability",
@@ -2138,7 +2547,10 @@
       "path": "/metrics/endpoints",
       "operationId": "listMetricEndpoints",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      }
     },
     {
       "area": "modules/kn-observability",
@@ -2147,7 +2559,10 @@
       "path": "/metrics/series",
       "operationId": "listMetricSeries",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      }
     },
     {
       "area": "modules/kn-observability",
@@ -2156,7 +2571,10 @@
       "path": "/metrics/summary",
       "operationId": "getMetricSummary",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      }
     },
     {
       "area": "modules/kn-observability",
@@ -2165,7 +2583,10 @@
       "path": "/requests",
       "operationId": "listRequests",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      }
     },
     {
       "area": "modules/kn-observability",
@@ -2174,7 +2595,10 @@
       "path": "/requests/{traceId}",
       "operationId": "getRequest",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      }
     },
     {
       "area": "notify/email-messages",
@@ -2183,7 +2607,10 @@
       "path": "/api/notify/email-messages",
       "operationId": "listEmailMessages",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_EMAIL_LOG"
+      }
     },
     {
       "area": "notify/email-messages",
@@ -2192,7 +2619,10 @@
       "path": "/api/notify/email-messages",
       "operationId": "sendEmailMessage",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "SEND_EMAIL"
+      }
     },
     {
       "area": "notify/email-messages",
@@ -2201,7 +2631,10 @@
       "path": "/api/notify/email-messages/{id}",
       "operationId": "getEmailMessage",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_EMAIL_LOG"
+      }
     },
     {
       "area": "notify/push",
@@ -2240,7 +2673,10 @@
       "path": "/api/notify/push-messages",
       "operationId": "sendPushMessage",
       "expose": "tool",
-      "tier": "plan"
+      "tier": "plan",
+      "gate": {
+        "system": "SEND_PUSH"
+      }
     },
     {
       "area": "notify/push",
@@ -2249,7 +2685,10 @@
       "path": "/api/notify/push-messages/{id}",
       "operationId": "getPushMessage",
       "expose": "tool",
-      "tier": "read"
+      "tier": "read",
+      "gate": {
+        "system": "SEND_PUSH"
+      }
     }
   ],
   "collections": [

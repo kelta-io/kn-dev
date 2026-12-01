@@ -45,7 +45,7 @@ paths:
   /api/notify/email-messages:
     get:
       operationId: listEmailMessages
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_EMAIL_LOG}}
       summary: The email log, newest first.
       x-kn-caller: admin
       parameters:
@@ -74,7 +74,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: sendEmailMessage
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: SEND_EMAIL}}
       summary: Queues one templated mail (steps 1–9 above).
       x-kn-caller: admin
       requestBody:
@@ -114,7 +114,7 @@ paths:
         description: The message's id (a UUID; anything else is `404`).
     get:
       operationId: getEmailMessage
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_EMAIL_LOG}}
       summary: One message of the log.
       x-kn-caller: admin
       parameters:

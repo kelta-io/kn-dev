@@ -5372,6 +5372,24 @@
     planned: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): `oauthResource` on a module route (kn-protocol module-routes.v1), the edge's `/.well-known/oauth-protected-resource/{slug}/modules/...` and `resource_metadata` challenge, check 6a's resource audience and the `rsrc` assertion claim, core's `app` source on an acting route and `/internal/oauth-resources`, kn-identity's URL clients, document fetch, `resource` at authorize and token, consent additions; kn-mcp's route gains the flag in a new version.
     Black-box (planned): `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
 
+- id: mcp.operation-tools
+  name: "MCP operation tools: one tool per tagged API operation, generated from the contracts"
+  area: mcp
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: today's hand-written MCP tool classes (record history, approval decisions, flow cancels, personal list views) become one generated tool per `x-kn-agent` operation with a toolset, listed per caller by the meet and the tag's `gate`; nothing is hand-written per endpoint"
+  target: { repo: kn-mcp, phase: 8 }
+  status: partial
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-mcp/docs/agents/operations.md"
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts"
+  notes: |
+    built: slice p8/05 (spec specs/p8/05-mcp-operation-tools.md): kn-protocol `generated/agent-tools.json` (scripts/agent-tools.mjs, written by agent-surface.mjs), `schemas/agent/toolsets.json`, `gate` / `toolset` / `destructive` on `x-kn-agent` (jsonapi-lint › agent); kn-mcp `operations.rs` (the generated set, gates, arguments, request, results) and `schema_deref.rs`, the settings `operation-toolsets` and `max-operation-tools`, manifest 1.5.0 with `GENERATE_DOCUMENTS`; the toolsets records, config, approvals, flows, documents, checks and me.
+    planned: slice p8/05
+    deferred: the `files` toolset, kn-files attachment reads through a delegated module route (C9) — slice p8/06 (specs/p8/05-mcp-operation-tools.md §10 N1)
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
   area: mcp
@@ -5387,6 +5405,7 @@
   tests: []
   notes: |
     built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags.
+    p8/05 adds `gate`, `toolset` and `destructive` to the tag, the toolset list `schemas/agent/toolsets.json` and `generated/agent-tools.json`; the report gains a Toolset column (row `mcp.operation-tools`).
 
 - id: observability.request-log
   name: "Request log and request detail"

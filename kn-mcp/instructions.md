@@ -8,8 +8,11 @@ them. Read a collection's schema before you write to it: references are relation
 id), never attributes. Where the user may, describe_flow, run_flow, get_flow_run and
 list_flow_runs launch and read flows; submit_for_approval and list_approvals handle approvals;
 search finds records by their text; and a tool named <module>.<action> calls a module's action.
+Tools named after API operations (list_record_versions, decide_approval_assignment, get_me, ...)
+act exactly as that operation does for you; kn://docs/operations explains their arguments.
 Resources: kn://collections, kn://collections/{name}, kn://flows/{name}, and the guides
-kn://docs/api, kn://docs/records, kn://docs/collections and kn://docs/automation.
+kn://docs/api, kn://docs/records, kn://docs/collections, kn://docs/automation and
+kn://docs/operations.
 
 When the user may customize setup you also have the config tools: list_config_types,
 describe_config_type, list_config_items and get_config_item read configuration; plan_config,

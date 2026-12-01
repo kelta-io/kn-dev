@@ -269,6 +269,9 @@ pub struct Catalog {
     max_seed_records: usize,
     /// The system permissions the meet holds (`systemPermissions`), by name (spec p5/16 C10).
     system: Vec<String>,
+    /// The `principal-permissions` attributes as served: the operation tools' gates read them
+    /// (spec p8/05 C4).
+    permissions: Value,
 }
 
 impl Default for Catalog {
@@ -281,6 +284,7 @@ impl Default for Catalog {
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
             system: Vec::new(),
+            permissions: Value::Null,
         }
     }
 }
@@ -347,6 +351,7 @@ impl Catalog {
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
             system,
+            permissions: permissions.clone(),
         }
     }
 
@@ -411,6 +416,11 @@ impl Catalog {
         };
         metrics.catalog_read(CatalogPart::ConfigTypes, catalog.config_types.is_some());
         Ok(catalog)
+    }
+
+    /// The caller's `principal-permissions` attributes, as served (spec p8/05 C4).
+    pub fn permissions(&self) -> &Value {
+        &self.permissions
     }
 
     /// The served config types, when this caller is a config reader whose types read answered.

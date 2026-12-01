@@ -5,12 +5,14 @@
 //! combinators (the files form or the items form, never both; `closure` only with `roots`) are
 //! removed and checked by [`form_problem`] instead. Not every MCP client resolves a `$ref` or a
 //! top-level combinator in a tool's input schema. The copies are derived once per process from
-//! the embedded contract (no tenant data); the caller's type enums are written per request
-//! ([`with_type_enums`]).
+//! the embedded contract (no tenant data) by [`crate::schema_deref`], the dereferencer every
+//! published schema shares; the caller's type enums are written per request ([`with_type_enums`]).
 
 use std::sync::LazyLock;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+
+use crate::schema_deref;
 
 /// kn-protocol `schemas/config/config-plan.v1.schema.json`.
 pub const PLAN_SCHEMA: &str = include_str!("../schemas/config-plan.v1.schema.json");
@@ -26,9 +28,6 @@ const EXPORT_FILE: &str = "config-export.v1.schema.json";
 /// The keywords removed from the top of a published copy (C4: checked by kn-mcp instead).
 pub const TOP_LEVEL_COMBINATORS: [&str; 7] =
     ["allOf", "anyOf", "oneOf", "not", "if", "then", "else"];
-
-/// A `$ref` nesting deeper than this is a contract error (the contracts nest a few levels).
-const MAX_DEPTH: usize = 32;
 
 fn parsed(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
@@ -49,13 +48,19 @@ fn document(file: &str) -> Option<&'static Value> {
         .map(|(_, value)| value)
 }
 
+/// `node` of `file` dereferenced in the three config schemas ([`crate::schema_deref`]).
+fn inline(node: &Value, file: &'static str) -> Option<Value> {
+    let files = schema_deref::Files(&*DOCUMENTS);
+    schema_deref::inline(node, file, &files, schema_deref::Options::default())
+}
+
 /// `$defs/<name>` of `file`, dereferenced, without its top-level combinators.
 fn published(file: &'static str, name: &str) -> Value {
     let Some(definition) = document(file).and_then(|doc| doc.pointer(&format!("/$defs/{name}")))
     else {
         return Value::Null;
     };
-    let mut schema = inline(definition, file, 0).unwrap_or(Value::Null);
+    let mut schema = inline(definition, file).unwrap_or(Value::Null);
     if let Some(members) = schema.as_object_mut() {
         for keyword in TOP_LEVEL_COMBINATORS {
             members.remove(keyword);
@@ -84,58 +89,6 @@ pub fn apply_input() -> &'static Value {
 /// `export_config`'s input schema.
 pub fn export_input() -> &'static Value {
     &EXPORT_INPUT
-}
-
-/// `node` of `file` with every `$ref` replaced by its target (itself dereferenced in the target's
-/// file); the `$ref`'s sibling keywords (a `description`) are kept over the target's. `None` for a
-/// reference to a file or a definition the contracts do not hold.
-fn inline(node: &Value, file: &'static str, depth: usize) -> Option<Value> {
-    if depth > MAX_DEPTH {
-        return None;
-    }
-    match node {
-        Value::Object(members) => {
-            let mut out = match members.get("$ref").and_then(Value::as_str) {
-                Some(reference) => {
-                    let (target_file, pointer) = split(reference, file)?;
-                    let target = document(target_file)?.pointer(pointer)?;
-                    match inline(target, target_file, depth + 1)? {
-                        Value::Object(target) => target,
-                        _ => return None,
-                    }
-                }
-                None => Map::new(),
-            };
-            for (key, value) in members {
-                if key == "$ref" {
-                    continue;
-                }
-                out.insert(key.clone(), inline(value, file, depth + 1)?);
-            }
-            Some(Value::Object(out))
-        }
-        Value::Array(items) => items
-            .iter()
-            .map(|item| inline(item, file, depth + 1))
-            .collect::<Option<Vec<Value>>>()
-            .map(Value::Array),
-        other => Some(other.clone()),
-    }
-}
-
-/// The file and the JSON pointer a `$ref` names, relative to `file`.
-fn split<'a>(reference: &'a str, file: &'static str) -> Option<(&'static str, &'a str)> {
-    let (base, pointer) = reference.split_once('#').unwrap_or((reference, ""));
-    let target = if base.is_empty() {
-        file
-    } else {
-        let name = base.rsplit('/').next()?;
-        DOCUMENTS
-            .iter()
-            .map(|(name, _)| *name)
-            .find(|known| *known == name)?
-    };
-    Some((target, pointer))
 }
 
 /// `schema` with the caller's writable types as the `enum` of each item entry's `configType` and

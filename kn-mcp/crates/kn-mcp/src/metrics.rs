@@ -210,6 +210,15 @@ mod tests {
             }
         }
         assert_eq!(crate::catalog::TOOL_NAMES.len(), 15);
+        // Spec p8/05 C13: an operation tool's label is `operation:<toolset>`, a closed list.
+        for toolset in crate::operations::TOOLSET_NAMES.iter() {
+            let labels = tool_labels(crate::operations::label_of(toolset), ToolOutcome::Ok);
+            assert_eq!(labels[0].value.as_str(), format!("operation:{toolset}"));
+        }
+        assert_eq!(
+            crate::operations::label_of("acme-tenant-secret"),
+            "operation"
+        );
         for tool in crate::catalog::CONFIG_TOOL_NAMES {
             assert!(crate::catalog::TOOL_NAMES.contains(&tool), "{tool}");
         }

@@ -57,7 +57,7 @@ paths:
   /api/admin/config/audit:
     get:
       operationId: listConfigAuditEntries
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
       summary: One live page of the setup audit trail, newest first.
       parameters:
@@ -97,7 +97,7 @@ paths:
         description: 'The entry id, `<configType>/<recordUUID>/<historyUUID>`, percent-encoded as one segment (`%2F`). Anything the caller cannot see is `404`.'
     get:
       operationId: getConfigAuditEntry
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
       summary: One setup audit entry, under the list's authorization.
       responses:

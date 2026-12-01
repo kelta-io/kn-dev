@@ -5,23 +5,26 @@
 How an agent does what each API operation and each system collection lets a person do (kn-dev spec
 [p8/04](../specs/p8/04-agent-parity-guard.md)). `tool` is a generated tool (spec p8/05, p8/06),
 `records` the generic record tools and `config` the config tools (spec p5/14, p5/15). A `plan` is
-drafted by the agent and applied by a person's approval; `never` names its reason.
+drafted by the agent and applied by a person's approval; `never` names its reason. The toolset is
+where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-operation-tools.md)
+C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
+tool serves it.
 
 247 operations, 61 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 72 |
+| tool read | 71 |
 | never (platform) | 41 |
 | tool plan | 26 |
 | never (caller-credential) | 24 |
-| tool write | 20 |
 | config read | 18 |
+| tool write | 18 |
+| never (secret) | 9 |
 | never (transport) | 8 |
 | never (module-principal) | 7 |
 | records read | 7 |
 | never (refused) | 6 |
-| never (secret) | 6 |
 | config plan | 4 |
 | records write | 4 |
 | never (public) | 3 |
@@ -31,485 +34,485 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 
 ### core/approvals
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/approval-assignments` | listApprovalAssignments | tool read |  |
-| GET | `/api/approval-assignments/{id}` | getApprovalAssignment | tool read |  |
-| PATCH | `/api/approval-assignments/{id}` | decideApprovalAssignment | tool write |  |
-| GET | `/api/approval-requests` | listApprovalRequests | tool read |  |
-| POST | `/api/approval-requests` | createApprovalRequest | tool write |  |
-| GET | `/api/approval-requests/{id}` | getApprovalRequest | tool read |  |
-| PATCH | `/api/approval-requests/{id}` | updateApprovalRequest | tool write |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/approval-assignments` | listApprovalAssignments | tool read |  |  |
+| GET | `/api/approval-assignments/{id}` | getApprovalAssignment | tool read | approvals |  |
+| PATCH | `/api/approval-assignments/{id}` | decideApprovalAssignment | tool write | approvals |  |
+| GET | `/api/approval-requests` | listApprovalRequests | tool read |  |  |
+| POST | `/api/approval-requests` | createApprovalRequest | tool write |  |  |
+| GET | `/api/approval-requests/{id}` | getApprovalRequest | tool read | approvals |  |
+| PATCH | `/api/approval-requests/{id}` | updateApprovalRequest | tool write | approvals |  |
 
 ### core/audit
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/audit-events` | listPlatformAuditEvents | never (platform) |  |
-| GET | `/api/admin/audit-events/{id}` | getPlatformAuditEvent | never (platform) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/audit-events` | listPlatformAuditEvents | never (platform) |  |  |
+| GET | `/api/admin/audit-events/{id}` | getPlatformAuditEvent | never (platform) |  |  |
 
 ### core/bulk-jobs
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/bulk-jobs` | createBulkJob | never (refused) | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
-| GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/bulk-jobs` | createBulkJob | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
+| GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 
 ### core/collections
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/collection-definitions` | listCollectionDefinitions | config read |  |
-| POST | `/api/collection-definitions` | createCollectionDefinition | config plan |  |
-| GET | `/api/collection-definitions/{name}` | getCollectionDefinition | config read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/collection-definitions` | listCollectionDefinitions | config read |  |  |
+| POST | `/api/collection-definitions` | createCollectionDefinition | config plan |  |  |
+| GET | `/api/collection-definitions/{name}` | getCollectionDefinition | config read |  |  |
 
 ### core/config
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/config/graph` | getConfigGraph | config read |  |
-| POST | `/api/admin/config/item-resets` | createConfigItemReset | config plan |  |
-| GET | `/api/admin/config/types` | listConfigTypes | config read |  |
-| GET | `/api/admin/config/types/{type}` | getConfigType | config read |  |
-| GET | `/api/admin/config/types/{type}/items` | listConfigItems | config read |  |
-| GET | `/api/admin/config/types/{type}/items/{key}/dependants` | listConfigItemDependants | config read |  |
-| GET | `/api/admin/config/types/{type}/items/{key}/dependencies` | listConfigItemDependencies | config read |  |
-| GET | `/api/admin/config/types/{type}/items/{key}/packaged` | getPackagedConfigItem | config read |  |
-| POST | `/api/admin/tenants/{tenantId}/config/item-resets` | createTenantConfigItemReset | never (platform) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/config/graph` | getConfigGraph | config read | config |  |
+| POST | `/api/admin/config/item-resets` | createConfigItemReset | config plan |  |  |
+| GET | `/api/admin/config/types` | listConfigTypes | config read |  |  |
+| GET | `/api/admin/config/types/{type}` | getConfigType | config read |  |  |
+| GET | `/api/admin/config/types/{type}/items` | listConfigItems | config read |  |  |
+| GET | `/api/admin/config/types/{type}/items/{key}/dependants` | listConfigItemDependants | config read | config |  |
+| GET | `/api/admin/config/types/{type}/items/{key}/dependencies` | listConfigItemDependencies | config read | config |  |
+| GET | `/api/admin/config/types/{type}/items/{key}/packaged` | getPackagedConfigItem | config read | config |  |
+| POST | `/api/admin/tenants/{tenantId}/config/item-resets` | createTenantConfigItemReset | never (platform) |  |  |
 
 ### core/config-audit
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/config/audit` | listConfigAuditEntries | config read |  |
-| GET | `/api/admin/config/audit/{id}` | getConfigAuditEntry | config read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/config/audit` | listConfigAuditEntries | config read | config |  |
+| GET | `/api/admin/config/audit/{id}` | getConfigAuditEntry | config read | config |  |
 
 ### core/config-exports
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/admin/config/exports` | exportConfigTree | config read | Serializes the config tree; stores nothing. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/admin/config/exports` | exportConfigTree | config read |  | Serializes the config tree; stores nothing. |
 
 ### core/config-git
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/config-git-pushes` | listConfigGitPushes | config read |  |
-| POST | `/api/config-git-pushes` | createConfigGitPush | config plan |  |
-| GET | `/api/config-git-pushes/{id}` | getConfigGitPush | config read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/config-git-pushes` | listConfigGitPushes | config read | config |  |
+| POST | `/api/config-git-pushes` | createConfigGitPush | config plan |  |  |
+| GET | `/api/config-git-pushes/{id}` | getConfigGitPush | config read | config |  |
 
 ### core/config-plans
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/config/applies` | listConfigApplies | config read |  |
-| POST | `/api/admin/config/applies` | applyConfigTree | config plan |  |
-| GET | `/api/admin/config/applies/{id}` | getConfigApply | config read |  |
-| POST | `/api/admin/config/approvals` | approveConfigPlan | never (human-approval) | Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve). |
-| POST | `/api/admin/config/plans` | planConfigTree | config read | Computes the plan and its digest; stores nothing. |
-| GET | `/api/admin/config/state` | getConfigState | config read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/config/applies` | listConfigApplies | config read | config |  |
+| POST | `/api/admin/config/applies` | applyConfigTree | config plan |  |  |
+| GET | `/api/admin/config/applies/{id}` | getConfigApply | config read | config |  |
+| POST | `/api/admin/config/approvals` | approveConfigPlan | never (human-approval) |  | Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve). |
+| POST | `/api/admin/config/plans` | planConfigTree | config read |  | Computes the plan and its digest; stores nothing. |
+| GET | `/api/admin/config/state` | getConfigState | config read | config |  |
 
 ### core/credentials
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/credential-tests` | listCredentialTests | tool read |  |
-| POST | `/api/credential-tests` | createCredentialTest | tool plan | Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1). |
-| GET | `/api/credential-tests/{id}` | getCredentialTest | tool read |  |
-| GET | `/api/credential-types` | listCredentialTypes | tool read |  |
-| GET | `/api/credential-types/{id}` | getCredentialType | tool read |  |
-| GET | `/api/credentials` | listCredentials | tool read |  |
-| POST | `/api/credentials` | createCredential | never (secret) | The body holds the secret. |
-| GET | `/api/credentials/{id}` | getCredential | tool read |  |
-| PATCH | `/api/credentials/{id}` | updateCredential | never (secret) | The body holds the secret. |
-| DELETE | `/api/credentials/{id}` | deleteCredential | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/credential-tests` | listCredentialTests | tool read |  |  |
+| POST | `/api/credential-tests` | createCredentialTest | tool plan |  | Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1). |
+| GET | `/api/credential-tests/{id}` | getCredentialTest | tool read |  |  |
+| GET | `/api/credential-types` | listCredentialTypes | tool read |  |  |
+| GET | `/api/credential-types/{id}` | getCredentialType | tool read |  |  |
+| GET | `/api/credentials` | listCredentials | tool read |  |  |
+| POST | `/api/credentials` | createCredential | never (secret) |  | The body holds the secret. |
+| GET | `/api/credentials/{id}` | getCredential | tool read |  |  |
+| PATCH | `/api/credentials/{id}` | updateCredential | never (secret) |  | The body holds the secret. |
+| DELETE | `/api/credentials/{id}` | deleteCredential | tool plan |  |  |
 
 ### core/documents
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/document-previews` | previewDocument | tool read | Renders a preview of the template; stores nothing. |
-| GET | `/api/document-template-options` | listDocumentTemplateOptions | tool read |  |
-| GET | `/api/documents` | listDocuments | tool read |  |
-| POST | `/api/documents` | generateDocument | tool write |  |
-| GET | `/api/documents/{id}` | getDocument | tool read |  |
-| PATCH | `/api/documents/{id}` | updateDocument | never (refused) | Kn-dev spec p6/12 C22: refused to a delegated caller. |
-| DELETE | `/api/documents/{id}` | deleteDocument | never (refused) | Kn-dev spec p6/12 C22: refused to a delegated caller. |
-| GET | `/api/documents/{id}/pages/{n}` | getDocumentPage | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/document-previews` | previewDocument | tool read | checks | Renders a preview of the template; stores nothing. |
+| GET | `/api/document-template-options` | listDocumentTemplateOptions | tool read | documents |  |
+| GET | `/api/documents` | listDocuments | tool read | documents |  |
+| POST | `/api/documents` | generateDocument | tool write | documents |  |
+| GET | `/api/documents/{id}` | getDocument | tool read | documents |  |
+| PATCH | `/api/documents/{id}` | updateDocument | never (refused) |  | Kn-dev spec p6/12 C22: refused to a delegated caller. |
+| DELETE | `/api/documents/{id}` | deleteDocument | never (refused) |  | Kn-dev spec p6/12 C22: refused to a delegated caller. |
+| GET | `/api/documents/{id}/pages/{n}` | getDocumentPage | tool read | documents |  |
 
 ### core/flow-runs
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/flow-run-steps/{id}` | getFlowRunStep | tool read |  |
-| GET | `/api/flow-runs` | listFlowRuns | tool read |  |
-| POST | `/api/flow-runs` | createFlowRun | tool write |  |
-| GET | `/api/flow-runs/_aggregate` | aggregateFlowRuns | tool read |  |
-| GET | `/api/flow-runs/{id}` | getFlowRun | tool read |  |
-| PATCH | `/api/flow-runs/{id}` | cancelFlowRun | tool write |  |
-| GET | `/api/flow-runs/{id}/signals` | listFlowRunSignals | tool read |  |
-| GET | `/api/flow-runs/{id}/steps` | listFlowRunSteps | tool read |  |
-| GET | `/api/flow-signals` | listFlowSignals | tool read |  |
-| POST | `/api/flow-signals` | createFlowSignal | tool write |  |
-| GET | `/api/flow-signals/{id}` | getFlowSignal | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/flow-run-steps/{id}` | getFlowRunStep | tool read | flows |  |
+| GET | `/api/flow-runs` | listFlowRuns | tool read |  |  |
+| POST | `/api/flow-runs` | createFlowRun | tool write |  |  |
+| GET | `/api/flow-runs/_aggregate` | aggregateFlowRuns | tool read | flows |  |
+| GET | `/api/flow-runs/{id}` | getFlowRun | tool read |  |  |
+| PATCH | `/api/flow-runs/{id}` | cancelFlowRun | tool write | flows |  |
+| GET | `/api/flow-runs/{id}/signals` | listFlowRunSignals | tool read | flows |  |
+| GET | `/api/flow-runs/{id}/steps` | listFlowRunSteps | tool read |  |  |
+| GET | `/api/flow-signals` | listFlowSignals | tool read | flows |  |
+| POST | `/api/flow-signals` | createFlowSignal | tool write | flows |  |
+| GET | `/api/flow-signals/{id}` | getFlowSignal | tool read | flows |  |
 
 ### core/formulas
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/formula-checks` | createFormulaCheck | tool read | Compiles and checks the formula; stores nothing. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/formula-checks` | createFormulaCheck | tool read | checks | Compiles and checks the formula; stores nothing. |
 
 ### core/me
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/me` | getMe | tool read |  |
-| GET | `/api/me/permissions` | getMyPermissions | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/me` | getMe | tool read | me |  |
+| GET | `/api/me/permissions` | getMyPermissions | tool read | me |  |
 
 ### core/module-action-calls
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/module-action-calls` | createModuleActionCall | tool write |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/module-action-calls` | createModuleActionCall | tool write |  |  |
 
 ### core/module-actions
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/module-actions` | listModuleActions | tool read |  |
-| GET | `/api/module-actions/{id}` | getModuleAction | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/module-actions` | listModuleActions | tool read |  |  |
+| GET | `/api/module-actions/{id}` | getModuleAction | tool read |  |  |
 
 ### core/module-events
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/module-events` | createModuleEvent | never (module-principal) |  |
-| POST | `/api/tenant-module-dead-letter-replays` | createTenantModuleDeadLetterReplay | tool plan |  |
-| GET | `/api/tenant-module-dead-letters` | listTenantModuleDeadLetters | tool read |  |
-| GET | `/api/tenant-module-dead-letters/{id}` | getTenantModuleDeadLetter | tool read |  |
-| DELETE | `/api/tenant-module-dead-letters/{id}` | deleteTenantModuleDeadLetter | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/module-events` | createModuleEvent | never (module-principal) |  |  |
+| POST | `/api/tenant-module-dead-letter-replays` | createTenantModuleDeadLetterReplay | tool plan |  |  |
+| GET | `/api/tenant-module-dead-letters` | listTenantModuleDeadLetters | tool read |  |  |
+| GET | `/api/tenant-module-dead-letters/{id}` | getTenantModuleDeadLetter | tool read |  |  |
+| DELETE | `/api/tenant-module-dead-letters/{id}` | deleteTenantModuleDeadLetter | tool plan |  |  |
 
 ### core/module-quota-consumptions
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/module-quota-consumptions` | createModuleQuotaConsumption | never (module-principal) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/module-quota-consumptions` | createModuleQuotaConsumption | never (module-principal) |  |  |
 
 ### core/module-tasks
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/module-credential-reads` | createModuleCredentialRead | never (module-principal) |  |
-| POST | `/api/module-task-heartbeats` | createModuleTaskHeartbeat | never (module-principal) |  |
-| GET | `/api/module-tasks/{id}` | getModuleTask | never (module-principal) |  |
-| PATCH | `/api/module-tasks/{id}` | completeModuleTask | never (module-principal) |  |
-| POST | `/api/tenant-module-health-checks` | createTenantModuleHealthCheck | tool read | Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/module-credential-reads` | createModuleCredentialRead | never (module-principal) |  |  |
+| POST | `/api/module-task-heartbeats` | createModuleTaskHeartbeat | never (module-principal) |  |  |
+| GET | `/api/module-tasks/{id}` | getModuleTask | never (module-principal) |  |  |
+| PATCH | `/api/module-tasks/{id}` | completeModuleTask | never (module-principal) |  |  |
+| POST | `/api/tenant-module-health-checks` | createTenantModuleHealthCheck | tool read |  | Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted. |
 
 ### core/module-versions
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/module-versions` | listPlatformModuleVersions | never (platform) |  |
-| POST | `/api/admin/module-versions` | registerModuleVersion | never (platform) |  |
-| GET | `/api/admin/module-versions/{id}` | getPlatformModuleVersion | never (platform) |  |
-| PATCH | `/api/admin/module-versions/{id}` | updatePlatformModuleVersion | never (platform) |  |
-| DELETE | `/api/admin/module-versions/{id}` | deletePlatformModuleVersion | never (platform) |  |
-| GET | `/api/module-versions` | listModuleVersions | tool read |  |
-| POST | `/api/module-versions` | fetchModuleVersion | tool plan |  |
-| GET | `/api/module-versions/{id}` | getModuleVersion | tool read |  |
-| DELETE | `/api/module-versions/{id}` | deleteModuleVersion | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/module-versions` | listPlatformModuleVersions | never (platform) |  |  |
+| POST | `/api/admin/module-versions` | registerModuleVersion | never (platform) |  |  |
+| GET | `/api/admin/module-versions/{id}` | getPlatformModuleVersion | never (platform) |  |  |
+| PATCH | `/api/admin/module-versions/{id}` | updatePlatformModuleVersion | never (platform) |  |  |
+| DELETE | `/api/admin/module-versions/{id}` | deletePlatformModuleVersion | never (platform) |  |  |
+| GET | `/api/module-versions` | listModuleVersions | tool read |  |  |
+| POST | `/api/module-versions` | fetchModuleVersion | tool plan |  |  |
+| GET | `/api/module-versions/{id}` | getModuleVersion | tool read |  |  |
+| DELETE | `/api/module-versions/{id}` | deleteModuleVersion | tool plan |  |  |
 
 ### core/oidc-provider-discoveries
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/oidc-provider-discoveries` | createOidcProviderDiscovery | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/oidc-provider-discoveries` | createOidcProviderDiscovery | tool plan |  |  |
 
 ### core/platform-admin
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/module-signing-key-rotations` | listModuleSigningKeyRotations | never (platform) |  |
-| POST | `/api/admin/module-signing-key-rotations` | rotateModuleSigningKey | never (platform) |  |
-| GET | `/api/admin/module-signing-key-rotations/{id}` | getModuleSigningKeyRotation | never (platform) |  |
-| GET | `/api/admin/module-signing-keys` | listModuleSigningKeys | never (platform) |  |
-| GET | `/api/admin/module-signing-keys/{id}` | getModuleSigningKey | never (platform) |  |
-| GET | `/api/admin/platform-admins` | listPlatformAdmins | never (platform) |  |
-| POST | `/api/admin/platform-admins` | grantPlatformAdmin | never (platform) |  |
-| GET | `/api/admin/platform-admins/{id}` | getPlatformAdmin | never (platform) |  |
-| DELETE | `/api/admin/platform-admins/{id}` | revokePlatformAdmin | never (platform) |  |
-| GET | `/api/admin/tenants` | listTenants | never (platform) |  |
-| POST | `/api/admin/tenants` | createTenant | never (platform) |  |
-| GET | `/api/admin/tenants/{id}` | getTenant | never (platform) |  |
-| PATCH | `/api/admin/tenants/{id}` | updateTenant | never (platform) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/module-signing-key-rotations` | listModuleSigningKeyRotations | never (platform) |  |  |
+| POST | `/api/admin/module-signing-key-rotations` | rotateModuleSigningKey | never (platform) |  |  |
+| GET | `/api/admin/module-signing-key-rotations/{id}` | getModuleSigningKeyRotation | never (platform) |  |  |
+| GET | `/api/admin/module-signing-keys` | listModuleSigningKeys | never (platform) |  |  |
+| GET | `/api/admin/module-signing-keys/{id}` | getModuleSigningKey | never (platform) |  |  |
+| GET | `/api/admin/platform-admins` | listPlatformAdmins | never (platform) |  |  |
+| POST | `/api/admin/platform-admins` | grantPlatformAdmin | never (platform) |  |  |
+| GET | `/api/admin/platform-admins/{id}` | getPlatformAdmin | never (platform) |  |  |
+| DELETE | `/api/admin/platform-admins/{id}` | revokePlatformAdmin | never (platform) |  |  |
+| GET | `/api/admin/tenants` | listTenants | never (platform) |  |  |
+| POST | `/api/admin/tenants` | createTenant | never (platform) |  |  |
+| GET | `/api/admin/tenants/{id}` | getTenant | never (platform) |  |  |
+| PATCH | `/api/admin/tenants/{id}` | updateTenant | never (platform) |  |  |
 
 ### core/platform-credentials
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/platform-credential-tests` | listPlatformCredentialTests | never (platform) |  |
-| POST | `/api/admin/platform-credential-tests` | createPlatformCredentialTest | never (platform) |  |
-| GET | `/api/admin/platform-credential-tests/{id}` | getPlatformCredentialTest | never (platform) |  |
-| GET | `/api/admin/platform-credentials` | listPlatformCredentials | never (platform) |  |
-| POST | `/api/admin/platform-credentials` | createPlatformCredential | never (platform) |  |
-| GET | `/api/admin/platform-credentials/{id}` | getPlatformCredential | never (platform) |  |
-| PATCH | `/api/admin/platform-credentials/{id}` | updatePlatformCredential | never (platform) |  |
-| DELETE | `/api/admin/platform-credentials/{id}` | deletePlatformCredential | never (platform) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/platform-credential-tests` | listPlatformCredentialTests | never (platform) |  |  |
+| POST | `/api/admin/platform-credential-tests` | createPlatformCredentialTest | never (platform) |  |  |
+| GET | `/api/admin/platform-credential-tests/{id}` | getPlatformCredentialTest | never (platform) |  |  |
+| GET | `/api/admin/platform-credentials` | listPlatformCredentials | never (platform) |  |  |
+| POST | `/api/admin/platform-credentials` | createPlatformCredential | never (platform) |  |  |
+| GET | `/api/admin/platform-credentials/{id}` | getPlatformCredential | never (platform) |  |  |
+| PATCH | `/api/admin/platform-credentials/{id}` | updatePlatformCredential | never (platform) |  |  |
+| DELETE | `/api/admin/platform-credentials/{id}` | deletePlatformCredential | never (platform) |  |  |
 
 ### core/port-calls
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/port-calls` | createPortCall | never (module-principal) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/port-calls` | createPortCall | never (module-principal) |  |  |
 
 ### core/records
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/{collection}` | listRecords | records read |  |
-| POST | `/api/{collection}` | createRecord | records write |  |
-| GET | `/api/{collection}/_aggregate` | aggregateRecords | records read |  |
-| GET | `/api/{collection}/_history` | listCollectionVersions | records read |  |
-| GET | `/api/{collection}/{id}` | getRecord | records read |  |
-| PATCH | `/api/{collection}/{id}` | patchRecord | records write |  |
-| DELETE | `/api/{collection}/{id}` | deleteRecord | records write |  |
-| GET | `/api/{collection}/{id}/_diff` | diffRecordVersions | records read |  |
-| GET | `/api/{collection}/{id}/_history` | listRecordVersions | records read |  |
-| GET | `/api/{collection}/{id}/_history/{version}` | getRecordVersion | records read |  |
-| POST | `/api/{collection}/{id}/_revert` | revertRecord | records write |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/{collection}` | listRecords | records read |  |  |
+| POST | `/api/{collection}` | createRecord | records write |  |  |
+| GET | `/api/{collection}/_aggregate` | aggregateRecords | records read | records |  |
+| GET | `/api/{collection}/_history` | listCollectionVersions | records read | records |  |
+| GET | `/api/{collection}/{id}` | getRecord | records read |  |  |
+| PATCH | `/api/{collection}/{id}` | patchRecord | records write |  |  |
+| DELETE | `/api/{collection}/{id}` | deleteRecord | records write |  |  |
+| GET | `/api/{collection}/{id}/_diff` | diffRecordVersions | records read | records |  |
+| GET | `/api/{collection}/{id}/_history` | listRecordVersions | records read | records |  |
+| GET | `/api/{collection}/{id}/_history/{version}` | getRecordVersion | records read | records |  |
+| POST | `/api/{collection}/{id}/_revert` | revertRecord | records write | records |  |
 
 ### core/sandboxes
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/sandboxes` | listSandboxes | tool read |  |
-| POST | `/api/admin/sandboxes` | createSandbox | tool plan |  |
-| GET | `/api/admin/sandboxes/{id}` | getSandbox | tool read |  |
-| PATCH | `/api/admin/sandboxes/{id}` | updateSandbox | tool plan |  |
-| DELETE | `/api/admin/sandboxes/{id}` | deleteSandbox | tool plan |  |
-| POST | `/api/admin/sandboxes/{id}/archives` | archiveSandbox | tool plan |  |
-| POST | `/api/admin/sandboxes/{id}/refresh-plans` | planSandboxRefresh | tool read | Computes the refresh plan; stores nothing. |
-| POST | `/api/admin/sandboxes/{id}/refreshes` | refreshSandbox | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/sandboxes` | listSandboxes | tool read |  |  |
+| POST | `/api/admin/sandboxes` | createSandbox | tool plan |  |  |
+| GET | `/api/admin/sandboxes/{id}` | getSandbox | tool read |  |  |
+| PATCH | `/api/admin/sandboxes/{id}` | updateSandbox | tool plan |  |  |
+| DELETE | `/api/admin/sandboxes/{id}` | deleteSandbox | tool plan |  |  |
+| POST | `/api/admin/sandboxes/{id}/archives` | archiveSandbox | tool plan |  |  |
+| POST | `/api/admin/sandboxes/{id}/refresh-plans` | planSandboxRefresh | tool read |  | Computes the refresh plan; stores nothing. |
+| POST | `/api/admin/sandboxes/{id}/refreshes` | refreshSandbox | tool plan |  |  |
 
 ### core/search
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/_search` | search | tool read |  |
-| GET | `/api/admin/search-indexes` | listSearchIndexes | tool read |  |
-| POST | `/api/admin/search-reindexes` | startSearchReindex | tool plan |  |
-| GET | `/api/admin/search-reindexes/{id}` | getSearchReindex | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/_search` | search | tool read |  |  |
+| GET | `/api/admin/search-indexes` | listSearchIndexes | tool read |  |  |
+| POST | `/api/admin/search-reindexes` | startSearchReindex | tool plan |  |  |
+| GET | `/api/admin/search-reindexes/{id}` | getSearchReindex | tool read |  |  |
 
 ### core/settings
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/setting-values` | listSettingValues | tool read |  |
-| POST | `/api/admin/setting-values` | createSettingValue | tool plan |  |
-| GET | `/api/admin/setting-values/{id}` | getSettingValue | tool read |  |
-| PATCH | `/api/admin/setting-values/{id}` | updateSettingValue | tool plan |  |
-| DELETE | `/api/admin/setting-values/{id}` | deleteSettingValue | tool plan |  |
-| GET | `/api/admin/settings` | listAdminSettings | tool read |  |
-| GET | `/api/admin/settings/{key}` | getAdminSetting | tool read |  |
-| GET | `/api/me/setting-values` | listOwnSettingValues | tool read |  |
-| POST | `/api/me/setting-values` | createOwnSettingValue | tool write |  |
-| GET | `/api/me/setting-values/{id}` | getOwnSettingValue | tool read |  |
-| PATCH | `/api/me/setting-values/{id}` | updateOwnSettingValue | tool write |  |
-| DELETE | `/api/me/setting-values/{id}` | deleteOwnSettingValue | tool write |  |
-| GET | `/api/me/settings` | listMySettings | tool read |  |
-| GET | `/api/me/settings/{key}` | getMySetting | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/setting-values` | listSettingValues | tool read |  |  |
+| POST | `/api/admin/setting-values` | createSettingValue | tool plan |  |  |
+| GET | `/api/admin/setting-values/{id}` | getSettingValue | tool read |  |  |
+| PATCH | `/api/admin/setting-values/{id}` | updateSettingValue | tool plan |  |  |
+| DELETE | `/api/admin/setting-values/{id}` | deleteSettingValue | tool plan |  |  |
+| GET | `/api/admin/settings` | listAdminSettings | tool read |  |  |
+| GET | `/api/admin/settings/{key}` | getAdminSetting | tool read |  |  |
+| GET | `/api/me/setting-values` | listOwnSettingValues | tool read | me |  |
+| POST | `/api/me/setting-values` | createOwnSettingValue | tool write | me |  |
+| GET | `/api/me/setting-values/{id}` | getOwnSettingValue | tool read | me |  |
+| PATCH | `/api/me/setting-values/{id}` | updateOwnSettingValue | tool write | me |  |
+| DELETE | `/api/me/setting-values/{id}` | deleteOwnSettingValue | tool write | me |  |
+| GET | `/api/me/settings` | listMySettings | tool read | me |  |
+| GET | `/api/me/settings/{key}` | getMySetting | tool read | me |  |
 
 ### core/tenant-modules
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/tenant-module-applies` | listTenantModuleApplies | tool read |  |
-| POST | `/api/tenant-module-applies` | applyTenantModulePlan | tool plan |  |
-| GET | `/api/tenant-module-applies/{id}` | getTenantModuleApply | tool read |  |
-| POST | `/api/tenant-module-plans` | planTenantModule | tool read | Computes the install plan and its digest; stores nothing. |
-| GET | `/api/tenant-modules` | listTenantModules | tool read |  |
-| GET | `/api/tenant-modules/{id}` | getTenantModule | tool read |  |
-| PATCH | `/api/tenant-modules/{id}` | updateTenantModule | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/tenant-module-applies` | listTenantModuleApplies | tool read |  |  |
+| POST | `/api/tenant-module-applies` | applyTenantModulePlan | tool plan |  |  |
+| GET | `/api/tenant-module-applies/{id}` | getTenantModuleApply | tool read |  |  |
+| POST | `/api/tenant-module-plans` | planTenantModule | tool read |  | Computes the install plan and its digest; stores nothing. |
+| GET | `/api/tenant-modules` | listTenantModules | tool read |  |  |
+| GET | `/api/tenant-modules/{id}` | getTenantModule | tool read |  |  |
+| PATCH | `/api/tenant-modules/{id}` | updateTenantModule | tool plan |  |  |
 
 ### core/tenant-settings
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/tenants/{tenantId}/setting-values` | listTenantSettingValues | never (platform) |  |
-| POST | `/api/admin/tenants/{tenantId}/setting-values` | createTenantSettingValue | never (platform) |  |
-| GET | `/api/admin/tenants/{tenantId}/setting-values/{id}` | getTenantSettingValue | never (platform) |  |
-| PATCH | `/api/admin/tenants/{tenantId}/setting-values/{id}` | updateTenantSettingValue | never (platform) |  |
-| DELETE | `/api/admin/tenants/{tenantId}/setting-values/{id}` | deleteTenantSettingValue | never (platform) |  |
-| GET | `/api/admin/tenants/{tenantId}/settings` | listTenantSettings | never (platform) |  |
-| GET | `/api/admin/tenants/{tenantId}/settings/{key}` | getTenantSetting | never (platform) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/tenants/{tenantId}/setting-values` | listTenantSettingValues | never (platform) |  |  |
+| POST | `/api/admin/tenants/{tenantId}/setting-values` | createTenantSettingValue | never (platform) |  |  |
+| GET | `/api/admin/tenants/{tenantId}/setting-values/{id}` | getTenantSettingValue | never (platform) |  |  |
+| PATCH | `/api/admin/tenants/{tenantId}/setting-values/{id}` | updateTenantSettingValue | never (platform) |  |  |
+| DELETE | `/api/admin/tenants/{tenantId}/setting-values/{id}` | deleteTenantSettingValue | never (platform) |  |  |
+| GET | `/api/admin/tenants/{tenantId}/settings` | listTenantSettings | never (platform) |  |  |
+| GET | `/api/admin/tenants/{tenantId}/settings/{key}` | getTenantSetting | never (platform) |  |  |
 
 ### core/tiers
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/tiers` | listTiers | never (platform) |  |
-| POST | `/api/admin/tiers` | createTier | never (platform) |  |
-| GET | `/api/admin/tiers/{code}` | getTier | never (platform) |  |
-| PATCH | `/api/admin/tiers/{code}` | updateTier | never (platform) |  |
-| DELETE | `/api/admin/tiers/{code}` | deleteTier | never (platform) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/tiers` | listTiers | never (platform) |  |  |
+| POST | `/api/admin/tiers` | createTier | never (platform) |  |  |
+| GET | `/api/admin/tiers/{code}` | getTier | never (platform) |  |  |
+| PATCH | `/api/admin/tiers/{code}` | updateTier | never (platform) |  |  |
+| DELETE | `/api/admin/tiers/{code}` | deleteTier | never (platform) |  |  |
 
 ### core/tokens
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/admin/users/{userId}/tokens` | listUserTokens | never (caller-credential) |  |
-| POST | `/api/admin/users/{userId}/tokens` | mintUserToken | never (caller-credential) |  |
-| GET | `/api/admin/users/{userId}/tokens/{id}` | getUserToken | never (caller-credential) |  |
-| DELETE | `/api/admin/users/{userId}/tokens/{id}` | revokeUserToken | never (caller-credential) |  |
-| GET | `/api/me/tokens` | listOwnTokens | never (caller-credential) |  |
-| POST | `/api/me/tokens` | mintOwnToken | never (caller-credential) |  |
-| GET | `/api/me/tokens/{id}` | getOwnToken | never (caller-credential) |  |
-| DELETE | `/api/me/tokens/{id}` | revokeOwnToken | never (caller-credential) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/users/{userId}/tokens` | listUserTokens | never (caller-credential) |  |  |
+| POST | `/api/admin/users/{userId}/tokens` | mintUserToken | never (caller-credential) |  |  |
+| GET | `/api/admin/users/{userId}/tokens/{id}` | getUserToken | never (caller-credential) |  |  |
+| DELETE | `/api/admin/users/{userId}/tokens/{id}` | revokeUserToken | never (caller-credential) |  |  |
+| GET | `/api/me/tokens` | listOwnTokens | never (caller-credential) |  |  |
+| POST | `/api/me/tokens` | mintOwnToken | never (caller-credential) |  |  |
+| GET | `/api/me/tokens/{id}` | getOwnToken | never (caller-credential) |  |  |
+| DELETE | `/api/me/tokens/{id}` | revokeOwnToken | never (caller-credential) |  |  |
 
 ### core/ui
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/me/list-views` | listOwnListViews | tool read |  |
-| POST | `/api/me/list-views` | createOwnListView | tool write |  |
-| GET | `/api/me/list-views/{id}` | getOwnListView | tool read |  |
-| PATCH | `/api/me/list-views/{id}` | updateOwnListView | tool write |  |
-| DELETE | `/api/me/list-views/{id}` | deleteOwnListView | tool write |  |
-| GET | `/api/me/ui-menus` | listOwnMenus | tool read |  |
-| POST | `/api/me/ui-menus` | createOwnMenu | tool write |  |
-| GET | `/api/me/ui-menus/{id}` | getOwnMenu | tool read |  |
-| PATCH | `/api/me/ui-menus/{id}` | updateOwnMenu | tool write |  |
-| DELETE | `/api/me/ui-menus/{id}` | deleteOwnMenu | tool write |  |
-| GET | `/api/ui/manifest` | getUiManifest | never (transport) | The shell's boot and safe-mode reads, which no agent needs. |
-| GET | `/api/ui/messages` | getUiMessages | never (transport) | The shell's boot and safe-mode reads, which no agent needs. |
-| POST | `/api/ui/safe/entries` | createSafeUiEntry | never (transport) | The shell's boot and safe-mode reads, which no agent needs. |
-| GET | `/api/ui/safe/manifest` | getSafeUiManifest | never (transport) | The shell's boot and safe-mode reads, which no agent needs. |
-| GET | `/api/ui/safe/messages` | getSafeUiMessages | never (transport) | The shell's boot and safe-mode reads, which no agent needs. |
-| GET | `/api/ui/safe/views/{name}` | renderSafeUiView | never (transport) | The shell's boot and safe-mode reads, which no agent needs. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/me/list-views` | listOwnListViews | tool read | me |  |
+| POST | `/api/me/list-views` | createOwnListView | tool write | me |  |
+| GET | `/api/me/list-views/{id}` | getOwnListView | tool read | me |  |
+| PATCH | `/api/me/list-views/{id}` | updateOwnListView | tool write | me |  |
+| DELETE | `/api/me/list-views/{id}` | deleteOwnListView | tool write | me |  |
+| GET | `/api/me/ui-menus` | listOwnMenus | tool read | me |  |
+| POST | `/api/me/ui-menus` | createOwnMenu | tool write | me |  |
+| GET | `/api/me/ui-menus/{id}` | getOwnMenu | tool read | me |  |
+| PATCH | `/api/me/ui-menus/{id}` | updateOwnMenu | tool write | me |  |
+| DELETE | `/api/me/ui-menus/{id}` | deleteOwnMenu | tool write | me |  |
+| GET | `/api/ui/manifest` | getUiManifest | never (transport) |  | The shell's boot and safe-mode reads, which no agent needs. |
+| GET | `/api/ui/messages` | getUiMessages | never (transport) |  | The shell's boot and safe-mode reads, which no agent needs. |
+| POST | `/api/ui/safe/entries` | createSafeUiEntry | never (transport) |  | The shell's boot and safe-mode reads, which no agent needs. |
+| GET | `/api/ui/safe/manifest` | getSafeUiManifest | never (transport) |  | The shell's boot and safe-mode reads, which no agent needs. |
+| GET | `/api/ui/safe/messages` | getSafeUiMessages | never (transport) |  | The shell's boot and safe-mode reads, which no agent needs. |
+| GET | `/api/ui/safe/views/{name}` | renderSafeUiView | never (transport) |  | The shell's boot and safe-mode reads, which no agent needs. |
 
 ### core/views
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/api/ui-view-validations` | createUiViewValidation | never (refused) | Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused. |
-| GET | `/api/ui-views/{name}/render` | renderUiView | never (refused) | Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/ui-view-validations` | createUiViewValidation | never (refused) |  | Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused. |
+| GET | `/api/ui-views/{name}/render` | renderUiView | never (refused) |  | Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. |
 
 ### identity/account
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/{slug}/auth/password/change` | changePassword | never (caller-credential) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/{slug}/auth/password/change` | changePassword | never (caller-credential) |  |  |
 
 ### identity/admin
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/{slug}/account-unlocks` | requestAccountUnlock | tool plan |  |
-| POST | `/{slug}/admin-password-resets` | requestAdminPasswordReset | tool plan |  |
-| POST | `/{slug}/claim-links` | mintClaimLink | tool plan |  |
-| POST | `/{slug}/email-verifications` | requestEmailVerification | tool plan |  |
-| GET | `/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork | tool read |  |
-| POST | `/{slug}/user-invitations` | requestUserInvitation | tool plan |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/{slug}/account-unlocks` | requestAccountUnlock | tool plan |  |  |
+| POST | `/{slug}/admin-password-resets` | requestAdminPasswordReset | tool plan |  |  |
+| POST | `/{slug}/claim-links` | mintClaimLink | tool plan |  |  |
+| POST | `/{slug}/email-verifications` | requestEmailVerification | tool plan |  |  |
+| GET | `/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork | tool read |  |  |
+| POST | `/{slug}/user-invitations` | requestUserInvitation | tool plan |  |  |
 
 ### identity/app-consents
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/{slug}/app-consents` | listAppConsents | never (caller-credential) |  |
-| GET | `/{slug}/app-consents/{id}` | getAppConsent | never (caller-credential) |  |
-| DELETE | `/{slug}/app-consents/{id}` | withdrawAppConsent | never (caller-credential) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/{slug}/app-consents` | listAppConsents | never (caller-credential) |  |  |
+| GET | `/{slug}/app-consents/{id}` | getAppConsent | never (caller-credential) |  |  |
+| DELETE | `/{slug}/app-consents/{id}` | withdrawAppConsent | never (caller-credential) |  |  |
 
 ### identity/connected-apps
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/{slug}/connected-app-grants` | listConnectedAppGrants | tool read |  |
-| GET | `/{slug}/connected-app-grants/{id}` | getConnectedAppGrant | tool read |  |
-| DELETE | `/{slug}/connected-app-grants/{id}` | revokeConnectedAppGrant | tool plan |  |
-| GET | `/{slug}/connected-app-secrets` | listConnectedAppSecrets | never (secret) |  |
-| POST | `/{slug}/connected-app-secrets` | mintConnectedAppSecret | never (secret) |  |
-| GET | `/{slug}/connected-app-secrets/{id}` | getConnectedAppSecret | never (secret) |  |
-| DELETE | `/{slug}/connected-app-secrets/{id}` | deleteConnectedAppSecret | never (secret) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/{slug}/connected-app-grants` | listConnectedAppGrants | tool read |  |  |
+| GET | `/{slug}/connected-app-grants/{id}` | getConnectedAppGrant | tool read |  |  |
+| DELETE | `/{slug}/connected-app-grants/{id}` | revokeConnectedAppGrant | tool plan |  |  |
+| GET | `/{slug}/connected-app-secrets` | listConnectedAppSecrets | never (secret) |  |  |
+| POST | `/{slug}/connected-app-secrets` | mintConnectedAppSecret | never (secret) |  |  |
+| GET | `/{slug}/connected-app-secrets/{id}` | getConnectedAppSecret | never (secret) |  |  |
+| DELETE | `/{slug}/connected-app-secrets/{id}` | deleteConnectedAppSecret | never (secret) |  |  |
 
 ### identity/device-sessions
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/{slug}/device-approvals` | approveDevice | never (caller-credential) |  |
-| GET | `/{slug}/device-sessions` | listDeviceSessions | never (caller-credential) |  |
-| GET | `/{slug}/device-sessions/{id}` | getDeviceSession | never (caller-credential) |  |
-| DELETE | `/{slug}/device-sessions/{id}` | endDeviceSession | never (caller-credential) |  |
-| POST | `/{slug}/user-sign-outs` | signOutEverywhere | never (caller-credential) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/{slug}/device-approvals` | approveDevice | never (caller-credential) |  |  |
+| GET | `/{slug}/device-sessions` | listDeviceSessions | never (caller-credential) |  |  |
+| GET | `/{slug}/device-sessions/{id}` | getDeviceSession | never (caller-credential) |  |  |
+| DELETE | `/{slug}/device-sessions/{id}` | endDeviceSession | never (caller-credential) |  |  |
+| POST | `/{slug}/user-sign-outs` | signOutEverywhere | never (caller-credential) |  |  |
 
 ### identity/federated-identities
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/{slug}/federated-identities` | listFederatedIdentities | never (caller-credential) |  |
-| DELETE | `/{slug}/federated-identities/{id}` | deleteFederatedIdentity | never (caller-credential) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/{slug}/federated-identities` | listFederatedIdentities | never (caller-credential) |  |  |
+| DELETE | `/{slug}/federated-identities/{id}` | deleteFederatedIdentity | never (caller-credential) |  |  |
 
 ### identity/headless
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| POST | `/{slug}/bot-challenges` | issueBotChallenge | never (public) |  |
-| POST | `/{slug}/portal-signups` | requestPortalSignup | never (public) |  |
-| POST | `/{slug}/sign-in-links` | requestSignInLink | never (public) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/{slug}/bot-challenges` | issueBotChallenge | never (public) |  |  |
+| POST | `/{slug}/portal-signups` | requestPortalSignup | never (public) |  |  |
+| POST | `/{slug}/sign-in-links` | requestSignInLink | never (public) |  |  |
 
 ### identity/mfa-factors
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/{slug}/mfa-factors` | listMfaFactors | never (caller-credential) |  |
-| DELETE | `/{slug}/mfa-factors/{id}` | resetMfaFactor | never (caller-credential) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/{slug}/mfa-factors` | listMfaFactors | never (caller-credential) |  |  |
+| DELETE | `/{slug}/mfa-factors/{id}` | resetMfaFactor | never (caller-credential) |  |  |
 
 ### modules/kn-files
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/attachments` | listAttachments | tool read |  |
-| POST | `/attachments` | createAttachment | tool write |  |
-| GET | `/attachments/{id}` | getAttachment | tool read |  |
-| DELETE | `/attachments/{id}` | deleteAttachment | tool write |  |
-| POST | `/attachments/{id}/completions` | completeAttachment | tool write |  |
-| GET | `/attachments/{id}/content` | getAttachmentContent | tool read |  |
-| POST | `/attachments/{id}/download-links` | createAttachmentDownloadLink | tool read | Mints a presigned read link to an attachment the caller may read; stores nothing but its audit event. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/attachments` | listAttachments | tool read |  |  |
+| POST | `/attachments` | createAttachment | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
+| GET | `/attachments/{id}` | getAttachment | tool read |  |  |
+| DELETE | `/attachments/{id}` | deleteAttachment | tool write |  |  |
+| POST | `/attachments/{id}/completions` | completeAttachment | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
+| GET | `/attachments/{id}/content` | getAttachmentContent | tool read |  |  |
+| POST | `/attachments/{id}/download-links` | createAttachmentDownloadLink | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
 
 ### modules/kn-mcp
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/` | mcpStream | never (transport) |  |
-| POST | `/` | mcpMessage | never (transport) |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/` | mcpStream | never (transport) |  |  |
+| POST | `/` | mcpMessage | never (transport) |  |  |
 
 ### modules/kn-observability
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/logs` | listLogs | tool read |  |
-| GET | `/metrics/endpoints` | listMetricEndpoints | tool read |  |
-| GET | `/metrics/series` | listMetricSeries | tool read |  |
-| GET | `/metrics/summary` | getMetricSummary | tool read |  |
-| GET | `/requests` | listRequests | tool read |  |
-| GET | `/requests/{traceId}` | getRequest | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/logs` | listLogs | tool read |  |  |
+| GET | `/metrics/endpoints` | listMetricEndpoints | tool read |  |  |
+| GET | `/metrics/series` | listMetricSeries | tool read |  |  |
+| GET | `/metrics/summary` | getMetricSummary | tool read |  |  |
+| GET | `/requests` | listRequests | tool read |  |  |
+| GET | `/requests/{traceId}` | getRequest | tool read |  |  |
 
 ### notify/email-messages
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/notify/email-messages` | listEmailMessages | tool read |  |
-| POST | `/api/notify/email-messages` | sendEmailMessage | tool plan |  |
-| GET | `/api/notify/email-messages/{id}` | getEmailMessage | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/notify/email-messages` | listEmailMessages | tool read |  |  |
+| POST | `/api/notify/email-messages` | sendEmailMessage | tool plan |  |  |
+| GET | `/api/notify/email-messages/{id}` | getEmailMessage | tool read |  |  |
 
 ### notify/push
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/api/notify/push-devices` | listPushDevices | never (caller-credential) | The caller's own devices and their push tokens. |
-| POST | `/api/notify/push-devices` | registerPushDevice | never (caller-credential) | The caller's own devices and their push tokens. |
-| DELETE | `/api/notify/push-devices/{id}` | deletePushDevice | never (caller-credential) | The caller's own devices and their push tokens. |
-| POST | `/api/notify/push-messages` | sendPushMessage | tool plan |  |
-| GET | `/api/notify/push-messages/{id}` | getPushMessage | tool read |  |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/notify/push-devices` | listPushDevices | never (caller-credential) |  | The caller's own devices and their push tokens. |
+| POST | `/api/notify/push-devices` | registerPushDevice | never (caller-credential) |  | The caller's own devices and their push tokens. |
+| DELETE | `/api/notify/push-devices/{id}` | deletePushDevice | never (caller-credential) |  | The caller's own devices and their push tokens. |
+| POST | `/api/notify/push-messages` | sendPushMessage | tool plan |  |  |
+| GET | `/api/notify/push-messages/{id}` | getPushMessage | tool read |  |  |
 
 ## System collections
 

@@ -5,8 +5,9 @@
 [`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to kn-mcp. Paths
 below are relative to `kn-mcp/` unless they start at the kn-dev root. The approved behavior is
 [Phase 5 slice 14](../specs/p5/14-mcp.md) (record tools),
-[slice 15](../specs/p5/15-mcp-config-tools.md) (config and package tools) and
-[slice 16](../specs/p5/16-mcp-automation-tools.md) (automation, approval, search and module-action tools).
+[slice 15](../specs/p5/15-mcp-config-tools.md) (config and package tools),
+[slice 16](../specs/p5/16-mcp-automation-tools.md) (automation, approval, search and module-action tools) and
+[Phase 8 slice 05](../specs/p8/05-mcp-operation-tools.md) (generated operation tools).
 
 kn-mcp is an MCP server (Streamable HTTP, stateless) for AI agents that act as the signed-in
 user: record tools, config tools and their resources generated per request from the caller's view
@@ -15,6 +16,10 @@ admin installs it like any module version, core calls its one route `mcp` (an `s
 `actsFor: caller`) at its native address for that install (C2), and every tool reaches the
 platform API at `KN_MODULE_API_BASE` with the caller's delegated token (C11–C14). It keeps no
 state between requests, holds no tenant data and opens no database in `serve` (C20).
+
+**A new operation tool is a tag, not code.** Tag the operation's `x-kn-agent` with a `gate` and a
+`toolset` in kn-protocol, regenerate (`pnpm --filter kn-protocol run check`), and kn-mcp lists it on
+the next build. Never hand-write a tool for one endpoint.
 
 **The plan for new tools is the agent surface** (kn-dev spec p8/04): kn-protocol's
 `generated/agent-surface.json` (and kn-dev `reports/agent-parity.md`) lists every API operation's
@@ -41,12 +46,14 @@ one waits for Craig's review.
 | `src/tools.rs`, `src/config_tools.rs` | `tools/call`: the argument check, the record tools; the config tools (plan, apply with the approval command and the deadline detail, export, the item reads, `seed_records`) | C12, C13; p5/15 C3–C5, C10, C12 |
 | `src/resources.rs` | the docs, `kn://collections`, the templates `kn://collections/{name}` and `kn://config-types/{type}`, and spec p5/16's `kn://flows/{name}` | C15; p5/15 C15 |
 | `src/automation.rs`, `src/automation_tools.rs` | spec p5/16's catalog (`GET /api/me`; with `MANAGE_WORKFLOWS` the flows, up to `max-flows`; the direct actions of `GET /api/module-actions`, up to `max-action-tools`) and its calls: `describe_flow`, `run_flow` (`waitSeconds`: polls at 1 s doubling to 5 s, ends at the route deadline less 1 s), `get_flow_run`, `list_flow_runs`, `submit_for_approval`, `list_approvals`, `search`, and one `<moduleId>.<key>` tool per direct action (`POST /api/module-action-calls`, `timeoutMs` the route deadline less 2 s) | p5/16 C10–C17 |
+| `src/operations.rs` (tests `src/operations_tests.rs`) | spec p8/05's generated tools: `AGENT_TOOLS` (kn-protocol `generated/agent-tools.json`, embedded through the link `crates/kn-mcp/agent`) and `TOOLSETS` (`schemas/agent/toolsets.json`, link `crates/kn-mcp/agent-schemas`); `CLAIMS` (the hand-written tools' operations); the generated set (a toolset, tier `read`/`write`, server `/{tenantSlug}` under `/api/`, unclaimed, no security-area write); `Operations::of(catalog, limits)` (the gate on the meet, a `{collection}` gate as an enum, toolset order then name, cut at `max-operation-tools`); `call` (arguments → one request, JSON:API families and `attributes`/`relationships`, the body checked before sending, `204` as `done`, results bounded) | p8/05 C1–C8, C11 |
+| `src/schema_deref.rs` | the one dereferencer (`inline` over a `Resolver`: the config files or `agent-tools.json`'s components), `has_ref` | p8/05 C3; p5/15 C4 |
 | `src/metrics.rs` | the closed-label instruments, `kn_mcp_catalog_reads_total{part, outcome}` included | C19; p5/15 C13 |
 | `src/migrate.rs` | `MIGRATE_COMMAND` (`kn-mcp migrate`), the one step `seed-mcp-module` (`kn_core::module_seed`) | C6 |
 | `src/package.rs` | the manifest and package (`include_bytes!` through the link), `version_files`, `seed_module` | C6 |
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
 | `crates/kn-mcp/kn-conformance.json` | the kit's route fixture (`initialize`) | C23 |
-| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
+| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16); `operations` (p8/05) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
 
 ## The tool catalog
@@ -56,13 +63,17 @@ config tools (spec p5/15, for a config reader), then spec p5/16's: `describe_flo
 holds `MANAGE_WORKFLOWS`; the flow enum names at most `max-flows` flows), `submit_for_approval`
 (only when some user collection grants the caller `edit`), `list_approvals` and `search` (always),
 then one tool per direct module action the caller may call, by key (at most `max-action-tools`;
-`0` lists none). A module-action tool's metric label is `module_action`, never its key. Each
+`0` lists none), then spec p8/05's operation tools: one per `x-kn-agent` operation with a toolset
+the install keeps (`operation-toolsets`), whose `gate` the meet holds, in toolset order then by
+name, at most `max-operation-tools` (the instructions say when the list may be cut). An operation
+tool's metric label is `operation:<toolset>`; its span records `mcp.operation`. A module-action tool's metric label is `module_action`, never its key. Each
 `tools/call` rebuilds the catalog first, so a lost tool is `-32602`.
 
 The install's settings (`module-settings.json`): `max-result-bytes`, `max-collections`,
 `max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),
-`instructions` and `max-seed-records`. The manifest's delegated grants: `system` (`VIEW_SETUP`,
-`CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`), `objects`, `userCollections` and `directActions`
+`instructions`, `max-seed-records`, `operation-toolsets` (the toolsets, all by default) and
+`max-operation-tools` (0–200, 100). The manifest's delegated grants: `system` (`VIEW_SETUP`,
+`CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`, and p8/05's `GENERATE_DOCUMENTS`), `objects`, `userCollections` and `directActions`
 (spec p5/16 C8; a new grant is named in the spec first).
 
 ## Connecting a client
@@ -95,7 +106,7 @@ The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev
   before any request; arguments go to the engine verbatim as the `config-plans` / `config-applies`
   resource, and its refusals come back with their pointers unchanged.
 - **The consent's grants** (p5/15 C1): the manifest's `permissions.delegated.system` is
-  `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`. The types they open are listed in the
+  `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS` and `GENERATE_DOCUMENTS` (p8/05 C10). The types they open are listed in the
   manifest's `description` and `docs/agents/configuration.md`; change both with kn-core's
   `config_types_opened_by_kn_mcps_grants`.
 

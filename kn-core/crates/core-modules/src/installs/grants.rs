@@ -614,8 +614,9 @@ pub const DIRECT_ACTIONS_DISCLOSURE: &str = "This module may call, for each sign
      that its module lets users call directly, including actions of modules installed later, never one the caller may \
      not call.";
 
-/// Kn-dev spec p5/16 C8: what the consent screen says of every delegated grant.
-pub const APPROVALS_DISCLOSURE: &str = "This module can submit, read and answer approvals as each caller.";
+/// Kn-dev spec p5/16 C8, amended by p8/05 C10: what the consent screen says of every delegated grant.
+pub const APPROVALS_DISCLOSURE: &str =
+    "This module can submit, read, recall and decide approvals assigned to each caller, as that caller.";
 
 /// Kn-dev spec p5/14 C5: what the consent screen says of `userCollections`.
 pub const USER_COLLECTIONS_DISCLOSURE: &str = "This module may use these record actions on every collection of this \

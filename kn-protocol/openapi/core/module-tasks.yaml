@@ -222,7 +222,7 @@ paths:
   /api/tenant-module-health-checks:
     post:
       operationId: createTenantModuleHealthCheck
-      x-kn-agent: {expose: tool, tier: read, detail: "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted."}
+      x-kn-agent: {expose: tool, tier: read, detail: "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted.", gate: {system: VIEW_SETUP}}
       x-kn-caller: admin
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
       summary: Checks one install's health now (`VIEW_SETUP`).

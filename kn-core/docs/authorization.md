@@ -425,6 +425,10 @@ service profile with `delegation`, held by no user) must both permit it.
   and export (`config_plan::active_principal`, `config_export::build`, `principal::read_caller`).
   `delegated::tests::no_raw_profile_read_for_delegated` fails on any new raw profile read until it
   is reviewed.
+- **Views prove the caller's own profile.** A delegated caller renders no view and validates
+  none: the record pages' view decision is `Denied` (`records.rs`), `GET /api/ui-views/{name}/render`
+  answers `404 VIEW_NOT_FOUND` and `POST /api/ui-view-validations` `403 FORBIDDEN`, before the
+  admission (`views.rs`; kn-dev spec p8/05 §10 N9).
 - **The delegation profile in the bundle.** The loader compiles a delegation profile apart from
   the service profiles (`loader.rs`, `service_grants::Grantable::delegation`). A system grant
   compiles only while the catalog marks it `delegationGrantable` and it is not `platformOnly`. Its
