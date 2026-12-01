@@ -739,6 +739,7 @@ fn pat_preauth(context: &Context, sequence: u64, revision: &str) -> Admission {
         client_ip: "203.0.113.9".to_owned(),
         login_get: false,
         pat_lookup: true,
+        url_client: false,
     })
 }
 
@@ -1086,6 +1087,7 @@ fn preauth_from(context: &Context, sequence: u64, revision: &str, path: &str, cl
         client_ip: client.to_owned(),
         login_get: false,
         pat_lookup: false,
+        url_client: false,
     })
 }
 

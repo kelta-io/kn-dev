@@ -222,6 +222,10 @@ pub struct PathRule {
     pub requests_per_minute: u64,
     /// The burst.
     pub burst: u64,
+    /// Only a URL client's authorization request matches (kn-dev spec p8/07 C17,
+    /// `keys::url_client_request`). Absent is every request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub url_client: bool,
 }
 
 impl PathRule {
@@ -280,7 +284,7 @@ pub fn rule_problems(rules: &[PathRule]) -> Vec<RuleProblem> {
         let all: Vec<String> = METHODS.iter().map(|&method| method.to_owned()).collect();
         for method in rule.methods.as_ref().unwrap_or(&all) {
             let prefix = rule.path_prefix.trim_end_matches('/').to_owned();
-            if !seen.insert((rule.surface, prefix, method.clone())) {
+            if !seen.insert((rule.surface, prefix, method.clone(), rule.url_client)) {
                 problems.push(RuleProblem::DuplicateMethod(index));
                 break;
             }
@@ -367,6 +371,7 @@ mod tests {
             methods: methods.map(|list| list.iter().map(|&m| m.to_owned()).collect()),
             requests_per_minute: rate,
             burst,
+            url_client: false,
         }
     }
 
