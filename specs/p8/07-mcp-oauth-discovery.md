@@ -1,6 +1,7 @@
 # P8.07 — MCP OAuth discovery: protected-resource metadata, client ID metadata documents, resource-bound tokens (security)
 
-> **Status:** ⚪ Draft (2026-12-01). Waits for Craig's review of §5 and for the reviewer bot.
+> **Status:** ⚪ Draft, §5 answered (drafted 2026-12-01; Craig, 2026-12-01: "Accept your
+> recommendations on Q1–Q5"). Waits for the reviewer bot on the spec.
 > **Security slice**: its code PR touches security paths and waits for Craig's review (CLAUDE.md
 > rule 10): all of `kn-identity/` (URL clients, the document fetch, `resource` at authorize and
 > token, the consent additions, the grant and consent columns); all of `kn-edge/` (the metadata
@@ -155,30 +156,30 @@ sets it. It moves no earlier gate suite. Its black-box cases are a new
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+Decided as recommended (Craig, 2026-12-01: "Accept your recommendations on Q1–Q5").
 
 - **Q1. Client ID metadata documents only, or also dynamic client registration?**
   *Recommendation:* CIMD only (C7–C10). It needs no client table, nothing is written before a
   user consents, the client's identity is a URL its publisher controls (which the consent screen
   shows), and MCP's own priority puts it before DCR, which `2026-07-28` deprecates. The cost: a
-  client that supports only DCR cannot use OAuth and keeps the PAT or `kelta mcp serve`.
+  client that supports only DCR cannot use OAuth and keeps the PAT or `kelta mcp serve`. **Decided:** as recommended.
 - **Q2. May a URL client's `https` redirect URI be on another site than its `client_id`?**
   *Recommendation:* no (C10): the same host or its registrable domain. A publisher that hosts its
   callback elsewhere moves its document there. It stops a document published on one site from
-  sending codes to another.
+  sending codes to another. **Decided:** as recommended.
 - **Q3. `localhost` loopback redirects for URL clients.** Spec p1/09a refuses `localhost` (only
   `127.0.0.1` and `[::1]`) for platform clients. The CIMD draft's example and desktop MCP clients
   register `http://localhost:<port>/…`. *Recommendation:* accept `localhost` for URL clients only,
   port-variant, with the consent asked every time (C12). Browsers resolve `localhost` to the
   loopback interface, PKCE binds the code to the client that started the flow, and the consent
-  shows "an app on this device". Refusing it would leave the desktop clients out.
+  shows "an app on this device". Refusing it would leave the desktop clients out. **Decided:** as recommended.
 - **Q4. On by default?** *Recommendation:* `enabled: true` as the platform default (C17). It does
   nothing until an admin installs or upgrades kn-mcp with the flag's consent (C18), each user
   must hold `KN_MCP__USE` (C11) and approve the client, and the token reaches kn-mcp only. A
   tenant turns it off or lists its allowed publishers. The alternative, off by default, means
-  each tenant's admin finds and flips a setting before any OAuth client works.
+  each tenant's admin finds and flips a setting before any OAuth client works. **Decided:** as recommended.
 - **Q5. Tenant-authored MCP prompts?** *Recommendation:* not now (C20); if wanted, a later slice
-  of prompt templates as tenant metadata.
+  of prompt templates as tenant metadata. **Decided:** as recommended.
 
 ## 6. Test map
 
