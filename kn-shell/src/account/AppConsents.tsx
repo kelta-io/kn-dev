@@ -3,6 +3,8 @@
 // issuer client's `listAppConsents` (`GET {issuer}/app-consents`, every `links.next` page), and
 // Withdraw after a confirmation that says the app's sign-ins end (`withdrawAppConsent`,
 // `DELETE {issuer}/app-consents/{id}`). Its messages sit in the lazy chunk, as `API_TOKEN_MESSAGES`.
+// A URL client (kn-dev spec p8/07 C12: its `clientId` is the `https` URL of its metadata document)
+// shows "Published by {host}" under its self-claimed name, and each resource it may act through.
 import {
   AlertDialog,
   Button,
@@ -46,6 +48,8 @@ export const APP_CONSENT_MESSAGES = {
   'shell.appConsents.scope.profile': 'Your name and profile',
   'shell.appConsents.scope.email': 'Your email address',
   'shell.appConsents.scope.api': 'Read and change your data',
+  'shell.appConsents.publishedBy': 'Published by {host}',
+  'shell.appConsents.resource': 'Act for you at {resource}',
 } as const satisfies Messages;
 
 /** The text of each scope the issuer serves; an unknown scope shows as itself. */
@@ -65,6 +69,21 @@ export interface AppConsent {
   readonly appName: string;
   readonly scopes: readonly string[];
   readonly grantedAt: string;
+  /** A URL client's publisher: the host of its `clientId`; null for a connected app. */
+  readonly publisher: string | null;
+  readonly resources: readonly string[];
+}
+
+/** The host of a URL client's `clientId`, else null (a connected app's `kca_…` id). */
+export function publisherOf(clientId: unknown): string | null {
+  if (typeof clientId !== 'string' || !clientId.startsWith('https://')) {
+    return null;
+  }
+  try {
+    return new URL(clientId).host;
+  } catch {
+    return null;
+  }
 }
 
 interface Resource {
@@ -79,11 +98,16 @@ export function toAppConsent(resource: Resource): AppConsent | null {
     return null;
   }
   const scopes = Array.isArray(attributes.scopes) ? attributes.scopes.filter((s) => typeof s === 'string') : [];
+  const resources = Array.isArray(attributes.resources)
+    ? attributes.resources.filter((r) => typeof r === 'string')
+    : [];
   return {
     id: resource.id,
     appName: attributes.appName,
     scopes,
     grantedAt: typeof attributes.grantedAt === 'string' ? attributes.grantedAt : '',
+    publisher: publisherOf(attributes.clientId),
+    resources,
   };
 }
 
@@ -208,7 +232,16 @@ export function AppConsents(): ReactNode {
           <TableBody>
             {consents.data.map((consent) => (
               <TableRow key={consent.id} testId={`app-consent-row-${consent.id}`}>
-                <TableCell>{consent.appName}</TableCell>
+                <TableCell>
+                  <div className="flex flex-col">
+                    <span>{consent.appName}</span>
+                    {consent.publisher === null ? null : (
+                      <span className="text-muted-fg text-xs" data-testid={`app-consent-publisher-${consent.id}`}>
+                        {t('shell.appConsents.publishedBy', { host: consent.publisher })}
+                      </span>
+                    )}
+                  </div>
+                </TableCell>
                 <TableCell>
                   <ul className="flex flex-col gap-0.5">
                     {consent.scopes.map((scope) => {
@@ -219,6 +252,11 @@ export function AppConsents(): ReactNode {
                         </li>
                       );
                     })}
+                    {consent.resources.map((uri) => (
+                      <li key={uri} data-resource={uri}>
+                        {t('shell.appConsents.resource', { resource: uri })}
+                      </li>
+                    ))}
                   </ul>
                 </TableCell>
                 <TableCell>{formatDate(consent.grantedAt)}</TableCell>

@@ -28,6 +28,7 @@
 > (owner `module:<id>`) in the version's transaction, a withdrawal deletes them, and core's route
 > check serves them to every tenant with no install, through a signed native call to
 > `{native address}/routes{rest}`. Tenant-tier versions keep this spec's rules unchanged.
+> **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): C1, C9 and R2: a route entry may set `oauthResource: true`, only on a required acting route with a literal path. Adding the flag is a consent widening, and the derived route carries it. An anonymous caller now learns that a tenant offers such a route: its protected-resource metadata answers `200`, and its `401` names it (C1–C4).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`, `RC/` =

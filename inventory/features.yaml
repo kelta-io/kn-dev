@@ -3973,7 +3973,7 @@
     planned: slice p5/09 (spec specs/p5/09-consent.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
     built: slice p5/09 (kn-identity: the consent step on every code path, the consent request and page, I/consent, identity.app_consent, the token endpoint's re-check, I/app-consents list and withdrawal; kn-core: connected-apps.requireConsent and its session rule; kn-shell: the account page core.account.apps).
-    planned: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md C12): URL clients always consent; the consent row gains `resources` and `client_name`; the page shows a URL client's publisher host and the resource; I/app-consents lists URL clients.
+    built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md C12): URL clients always consent; the consent row gains `resources` and `client_name`; the page shows a URL client's publisher host and the resource; I/app-consents lists URL clients.
 
 - id: identity.refresh-rotation
   name: "Refresh-token rotation for the SPA client"
@@ -5126,7 +5126,7 @@
     built: slice p5/14 (kn-mcp `kn-mcp/`, a tenant-tier native distribution module a tenant installs:
     one acting `sse` module route `mcp` at `/{slug}/modules/kn-mcp/`, MCP Streamable HTTP 2025-11-25,
     stateless; PAT and access-token bearers through the edge; no session store).
-    planned: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): OAuth for clients that cannot paste a token, row `mcp.oauth-discovery`; `listChanged` stays false (C19).
+    built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): OAuth for clients that cannot paste a token (route `mcp` sets `oauthResource`, kn-mcp 1.5.0), row `mcp.oauth-discovery`; `listChanged` stays false (C19).
 
 - id: mcp.admin-schema-tools
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
@@ -5363,14 +5363,16 @@
   decisionSource: reviewed
   why: "Kelta Next only: today's MCP endpoint answers a missing token with `WWW-Authenticate: Bearer` and every client pastes a PAT. MCP clients that speak only OAuth find the issuer through RFC 9728 metadata, register by client ID metadata document (no dynamic registration), sign in with PKCE and `resource` (RFC 8707), and get a token whose audience is the endpoint alone"
   target: { repo: kn-identity, phase: 8 }
-  status: missing
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/auth/tests/mcp-oauth.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts › P5.14 kn-mcp › OAuth › *"
   notes: |
-    planned: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): `oauthResource` on a module route (kn-protocol module-routes.v1), the edge's `/.well-known/oauth-protected-resource/{slug}/modules/...` and `resource_metadata` challenge, check 6a's resource audience and the `rsrc` assertion claim, core's `app` source on an acting route and `/internal/oauth-resources`, kn-identity's URL clients, document fetch, `resource` at authorize and token, consent additions; kn-mcp's route gains the flag in a new version.
-    Black-box (planned): `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
+    built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): `oauthResource` on a module route (kn-protocol module-routes.v1), the edge's `/.well-known/oauth-protected-resource/{slug}/modules/...` and `resource_metadata` challenge, check 6a's resource audience and the `rsrc` assertion claim, core's `app` source on an acting route and `/internal/oauth-resources`, kn-identity's URL clients, document fetch, `resource` at authorize and token, consent additions; kn-mcp's route gains the flag in a new version.
+    Black-box: `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
 
 - id: mcp.operation-tools
   name: "MCP operation tools: one tool per tagged API operation, generated from the contracts"

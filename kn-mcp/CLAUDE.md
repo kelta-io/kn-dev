@@ -86,6 +86,15 @@ The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev
 - **The created-token dialog** (kn-shell `src/account/ApiTokens.tsx`): with `KN_MCP__USE`, a
   person who mints a personal access token sees an HTTP client's configuration with the endpoint
   and `Authorization: Bearer <token>`, rendered from the same catalog's `http` templates.
+- **OAuth sign-in** (kn-dev spec p8/07): the route `mcp` sets `oauthResource: true` (kn-mcp
+  1.5.0), so an MCP client that speaks the MCP authorization spec needs only the endpoint URL.
+  The edge answers an unauthenticated call `401` with `WWW-Authenticate: Bearer
+  resource_metadata="<origin>/.well-known/oauth-protected-resource/<slug>/modules/kn-mcp"`; that
+  document names the tenant's issuer, where the client signs the user in as a URL client (its
+  `client_id` is the URL of its client ID metadata document) with PKCE and `resource`. The token it
+  gets is good for this endpoint only, and core turns it into the usual delegated token, so no
+  code here knows how the caller signed in. An install on an older version has no flag until the
+  admin upgrades it; the flag is a consent widening.
 
 ## Rules
 

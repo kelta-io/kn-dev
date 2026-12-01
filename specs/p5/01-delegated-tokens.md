@@ -18,6 +18,7 @@
 > **Extractor session:** the p5/01 extractor session, 2026-11-14 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2a24658`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
+> **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): C8 (11), C10 (1) and C13 step 14: on an acting route whose row carries `oauthResource`, an `app` source is admitted when it holds the edge's `rsrc` claim equal to that route's resource URI; else it is `403`. `cexp` with `cjti` now needs `amr` `oidc` or `app`, and `app` with `cjti` needs `rsrc`. Core's grant request carries `claims.resource`, and kn-identity admits such a source only for that install (C6, C21).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `MCP/` =
 `kelta-mcp/src/main/java/io/kelta/mcp/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.

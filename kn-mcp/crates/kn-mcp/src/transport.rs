@@ -743,6 +743,19 @@ mod tests {
         .await
     }
 
+    /// Spec p5/14 C9, kept by kn-dev spec p8/07 C19 and C20: the catalog never announces a change
+    /// (`listChanged` false, no `notifications/tools/list_changed`: kn-mcp keeps no stream), and
+    /// `prompts` is not a capability.
+    #[test]
+    fn capabilities_list_changed_false() {
+        let answer = initialize(&json!({}), &Settings::default(), "0.0.0");
+        let capabilities = &answer["capabilities"];
+        assert_eq!(capabilities["tools"]["listChanged"], false);
+        assert_eq!(capabilities["resources"]["listChanged"], false);
+        assert!(capabilities.get("prompts").is_none());
+        assert!(!include_str!("transport.rs").contains(concat!("notifications/tools/", "list_changed")));
+    }
+
     /// C9: `initialize` answers the requested version when served, else the newest.
     #[tokio::test]
     async fn version_negotiation() {
