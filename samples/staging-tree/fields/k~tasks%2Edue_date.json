@@ -5,6 +5,7 @@
   "encrypted": false,
   "fieldOrder": 6,
   "fieldType": "DATE",
+  "hierarchical": false,
   "immutable": false,
   "name": "due_date",
   "required": false,

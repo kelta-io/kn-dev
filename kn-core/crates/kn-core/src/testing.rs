@@ -918,15 +918,18 @@ impl Running {
         format!("http://{}{path}", self.addr)
     }
 
-    /// Waits up to 10 s for readiness.
+    /// Waits up to 30 s for readiness. Startup is not what these tests measure: two processes
+    /// starting at once on a loaded CI node have needed more than 10 s
+    /// (`settings::it::two_instances_see_write_within_budget`), while what a test times, such
+    /// as a write's 1 s budget, starts only once both are ready.
     pub(crate) async fn wait_ready(&self) {
-        let ready = tokio::time::timeout(Duration::from_secs(10), async {
+        let ready = tokio::time::timeout(Duration::from_secs(30), async {
             while !self.readiness.is_ready() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await;
-        assert!(ready.is_ok(), "not ready after 10 s");
+        assert!(ready.is_ok(), "not ready after 30 s");
     }
 
     /// Shuts down and returns how the process ended.

@@ -61,6 +61,9 @@ export const KN_VOCABULARY = [
   'x-kn-bindable',
   'x-kn-writes',
   'x-kn-contrast-pairs',
+  'x-kn-chart-contrast',
+  'x-kn-collection-from',
+  'x-kn-template-from',
 ];
 
 /** A strict 2020-12 validator with formats and the x-kn- vocabulary. */

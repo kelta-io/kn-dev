@@ -5,6 +5,7 @@
   "encrypted": false,
   "fieldOrder": 5,
   "fieldType": "BOOLEAN",
+  "hierarchical": false,
   "immutable": false,
   "name": "done",
   "required": false,

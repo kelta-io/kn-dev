@@ -311,25 +311,37 @@ export const CORE_GRANTABLE = [
  */
 export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   // Spec p4/01 C18: from that slice core's package grants MANAGE_MODULES to System Administrator.
-  // Core's package also grants it MANAGE_SANDBOXES (spec p6/03) and MANAGE_EGRESS (spec p6/10):
-  // seeded whatever KN_PHASE says, since every stack runs this commit's core.
+  // Core's package also grants it MANAGE_SANDBOXES (spec p6/03), BULK_RECORD_JOBS (spec p6/09),
+  // MANAGE_EGRESS (spec p6/10), GENERATE_DOCUMENTS and DELETE_DOCUMENTS (spec p6/12): seeded
+  // whatever KN_PHASE says, since every stack runs this commit's core.
   'System Administrator': [
     ...CORE_GRANTABLE,
     ...(sliceBuilt('p4/01') ? ['MANAGE_MODULES'] : []),
     'MANAGE_SANDBOXES',
+    'BULK_RECORD_JOBS',
     'MANAGE_EGRESS',
+    'GENERATE_DOCUMENTS',
+    'DELETE_DOCUMENTS',
   ],
-  'Standard User': ['API_ACCESS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
-  'Read Only': ['VIEW_ALL_DATA'],
-  'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
+  // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
+  // internal built-in profile but Minimum Access, whatever KN_PHASE says.
+  'Standard User': ['API_ACCESS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
+  'Read Only': ['GENERATE_DOCUMENTS', 'VIEW_ALL_DATA'],
+  'Marketing User': ['API_ACCESS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS'],
   // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
   // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
-  'Contract Manager': ['API_ACCESS', ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']), 'MANAGE_LISTVIEWS'],
+  'Contract Manager': [
+    'API_ACCESS',
+    'GENERATE_DOCUMENTS',
+    ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']),
+    'MANAGE_LISTVIEWS',
+  ],
   // Spec p3/06 C17 (b): from that slice MANAGE_WORKFLOWS is admin-grade, held by the System
   // Administrator only. A Phase 2 stack (the Phase 2 gate, spec p2/39) still seeds it here.
   'Solution Manager': [
     'API_ACCESS',
     'CUSTOMIZE_APPLICATION',
+    'GENERATE_DOCUMENTS',
     'MANAGE_LISTVIEWS',
     ...(sliceBuilt('p3/06') ? [] : ['MANAGE_WORKFLOWS']),
     'VIEW_SETUP',
@@ -578,12 +590,20 @@ async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: AP
       }
     }
     const action = new URL(attribute(` ${form[1]}`, 'action') ?? '', url).toString();
-    const posted = await credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
+    const post = () => credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
       form: { ...hidden, token: claimToken, newPassword: password, confirmPassword: password },
       headers: { Accept: 'text/html' },
       maxRedirects: 0,
       failOnStatusCode: false,
     }), "POST");
+    // A full sign-in admission answers 503 (spec p2/11); a 503 never sets the password, so the
+    // same link is posted again.
+    let posted = await post();
+    for (let attempt = 0; attempt < 5 && posted.status() === 503; attempt += 1) {
+      const wait = Number(posted.headers()['retry-after'] ?? '1');
+      await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(wait) && wait > 0 ? wait : 1) * 1000));
+      posted = await post();
+    }
     expect(posted.status(), 'the claim post').toBeLessThan(400);
     return password;
   } finally {

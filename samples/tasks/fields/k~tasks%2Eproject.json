@@ -5,6 +5,7 @@
   "encrypted": false,
   "fieldOrder": 7,
   "fieldType": "LOOKUP",
+  "hierarchical": false,
   "immutable": false,
   "name": "project",
   "referenceCollectionId": "projects",

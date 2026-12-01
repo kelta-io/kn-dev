@@ -22,6 +22,7 @@ import {
   type Tool,
   type ToolResult,
 } from '../support/mcp';
+import { dropParent, grant, parentRecord } from '../support/files';
 import { forSlice } from '../support/slices';
 
 const CONFIG_TOOLS = [
@@ -154,9 +155,22 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   test("an admin lists the eight config tools whose type enums name the tenant's types", async ({ request }) => {
-    const tools = await toolsOf(request, admin);
-    const names = tools.map((tool) => tool.name);
-    expect(names).toEqual(expect.arrayContaining(CONFIG_TOOLS));
+    // seed_records is listed only while a user collection takes creates (C12): this case makes its
+    // own, so it does not lean on what another suite left behind.
+    const scratch = await scratchCollection(request, admin, uniqueName('acc_mcp_list'), ['name']);
+    try {
+      await listsConfigTools(request);
+    } finally {
+      await dropScratch(request, admin, scratch);
+    }
+  });
+
+  async function listsConfigTools(request: APIRequestContext): Promise<void> {
+    let tools = await toolsOf(request, admin);
+    await expect.poll(async () => {
+      tools = await toolsOf(request, admin);
+      return tools.map((tool) => tool.name);
+    }, { message: 'the config tools' }).toEqual(expect.arrayContaining(CONFIG_TOOLS));
     for (const type of ['collections', 'fields', 'global-picklists', 'validation-rules', 'ui-views', 'list-views', 'ui-menus', 'flows']) {
       expect(enumAt(tools, 'describe_config_type', ['properties', 'type']), type).toContain(type);
       expect(enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']), type).toContain(type);
@@ -167,14 +181,27 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     expect(byName.get('apply_config')?.annotations?.destructiveHint).toBe(true);
     expect(byName.get('apply_config')?.annotations?.idempotentHint).toBe(false);
     expect(byName.get('seed_records')?.annotations?.destructiveHint).toBe(false);
-  });
+  }
 
   test.describe('as a Standard User', () => {
     test('a member without VIEW_SETUP lists no config tool', async ({ request }) => {
       const reader = need(member, 'MEMBER_TOKEN is required');
-      const names = (await toolsOf(request, reader)).map((tool) => tool.name);
-      for (const name of CONFIG_TOOLS) expect(names, name).not.toContain(name);
-      expect(names).toContain('list_records');
+      // list_records is listed only while the caller reads a user collection (spec p5/14 C12): the
+      // case grants its own, so it does not lean on what another suite left behind.
+      const parent = await parentRecord(request);
+      try {
+        await grant(request, parent, reader, { canRead: true });
+        let names: string[] = [];
+        await expect
+          .poll(async () => {
+            names = (await toolsOf(request, reader)).map((tool) => tool.name);
+            return names;
+          }, { message: "the member's data tools" })
+          .toContain('list_records');
+        for (const name of CONFIG_TOOLS) expect(names, name).not.toContain(name);
+      } finally {
+        await dropParent(request, parent);
+      }
     });
   });
 
@@ -472,7 +499,9 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       const attributes = isRecord(exported.data) && isRecord(exported.data.attributes) ? exported.data.attributes : {};
       expect(Array.isArray(attributes.files), JSON.stringify(exported)).toBe(true);
       expect(JSON.stringify(attributes.files)).toContain(name);
-      const again = await plan(request, { files: attributes.files });
+      // An exported file also carries `bytes` and `sha256`; a plan takes a tree file, `{path, content}`.
+      const files = (attributes.files as { path: string; content: string }[]).map(({ path, content }) => ({ path, content }));
+      const again = await plan(request, { files });
       expect(again.empty, JSON.stringify(again)).toBe(true);
     } finally {
       await remove(request, [{ type: 'global-picklists', key: name }]);

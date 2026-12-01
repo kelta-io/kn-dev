@@ -310,7 +310,7 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await manual.press('Enter');
     await expect(page.getByTestId('view-node-list')).toContainText('South site');
     await expect(page.getByTestId('view-node-list')).not.toContainText('North site');
-    await expect(page.getByText('Scanned')).toBeVisible();
+    await expect(page.getByText('Scanned', { exact: true })).toBeVisible();
   });
 
   test('a wizard over a record form checks each step, keeps values on Back and submits', async ({ request, page }) => {
@@ -338,13 +338,13 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await wizard.getByTestId('kn-wizard-next').click();
     // R33: the required name blocks Next and takes focus.
     await expect(wizard.locator('[aria-current="step"]')).toContainText('Basics');
-    await expect(page.getByTestId('field-name').locator('input')).toBeFocused();
-    await page.getByTestId('field-name').locator('input').fill('Wizard site');
+    await expect(page.getByTestId('view-node-c-name').locator('input')).toBeFocused();
+    await page.getByTestId('view-node-c-name').locator('input').fill('Wizard site');
     await wizard.getByTestId('kn-wizard-next').click();
     await expect(wizard.locator('[aria-current="step"]')).toContainText('Details');
     await expect(wizard.getByRole('heading', { name: 'Details' })).toBeFocused();
     await wizard.getByTestId('kn-wizard-back').click();
-    await expect(page.getByTestId('field-name').locator('input')).toHaveValue('Wizard site');
+    await expect(page.getByTestId('view-node-c-name').locator('input')).toHaveValue('Wizard site');
     await wizard.getByTestId('kn-wizard-next').click();
     await wizard.getByTestId('kn-wizard-submit').click();
     await expect(page).not.toHaveURL(new RegExp(encodeURIComponent(key)));
@@ -366,7 +366,7 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const seen = requests(page);
     await page.goto(path(key));
-    const detail = page.getByRole('region', { name: 'Site' });
+    const detail = page.getByRole('region', { name: 'Site', exact: true });
     await expect(detail).toContainText('Choose a site');
     // R38: no detail read while nothing is chosen.
     expect(seen.some(line => line.startsWith(`GET `) && /\/api\/[^/]+\/[0-9a-f-]{36}/.test(line))).toBe(false);
@@ -379,7 +379,7 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await expect(page.getByRole('region', { name: 'Sites' })).toHaveCount(0);
     await page.getByTestId('kn-split-view-back').click();
     await expect(page.getByRole('region', { name: 'Sites' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Site' })).toHaveCount(0);
+    await expect(detail).toHaveCount(0);
   });
 
   test('a dashboard flows tiles in reading order and drops to one column at compact', async ({ request, page }) => {
@@ -407,8 +407,8 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
     await expect(dash.getByTestId('kn-dashboard-tile')).toHaveCount(4);
     await expect(dash.getByTestId('kn-dashboard-tile').nth(1)).toHaveAttribute('data-span', '2');
     await expect(page.getByTestId('view-node-c').getByTestId('kn-stat-value')).toHaveText('2');
-    // R43: one read per tile source.
-    expect(seen.filter(line => line.startsWith('GET ') && line.includes('/_aggregate')).length).toBe(2);
+    // R43: one read per tile source (the shell's approvals badge reads its own aggregate).
+    expect(seen.filter(line => line.startsWith('GET ') && line.includes(`/${name()}/_aggregate`)).length).toBe(2);
     const xs = async () => Promise.all((await dash.getByTestId('kn-dashboard-tile').all()).map(async t => (await t.boundingBox())?.x ?? -1));
     const wide = await xs();
     expect(wide[0]).toBeLessThan(wide[1]);

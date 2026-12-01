@@ -199,10 +199,12 @@ test.describe('bundles', forSlice('p2/36'), () => {
     const root = await mkdtemp(join(tmpdir(), 'kn-p236-sample-'));
     const out = join(root, 'plan.json');
     try {
-      expect((await kn(['config', 'plan', ...common, '--out', out], emptyTenant.token)).code).toBe(0);
-      expect((await kn(['config', 'apply', ...common, '--plan', out], emptyTenant.token)).code).toBe(0);
+      const planned = await kn(['config', 'plan', ...common, '--out', out], emptyTenant.token);
+      expect(planned.code, planned.stderr).toBe(0);
+      const applied = await kn(['config', 'apply', ...common, '--plan', out], emptyTenant.token);
+      expect(applied.code, applied.stderr).toBe(0);
       const again = await kn(['config', 'plan', ...common, '--detailed-exitcode'], emptyTenant.token);
-      expect(again.code).toBe(0);
+      expect(again.code, again.stderr).toBe(0);
       // The unedited install exports nothing; a second plan is what must come back empty.
       expect((await plan(request, await exportTree(request, emptyTenant), {}, emptyTenant)).empty).toBe(true);
     } finally {

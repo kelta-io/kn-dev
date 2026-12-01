@@ -49,7 +49,7 @@ test.describe('P2.42 trees in the app', forSlice('p2/42'), () => {
     });
     await page.goto(viewPath(view));
     await expect(treeOf(page).getByRole('treeitem')).toHaveText([/Archive/, /Projects/]);
-    await page.getByTestId('library-tree-preset').click();
+    await page.getByTestId('view-node-library-tree-preset').click();
     await page.getByRole('option', { name: 'Closed folders' }).click();
     await expect(node(page, 'Beta')).toBeVisible();
     await expect(node(page, 'Archive')).toBeVisible();
@@ -58,7 +58,7 @@ test.describe('P2.42 trees in the app', forSlice('p2/42'), () => {
 
     // C5, R10, R9: the home route's `hierarchy: tree`, and a scoped list of documents.
     const home = await routeRow(page.request, 'core.app.home');
-    const scopedName = `acc.p242.scoped-${Date.now().toString(36)}`;
+    const scopedName = `tenant.acc-p242-scoped-${Date.now().toString(36)}`;
     const scopedPath = `/app/acc-p242-${Date.now().toString(36)}`;
     let scoped: string | null = null;
     try {

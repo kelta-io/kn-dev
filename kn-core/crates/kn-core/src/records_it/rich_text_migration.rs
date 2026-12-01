@@ -241,3 +241,20 @@ async fn emits_no_record_events(pool: PgPoolOptions, connect: PgConnectOptions) 
     assert!(converted(&lines, &h.scope), "{lines:?}");
     assert_eq!(outbox_rows(&h).await, before);
 }
+
+/// R27: an HTML string written through the record API is imported by the codec before the type
+/// check, on create and update, and served as its document (the pipeline's stage 6 coerces
+/// with the field's codec, not the storage type alone).
+#[sqlx::test(migrations = false)]
+async fn an_html_string_is_imported_on_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    define_notes(&h, &h.scope, h.admin).await;
+    let created = h.create("notes", json!({"title": "n", "body": "<p>a</p>"})).await;
+    assert_eq!(created["attributes"]["body"], doc("a"), "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let patch = json!({"data": {"type": "notes", "id": id, "attributes": {"body": "<p>b</p>"}}});
+    let (status, body) = h.call(Method::PATCH, &format!("notes/{id}"), Some(patch)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["body"], doc("b"));
+    assert_eq!(stored(&h, &h.scope, id.parse().unwrap()).await, doc("b"));
+}

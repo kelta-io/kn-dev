@@ -67,7 +67,12 @@ export async function parentRecord(request: APIRequestContext, made: Made): Prom
     },
   });
   expect([200, 201], show(created)).toContain(created.status);
-  const collectionId = resourceOf(created).id;
+  // A `collection-definitions` resource is keyed by the collection's name; the `collections` row
+  // has the id an object grant names.
+  const row = await call(request, admin, 'GET', `/api/collections?filter[name]=${collection}`);
+  expect(row.status, show(row)).toBe(200);
+  const collectionId = String((row.body.data as Array<{ id: string }>)[0]?.id ?? '');
+  expect(collectionId, show(row)).not.toBe('');
   made.add(`/api/collections/${collectionId}?confirmDestructive=true`);
   const routed = await until(() => call(request, admin, 'GET', `/api/${collection}?page[size]=1`), (r) => r.status === 200, 30_000);
   expect(routed.status, show(routed)).toBe(200);

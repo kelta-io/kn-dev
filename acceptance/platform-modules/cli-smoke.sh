@@ -36,7 +36,8 @@
 #                        `{"<target>": {"sha256": "…", "size": n}, …}`
 #   REGISTER_SECRET      acceptance/gate/register-secret.mjs, or empty to register nothing (local)
 #   CLI_ORIGIN           where `/cli/` is served (default: API_BASE_URL's origin, the edge)
-#   CLI_TARGET           the file to fetch and run (default linux-x64: the runner's)
+#   CLI_TARGET           the file to fetch and run (default the runner's: linux-x64, or
+#                        linux-arm64 on an arm64 runner)
 #   WORK_ROOT            the parent of the probe's private directory (HOME, the file store, the
 #                        PAT); the gate passes its secrets tmpfs (default: TMPDIR, else /tmp)
 #   BIN_ROOT             the parent of the downloaded binary's own directory (default: TMPDIR, else
@@ -51,7 +52,8 @@ done
 BASE_URL="${API_BASE_URL%/}"
 ORIGIN="${CLI_ORIGIN:-$(sed -E 's#^(https?://[^/]+).*$#\1#' <<<"$BASE_URL")}"
 ORIGIN="${ORIGIN%/}"
-TARGET="${CLI_TARGET:-linux-x64}"
+case "$(uname -m)" in aarch64 | arm64) runner_target=linux-arm64 ;; *) runner_target=linux-x64 ;; esac
+TARGET="${CLI_TARGET:-$runner_target}"
 TIMEOUT="${CLI_TIMEOUT:-120}"
 FILE="kelta-$TARGET"
 

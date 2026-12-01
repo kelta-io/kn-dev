@@ -26,7 +26,7 @@ test.describe('P2.42 tree search', forSlice('p2/42'), () => {
     await page.goto(viewPath(view));
     await expect(treeOf(page).getByRole('treeitem')).toHaveCount(2);
     // A code of a document three levels down: found on the server, shown under its path.
-    await page.getByTestId('library-tree-search').fill('bgt');
+    await page.getByTestId('view-node-library-tree-search').fill('bgt');
     await expect(node(page, 'Budget')).toBeVisible();
     await expect(node(page, 'Projects')).toHaveAttribute('aria-expanded', 'true');
     await expect(node(page, 'Alpha')).toHaveAttribute('aria-expanded', 'true');
@@ -37,11 +37,11 @@ test.describe('P2.42 tree search', forSlice('p2/42'), () => {
     expect(new URL(searched[0].url()).searchParams.get('filter[code][icontains]')).toBe('bgt');
     expect(folderReads.some((request) => new URL(request.url()).searchParams.has('filter[parentFolder][ancestorsOf]'))).toBe(true);
     // R20: `searchLimit` caps each level's hits and says so.
-    await page.getByTestId('library-tree-search').fill('a');
-    await expect(page.getByTestId('library-tree-truncated')).toBeVisible();
-    await page.getByTestId('library-tree-search').fill('zzz-no-such-node');
-    await expect(page.getByTestId('library-tree-no-matches')).toBeVisible();
-    await page.getByTestId('library-tree-search').fill('');
+    await page.getByTestId('view-node-library-tree-search').fill('a');
+    await expect(page.getByTestId('view-node-library-tree-truncated')).toBeVisible();
+    await page.getByTestId('view-node-library-tree-search').fill('zzz-no-such-node');
+    await expect(page.getByTestId('view-node-library-tree-no-matches')).toBeVisible();
+    await page.getByTestId('view-node-library-tree-search').fill('');
     await expect(treeOf(page).getByRole('treeitem')).toHaveText([/Archive/, /Projects/]);
   });
 });

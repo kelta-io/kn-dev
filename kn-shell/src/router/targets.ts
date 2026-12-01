@@ -100,10 +100,15 @@ function bindingName(value: Readonly<Record<string, unknown>>): string | null {
 /**
  * Replaces every `{"$route": p}` at any depth with the matched route's path parameter `p`; every
  * other value is passed as is. A parameter the path lacks resolves to `undefined`.
+ *
+ * An array or object with no binding under it is returned as is, not copied: a page renders this
+ * on every render, and a value its props carry by identity (a view row's bundle loader, which
+ * keys the setup registry) must stay the same object, or each re-render remounts its blocks.
  */
 export function resolveBindings(value: unknown, params: Readonly<Record<string, string | undefined>>): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => resolveBindings(item, params));
+    const items = value.map((item) => resolveBindings(item, params));
+    return items.every((item, index) => item === value[index]) ? value : items;
   }
   if (!isObject(value)) {
     return value;
@@ -112,9 +117,11 @@ export function resolveBindings(value: unknown, params: Readonly<Record<string, 
   if (name !== null) {
     return params[name];
   }
+  let changed = false;
   const resolved: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
     resolved[key] = resolveBindings(item, params);
+    changed ||= resolved[key] !== item;
   }
-  return resolved;
+  return changed ? resolved : value;
 }

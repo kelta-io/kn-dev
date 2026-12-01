@@ -133,23 +133,30 @@ function ConfirmPrompt({
  * The manifest the core installs: the document as read, with the caller's effective `client`
  * settings as its `settings` member (the core reads `ui.manifest.recheck-seconds` there) and the
  * caller's `principal-permissions` as `principal.permissions` (what a block may offer: an edit, a
- * stage move, a record route). The server's manifest carries neither; the shell reads them from
- * `/api/me/settings` and `/api/me?include=permissions`.
+ * stage move, a record route), and the signed-in user's id as `principal.id` (what a `$user`
+ * filter value becomes, spec p3/12 C11; none for a guest). The server's manifest carries none of
+ * them; the shell reads them from `/api/me/settings` and `/api/me?include=permissions`. Its `adapters` member is the host's:
+ * the web shell offers module direct actions and `flow.launch` (spec p3/12 C13, p6/06 C15).
  */
 export function coreManifest(
   document: unknown,
   settings: Readonly<Record<string, unknown>>,
   permissions: PrincipalPermissions,
+  userId: string | null,
 ): unknown {
-  const principal = { permissions };
-  if (typeof document !== 'object' || document === null) return { settings, principal };
+  const principal = userId === null ? { permissions } : { id: userId, permissions };
+  const host = { settings, principal, adapters: WEB_ADAPTERS };
+  if (typeof document !== 'object' || document === null) return host;
   const data = (document as { data?: unknown }).data;
   if (typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'ui-manifests') {
     const attributes = (data as { attributes?: Record<string, unknown> }).attributes ?? {};
-    return { ...document, data: { ...data, attributes: { ...attributes, settings, principal } } };
+    return { ...document, data: { ...data, attributes: { ...attributes, ...host } } };
   }
-  return { ...document, settings, principal };
+  return { ...document, ...host };
 }
+
+/** The adapters the web host registers with the core (kn-ui-core `controller.rs`, `invoke`). */
+const WEB_ADAPTERS = { module: true, flow: ['flow.launch'] } as const;
 
 /** Whether the browser has geolocation and the page's policy does not forbid it, where it says. */
 function geolocationOffered(): boolean {
@@ -238,7 +245,13 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       },
       focus: (node, field) => {
         const root = document.querySelector<HTMLElement>(`[data-testid="view-node-${CSS.escape(node)}"]`);
-        const byField = field === undefined ? null : root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`);
+        // A record form's control is `record-field-<field>` (@kn/blocks `CoreFieldControl`'s
+        // `controlId`); a plain input may carry the field as its `name`.
+        const byField =
+          field === undefined
+            ? null
+            : (root?.querySelector<HTMLElement>(`#${CSS.escape(`record-field-${field}`)}`) ??
+              root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`));
         const target =
           byField ??
           root?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]:not([tabindex="-1"])');
@@ -256,7 +269,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       .then((setup) =>
         loadUiCore(
           [...(blocksCompiled as unknown[]), ...(shellCompiled as unknown[]), ...(setup.default as unknown[])],
-          coreManifest(manifestDocument, settings, permissions),
+          coreManifest(manifestDocument, settings, permissions, principal.userId),
           {
             now: new Date().toISOString(),
             timeZone: principal.timeZone ?? deviceZone(),
@@ -316,10 +329,14 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   const manifest = shell.manifestDocument;
   const clientSettings = shell.settings;
   const permissions = shell.permissions;
+  const userId = shell.principal.userId;
   useEffect(() => {
     if (runtime !== null && manifest !== undefined)
-      runtime.send({ kind: 'manifest', document: coreManifest(manifest, clientSettings, permissions) } as never);
-  }, [runtime, manifest, clientSettings, permissions]);
+      runtime.send({
+        kind: 'manifest',
+        document: coreManifest(manifest, clientSettings, permissions, userId),
+      } as never);
+  }, [runtime, manifest, clientSettings, permissions, userId]);
 
   const copy = (key: string): string => shell.messageText(key, {}) ?? key;
   return (

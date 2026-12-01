@@ -76,7 +76,12 @@ export async function parentRecord(request: APIRequestContext, client: Client = 
     },
   });
   expect([200, 201], show(created)).toContain(created.status);
-  const collectionId = String(resourceOf(created).id);
+  // A `collection-definitions` resource is named by the collection's name; the grants and the
+  // delete name its `collections` row.
+  const found = await call(request, client, 'GET', `/api/collections?filter[name][eq]=${name}`);
+  const rows = isRecord(found.body) && Array.isArray(found.body.data) ? found.body.data : [];
+  expect(rows.length, show(found)).toBe(1);
+  const collectionId = String((rows[0] as { id: unknown }).id);
   const routed = await until(() => call(request, client, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 30_000);
   expect(routed.status, show(routed)).toBe(200);
   const record = await call(request, client, 'POST', `/api/${name}`, { data: { type: name, attributes: { title: 'parent' } } });

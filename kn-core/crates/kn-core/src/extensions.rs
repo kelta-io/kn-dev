@@ -762,7 +762,7 @@ impl<'a> Stage<'a> {
             let Some(field) = self.collection().field(&name).filter(|_| allowed) else {
                 return Ok(Err(name));
             };
-            coerced.insert(name, field.storage().coerce(&field.config(), value));
+            coerced.insert(name, field.coerce(value));
         }
         Ok(Ok(coerced))
     }

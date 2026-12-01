@@ -119,6 +119,17 @@ function refused(answer: RouteAnswer, status: number, code: string): void {
   expect(errorCodeOf(answer)).toBe(code);
 }
 
+/** The edge's answer to a call with no credential that no public route matches (spec p4/06 C9 (b)). */
+function refusedAtEdge(reply: { status: number; body: Buffer }): boolean {
+  if (reply.status !== 401) return false;
+  try {
+    const error = (JSON.parse(reply.body.toString("utf8")) as { errors?: { code?: string; detail?: string }[] }).errors?.[0];
+    return error?.code === "UNAUTHORIZED" && error.detail === "Missing Authorization header";
+  } catch {
+    return false;
+  }
+}
+
 test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
   test.describe.configure({ mode: "serial" });
   test.skip(
@@ -221,9 +232,10 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
           price,
           user: buyer,
         }),
-        // One second after the create: an event no newer than the last applied one is an older
-        // event and changes nothing (spec p4/12), and the create may have been sent this second.
-        Math.floor(Date.now() / 1000) + 1,
+        // Two seconds on: an event no newer than the last applied one is an older event or, on an
+        // equal second, a fetch of what Stripe holds (spec p4/12 C11), and the create or an update
+        // dated one second on may have been sent this second.
+        Math.floor(Date.now() / 1000) + 2,
       ),
     );
     await awaitRecords(
@@ -359,7 +371,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
         LEDGER,
         {
           stripeEventId: "evt_forged",
-          type: "invoice.paid",
+          eventType: "invoice.paid",
           outcome: "applied",
         },
       ],
@@ -678,7 +690,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     await deliver(request, admin, install.webhookSecret, event);
     const row = await ledgerOf(request, admin, event.id);
     expect(row?.attributes).toMatchObject({
-      type: "invoice.paid",
+      eventType: "invoice.paid",
       outcome: "ignored",
       reason: "unhandled",
     });
@@ -739,19 +751,29 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       },
     );
     expect(paused.status, show(paused)).toBe(200);
+    let unconfiguredEvent = "";
     try {
-      // The webhook secret cache (spec C9 (2)) holds a secret for at most 60 s.
+      // The webhook secret cache (spec C9 (2)) holds a secret for at most 60 s, so an attempt
+      // before it expires is verified and recorded: each attempt is its own event, and the one
+      // answered 401 must have recorded nothing.
+      let last = event;
       const unconfigured = await until(
-        () =>
-          postWebhook(
+        () => {
+          last = stripeEvent("customer.subscription.updated", {
+            id: "sub_acc_nocred",
+            object: "subscription",
+          });
+          return postWebhook(
             request,
             admin,
-            event.body,
-            stripeSignature(event.body, install.webhookSecret),
-          ),
+            last.body,
+            stripeSignature(last.body, install.webhookSecret),
+          );
+        },
         (answer) => answer.status === 401,
         90_000,
       );
+      unconfiguredEvent = last.id;
       for (const answer of [forged, unconfigured]) {
         expect(answer.status).toBe(401);
         expect(answer.body.length).toBe(0);
@@ -776,9 +798,10 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       );
     }
     expect(await ledgerOf(request, admin, event.id)).toBeNull();
+    expect(await ledgerOf(request, admin, unconfiguredEvent)).toBeNull();
   });
 
-  test("a disabled install's webhook answers 404 and records nothing", async ({
+  test("a disabled install's webhook is refused at the edge and records nothing", async ({
     request,
   }) => {
     const install = installed();
@@ -808,10 +831,15 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
             event.body,
             stripeSignature(event.body, install.webhookSecret),
           ),
-        (reply) => reply.status === 404,
-        30_000,
+        (reply) => refusedAtEdge(reply),
+        // A disabled install serves no route, and an anonymous call that no public route matches is
+        // the edge's 401 (spec p4/06 C9 (b), D10), never the module's. The module's own 401 (the
+        // webhook secret cache of spec C9 (2) may hold "no secret" for up to 60 s after the case
+        // before re-activates the credential) carries another detail, so the wait is for the edge's.
+        90_000,
       );
-      expect(answer.status).toBe(404);
+      expect(answer.status).toBe(401);
+      expect(refusedAtEdge(answer), answer.body.toString("utf8").slice(0, 300)).toBe(true);
     } finally {
       const enabled = await patchEnabled(
         request,
@@ -900,6 +928,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
           price,
           user: buyer,
         }),
+        // One second after the create, which may have been sent this second: an equal second is
+        // a fetch from Stripe (spec p4/12 C11), and stripe-mock holds its own canned object.
+        Math.floor(Date.now() / 1000) + 1,
       ),
     );
     await awaitRecords(
@@ -1083,7 +1114,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     );
   }
 
-  test("(browser) the plans page lists active plans and Subscribe opens Stripe checkout", async ({
+  test("(browser) the plans page lists active plans and Get this plan opens Stripe checkout", async ({
     page,
     request,
   }) => {
@@ -1107,7 +1138,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`/m/kn-billing/plans/${plan.id}$`));
-    await page.getByRole("button", { name: "Subscribe" }).click();
+    // spec p4/13 → Plan page: the one button reads "Get this plan" (package message
+    // module.kn-billing.plan.subscribe).
+    await page.getByRole("button", { name: "Get this plan" }).click();
     await page.waitForURL((url) => url.host === CHECKOUT_HOST, {
       timeout: 30_000,
     });

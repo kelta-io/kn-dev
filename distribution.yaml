@@ -23,7 +23,7 @@ images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by dig
   kn-postgres-clock:  { digest: sha256:d3cffbaa54cc889540e3b50acbd494aa5a6de805c3a6174e88ee13cadccda5c2, builtFrom: 0d1c1d0204d094b9a8acae91656c159112f97163 }
   kn-shell:           { digest: sha256:00953d87c96e21265bbae4f6437231d9ae50d9bbd6b4a17c91b12684c9a34954, builtFrom: 0d1c1d0204d094b9a8acae91656c159112f97163 }
 modules:                     # out-of-tree modules: tag, commit, image by digest
-  kn-billing: { repo: kelta-io/kn-billing, tag: v0.3.1, commit: 15e7272078dfe60292d81f51cfc067b065126616, digest: sha256:bd676983abd20589dcffd0adb4cec50111a5de48f505b75b4ced69b420f59343 }
+  kn-billing: { repo: kelta-io/kn-billing, tag: v0.4.1, commit: b19948691a0ad1a5e7edca4cab8b3696a2aedeb9, digest: sha256:22bfb483ea4968a983b67c86426409e0fada1df61de806368c8dd0a32e2ca45e }
 infrastructure:              # third-party images of the stacks
   github-stand-in:          ghcr.io/kelta-io/kn-github-stand-in:c6e44fa7665c502b81c1ccd9a9002eb896c6b203@sha256:db1de45d232b7d15bb359d70236f5165c035b921dfe47fad4b469680e0e40e2c
   keycloak:                 quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332

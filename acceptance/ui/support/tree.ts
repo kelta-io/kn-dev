@@ -163,7 +163,7 @@ export async function treeView(request: APIRequestContext, fixture: TreeFixture,
         requiredPermission: null,
         definition: {
           schemaVersion: 1,
-          state: { selected: { schema: { type: ['string', 'null'] }, default: null } },
+          state: { selected: { schema: { type: ['string', 'null'], maxLength: 200 }, default: null } },
           sources: {},
           actions: {},
           nodes: [

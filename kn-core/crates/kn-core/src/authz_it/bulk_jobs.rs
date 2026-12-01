@@ -516,3 +516,22 @@ async fn a_dead_queue_job_is_ended_by_retention(pool: PgPoolOptions, connect: Pg
         "a final job is no orphan"
     );
 }
+
+/// C1: the list of `bulk-jobs` is the generic read beside the create's own route, not a `405`.
+#[sqlx::test(migrations = false)]
+async fn the_jobs_list_is_the_generic_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    contacts(&h).await;
+    let id = created(&h, job("insert", "name\nAda\n", json!({}))).await;
+    let (status, body) = h
+        .get(&api_path(&h.b, &format!("{JOBS}?page[size]=20")), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ids: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec![id.as_str()], "{body}");
+}

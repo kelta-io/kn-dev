@@ -35,15 +35,21 @@ const MAX_INCLUDE: usize = 10;
 const DETAILS_TAB: &str = "details";
 const HISTORY_TAB: &str = "history";
 
-/// The detail's props with the record page's `routes` and `actions` where the view names none
-/// (the shell's `RecordPageProvider`): the manifest's `kn.record-detail` route row of this
-/// collection, by its literal `collection` param, else the first of the session's area whose
-/// `collection` is bound to the route.
+/// A record block's props with the record page's `routes` and `actions` where the view names
+/// none (the shell's `RecordPageProvider`): the manifest's route row of this collection whose
+/// target is the block's own key (`kn.record-detail` or `kn.record-form`), by its literal
+/// `collection` param, else the first of the session's area whose `collection` is bound to the
+/// route. A view assigned to `detail.page` or `form.page` (p2/34 R11) is opened by its name, so
+/// this is how it keeps its page's routes.
 pub(crate) fn with_page_fallbacks(
     env: &Env<'_>,
     area: &str,
+    key: &str,
     props: &Map<String, Value>,
 ) -> Map<String, Value> {
+    if key != KEY && key != super::record_form::KEY {
+        return props.clone();
+    }
     let lacks = |name: &str| !props.get(name).is_some_and(|value| !value.is_null());
     if !lacks("routes") && !lacks("actions") {
         return props.clone();
@@ -59,7 +65,7 @@ pub(crate) fn with_page_fallbacks(
         .flatten()
         .filter(|row| {
             row["target"]["kind"] == "component"
-                && row["target"]["ref"] == KEY
+                && row["target"]["ref"] == key
                 && row["enabled"] != Value::Bool(false)
         })
         .collect();

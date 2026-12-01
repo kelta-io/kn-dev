@@ -201,7 +201,7 @@ fn changes_access(collection: &Collection, stored: Option<&Record>, body: Option
 
 /// `value` as stage 6 stores it.
 fn stored_form(field: &Field, value: &Value) -> Value {
-    let coerced = field.storage().coerce(&field.config(), value.clone());
+    let coerced = field.coerce(value.clone());
     field.storage().normalize(&field.config(), &coerced)
 }
 

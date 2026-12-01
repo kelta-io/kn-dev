@@ -130,7 +130,10 @@ test.describe('P4.16 no module UI code', forSlice('p4/16'), () => {
   // ---------------------------------------------------------------------------------------------
 
   test('GET /ui/modules/{any}/{any}/ui-manifest.json is 404', async ({ request }) => {
-    const result = await call(request, admin, 'GET', `/ui/modules/${moduleId('p416')}/${'a'.repeat(64)}/ui-manifest.json`);
+    // The retired bundle route was tenantless, at the origin's root; a path under the tenant's base
+    // is a shell page and answers the SPA.
+    const origin = { ...admin, base: new URL(admin.base).origin };
+    const result = await call(request, origin, 'GET', `/ui/modules/${moduleId('p416')}/${'a'.repeat(64)}/ui-manifest.json`);
     expect(result.status, show(result)).toBe(404);
   });
 
@@ -169,61 +172,65 @@ test.describe('P4.16 no module UI code', forSlice('p4/16'), () => {
   // The modules' pages from catalog parts (R1, R4–R7, C9–C11)
   // ---------------------------------------------------------------------------------------------
 
-  test("(browser) kn-files attachments view lists, uploads, downloads and deletes a record's attachment", async ({ page, request }) => {
-    needBrowser();
-    const made = new Made();
-    try {
-      const parent = await parentRecord(request, made);
-      await attachmentsTab(request, made, parent.collection, 'Files');
-      await signIn(page);
-      await page.goto(uiPath(`/app/o/${parent.collection}/${parent.record}`));
-      await page.getByRole('tab', { name: 'Files' }).click();
-      await expect(page.getByTestId(nodeId('list', '-table-empty'))).toBeVisible({ timeout: 60_000 });
+  // The upload stores bytes in kn-files' store (spec p6/04), which only the Phase 6 stacks run.
+  test.describe('attachments with a store', forSlice('p6/04'), () => {
+    test("(browser) kn-files attachments view lists, uploads, downloads and deletes a record's attachment", async ({ page, request }) => {
+      needBrowser();
+      const made = new Made();
+      try {
+        const parent = await parentRecord(request, made);
+        await attachmentsTab(request, made, parent.collection, 'Files');
+        await signIn(page);
+        await page.goto(uiPath(`/app/o/${parent.collection}/${parent.record}`));
+        await page.getByRole('tab', { name: 'Files' }).click();
+        await expect(page.getByTestId(nodeId('list', '-table-empty'))).toBeVisible({ timeout: 60_000 });
 
-      const name = `acc-${randomBytes(3).toString('hex')}.png`;
-      await page.getByTestId(nodeId('upload', '-upload-input')).setInputFiles({ name, mimeType: 'image/png', buffer: PNG });
-      const row = page.getByTestId(nodeId('list', '-table-row')).filter({ hasText: name });
-      await expect(row).toBeVisible({ timeout: 60_000 });
+        const name = `acc-${randomBytes(3).toString('hex')}.png`;
+        await page.getByTestId(nodeId('upload', '-upload-input')).setInputFiles({ name, mimeType: 'image/png', buffer: PNG });
+        const row = page.getByTestId(nodeId('list', '-table-row')).filter({ hasText: name });
+        await expect(row).toBeVisible({ timeout: 60_000 });
 
-      const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
-      expect(download.suggestedFilename()).toBe(name);
-      const saved = await readFile(await download.path());
-      expect(saved.length).toBe(PNG.length);
-      expect(sha256(saved)).toBe(sha256(PNG));
+        const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+        expect(download.suggestedFilename()).toBe(name);
+        const saved = await readFile(await download.path());
+        expect(saved.length).toBe(PNG.length);
+        expect(sha256(saved)).toBe(sha256(PNG));
 
-      await row.getByRole('button', { name: 'Delete' }).click();
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-      await expect(row).toHaveCount(0, { timeout: 30_000 });
-      const listed = await call(request, admin, 'GET', `/modules/kn-files/attachments?filter[collection]=${parent.collection}&filter[record]=${parent.record}`);
-      expect(listed.status, show(listed)).toBe(200);
-      expect(listed.body.data).toEqual([]);
-    } finally {
-      await made.drop(request);
-    }
-  });
+        await row.getByRole('button', { name: 'Delete' }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+        await expect(row).toHaveCount(0, { timeout: 30_000 });
+        const listed = await call(request, admin, 'GET', `/modules/kn-files/attachments?filter[collection]=${parent.collection}&filter[record]=${parent.record}`);
+        expect(listed.status, show(listed)).toBe(200);
+        expect(listed.body.data).toEqual([]);
+      } finally {
+        await made.drop(request);
+      }
+    });
 
-  test('(browser) the attachments view hides upload and delete for a reader without edit', async ({ page, request }) => {
-    needBrowser();
-    test.skip(!memberConfigured() || member === null, 'needs UI_MEMBER_USERNAME, UI_MEMBER_PASSWORD and MEMBER_TOKEN (the same user)');
-    const reader = need(member, 'needs MEMBER_TOKEN');
-    const made = new Made();
-    try {
-      const parent = await parentRecord(request, made);
-      made.grant(
-        await grantOwnedRecordAccess(fixtureCall(request, admin), settle, sliceBuilt('p2/14'), { id: parent.collectionId, name: parent.collection }, { canRead: true }, fixtureCall(request, reader)),
-      );
-      await until(() => call(request, reader, 'GET', `/api/${parent.collection}/${parent.record}`), (r) => r.status === 200, 30_000);
-      await attachmentsTab(request, made, parent.collection, 'Files');
-      await signIn(page, true);
-      await page.goto(uiPath(`/app/o/${parent.collection}/${parent.record}`));
-      await page.getByRole('tab', { name: 'Files' }).click();
-      await expect(page.getByTestId(nodeId('list-read-only', '-table'))).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByTestId(nodeId('upload'))).toHaveCount(0);
-      await expect(page.getByTestId(nodeId('list'))).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-    } finally {
-      await made.drop(request);
-    }
+    // The reader sees kn-files' view, which only the Phase 6 stacks install (spec p6/04).
+    test('(browser) the attachments view hides upload and delete for a reader without edit', async ({ page, request }) => {
+      needBrowser();
+      test.skip(!memberConfigured() || member === null, 'needs UI_MEMBER_USERNAME, UI_MEMBER_PASSWORD and MEMBER_TOKEN (the same user)');
+      const reader = need(member, 'needs MEMBER_TOKEN');
+      const made = new Made();
+      try {
+        const parent = await parentRecord(request, made);
+        made.grant(
+          await grantOwnedRecordAccess(fixtureCall(request, admin), settle, sliceBuilt('p2/14'), { id: parent.collectionId, name: parent.collection }, { canRead: true }, fixtureCall(request, reader)),
+        );
+        await until(() => call(request, reader, 'GET', `/api/${parent.collection}/${parent.record}`), (r) => r.status === 200, 30_000);
+        await attachmentsTab(request, made, parent.collection, 'Files');
+        await signIn(page, true);
+        await page.goto(uiPath(`/app/o/${parent.collection}/${parent.record}`));
+        await page.getByRole('tab', { name: 'Files' }).click();
+        await expect(page.getByTestId(nodeId('list-read-only', '-table'))).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByTestId(nodeId('upload'))).toHaveCount(0);
+        await expect(page.getByTestId(nodeId('list'))).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+      } finally {
+        await made.drop(request);
+      }
+    });
   });
 
   test("(browser) kn-observability request list opens a request's spans and attributes", async ({ page, request }) => {

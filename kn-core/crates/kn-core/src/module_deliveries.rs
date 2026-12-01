@@ -312,6 +312,14 @@ impl DeliveryHandler {
             members.insert("payload".to_owned(), event.payload.clone());
             return Ok(Some(members));
         };
+        // The principal reads through the tenant's authorization bundle: right after a config
+        // change (an install, a grant) a replica may still be rebuilding it. Wait as a request's
+        // caller check does, so the event is not retried for it.
+        let wait = self
+            .settings
+            .platform()
+            .millis_or(core_api::records::AUTHZ_REFRESH_WAIT, Duration::from_millis(5000));
+        self.records.gate().settled(scope.id(), wait).await;
         let mut tx = self.db.begin_tenant(scope).await.map_err(transient)?;
         let members = self.record(&mut tx, scope.id(), principal, &payload).await;
         tx.commit().await.map_err(transient)?;
@@ -488,7 +496,19 @@ pub const DELIVERY_SPAN: &str = "kn.module.event-delivery";
 impl WorkHandler for DeliveryHandler {
     fn handle<'a>(&'a self, message: &'a WorkMessage) -> BoxFuture<'a, Result<(), WorkFailure>> {
         let span = tracing::info_span!(parent: None, DELIVERY_SPAN, stream_seq = message.stream_seq);
-        Box::pin(tracing::Instrument::instrument(self.handle_one(message), span))
+        Box::pin(tracing::Instrument::instrument(
+            async move {
+                let handled = self.handle_one(message).await;
+                // A failure before the verdict (the tenant, the install, the principal's read) is
+                // retried with no outcome line of its own: say so, or the next attempt's number is
+                // all that shows of it.
+                if let Err(WorkFailure::Transient(error)) = &handled {
+                    tracing::warn!(attempt = message.deliveries, %error, "module event delivery failed before its verdict");
+                }
+                handled
+            },
+            span,
+        ))
     }
 
     fn dead_letter<'a>(&'a self, letter: &'a DeadLetter) -> BoxFuture<'a, Result<(), String>> {

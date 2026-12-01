@@ -31,12 +31,21 @@ test.describe('P2.42 tree reparent', forSlice('p2/42'), () => {
     fixture = await makeTree(page.request, data);
     const { folders, ids } = fixture;
     view = await treeView(page.request, fixture, { persistKey: '', reparent: true });
-    // The page hears no realtime change, so it keeps the tree it read: the cycle below is one
-    // only the server sees.
-    await page.routeWebSocket(/.*/, () => undefined);
+    // The page hears no change of the folders, so it keeps the tree it read: the cycle below is
+    // one only the server sees. The socket itself stays up: an app view draws once its watch is
+    // acked (spec p2/41).
+    await page.routeWebSocket(/\/ws\/realtime$/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        const text = typeof message === 'string' ? message : message.toString();
+        if (text.includes('"record.changed"') && text.includes(`"collection":"${folders.name}"`)) return;
+        ws.send(message);
+      });
+    });
     await page.goto(viewPath(view));
-    await page.getByTestId(`library-tree-toggle-folder/${ids.Projects}`).click();
-    await page.getByTestId(`library-tree-toggle-folder/${ids.Alpha}`).click();
+    await page.getByTestId(`view-node-library-tree-toggle-folder/${ids.Projects}`).click();
+    await page.getByTestId(`view-node-library-tree-toggle-folder/${ids.Alpha}`).click();
 
     // Drag: Beta onto Archive.
     await node(page, 'Beta').dragTo(node(page, 'Archive'));
@@ -46,13 +55,13 @@ test.describe('P2.42 tree reparent', forSlice('p2/42'), () => {
 
     // Move to…: Alpha to the root's Archive, through the dialog's own tree.
     await node(page, 'Alpha').click();
-    await page.getByTestId('library-tree-move').click();
-    const dialog = page.getByTestId('library-tree-move-dialog');
+    await page.getByTestId('view-node-library-tree-move').click();
+    const dialog = page.getByTestId('view-node-library-tree-move-dialog');
     await expect(dialog).toBeVisible();
     // The moving node is never offered as its own parent.
     await expect(dialog.getByRole('treeitem', { name: /Alpha/ })).toHaveCount(0);
     await dialog.getByRole('treeitem', { name: /Archive/ }).click();
-    await page.getByTestId('library-tree-move-dialog-confirm').click();
+    await page.getByTestId('view-node-library-tree-move-dialog-confirm').click();
     await expect.poll(() => parentOf(page.request, folders, ids.Alpha)).toBe(ids.Archive);
 
     // Refused: Archive now sits under Projects on the server only, so Projects onto Archive is a cycle.
@@ -61,7 +70,7 @@ test.describe('P2.42 tree reparent', forSlice('p2/42'), () => {
     });
     expect(stale.status, stale.text.slice(0, 300)).toBe(200);
     await node(page, 'Projects').dragTo(node(page, 'Archive'));
-    await expect(page.getByTestId('library-tree-move-error')).toBeVisible();
+    await expect(page.getByTestId('view-node-library-tree-move-error')).toBeVisible();
     await expect(node(page, 'Projects')).toHaveAttribute('aria-level', '1');
     expect(await parentOf(page.request, folders, ids.Projects)).toBeNull();
     await expect(treeOf(page).getByRole('treeitem', { name: /Projects/ })).toHaveCount(1);

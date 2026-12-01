@@ -332,7 +332,16 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
       const page = await context.newPage();
       await open(page, collection, '?mode=calendar');
       await expect(page.getByTestId('calendar-grid')).toBeVisible();
-      for (let step = 0; step < 24 && (await page.getByTestId('calendar-day-2026-11-17').count()) === 0; step += 1) await page.getByTestId('calendar-next').click();
+      // The calendar opens on today's month: walk back to the record's month, or forward to it.
+      const toward = Date.now() > Date.parse('2026-11-16T23:30:00Z') ? 'calendar-prev' : 'calendar-next';
+      // Each step waits for its month's grid (its label is the month) to draw, so the walk never
+      // passes the record's month; the heading above it may draw first.
+      const grid = page.getByTestId('calendar-grid');
+      for (let step = 0; step < 24 && (await page.getByTestId('calendar-day-2026-11-17').count()) === 0; step += 1) {
+        const shown = await grid.getAttribute('aria-label');
+        await page.getByTestId(toward).click();
+        await expect(grid).not.toHaveAttribute('aria-label', shown ?? '');
+      }
       // The fixture collection has no display field, so a chip is titled by its record id (spec p2/28 R21).
       await expect(page.getByTestId('calendar-day-2026-11-17').getByRole('link', { name: records[0], exact: true }), '23:30 UTC is the next day in Tokyo').toBeVisible();
     } finally { await context.close(); }

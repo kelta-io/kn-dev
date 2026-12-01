@@ -360,6 +360,25 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p2/42's trees: one level on a collection of their own. A tree names its collection
+  // `onDelete: restrict`, so the trees go before the collection.
+  'ui-hierarchies': {
+    async prepare(request) {
+      const collection = uniqueName('acc_p242_tree');
+      const collectionId = await createCollection(request, collection);
+      await createField(request, collectionId, { name: 'title', type: 'STRING' });
+      const prefix = uniqueName('acc-p242-tree').replaceAll('_', '-').toLowerCase().slice(0, 50);
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance tree',
+          levels: [{ key: 'root', collection, label: 'title' }] }),
+        cleanup: async () => {
+          await dropNamed(request, 'ui-hierarchies', 'name', prefix);
+          await dropCollection(request, collectionId);
+        },
+      };
+    },
+  },
   // Inactive, so no shell shows it while it exists; the target is a slot-placeable component.
   'ui-slot-assignments': {
     async prepare(request) {

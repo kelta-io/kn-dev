@@ -168,6 +168,24 @@ pub(crate) async fn admit(
         .authorization
         .as_ref()
         .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+    // A replica still installing the caller tenant's newest bundle answers 503 for a moment after
+    // a config change (spec p2/14 → the convergence window). The attempt only reads, so it runs
+    // again, its evidence read afresh, within `api.authz-refresh-wait-ms`.
+    let once = || admit_once(&state, &r, authorization, caller_tenant, target_tenant);
+    match &state.settings {
+        Some(settings) => crate::collections::converging(settings, once).await,
+        None => once().await,
+    }
+}
+
+/// One read-only attempt of [`admit`].
+async fn admit_once(
+    state: &InternalState,
+    r: &AdmissionRequest,
+    authorization: &crate::runtime::TenantAuthorization,
+    caller_tenant: TenantId,
+    target_tenant: TenantId,
+) -> Result<Response, ApiError> {
     let mut tx = state.db.begin_platform_read("identity-security-admission").await?;
     let mut footprint = vec![caller_tenant, target_tenant];
     footprint.sort_by_key(|t| t.as_uuid());

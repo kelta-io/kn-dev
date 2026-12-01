@@ -171,14 +171,29 @@ impl BulkJobs {
     }
 }
 
-/// Adds the create and the results routes.
+/// Adds the create, the list and the results routes.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
     S: Clone + Send + Sync + 'static,
     BulkJobs: FromRef<S>,
+    RecordsState<RecordGate>: FromRef<S>,
 {
     routes
         .post_api(JOBS_PATH, &core_api::routes::NONE, create::create)
+        // C1: the list is the generic read. The create's own path would otherwise answer a `GET`
+        // `405`, since a static path wins over `/{slug}/api/{collection}` for every method.
+        .get_api(JOBS_PATH, &core_api::routes::LIST, list)
         // Not `get_api`: the route answers CSV too, so it negotiates `Accept` itself (C12).
         .get(RESULTS_PATH, results::results)
+}
+
+/// `GET /{slug}/api/bulk-jobs`: the generic list of the collection (C1).
+async fn list(
+    state: axum::extract::State<RecordsState<RecordGate>>,
+    request_id: kn_service::RequestId,
+    head: core_settings::api::RequestHead,
+    axum::extract::Path(slug): axum::extract::Path<String>,
+) -> axum::response::Response {
+    let path = axum::extract::Path((slug, BULK_JOBS.to_owned()));
+    core_api::records::list::<RecordGate>(state, request_id, head, path).await
 }

@@ -388,6 +388,25 @@ export function apiToken(): string {
   throw new Error(`no session for ${SLUG} in ${STORAGE.admin}; run the setup project or set API_TOKEN`);
 }
 
+/**
+ * The member's access token, from the session the member setup saved (needs MEMBER): for a case
+ * that must read as a user without VIEW_ALL_DATA. Only reads, as `apiToken` does.
+ */
+export function memberToken(): string {
+  const state = JSON.parse(readFileSync(STORAGE.member, 'utf8')) as SavedState;
+  for (const origin of state.origins ?? []) {
+    const entry = origin.localStorage.find((item) => item.name === KEYS.session);
+    if (entry !== undefined) {
+      const token = (JSON.parse(entry.value) as { accessToken?: unknown }).accessToken;
+      if (typeof token === 'string' && token !== '') {
+        registerRunSecret(token);
+        return token;
+      }
+    }
+  }
+  throw new Error(`no session for ${SLUG} in ${STORAGE.member}; run the member setup project`);
+}
+
 export interface Reply {
   readonly status: number;
   readonly headers: Record<string, string>;

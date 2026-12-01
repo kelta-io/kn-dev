@@ -139,7 +139,9 @@ impl Answers<'_> {
         limited(self.one(error), retry_after)
     }
 
-    fn unavailable(&self, retry: bool) -> Response {
+    /// `503`; `cause` is logged, never sent.
+    fn unavailable(&self, retry: bool, cause: &'static str) -> Response {
+        tracing::warn!(cause, "password change unavailable");
         let mut response = self.one(ErrorObject::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "SERVICE_UNAVAILABLE",
@@ -285,7 +287,7 @@ pub async fn change(
         &state,
         started,
         &request_id,
-        || answers.unavailable(false),
+        || answers.unavailable(false, "the attempt task ended"),
         move |attempt| async move {
             let answers = Answers {
                 request_id: &id,
@@ -320,7 +322,7 @@ async fn run(
         run_bounded(state, &attempt, ctx, headers, body, answers, deadline),
     )
     .await
-    .unwrap_or_else(|_| answers.unavailable(false))
+    .unwrap_or_else(|_| answers.unavailable(false, "the decision deadline passed"))
 }
 
 async fn run_bounded(
@@ -335,7 +337,7 @@ async fn run_bounded(
     let caller = match authenticate(state, ctx, headers).await {
         Ok(caller) => caller,
         Err(Refused::Unauthorized) => return answers.unauthorized(),
-        Err(Refused::Unavailable) => return answers.unavailable(false),
+        Err(Refused::Unavailable) => return answers.unavailable(false, "authentication unavailable"),
     };
     let parsed = parse_body(&body);
     drop(body);
@@ -344,37 +346,37 @@ async fn run_bounded(
         Err(errors) => return answers.body(&errors),
     };
     let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
-        return answers.unavailable(false);
+        return answers.unavailable(false, "no tenant scope");
     };
     // A caller is authenticated by now, so a refused one holds no permit (spec p2/11 → Scope).
     if !attempt.admit(ctx, headers).await {
-        return answers.unavailable(true);
+        return answers.unavailable(true, "address or tenant admission full");
     }
     let decided = match attempt.decide_member(caller.user) {
         Ok(decided) => decided,
-        Err(Refusal::Closed) => return answers.unavailable(true),
+        Err(Refusal::Closed) => return answers.unavailable(true, "audit lane closed"),
         Err(Refusal::Limited(retry_after)) => return answers.limited(retry_after),
     };
     let Ok(values) = state.settings.tenant(tenant_id).await else {
-        return answers.unavailable(false);
+        return answers.unavailable(false, "tenant settings unavailable");
     };
     let admitted = match state.core.password_policy(ctx.id(), deadline).await {
         Ok(value) => value,
-        Err(_) => return answers.unavailable(false),
+        Err(_) => return answers.unavailable(false, "password policy unavailable"),
     };
     // Observed before the credential check and the hash, outside every lock: the final fence
     // compares it with the committed user and tenant epochs, so a lifecycle change (and its
     // reversal) that commits while the hash runs is refused instead of admitted (spec p2/17).
     let observed = match state.core.security_subject(ctx.id(), caller.user, deadline).await {
         Ok(value) => value,
-        Err(_) => return answers.unavailable(false),
+        Err(_) => return answers.unavailable(false, "security subject unavailable"),
     };
     let reused = new.expose() == current.expose();
     // The history-refusal limit answers before any hash (kn-dev spec p5/04 C6).
     match history::limited(state, tenant_id, caller.user, admitted.refusal_limit()).await {
         Ok(None) => {}
         Ok(Some(retry)) => return answers.too_many(retry),
-        Err(_) => return answers.unavailable(false),
+        Err(_) => return answers.unavailable(false, "history refusal limit unavailable"),
     }
     let purpose = Purpose::Change { user: caller.user };
     let checked = check_credential(
@@ -402,8 +404,8 @@ async fn run_bounded(
                 .with_source(Source::Pointer(CURRENT_POINTER.into())),
             );
         }
-        CredentialCheck::Busy => return answers.unavailable(true),
-        CredentialCheck::Unavailable => return answers.unavailable(false),
+        CredentialCheck::Busy => return answers.unavailable(true, "hashing queue full"),
+        CredentialCheck::Unavailable => return answers.unavailable(false, "credential check unavailable"),
     };
     let Matched {
         credential, decided, ..
@@ -413,12 +415,12 @@ async fn run_bounded(
     if !violations.is_empty() {
         refused(ctx, caller.user, "rule");
         if !settle_change(attempt, decided, caller.user, POLICY).await {
-            return answers.unavailable(false);
+            return answers.unavailable(false, "settling the refusal failed");
         }
         return answers.validation(&violations);
     }
     if reused && history::count_refusal(state, tenant_id, caller.user).await.is_err() {
-        return answers.unavailable(false);
+        return answers.unavailable(false, "counting the refusal failed");
     }
     let prepared = if reused {
         Err(history::Refused::Used)
@@ -445,13 +447,13 @@ async fn run_bounded(
         Err(history::Refused::Used) => {
             refused(ctx, caller.user, "reused");
             if !settle_change(attempt, decided, caller.user, POLICY).await {
-                return answers.unavailable(false);
+                return answers.unavailable(false, "settling the refusal failed");
             }
             return answers.validation(&[PASSWORD_REUSED.en().to_owned()]);
         }
         Err(history::Refused::Limited(retry)) => return answers.too_many(retry),
-        Err(history::Refused::Busy) => return answers.unavailable(true),
-        Err(history::Refused::Unavailable) => return answers.unavailable(false),
+        Err(history::Refused::Busy) => return answers.unavailable(true, "hashing queue full"),
+        Err(history::Refused::Unavailable) => return answers.unavailable(false, "password history unavailable"),
     };
     let changed = async {
         let mut tx = state
@@ -583,7 +585,7 @@ async fn run_bounded(
         Err(Unchanged::Conflict) => {
             refused(ctx, caller.user, "conflict");
             if !settle_change(attempt, decided, caller.user, CONFLICT).await {
-                return answers.unavailable(false);
+                return answers.unavailable(false, "settling the refusal failed");
             }
             return answers.one(ErrorObject::new(
                 StatusCode::CONFLICT,
@@ -594,11 +596,11 @@ async fn run_bounded(
         Err(Unchanged::Rules(broken)) => {
             refused(ctx, caller.user, "rule");
             if !settle_change(attempt, decided, caller.user, POLICY).await {
-                return answers.unavailable(false);
+                return answers.unavailable(false, "settling the refusal failed");
             }
             return answers.validation(&broken);
         }
-        Err(Unchanged::Unavailable) => return answers.unavailable(false),
+        Err(Unchanged::Unavailable) => return answers.unavailable(false, "the change could not commit"),
     };
     history::clear_refusals(state, tenant_id, caller.user).await;
     sessions_ended(ctx, caller.user, sessions);

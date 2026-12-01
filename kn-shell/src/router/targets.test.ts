@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSafeExternalUrl, parseTarget } from './targets.ts';
+import { isSafeExternalUrl, parseTarget, resolveBindings } from './targets.ts';
 
 describe('router/targets external', () => {
   it.each(['https://example.com/docs', 'http://example.com', 'mailto:help@example.com', 'tel:+15550100'])(
@@ -37,5 +37,26 @@ describe('router/targets external', () => {
       kind: 'unsupported',
       ref: 'external',
     });
+  });
+});
+
+describe('router/targets resolveBindings', () => {
+  it('replaces a binding at any depth', () => {
+    expect(resolveBindings({ a: { b: [{ $route: 'id' }] }, c: 'x' }, { id: '7' })).toEqual({ a: { b: ['7'] }, c: 'x' });
+  });
+
+  it('keeps every value with no binding under it, by identity (a re-render keeps the bundle loader)', () => {
+    const blocks = { kindOf: () => undefined, load: () => Promise.resolve(null) };
+    const target = { params: { collection: 'tasks' }, setup: true, blocks };
+    const params = { name: 'core.views.edit', target };
+    expect(resolveBindings(params, {})).toBe(params);
+    const bound = { name: { $route: 'view' }, target };
+    const resolved = resolveBindings(bound, { view: 'v' }) as typeof params;
+    expect(resolved).not.toBe(bound);
+    expect(resolved.name).toBe('v');
+    expect(resolved.target).toBe(target);
+    expect(resolved.target.blocks).toBe(blocks);
+    const list = [target, 'x'];
+    expect(resolveBindings(list, {})).toBe(list);
   });
 });

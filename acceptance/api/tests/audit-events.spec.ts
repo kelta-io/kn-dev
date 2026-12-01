@@ -389,10 +389,16 @@ async function claimedUserOf(
   return { id, email, password: claimed.password };
 }
 
-/** Deactivates a user of `client`'s tenant: users are never deleted (spec p1/06 C12). */
+/**
+ * Deactivates a user of `client`'s tenant: users are never deleted (spec p1/06 C12). Right after
+ * a sign-in flood the replicas may still shed a request (`503`, spec C14), so that is retried.
+ */
 async function deactivateUserOf(request: APIRequestContext, client: Client, id: string): Promise<void> {
-  const result = await call(request, client, 'PATCH', `/api/users/${id}`, {
-    data: { type: 'users', id, attributes: { status: 'INACTIVE' } },
+  const result = await waitFor(`user ${id} deactivated`, async () => {
+    const answer = await call(request, client, 'PATCH', `/api/users/${id}`, {
+      data: { type: 'users', id, attributes: { status: 'INACTIVE' } },
+    });
+    return answer.status === 503 ? null : answer;
   });
   expect(result.status, JSON.stringify(result.body)).toBe(200);
 }

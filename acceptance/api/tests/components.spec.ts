@@ -57,7 +57,10 @@ const ATTRIBUTES = [
   'key',
   'placements',
   'propsSchema',
+  'renderers',
   'slots',
+  'stateInit',
+  'surface',
   'testIds',
   'version',
 ];
@@ -95,6 +98,8 @@ const PROP_KEYWORDS = new Set([
   'x-kn-writes',
   // Spec p6/06 C17: the prop names the view state entry a view input writes.
   'x-kn-state',
+  // Spec p4/16 G2: the prop names one of the view's declared sources.
+  'x-kn-source',
 ]);
 
 /**
@@ -367,8 +372,11 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
       if (row.attributes.bundle === 'setup') {
         expect(codeExport, `${key} is setup bundle code, loaded by key`).toBeNull();
         expect(placementsOf(row).length > 0 || named.has(key), `${key} has no code export, so it is placed`).toBe(true);
+      } else if (key.startsWith('kn.') && codeExport === null) {
+        // The shell's own runtime blocks (kn-shell `views/shellBlocks.tsx`: kn.file-input, spec
+        // p6/04; kn.documents, p6/12) are loaded by key, like setup blocks.
+        expect(placementsOf(row).length > 0 || named.has(key), `${key} has no code export, so it is placed`).toBe(true);
       } else if (key.startsWith('kn.')) {
-        expect(isRecord(codeExport), `${key} has a code export`).toBe(true);
         const named = codeExport as Record<string, unknown>;
         expect(['@kn/blocks', '@kn/ui'], `${key}'s module`).toContain(named.module);
         expect(`kn.${kebab(String(named.name))}`, `${key} is named after its export`).toBe(key);
