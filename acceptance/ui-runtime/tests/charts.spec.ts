@@ -37,11 +37,12 @@ const dateRange = (presets: string[] = ['24h', '7d']): Json => node('range', 'kn
 });
 
 /** `_aggregate` reads the page makes, by path and query. */
-function aggregateReads(page: Page): string[] {
+/** The view's aggregate reads of `collection`: the shell's own (the approvals badge) are not the view's. */
+function aggregateReads(page: Page, collection: string): string[] {
   const reads: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (request.method() === 'GET' && url.pathname.endsWith('/_aggregate')) reads.push(`${url.pathname}?${url.search}`);
+    if (request.method() === 'GET' && url.pathname.endsWith(`/${collection}/_aggregate`)) reads.push(`${url.pathname}?${url.search}`);
   });
   return reads;
 }
@@ -203,7 +204,7 @@ test.describe('P2.43 charts, stats and date ranges', forSlice('p2/43'), () => {
   test('a preset reloads every bound source once; refresh refetches', async ({ request, page }) => {
     const key = await view(request, dashboard());
     await signIn(page);
-    const reads = aggregateReads(page);
+    const reads = aggregateReads(page, collection());
     await page.goto(path(key));
     await expect(page.getByTestId('view-node-total').getByTestId('kn-stat-value')).toHaveText('3');
     // stateInit wrote the range before any source started: three sources, three reads (spec R31, R36).

@@ -455,12 +455,13 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
     }
     let key = str_of(node, "type").unwrap_or_default();
     let mut model = Map::new();
-    // A record detail without its own routes or actions takes its record page's (R25).
-    let block_props = if key == crate::models::record_detail::KEY {
-        crate::models::record_detail::with_page_fallbacks(context.env, controller.area, &props)
-    } else {
-        props.clone()
-    };
+    // A record detail or form without its own routes (or actions) takes its record page's (R25).
+    let block_props = crate::models::record_detail::with_page_fallbacks(
+        context.env,
+        controller.area,
+        key,
+        &props,
+    );
     if crate::models::blocks::has_reads(key) {
         context
             .blocks

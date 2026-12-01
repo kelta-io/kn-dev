@@ -1431,11 +1431,12 @@ impl UiCore {
                 &env,
                 id,
                 key,
-                &if key == crate::models::record_detail::KEY {
-                    crate::models::record_detail::with_page_fallbacks(&env, controller.area, props)
-                } else {
-                    props.clone()
-                },
+                &crate::models::record_detail::with_page_fallbacks(
+                    &env,
+                    controller.area,
+                    key,
+                    props,
+                ),
                 name,
                 &payload,
             )

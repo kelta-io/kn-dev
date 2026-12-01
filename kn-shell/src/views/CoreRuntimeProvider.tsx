@@ -243,7 +243,13 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       },
       focus: (node, field) => {
         const root = document.querySelector<HTMLElement>(`[data-testid="view-node-${CSS.escape(node)}"]`);
-        const byField = field === undefined ? null : root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`);
+        // A record form's control is `record-field-<field>` (@kn/blocks `CoreFieldControl`'s
+        // `controlId`); a plain input may carry the field as its `name`.
+        const byField =
+          field === undefined
+            ? null
+            : (root?.querySelector<HTMLElement>(`#${CSS.escape(`record-field-${field}`)}`) ??
+              root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`));
         const target =
           byField ??
           root?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]:not([tabindex="-1"])');
