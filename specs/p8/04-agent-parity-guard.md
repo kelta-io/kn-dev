@@ -1,6 +1,6 @@
 # P8.04 — Agent parity guard: every API operation and system collection states its agent path
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01). Not a security slice by path. It tags kn-identity's
+> **Status:** ⚪ Draft, §5 answered (extractor, 2026-12-01; Craig answered Q1 and Q2 as recommended, 2026-12-01). Not a security slice by path. It tags kn-identity's
 > operations in kn-protocol but changes no behavior. Slices p8/05 and p8/06, which act on the tags,
 > are security slices.
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/metadata/system/`, `kn-core/crates/core-model/`,
@@ -168,13 +168,13 @@ System collections follow the same split. Each is `read: true` unless its rows h
 - **Q1. Platform operations** (`admin/tenants`, tiers, platform credentials, platform admins,
   module signing keys, platform audit). kn-mcp is a tenant-tier module whose tokens are tenant
   delegated tokens (p5/14 C10), so it cannot act as a platform admin.
-  *Recommendation:* tag them `never` `platform` now. A platform agent path, if wanted, is a
+  **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* tag them `never` `platform` now. A platform agent path, if wanted, is a
   separate platform-tier endpoint, and kn-cli already covers operators (p5/21).
   Note that `admin/audit-events` is caller `platform` in the contract while the shell shows a
   tenant audit page: the implementer checks whether a tenant-scoped read exists. If one does, it is
   tagged `tool` `read` (→ p8/06).
 - **Q2. Personal UI state** (`me/ui-menus` favorites, `me/list-views`).
-  *Recommendation:* `tool` `write`. It is the caller's own state, which the caller can change in
+  **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* `tool` `write`. It is the caller's own state, which the caller can change in
   the UI with no approval.
 
 ## 6. Test map
