@@ -249,6 +249,17 @@ impl RecordGate {
         verified_evidence(self.authorization.as_ref()?, principal, amr)
     }
 
+    /// Waits up to `wait` for `tenant`'s authorization bundle to be usable, as a request's caller
+    /// check does (`Authenticator::signed_in`): a caller with no request, such as a module event
+    /// delivery, spares itself the common `503` while a replica converges. `true` without a wired
+    /// authorization or once usable; out of time is still a `503` further on.
+    pub async fn settled(&self, tenant: kn_db::TenantId, wait: std::time::Duration) -> bool {
+        match &self.authorization {
+            Some(authorization) => wait.is_zero() || authorization.settled(tenant, wait).await,
+            None => true,
+        }
+    }
+
     /// The view coordinator, when wired.
     pub fn views(&self) -> Option<&Arc<crate::views::Views>> {
         self.views.as_ref()

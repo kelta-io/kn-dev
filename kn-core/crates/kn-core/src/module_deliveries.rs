@@ -312,6 +312,14 @@ impl DeliveryHandler {
             members.insert("payload".to_owned(), event.payload.clone());
             return Ok(Some(members));
         };
+        // The principal reads through the tenant's authorization bundle: right after a config
+        // change (an install, a grant) a replica may still be rebuilding it. Wait as a request's
+        // caller check does, so the event is not retried for it.
+        let wait = self
+            .settings
+            .platform()
+            .millis_or(core_api::records::AUTHZ_REFRESH_WAIT, Duration::from_millis(5000));
+        self.records.gate().settled(scope.id(), wait).await;
         let mut tx = self.db.begin_tenant(scope).await.map_err(transient)?;
         let members = self.record(&mut tx, scope.id(), principal, &payload).await;
         tx.commit().await.map_err(transient)?;
