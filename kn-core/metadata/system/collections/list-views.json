@@ -19,6 +19,11 @@
     "MANAGE_LISTVIEWS",
     "CUSTOMIZE_APPLICATION"
   ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
   "fields": [
     {
       "name": "collectionId",

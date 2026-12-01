@@ -313,6 +313,7 @@ impl UserCollection {
             grants: false,
             read_through: None,
             flow_access: self.flow_access,
+            agent: None,
             fields,
         })
     }

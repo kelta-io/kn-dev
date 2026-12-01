@@ -16,6 +16,12 @@ admin installs it like any module version, core calls its one route `mcp` (an `s
 platform API at `KN_MODULE_API_BASE` with the caller's delegated token (C11–C14). It keeps no
 state between requests, holds no tenant data and opens no database in `serve` (C20).
 
+**The plan for new tools is the agent surface** (kn-dev spec p8/04): kn-protocol's
+`generated/agent-surface.json` (and kn-dev `reports/agent-parity.md`) lists every API operation's
+`x-kn-agent` and every system collection's `agent`. Slices p8/05 (generated operation tools) and
+p8/06 (admin read and plan) build kn-mcp's tools from those tags; a `plan`-tier write is never
+done directly, and a `never` stays out of the catalog.
+
 **Security path** (rule 10): kn-mcp is the security surface of an agent that acts as the user. Its
 paths are the entries for `kn-mcp/` in the root `.github/security-paths.yaml`; a PR that touches
 one waits for Craig's review.

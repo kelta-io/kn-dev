@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { classifyParameter, lintDocument, lintRepo } from './jsonapi-lint.mjs'
+import { AGENT_OUT, OUT, agentProblems, classifyParameter, lintDocument, lintRepo, outputs, staleOutputs } from './jsonapi-lint.mjs'
 
 const FILE = 'openapi/core/lint-test.yaml'
 const DOC = '../../schemas/jsonapi/document.schema.json#/$defs'
@@ -22,6 +22,7 @@ function document(change = () => {}) {
         get: {
           operationId: 'listWidgets',
           'x-kn-caller': 'member',
+          'x-kn-agent': { expose: 'tool', tier: 'read' },
           parameters: [
             { name: 'page[number]', in: 'query', schema: { type: 'string' } },
             { name: 'page[size]', in: 'query', schema: { type: 'string' } },
@@ -40,6 +41,7 @@ function document(change = () => {}) {
         post: {
           operationId: 'createWidget',
           'x-kn-caller': 'admin',
+          'x-kn-agent': { expose: 'tool', tier: 'write' },
           requestBody: json({ type: 'object' }),
           responses: {
             201: {
@@ -56,6 +58,7 @@ function document(change = () => {}) {
         delete: {
           operationId: 'deleteWidget',
           'x-kn-caller': 'platform',
+          'x-kn-agent': { expose: 'never', reason: 'platform' },
           responses: { 204: { description: 'Deleted.' }, 404: error },
         },
       },
@@ -111,6 +114,7 @@ test('a PUT fails', () => {
     doc.paths['/api/widgets/{id}'].put = {
       operationId: 'putWidget',
       'x-kn-caller': 'member',
+      'x-kn-agent': { expose: 'tool', tier: 'write' },
       requestBody: json({ type: 'object' }),
       responses: { 200: { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) } },
     }
@@ -176,7 +180,7 @@ test('a route outside /api is linted only with x-kn-jsonapi', () => {
   })
   assert.deepEqual(plain.failures, [])
   const tagged = document((doc) => {
-    doc.paths['/{slug}/token'] = { post: { 'x-kn-jsonapi': true, operationId: 't', 'x-kn-caller': 'member', responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
+    doc.paths['/{slug}/token'] = { post: { 'x-kn-jsonapi': true, operationId: 't', 'x-kn-caller': 'member', 'x-kn-agent': { expose: 'never', reason: 'caller-credential' }, responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
   })
   assert.deepEqual(rules(tagged), ['media-type'])
 })
@@ -196,4 +200,103 @@ test('every operation of the repo passes', () => {
   const { failures, operations } = lintRepo()
   assert.deepEqual(failures, [])
   assert.ok(operations.length > 0)
+})
+
+// The rule `agent` (kn-dev spec p8/04 → Test map R1–R6, R11).
+const AREAS = [{ name: 'widgets-admin', files: ['openapi/identity/widgets.yaml'], paths: ['/api/admin/widgets'], collections: ['widgets'] }]
+const problems = (method, tag, { file = FILE, path = '/api/widgets' } = {}) =>
+  agentProblems({ file, method, path, op: tag === undefined ? {} : { 'x-kn-agent': tag }, areas: AREAS })
+
+test('agent › an operation without x-kn-agent fails', () => {
+  const result = document((doc) => {
+    delete doc.paths['/api/widgets'].get['x-kn-agent']
+  })
+  assert.deepEqual(rules(result), ['agent'])
+  assert.match(result.failures[0], /^openapi\/core\/lint-test\.yaml GET \/api\/widgets: \[agent\] x-kn-agent is required/)
+})
+
+test('agent › a module route without x-kn-agent fails, and one with it is listed', () => {
+  const doc = {
+    openapi: '3.1.0',
+    info: { title: 'module', version: '1.0.0' },
+    servers: [{ url: '/{tenantSlug}/modules/kn-widgets' }],
+    paths: {
+      '/widgets': { get: { operationId: 'listWidgets', 'x-kn-caller': 'member', responses: { 200: { description: 'x' } } } },
+      '/widgets/{id}': { delete: { operationId: 'deleteWidget', 'x-kn-agent': { expose: 'tool', tier: 'write' }, responses: { 204: { description: 'x' } } } },
+    },
+  }
+  const result = lintDocument({ file: 'openapi/modules/kn-widgets.yaml', doc })
+  assert.deepEqual(rules(result), ['agent'])
+  assert.match(result.failures[0], /^openapi\/modules\/kn-widgets\.yaml GET \/widgets: \[agent\]/)
+  assert.deepEqual(result.operations, [], 'a module route is not a JSON:API operation')
+  assert.deepEqual(
+    result.agentOperations.map((o) => [o.method, o.path, o.agent?.expose]),
+    [
+      ['GET', '/widgets', undefined],
+      ['DELETE', '/widgets/{id}', 'tool'],
+    ],
+  )
+})
+
+test('agent › tier with never fails; never without reason fails; an extra member fails', () => {
+  assert.equal(problems('GET', { expose: 'never', reason: 'platform', tier: 'read' }).length > 0, true)
+  assert.equal(problems('GET', { expose: 'never' }).length > 0, true)
+  assert.equal(problems('GET', { expose: 'tool', tier: 'read', reason: 'secret' }).length > 0, true)
+  assert.equal(problems('GET', { expose: 'tool' }).length > 0, true, 'a tool needs a tier')
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', why: 'x' }).join(), /additional properties: why/)
+  assert.deepEqual(problems('GET', { expose: 'never', reason: 'platform', detail: 'Platform tier.' }), [])
+})
+
+test('agent › GET with write fails; compute-only POST read needs detail', () => {
+  assert.match(problems('GET', { expose: 'tool', tier: 'write' }).join(), /tier of a GET must be read/)
+  assert.match(problems('GET', { expose: 'tool', tier: 'plan' }).join(), /tier of a GET must be read/)
+  assert.match(problems('POST', { expose: 'tool', tier: 'read' }).join(), /needs a detail/)
+  assert.deepEqual(problems('POST', { expose: 'tool', tier: 'read', detail: 'Compiles the formula; stores nothing.' }), [])
+  assert.match(problems('PATCH', { expose: 'tool', tier: 'read', detail: 'x' }).join(), /PATCH must be write or plan/)
+  assert.deepEqual(problems('DELETE', { expose: 'tool', tier: 'plan' }), [])
+})
+
+test('agent › an unknown reason fails', () => {
+  assert.match(problems('GET', { expose: 'never', reason: 'too-hard' }).join(), /reason must be equal to one of the allowed values/)
+  assert.match(problems('GET', { expose: 'sometimes', tier: 'read' }).join(), /expose must be equal to one of the allowed values/)
+})
+
+test('agent › refused and human-approval are reasons (Craig, 2026-12-01)', () => {
+  for (const reason of ['refused', 'human-approval']) {
+    assert.deepEqual(problems('POST', { expose: 'never', reason, detail: 'Kn-dev spec p5/01 C12.' }), [], reason)
+  }
+})
+
+test('agent › records outside records.yaml fails; config outside config*.yaml fails', () => {
+  assert.match(problems('GET', { expose: 'records', tier: 'read' }).join(), /records is only for openapi\/core\/records\.yaml/)
+  assert.deepEqual(problems('GET', { expose: 'records', tier: 'read' }, { file: 'openapi/core/records.yaml' }), [])
+  assert.match(problems('GET', { expose: 'config', tier: 'read' }).join(), /config is only for/)
+  for (const file of ['openapi/core/config.yaml', 'openapi/core/config-plans.yaml', 'openapi/core/collections.yaml']) {
+    assert.deepEqual(problems('POST', { expose: 'config', tier: 'plan' }, { file }), [], file)
+  }
+})
+
+test('agent › a security-area write that is not plan fails', () => {
+  const byFile = { file: 'openapi/identity/widgets.yaml', path: '/{slug}/widget-resets' }
+  assert.match(problems('POST', { expose: 'tool', tier: 'write' }, byFile).join(), /security area widgets-admin/)
+  assert.deepEqual(problems('POST', { expose: 'tool', tier: 'plan' }, byFile), [])
+  assert.deepEqual(problems('GET', { expose: 'tool', tier: 'read' }, byFile), [])
+  assert.deepEqual(problems('POST', { expose: 'never', reason: 'secret' }, byFile), [])
+  const byPath = { path: '/api/admin/widgets/{id}' }
+  assert.match(problems('PATCH', { expose: 'tool', tier: 'write' }, byPath).join(), /security area/)
+  assert.deepEqual(problems('PATCH', { expose: 'tool', tier: 'write' }, { path: '/api/admin/widgets-other' }), [], 'a prefix matches whole segments')
+})
+
+test('the operations list carries agent; a stale generated file fails --check', () => {
+  const { operations } = document()
+  assert.deepEqual(operations.map((o) => o.agent?.expose), ['tool', 'tool', 'never'])
+  const result = lintRepo()
+  for (const o of result.operations) assert.ok(o.agent, `${o.method} ${o.path} carries agent`)
+  for (const o of result.agentOperations) assert.ok(o.agent, `${o.method} ${o.path} carries agent`)
+  assert.ok(result.agentOperations.some((o) => o.file.startsWith('openapi/modules/')), 'module routes are listed')
+  const files = outputs(result)
+  assert.deepEqual([...files.keys()], [OUT, AGENT_OUT])
+  assert.deepEqual(staleOutputs(result, (p) => files.get(p)), [])
+  assert.deepEqual(staleOutputs(result, (p) => (p === AGENT_OUT ? '{}' : files.get(p))), ['generated/agent-operations.json'])
+  assert.deepEqual(staleOutputs(result), [], 'the committed files are current: run npm run generate')
 })

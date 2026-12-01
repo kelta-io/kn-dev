@@ -5268,7 +5268,7 @@
   area: mcp
   decision: change
   decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
+  why: "hand-written MCP tool classes → generic tools from the caller's view, no per-collection tools or aliases (spec p5/14 D1)"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
   owns:
@@ -5296,7 +5296,7 @@
   area: mcp
   decision: change
   decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases; exposed flows and module actions (`actions[].mcp: true`) appear automatically"
+  why: "hand-written MCP tool classes → generic tools from the caller's view, no per-collection tools or aliases (spec p5/14 D1); exposed flows and direct module actions (`actions[].direct: true`) appear automatically"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
   owns:
@@ -5322,7 +5322,7 @@
   area: mcp
   decision: change
   decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
+  why: "hand-written MCP tool classes → generic tools from the caller's view, no per-collection tools or aliases (spec p5/14 D1)"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
   owns:
@@ -5371,6 +5371,22 @@
   notes: |
     planned: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): `oauthResource` on a module route (kn-protocol module-routes.v1), the edge's `/.well-known/oauth-protected-resource/{slug}/modules/...` and `resource_metadata` challenge, check 6a's resource audience and the `rsrc` assertion claim, core's `app` source on an acting route and `/internal/oauth-resources`, kn-identity's URL clients, document fetch, `resource` at authorize and token, consent additions; kn-mcp's route gains the flag in a new version.
     Black-box (planned): `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
+
+- id: mcp.agent-parity
+  name: "Agent parity guard: every API operation and system collection states its agent path"
+  area: mcp
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: today's 69 MCP tool classes are tied to nothing the UI does. Every OpenAPI operation carries `x-kn-agent` (tool, records, config or never with a closed reason; tier read, write or plan) and every system collection `agent`; the JSON:API lint and core-model's package check refuse an untagged one, and security-administration writes are plans a person approves (decision D-A)"
+  target: { repo: kn-protocol, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:reports/agent-parity.md"
+  tests: []
+  notes: |
+    built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags.
 
 - id: observability.request-log
   name: "Request log and request detail"

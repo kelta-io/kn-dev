@@ -10,6 +10,12 @@
   "writePermission": [
     "MANAGE_WORKFLOWS"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The flow engine records each step; no caller writes it."
+  },
   "fields": [
     {
       "name": "run",

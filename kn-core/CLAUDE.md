@@ -433,7 +433,12 @@ Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
   Package format; `docs/metadata-package.md`), add a migration for its table with the column
   of every field (snake_case, the storage type's column type) and the audit columns, add the
   path to `core_model::package::CORE_FILES`, then accept the snapshots and regenerate the docs
-  (`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). Its hooks bind by name in
+  (`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). It needs `agent` (kn-dev spec
+  p8/04 R7, R8: `read`, `write` `direct`/`plan`/`never`, a `reason` from the closed list when it is
+  not read or never written, a `detail` naming the writer of a `readOnly` one; a collection of a
+  kn-protocol `schemas/agent/security-areas.json` area is never `direct`): core-model's package check
+  refuses one without it, and `KN_UPDATE_DOCS=1 cargo nextest run -p core-model` rewrites kn-protocol's
+  `generated/system-collection-agents.json`, then `node kn-protocol/scripts/agent-surface.mjs`. Its hooks bind by name in
   `wiring::bind`, explicitly. Kernel collections (the six the metamodel needs to describe
   itself) are `core_model::kernel` values; nothing else goes there.
 - **Pick its `kind`**: `config` when a change must reach other pods or needs history (it

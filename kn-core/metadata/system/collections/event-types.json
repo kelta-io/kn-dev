@@ -12,6 +12,12 @@
   "immutableFields": [
     "name"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+  },
   "fields": [
     {
       "name": "name",

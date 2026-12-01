@@ -15,6 +15,7 @@ paths:
   /{slug}/app-consents:
     get:
       operationId: listAppConsents
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: |
@@ -78,6 +79,7 @@ paths:
   /{slug}/app-consents/{id}:
     get:
       operationId: getAppConsent
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       parameters:
@@ -118,6 +120,7 @@ paths:
           description: The database is unavailable.
     delete:
       operationId: withdrawAppConsent
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: |

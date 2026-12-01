@@ -24,6 +24,7 @@ paths:
   /api/oidc-provider-discoveries:
     post:
       operationId: createOidcProviderDiscovery
+      x-kn-agent: {expose: tool, tier: plan}
       x-kn-caller: admin
       x-kn-no-location: An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own.
       summary: Discovers a provider's endpoints again (`MANAGE_USERS`).

@@ -18,6 +18,7 @@ paths:
   /{slug}/device-sessions:
     get:
       operationId: listDeviceSessions
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: |
@@ -89,6 +90,7 @@ paths:
   /{slug}/device-sessions/{id}:
     get:
       operationId: getDeviceSession
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       parameters:
@@ -129,6 +131,7 @@ paths:
           description: The database or core is unavailable.
     delete:
       operationId: endDeviceSession
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: |
@@ -162,6 +165,7 @@ paths:
   /{slug}/user-sign-outs:
     post:
       operationId: signOutEverywhere
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
@@ -241,6 +245,7 @@ paths:
   /{slug}/device-approvals:
     post:
       operationId: approveDevice
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.

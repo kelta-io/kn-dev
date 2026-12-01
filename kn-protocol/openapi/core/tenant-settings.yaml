@@ -37,6 +37,7 @@ paths:
       - $ref: '#/components/parameters/tenantId'
     get:
       operationId: listTenantSettings
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: As `GET /api/admin/settings`, resolved for the target tenant.
       parameters:
@@ -68,6 +69,7 @@ paths:
         schema: { type: string, maxLength: 128 }
     get:
       operationId: getTenantSetting
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: One setting of the target tenant, with `definition`, `chain` and, on a quota, `meta.usage`.
       responses:
@@ -85,6 +87,7 @@ paths:
       - $ref: '#/components/parameters/tenantId'
     get:
       operationId: listTenantSettingValues
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: The target tenant's tenant-scope values. Paged as kn-dev spec p2/40's lists.
       parameters:
@@ -105,6 +108,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createTenantSettingValue
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Stores a tenant value for the target tenant.
       description: A value already stored for the key answers `409` `CONFLICT` with `meta.id`, the stored value's id.
@@ -138,6 +142,7 @@ paths:
         schema: { type: string }
     get:
       operationId: getTenantSettingValue
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       responses:
         '200':
@@ -151,6 +156,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateTenantSettingValue
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Changes the value; `key` and `scope` are immutable.
       requestBody:
@@ -172,6 +178,7 @@ paths:
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
     delete:
       operationId: deleteTenantSettingValue
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Removes the value; the tenant inherits again.
       responses:

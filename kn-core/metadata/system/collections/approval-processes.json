@@ -19,6 +19,11 @@
   "writePermission": [
     "MANAGE_APPROVALS"
   ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Automation configuration, like flows; written as the caller with MANAGE_APPROVALS."
+  },
   "fields": [
     {
       "name": "name",

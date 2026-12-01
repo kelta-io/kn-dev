@@ -22,6 +22,7 @@ paths:
   /api/documents:
     post:
       operationId: generateDocument
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Generates a PDF of a record by a template (`GENERATE_DOCUMENTS`).
       description: |-
@@ -81,6 +82,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Error
     get:
       operationId: listDocuments
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: A record's documents the caller may read, newest first.
       description: |-
@@ -140,6 +142,7 @@ paths:
     - $ref: '#/components/parameters/id'
     get:
       operationId: getDocument
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One document (C24).
       responses:
@@ -162,6 +165,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     patch:
       operationId: updateDocument
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/12 C22: refused to a delegated caller."}
       x-kn-caller: member
       summary: Always refused; an issued document never changes (C22).
       description: '`403 DOCUMENT_IMMUTABLE` once the document is readable (C24); `404 NOT_FOUND` before that.'
@@ -180,6 +184,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Error
     delete:
       operationId: deleteDocument
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/12 C22: refused to a delegated caller."}
       x-kn-caller: member
       summary: Deletes a document (`DELETE_DOCUMENTS` and update of its record, C28).
       description: |-
@@ -243,6 +248,7 @@ paths:
         minimum: 1
     get:
       operationId: getDocumentPage
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One viewer page image of a document (C27).
       description: A page read writes the `document.viewed` audit event once per reader and document per `documents.audit.view-window-seconds`.
@@ -272,6 +278,7 @@ paths:
   /api/document-template-options:
     get:
       operationId: listDocumentTemplateOptions
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The templates of a collection the caller may generate with (`GENERATE_DOCUMENTS`, C30).
       description: Active templates of `filter[collection]` whose `permission`, when set, the caller holds, of a collection the caller may read; ordered by `label`, then `key`. `filter[collection]` is required (`400` at the parameter). Not paged.
@@ -310,6 +317,7 @@ paths:
   /api/document-previews:
     post:
       operationId: previewDocument
+      x-kn-agent: {expose: tool, tier: read, detail: "Renders a preview of the template; stores nothing."}
       x-kn-caller: admin
       x-kn-no-location: A preview is not stored, so there is nothing to locate.
       summary: Renders pages of a saved or unsaved template against a sample record (`CUSTOMIZE_APPLICATION`); stores nothing.

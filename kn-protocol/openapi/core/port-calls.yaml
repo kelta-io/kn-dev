@@ -22,6 +22,7 @@ paths:
   /api/port-calls:
     post:
       operationId: createPortCall
+      x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
       x-kn-no-location: Nonpersisted answer; a port call is not stored and has no GET, list or retained representation.
       summary: A module calls an operation of a port it requires, through core.

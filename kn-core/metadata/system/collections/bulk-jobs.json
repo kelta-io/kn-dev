@@ -22,6 +22,11 @@
     "scope": "ALL"
   },
   "readThrough": "collectionRef",
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Create and cancel, as the caller."
+  },
   "fields": [
     {
       "name": "operation",

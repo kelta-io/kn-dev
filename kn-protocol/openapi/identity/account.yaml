@@ -21,6 +21,7 @@ paths:
   /{slug}/auth/password/change:
     post:
       operationId: changePassword
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       x-kn-no-location: A `password-changes` resource records one change and has no read URL (spec p2/40 A22, A23).

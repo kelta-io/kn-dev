@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::canonical::content_hash;
-use crate::spec::CollectionSpec;
+use crate::spec::{AgentReason, AgentWrite, CollectionSpec};
 
 /// The package format version this build reads and writes.
 pub const FORMAT_VERSION: u32 = 1;
@@ -218,6 +218,27 @@ impl Package {
         })
     }
 
+    /// [`Package::parse`] for kn-core's own system package, with its agent check (kn-dev spec
+    /// p8/04 R7, R8): every collection of the package and of `kernel` states its agent path, or
+    /// the package is refused with every problem. [`core`] loads the embedded package with it.
+    pub fn parse_system(
+        files: &[(&str, &str)],
+        kernel: &[CollectionSpec],
+        default_version: &str,
+    ) -> Result<Self, Vec<String>> {
+        let package = Self::parse(files, kernel, default_version)?;
+        let problems: Vec<String> = kernel
+            .iter()
+            .chain(&package.collections)
+            .flat_map(agent_problems)
+            .collect();
+        if problems.is_empty() {
+            Ok(package)
+        } else {
+            Err(problems)
+        }
+    }
+
     /// The package key (`core` or the module id).
     pub fn key(&self) -> &str {
         &self.manifest.id
@@ -227,6 +248,43 @@ impl Package {
     pub fn records_of(&self, collection: &str) -> Option<&RecordFile> {
         self.records.iter().find(|file| file.collection == collection)
     }
+}
+
+/// The problems of a system collection's `agent` tag (kn-dev spec p8/04 R7, R8), each naming the
+/// collection: the tag is required; `reason` is required when `read` is false or `write` is
+/// `never`; a `readOnly` collection is never `write: direct`, and unless it is `never` for
+/// `module-principal` or `public` its `detail` names who writes it.
+pub fn agent_problems(spec: &CollectionSpec) -> Vec<String> {
+    let name = &spec.name;
+    let Some(agent) = &spec.agent else {
+        return vec![format!(
+            "collection {name}: a system collection needs `agent` (read, write, reason, detail; kn-dev spec p8/04 R7)"
+        )];
+    };
+    let mut problems = Vec::new();
+    if (!agent.read || agent.write == AgentWrite::Never) && agent.reason.is_none() {
+        problems.push(format!(
+            "collection {name}: agent needs a reason when read is false or write is never (kn-dev spec p8/04 R7)"
+        ));
+    }
+    if agent.detail.as_deref().is_some_and(|d| d.trim().is_empty()) {
+        problems.push(format!("collection {name}: agent detail is empty"));
+    }
+    if spec.read_only {
+        if agent.write == AgentWrite::Direct {
+            problems.push(format!(
+                "collection {name}: a readOnly collection is never agent write direct (kn-dev spec p8/04 R8)"
+            ));
+        }
+        let unwritten = agent.write == AgentWrite::Never
+            && matches!(agent.reason, Some(AgentReason::ModulePrincipal | AgentReason::Public));
+        if !unwritten && agent.detail.is_none() {
+            problems.push(format!(
+                "collection {name}: a readOnly collection's agent detail names who writes it (kn-dev spec p8/04 R8)"
+            ));
+        }
+    }
+    problems
 }
 
 /// The files of a package directory that are the edge's, not metadata documents (spec p1/10 →
@@ -563,7 +621,7 @@ pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The core package, parsed with the kernel.
 pub fn core() -> Result<Package, Vec<String>> {
-    Package::parse(CORE_FILES, &crate::kernel::collections(), CORE_VERSION)
+    Package::parse_system(CORE_FILES, &crate::kernel::collections(), CORE_VERSION)
 }
 
 /// The core package without its platform files, for tests that build a registry without

@@ -9,6 +9,12 @@
     "scope": "PORTAL",
     "nullOwnerReadable": true
   },
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "module-principal",
+    "detail": "writableBy: modules; only a module install's principal writes it."
+  },
   "fields": [
     {
       "name": "user",

@@ -9,6 +9,12 @@
   "readPermission": [
     "VIEW_SETUP"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The push route records it; a push is a plan a person approves."
+  },
   "fields": [
     {
       "name": "title",

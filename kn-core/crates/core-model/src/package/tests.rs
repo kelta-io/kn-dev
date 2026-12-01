@@ -1317,3 +1317,205 @@ fn the_portal_home_is_seeded() {
         serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
     assert_eq!(app.get("core.portal.home.heading"), Some(&json!("Welcome")));
 }
+
+// Kn-dev spec p8/04 → Test map R7, R8, R11: every system collection states its agent path.
+
+/// `collections/<name>.json` of core's package with its `agent` member replaced (`None` drops it).
+fn with_agent(name: &str, agent: Option<Value>) -> Result<Package, Vec<String>> {
+    let path = format!("collections/{name}.json");
+    let (_, text) = CORE_FILES.iter().find(|(p, _)| *p == path).unwrap();
+    let mut value: Value = serde_json::from_str(text).unwrap();
+    match agent {
+        Some(agent) => value["agent"] = agent,
+        None => {
+            value.as_object_mut().unwrap().remove("agent");
+        }
+    }
+    let text = value.to_string();
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .map(|(p, t)| if *p == path { (*p, text.as_str()) } else { (*p, *t) })
+        .collect();
+    Package::parse_system(&files, &crate::kernel::collections(), "0.0.0")
+}
+
+fn refused(result: Result<Package, Vec<String>>, needle: &str) {
+    let problems = result.expect_err("the package is refused");
+    assert!(problems.iter().any(|p| p.contains(needle)), "{needle} in {problems:?}");
+}
+
+/// R7: core's system package refuses a collection without `agent`; every kernel and file
+/// collection has one; a module package (plain [`Package::parse`]) is not checked.
+#[test]
+fn system_collection_needs_agent() {
+    refused(
+        with_agent("flows", None),
+        "collection flows: a system collection needs `agent`",
+    );
+    let package = core().unwrap();
+    for spec in crate::kernel::collections().iter().chain(&package.collections) {
+        assert!(spec.agent.is_some(), "{} carries agent", spec.name);
+        assert_eq!(agent_problems(spec), Vec::<String>::new(), "{}", spec.name);
+    }
+    let mut kernel = crate::kernel::collections();
+    kernel[0].agent = None;
+    let problems = Package::parse_system(CORE_FILES, &kernel, "0.0.0").unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("collection tenants: a system collection needs `agent`")),
+        "{problems:?}"
+    );
+    let module = Package::parse(
+        &[
+            ("package.json", r#"{"formatVersion": 1, "id": "kn-widgets"}"#),
+            (
+                "collections/widgets.json",
+                r#"{"name": "widgets", "displayName": "Widgets", "table": "widget", "fields": [{"name": "name", "type": "STRING"}]}"#,
+            ),
+        ],
+        &[],
+        "0.0.0",
+    );
+    assert!(module.is_ok(), "{module:?}");
+}
+
+/// R7: `reason` is required when `read` is false or `write` is `never`, and is one of R4's.
+#[test]
+fn agent_reason_required() {
+    refused(
+        with_agent("flows", Some(json!({"read": true, "write": "never"}))),
+        "agent needs a reason",
+    );
+    refused(
+        with_agent("flows", Some(json!({"read": false, "write": "plan"}))),
+        "agent needs a reason",
+    );
+    refused(
+        with_agent(
+            "flows",
+            Some(json!({"read": true, "write": "never", "reason": "too-hard"})),
+        ),
+        "collections/flows.json",
+    );
+    refused(
+        with_agent("flows", Some(json!({"read": true, "write": "sometimes"}))),
+        "collections/flows.json",
+    );
+    refused(
+        with_agent("flows", Some(json!({"read": true, "write": "direct", "why": "x"}))),
+        "collections/flows.json",
+    );
+    with_agent(
+        "flows",
+        Some(json!({"read": false, "write": "never", "reason": "secret"})),
+    )
+    .unwrap();
+    with_agent("flows", Some(json!({"read": true, "write": "direct"}))).unwrap();
+}
+
+/// R8: a `readOnly` collection is never `write: direct`; unless it is `never` for
+/// `module-principal` or `public`, its `detail` names who writes it.
+#[test]
+fn read_only_collection_never_writes() {
+    refused(
+        with_agent(
+            "audit-events",
+            Some(json!({"read": true, "write": "direct", "detail": "x"})),
+        ),
+        "a readOnly collection is never agent write direct",
+    );
+    refused(
+        with_agent(
+            "audit-events",
+            Some(json!({"read": true, "write": "never", "reason": "platform"})),
+        ),
+        "names who writes it",
+    );
+    refused(
+        with_agent("tenant-modules", Some(json!({"read": true, "write": "plan"}))),
+        "names who writes it",
+    );
+    with_agent(
+        "audit-events",
+        Some(json!({"read": true, "write": "never", "reason": "module-principal"})),
+    )
+    .unwrap();
+    let package = core().unwrap();
+    for spec in crate::kernel::collections().iter().chain(&package.collections) {
+        if spec.read_only {
+            assert_ne!(
+                spec.agent.as_ref().unwrap().write,
+                crate::AgentWrite::Direct,
+                "{}",
+                spec.name
+            );
+        }
+    }
+}
+
+/// R11 (decision D-A): no collection of a security area (kn-protocol
+/// `schemas/agent/security-areas.json`) is `write: direct`.
+#[test]
+fn security_area_write_is_plan() {
+    let areas: Value =
+        serde_json::from_str(&std::fs::read_to_string(repo_root().join("schemas/agent/security-areas.json")).unwrap())
+            .unwrap();
+    let package = core().unwrap();
+    let kernel = crate::kernel::collections();
+    let all: Vec<&CollectionSpec> = kernel.iter().chain(&package.collections).collect();
+    let mut named = 0;
+    for area in areas["areas"].as_array().unwrap() {
+        for name in area["collections"].as_array().unwrap() {
+            let name = name.as_str().unwrap();
+            let spec = all
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap_or_else(|| panic!("{name} is a system collection"));
+            let write = spec.agent.as_ref().unwrap().write;
+            assert_ne!(
+                write,
+                crate::AgentWrite::Direct,
+                "{name} in {} is plan or never",
+                area["name"]
+            );
+            named += 1;
+        }
+    }
+    assert!(named > 10, "the areas name their collections");
+}
+
+/// R9's input: kn-protocol `generated/system-collection-agents.json`, every system collection
+/// with its agent tag, which `scripts/agent-surface.mjs` reads.
+#[test]
+fn system_collection_agents_are_generated() {
+    let package = core().unwrap();
+    let kernel = crate::kernel::collections();
+    let mut rows: Vec<Value> = kernel
+        .iter()
+        .map(|s| (s, "kernel".to_owned()))
+        .chain(
+            package
+                .collections
+                .iter()
+                .map(|s| (s, format!("collections/{}.json", s.name))),
+        )
+        .map(|(spec, source)| {
+            json!({
+                "name": spec.name,
+                "kind": spec.kind,
+                "readOnly": spec.read_only,
+                "source": source,
+                "agent": spec.agent,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let document = json!({
+        "description": "Every system collection of core's package and kernel with its agent tag (kn-dev spec p8/04 R7). Generated by core-model's test `package::tests::system_collection_agents_are_generated` (KN_UPDATE_DOCS=1 cargo nextest run -p core-model); do not edit.",
+        "collections": rows,
+    });
+    let mut text = serde_json::to_string_pretty(&schema::sorted(document)).unwrap();
+    text.push('\n');
+    check_generated("../kn-protocol/generated/system-collection-agents.json", &text);
+}

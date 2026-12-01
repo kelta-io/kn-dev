@@ -8,6 +8,12 @@
   "readPermission": [
     "VIEW_SETUP"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "module-principal",
+    "detail": "The module host writes it for a module's task calls."
+  },
   "fields": [
     {
       "name": "action",

@@ -19,6 +19,7 @@ paths:
   /{slug}/bot-challenges:
     post:
       operationId: issueBotChallenge
+      x-kn-agent: {expose: never, reason: public}
       x-kn-jsonapi: true
       x-kn-caller: public
       x-kn-no-location: A challenge is solved once and has no read URL.
@@ -65,6 +66,7 @@ paths:
   /{slug}/sign-in-links:
     post:
       operationId: requestSignInLink
+      x-kn-agent: {expose: never, reason: public}
       x-kn-jsonapi: true
       x-kn-caller: public
       description: |
@@ -115,6 +117,7 @@ paths:
   /{slug}/portal-signups:
     post:
       operationId: requestPortalSignup
+      x-kn-agent: {expose: never, reason: public}
       x-kn-jsonapi: true
       x-kn-caller: public
       description: |

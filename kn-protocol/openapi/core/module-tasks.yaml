@@ -23,6 +23,7 @@ paths:
   /api/module-tasks/{id}:
     get:
       operationId: getModuleTask
+      x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
       summary: One task. An install's principal reads its own; an admin (`VIEW_SETUP`) reads any of the tenant's.
       description: Route `core.module-tasks`. For a service principal, another install's task, another tenant's and an unknown id are the same `404 NOT_FOUND`.
@@ -63,6 +64,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: completeModuleTask
+      x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
       summary: The module completes its task, once, as its install's principal.
       description: |-
@@ -118,6 +120,7 @@ paths:
   /api/module-task-heartbeats:
     post:
       operationId: createModuleTaskHeartbeat
+      x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
       x-kn-no-location: Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation.
       summary: A waiting module gets a fresh principal token for its task.
@@ -166,6 +169,7 @@ paths:
   /api/module-credential-reads:
     post:
       operationId: createModuleCredentialRead
+      x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
       x-kn-no-location: Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation.
       summary: A module reads a credential its install's consent lists (`modules.credential`).
@@ -218,6 +222,7 @@ paths:
   /api/tenant-module-health-checks:
     post:
       operationId: createTenantModuleHealthCheck
+      x-kn-agent: {expose: tool, tier: read, detail: "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted."}
       x-kn-caller: admin
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
       summary: Checks one install's health now (`VIEW_SETUP`).

@@ -27,6 +27,7 @@ paths:
   /api/module-versions:
     get:
       operationId: listModuleVersions
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: The tenant's own module versions and the platform registry's, not withdrawn.
       description: Needs `VIEW_SETUP`. Bounded by `quota.module-versions` and `modules.registry.max-versions`.
@@ -60,6 +61,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     post:
       operationId: fetchModuleVersion
+      x-kn-agent: {expose: tool, tier: plan}
       x-kn-caller: admin
       summary: Fetches a module version by its manifest's URL into the tenant's own store.
       description: 'Needs `MANAGE_MODULES`. `url` is the manifest''s own `https` URL (no userinfo, query or fragment, at most
@@ -116,6 +118,7 @@ paths:
   /api/module-versions/{id}:
     get:
       operationId: getModuleVersion
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: One module version the tenant can see; a withdrawn registry version is still readable.
       description: Needs `VIEW_SETUP`. Another tenant's version is `404`.
@@ -143,6 +146,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     delete:
       operationId: deleteModuleVersion
+      x-kn-agent: {expose: tool, tier: plan}
       x-kn-caller: admin
       summary: Deletes one of the tenant's own versions and the blobs no other version references.
       description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.
@@ -160,6 +164,7 @@ paths:
   /api/admin/module-versions:
     get:
       operationId: listPlatformModuleVersions
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: The platform registry's module versions, withdrawn ones included.
       parameters:
@@ -193,6 +198,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     post:
       operationId: registerModuleVersion
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Registers a module version by its manifest's URL in the platform registry.
       description: 'Same request, fetch and errors as the tenant''s `POST /api/module-versions`, except: the manifest may be
@@ -244,6 +250,7 @@ paths:
   /api/admin/module-versions/{id}:
     get:
       operationId: getPlatformModuleVersion
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: One registry version.
       parameters:
@@ -270,6 +277,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     patch:
       operationId: updatePlatformModuleVersion
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Withdraws a registry version, or puts it back.
       description: '`withdrawn` is the one writable attribute: any other is `400 immutable` at its pointer. A withdrawn version
@@ -305,6 +313,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     delete:
       operationId: deletePlatformModuleVersion
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Deletes a registered version and the blobs no other registry version references.
       description: 'A distribution version is `409 MODULE_VERSION_READ_ONLY`. A version any tenant''s install uses is `409 MODULE_VERSION_IN_USE`

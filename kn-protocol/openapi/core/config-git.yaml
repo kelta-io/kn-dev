@@ -20,6 +20,7 @@ paths:
   /api/config-git-pushes:
     get:
       operationId: listConfigGitPushes
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: admin
       summary: The tenant's saves to git (`VIEW_SETUP`), through the generic record list.
       parameters:
@@ -66,6 +67,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createConfigGitPush
+      x-kn-agent: {expose: config, tier: plan}
       x-kn-caller: admin
       summary: Saves the tenant's configuration to git (export admission; a session or a PAT).
       description: 'Checks, in order: export admission (`403` for a caller who may not export: not active, a portal user, or without `API_ACCESS`, `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`); the connection (`409 CONFIG_GIT_NOT_CONFIGURED` when `config.git.credential` is null); one live push per tenant (`409 CONFIG_GIT_PUSH_IN_PROGRESS` with `meta.pushId` while one is `QUEUED` or `RUNNING`). In one transaction it inserts the `QUEUED` row with a copy of the connection read from the database, queues the push and audits `config-git.push-requested`. The push runs later as the requester and uses only the copy: each attempt checks the requester''s admission and the connection again (`FAILED` `NOT_PERMITTED` or `CONFIG_GIT_CONNECTION_CHANGED`).'
@@ -109,6 +111,7 @@ paths:
   /api/config-git-pushes/{id}:
     get:
       operationId: getConfigGitPush
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: admin
       summary: One push (`VIEW_SETUP`); another tenant's is `404`.
       parameters:

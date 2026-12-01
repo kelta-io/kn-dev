@@ -8,6 +8,11 @@
   "readPermission": [
     "VIEW_SETUP"
   ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Read-only to the records API: replayed and discarded through their own routes, as plans a person approves (security area)."
+  },
   "fields": [
     {
       "name": "subscription",

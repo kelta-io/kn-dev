@@ -8,6 +8,12 @@
   "readPermission": [
     "VIEW_SETUP"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The config apply records it; applies are plans a person approves."
+  },
   "fields": [
     {
       "name": "environment",

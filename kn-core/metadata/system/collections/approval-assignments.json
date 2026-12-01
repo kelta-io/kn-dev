@@ -5,6 +5,11 @@
   "table": "approval_assignment",
   "kind": "log",
   "fieldGrants": false,
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "An approver's decision, as the caller (the assignee)."
+  },
   "fields": [
     {
       "name": "request",

@@ -78,7 +78,7 @@ fn render<T: JsonSchema>(file: &str, examples: Vec<Value>) -> String {
 /// `value` with every object's keys in code-point order, so the published text is the same
 /// whether serde_json keeps insertion order (its `preserve_order` feature, which a dependency may
 /// turn on in a build) or not.
-fn sorted(value: Value) -> Value {
+pub(crate) fn sorted(value: Value) -> Value {
     match value {
         Value::Object(map) => {
             let mut entries: Vec<(String, Value)> = map.into_iter().collect();

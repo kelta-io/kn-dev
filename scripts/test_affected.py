@@ -51,6 +51,15 @@ class AffectedTest(unittest.TestCase):
         self.assertIn("kn-shell", res.pnpm)
         self.assertIn("kn-shell", res.images)
 
+    def test_system_metadata_affects_kn_protocol(self):
+        # Kn-dev spec p8/04 R10: a system collection's `agent` feeds kn-protocol's agent surface.
+        res = affected.compute(["kn-core/metadata/system/collections/flows.json"])
+        self.assertFalse(res.everything)
+        self.assertIn("protocol", res.jobs)
+        self.assertIn("core-model", res.rust)
+        self.assertIn("kn-core", res.rust)
+        self.assertIn("core", groups(res))
+
     def test_a_root_file_affects_everything(self):
         for path in ("Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml", "pnpm-lock.yaml"):
             with self.subTest(path=path):

@@ -24,6 +24,11 @@
       "detail"
     ]
   },
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Admins write it as the caller; kn-notify writes it through the native module-record routes."
+  },
   "fields": [
     {
       "name": "address",

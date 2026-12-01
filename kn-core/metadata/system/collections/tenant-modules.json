@@ -8,6 +8,11 @@
   "readPermission": [
     "VIEW_SETUP"
   ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Read-only to the records API: written through tenant-module-plans and tenant-module-applies, which a person approves (security area)."
+  },
   "fields": [
     {
       "name": "moduleId",

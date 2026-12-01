@@ -25,6 +25,7 @@ paths:
   /api/admin/config/plans:
     post:
       operationId: planConfigTree
+      x-kn-agent: {expose: config, tier: read, detail: "Computes the plan and its digest; stores nothing."}
       x-kn-caller: admin
       x-kn-no-location: a plan is not stored
       summary: Compare a config tree with the tenant, without writing.
@@ -62,6 +63,7 @@ paths:
   /api/admin/config/applies:
     get:
       operationId: listConfigApplies
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: admin
       summary: The tenant's apply log, newest first.
       parameters:
@@ -83,6 +85,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
     post:
       operationId: applyConfigTree
+      x-kn-agent: {expose: config, tier: plan}
       x-kn-caller: admin
       summary: Apply one reviewed plan, all or nothing.
       description: |
@@ -132,6 +135,7 @@ paths:
   /api/admin/config/applies/{id}:
     get:
       operationId: getConfigApply
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: admin
       summary: One entry of the apply log.
       parameters:
@@ -153,6 +157,7 @@ paths:
   /api/admin/config/state:
     get:
       operationId: getConfigState
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: admin
       summary: Whether git manages the configuration, and what changed since the last apply.
       description: |
@@ -175,6 +180,7 @@ paths:
   /api/admin/config/approvals:
     post:
       operationId: approveConfigPlan
+      x-kn-agent: {expose: never, reason: human-approval, detail: "Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve)."}
       x-kn-caller: admin
       x-kn-no-location: an approval has no read route; its row is not a resource
       summary: Record that a signed-in person approved one plan for a PAT apply.
