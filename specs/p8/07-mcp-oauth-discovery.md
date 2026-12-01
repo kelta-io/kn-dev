@@ -2,7 +2,7 @@
 
 > **Status:** ⚪ Draft, §5 answered (drafted 2026-12-01; Craig, 2026-12-01: "Accept your
 > recommendations on Q1–Q5"). The reviewer bot's review (kelta-io/kn-dev#907) is answered in §9;
-> Q6 and Q7 wait for Craig.
+> Q6 and Q7 decided as recommended (Craig, 2026-12-01).
 > **Security slice**: its code PR touches security paths and waits for Craig's review (CLAUDE.md
 > rule 10): all of `kn-identity/` (URL clients, the document fetch, `resource` at authorize and
 > token, the consent additions, the grant and consent columns, the delegation source rule in
@@ -193,20 +193,20 @@ Decided as recommended (Craig, 2026-12-01: "Accept your recommendations on Q1–
 - **Q5. Tenant-authored MCP prompts?** *Recommendation:* not now (C20); if wanted, a later slice
   of prompt templates as tenant metadata. **Decided:** as recommended.
 
-Raised by the reviewer bot (§9), for Craig:
+Raised by the reviewer bot (§9); decided as recommended (Craig, 2026-12-01: "Accept both"):
 
 - **Q6. May a tenant pre-register an agent as a connected app that gets resource tokens?** (B2)
   MCP lists pre-registration first, and a tenant might register its own in-house agent.
   *Recommendation:* not in this slice: a connected app sending `resource` is `invalid_target`
   (C11). URL clients cover every published client. If a tenant needs it, a later change adds an
   opt-in field on `connected-apps` (`resources`, `x-kn-access`, turning it on widens and needs a
-  signed-in admin, as spec p5/09 C2), so no existing app widens when kn-mcp is upgraded.
+  signed-in admin, as spec p5/09 C2), so no existing app widens when kn-mcp is upgraded. **Decided (Craig, 2026-12-01):** as recommended.
 - **Q7. Does signing out of the web sign the agent out too?** (N2) A URL client has no device key,
   so spec p8/03 R11 binds its grant to the browser session it came from. *Recommendation:* yes,
   keep it bound (C13): a web sign-out, "sign out everywhere" and a session revoke end the agent's
   sign-in, and the device-sessions list shows it under that session. The cost: a user who signs
   out of the browser re-connects the agent. The alternative (an unbound grant) needs DPoP, which
-  MCP clients do not send.
+  MCP clients do not send. **Decided (Craig, 2026-12-01):** as recommended.
 
 ## 6. Test map
 
