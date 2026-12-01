@@ -127,7 +127,7 @@ fn with_core(extra: &[(&str, &str)]) -> Result<SystemCollectionRegistry, Vec<Str
 /// C9: a pattern that does not compile is refused when the package is loaded.
 #[test]
 fn invalid_pattern_refused() {
-    let file = r#"{"name": "widgets", "displayName": "Widgets", "agent": {"read": true, "write": "direct"}, "table": "widget",
+    let file = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
         "fields": [{"name": "name", "type": "STRING", "validation": {"pattern": "[a-z"}}]}"#;
     let problems = with_core(&[("collections/widgets.json", file)]).unwrap_err();
     assert_eq!(problems.len(), 1, "{problems:?}");
@@ -136,7 +136,7 @@ fn invalid_pattern_refused() {
         "{problems:?}"
     );
     // Look-around and back-references compile (Q16).
-    let file = r#"{"name": "widgets", "displayName": "Widgets", "agent": {"read": true, "write": "direct"}, "table": "widget",
+    let file = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
         "fields": [{"name": "name", "type": "STRING", "validation": {"pattern": "(?=.*[0-9])(a)\\1.*"}}]}"#;
     let registry = with_core(&[("collections/widgets.json", file)]).unwrap();
     let pattern = registry
@@ -162,7 +162,7 @@ fn backtrack_cap_fails_the_value() {
 /// C10: one run lists every problem of checks 2 to 6 and 9.
 #[test]
 fn semantic_checks_report_every_problem() {
-    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "agent": {"read": true, "write": "direct"}, "table": "gadget", "tenancy": "self",
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "tenancy": "self",
         "displayField": "label", "immutableFields": ["ghost"],
         "owner": {"field": "maker", "scope": "ALL"},
         "fields": [
@@ -176,7 +176,7 @@ fn semantic_checks_report_every_problem() {
           {"name": "plain", "type": "INTEGER", "reference": {"collection": "users"}},
           {"name": "bare", "type": "LOOKUP"}
         ]}"#;
-    let me = r#"{"name": "me", "displayName": "Me", "agent": {"read": true, "write": "direct"}, "table": "gadget", "naturalKey": ["nope"],
+    let me = r#"{"name": "me", "displayName": "Me", "table": "gadget", "naturalKey": ["nope"],
         "fields": [{"name": "label", "type": "STRING"}]}"#;
     let records =
         r#"{"collection": "gadgets", "records": [{"name": "a", "colour": "red"}, {"name": "a"}, {"createdAt": "x"}]}"#;
@@ -405,7 +405,7 @@ fn from_document(spec: &CollectionSpec) -> Value {
 /// N20: a permission that serves stored copies cannot also gate a collection.
 #[test]
 fn a_copying_permission_cannot_gate_a_collection() {
-    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "agent": {"read": true, "write": "direct"}, "table": "gadget",
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",
         "readPermission": ["VIEW_ALL_DATA"],
         "fields": [{"name": "name", "type": "STRING"}]}"#;
     let catalog = CORE_FILES
@@ -436,11 +436,11 @@ fn a_copying_permission_cannot_gate_a_collection() {
 
 #[test]
 fn unknown_permission_name_is_refused() {
-    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "agent": {"read": true, "write": "direct"}, "table": "gadget",
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",
         "readPermission": ["VIEW_ALL_DATA", "MANAGE_GADGETS"],
         "writePermission": ["MODIFY_ALL_DATA", "MODIFY_ALL_DATA", "lower_case"],
         "fields": [{"name": "name", "type": "STRING"}]}"#;
-    let widgets = r#"{"name": "widgets", "displayName": "Widgets", "agent": {"read": true, "write": "direct"}, "table": "widget", "readPermission": [],
+    let widgets = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget", "readPermission": [],
         "fields": [{"name": "name", "type": "STRING"}]}"#;
     let problems = with_core(&[
         ("collections/gadgets.json", gadgets),
@@ -638,11 +638,11 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
 /// inverse names; the registry derives each target's to-many relationships (item 7).
 #[test]
 fn inverse_names_unique_per_target() {
-    let parent = r#"{"name": "widgets", "displayName": "Widgets", "agent": {"read": true, "write": "direct"}, "table": "widget",
+    let parent = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
         "fields": [{"name": "name", "type": "STRING"}]}"#;
     let child = |name: &str, inverse: &str| {
         format!(
-            r#"{{"name": "{name}", "displayName": "X", "agent": {{"read": true, "write": "direct"}}, "table": "{table}",
+            r#"{{"name": "{name}", "displayName": "X", "table": "{table}",
             "fields": [{{"name": "name", "type": "STRING"}},
                        {{"name": "widget", "type": "MASTER_DETAIL",
                         "reference": {{"collection": "widgets", "inverseName": "{inverse}"}}}},
@@ -680,7 +680,7 @@ fn inverse_names_unique_per_target() {
         "{problems:?}"
     );
 
-    let parts = r#"{"name": "widget-parts", "displayName": "Parts", "agent": {"read": true, "write": "direct"}, "table": "widget_part",
+    let parts = r#"{"name": "widget-parts", "displayName": "Parts", "table": "widget_part",
         "fields": [{"name": "name", "type": "STRING"},
                    {"name": "widget", "type": "MASTER_DETAIL",
                     "reference": {"collection": "widgets", "inverseName": "parts"}}]}"#;
@@ -806,7 +806,7 @@ fn manage_workflows_description_says_admin_grade() {
 /// sets `users` to `read`, and a user collection's `flowAccess` defaults to `write`.
 #[test]
 fn flow_access_defaults() {
-    let opted = r#"{"name": "gadgets", "displayName": "Gadgets", "agent": {"read": true, "write": "direct"}, "table": "gadget", "flowAccess": "read",
+    let opted = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "flowAccess": "read",
         "fields": [{"name": "name", "type": "STRING"}]}"#;
     let registry = with_core(&[("collections/gadgets.json", opted)]).unwrap();
     assert_eq!(registry.get("users").unwrap().spec.flow_access, FlowAccess::Read);
@@ -1321,7 +1321,7 @@ fn the_portal_home_is_seeded() {
 // Kn-dev spec p8/04 → Test map R7, R8, R11: every system collection states its agent path.
 
 /// `collections/<name>.json` of core's package with its `agent` member replaced (`None` drops it).
-fn with_agent(name: &str, agent: Option<Value>) -> Result<SystemCollectionRegistry, Vec<String>> {
+fn with_agent(name: &str, agent: Option<Value>) -> Result<Package, Vec<String>> {
     let path = format!("collections/{name}.json");
     let (_, text) = CORE_FILES.iter().find(|(p, _)| *p == path).unwrap();
     let mut value: Value = serde_json::from_str(text).unwrap();
@@ -1331,19 +1331,27 @@ fn with_agent(name: &str, agent: Option<Value>) -> Result<SystemCollectionRegist
             value.as_object_mut().unwrap().remove("agent");
         }
     }
-    with_core_file(&path, &value.to_string())
+    let text = value.to_string();
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .map(|(p, t)| if *p == path { (*p, text.as_str()) } else { (*p, *t) })
+        .collect();
+    Package::parse_system(&files, &crate::kernel::collections(), "0.0.0")
 }
 
-fn refused(result: Result<SystemCollectionRegistry, Vec<String>>, needle: &str) {
-    let problems = result.err().expect("the package is refused");
+fn refused(result: Result<Package, Vec<String>>, needle: &str) {
+    let problems = result.expect_err("the package is refused");
     assert!(problems.iter().any(|p| p.contains(needle)), "{needle} in {problems:?}");
 }
 
-/// R7: core's package refuses a collection without `agent`; every kernel and file collection has
-/// one, and a module package is not checked.
+/// R7: core's system package refuses a collection without `agent`; every kernel and file
+/// collection has one; a module package (plain [`Package::parse`]) is not checked.
 #[test]
 fn system_collection_needs_agent() {
-    refused(with_agent("flows", None), "collection flows: a system collection needs `agent`");
+    refused(
+        with_agent("flows", None),
+        "collection flows: a system collection needs `agent`",
+    );
     let package = core().unwrap();
     for spec in crate::kernel::collections().iter().chain(&package.collections) {
         assert!(spec.agent.is_some(), "{} carries agent", spec.name);
@@ -1351,8 +1359,13 @@ fn system_collection_needs_agent() {
     }
     let mut kernel = crate::kernel::collections();
     kernel[0].agent = None;
-    let problems = Package::parse(CORE_FILES, &kernel, "0.0.0").unwrap_err();
-    assert!(problems.iter().any(|p| p.contains("collection tenants: a system collection needs `agent`")), "{problems:?}");
+    let problems = Package::parse_system(CORE_FILES, &kernel, "0.0.0").unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("collection tenants: a system collection needs `agent`")),
+        "{problems:?}"
+    );
     let module = Package::parse(
         &[
             ("package.json", r#"{"formatVersion": 1, "id": "kn-widgets"}"#),
@@ -1370,18 +1383,34 @@ fn system_collection_needs_agent() {
 /// R7: `reason` is required when `read` is false or `write` is `never`, and is one of R4's.
 #[test]
 fn agent_reason_required() {
-    refused(with_agent("flows", Some(json!({"read": true, "write": "never"}))), "agent needs a reason");
-    refused(with_agent("flows", Some(json!({"read": false, "write": "plan"}))), "agent needs a reason");
     refused(
-        with_agent("flows", Some(json!({"read": true, "write": "never", "reason": "too-hard"}))),
+        with_agent("flows", Some(json!({"read": true, "write": "never"}))),
+        "agent needs a reason",
+    );
+    refused(
+        with_agent("flows", Some(json!({"read": false, "write": "plan"}))),
+        "agent needs a reason",
+    );
+    refused(
+        with_agent(
+            "flows",
+            Some(json!({"read": true, "write": "never", "reason": "too-hard"})),
+        ),
         "collections/flows.json",
     );
-    refused(with_agent("flows", Some(json!({"read": true, "write": "sometimes"}))), "collections/flows.json");
+    refused(
+        with_agent("flows", Some(json!({"read": true, "write": "sometimes"}))),
+        "collections/flows.json",
+    );
     refused(
         with_agent("flows", Some(json!({"read": true, "write": "direct", "why": "x"}))),
         "collections/flows.json",
     );
-    with_agent("flows", Some(json!({"read": false, "write": "never", "reason": "secret"}))).unwrap();
+    with_agent(
+        "flows",
+        Some(json!({"read": false, "write": "never", "reason": "secret"})),
+    )
+    .unwrap();
     with_agent("flows", Some(json!({"read": true, "write": "direct"}))).unwrap();
 }
 
@@ -1390,19 +1419,37 @@ fn agent_reason_required() {
 #[test]
 fn read_only_collection_never_writes() {
     refused(
-        with_agent("audit-events", Some(json!({"read": true, "write": "direct", "detail": "x"}))),
+        with_agent(
+            "audit-events",
+            Some(json!({"read": true, "write": "direct", "detail": "x"})),
+        ),
         "a readOnly collection is never agent write direct",
     );
     refused(
-        with_agent("audit-events", Some(json!({"read": true, "write": "never", "reason": "platform"}))),
+        with_agent(
+            "audit-events",
+            Some(json!({"read": true, "write": "never", "reason": "platform"})),
+        ),
         "names who writes it",
     );
-    refused(with_agent("tenant-modules", Some(json!({"read": true, "write": "plan"}))), "names who writes it");
-    with_agent("audit-events", Some(json!({"read": true, "write": "never", "reason": "module-principal"}))).unwrap();
+    refused(
+        with_agent("tenant-modules", Some(json!({"read": true, "write": "plan"}))),
+        "names who writes it",
+    );
+    with_agent(
+        "audit-events",
+        Some(json!({"read": true, "write": "never", "reason": "module-principal"})),
+    )
+    .unwrap();
     let package = core().unwrap();
     for spec in crate::kernel::collections().iter().chain(&package.collections) {
         if spec.read_only {
-            assert_ne!(spec.agent.as_ref().unwrap().write, crate::AgentWrite::Direct, "{}", spec.name);
+            assert_ne!(
+                spec.agent.as_ref().unwrap().write,
+                crate::AgentWrite::Direct,
+                "{}",
+                spec.name
+            );
         }
     }
 }
@@ -1421,9 +1468,17 @@ fn security_area_write_is_plan() {
     for area in areas["areas"].as_array().unwrap() {
         for name in area["collections"].as_array().unwrap() {
             let name = name.as_str().unwrap();
-            let spec = all.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("{name} is a system collection"));
+            let spec = all
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap_or_else(|| panic!("{name} is a system collection"));
             let write = spec.agent.as_ref().unwrap().write;
-            assert_ne!(write, crate::AgentWrite::Direct, "{name} in {} is plan or never", area["name"]);
+            assert_ne!(
+                write,
+                crate::AgentWrite::Direct,
+                "{name} in {} is plan or never",
+                area["name"]
+            );
             named += 1;
         }
     }
@@ -1439,7 +1494,12 @@ fn system_collection_agents_are_generated() {
     let mut rows: Vec<Value> = kernel
         .iter()
         .map(|s| (s, "kernel".to_owned()))
-        .chain(package.collections.iter().map(|s| (s, format!("collections/{}.json", s.name))))
+        .chain(
+            package
+                .collections
+                .iter()
+                .map(|s| (s, format!("collections/{}.json", s.name))),
+        )
         .map(|(spec, source)| {
             json!({
                 "name": spec.name,

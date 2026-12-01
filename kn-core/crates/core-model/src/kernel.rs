@@ -11,7 +11,8 @@ use core_catalogs::{StorageType, ValidationRules};
 use serde_json::{Value, json};
 
 use crate::spec::{
-    AgentAccess, AgentReason, AgentWrite, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleWrite, ReferenceSpec, Tenancy,
+    AgentAccess, AgentReason, AgentWrite, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleWrite, ReferenceSpec,
+    Tenancy,
 };
 
 /// `tenants`, the self-scoped collection of tenants.
@@ -41,7 +42,12 @@ pub fn collections() -> Vec<CollectionSpec> {
 
 /// A kernel collection's agent tag (kn-dev spec p8/04 R7).
 fn agent(read: bool, write: AgentWrite, reason: Option<AgentReason>, detail: Option<&str>) -> Option<AgentAccess> {
-    Some(AgentAccess { read, write, reason, detail: detail.map(str::to_owned) })
+    Some(AgentAccess {
+        read,
+        write,
+        reason,
+        detail: detail.map(str::to_owned),
+    })
 }
 
 /// Builder shorthands for the declarations below.
@@ -197,7 +203,12 @@ const DISPLAY_NAME: &str = "Label shown in the UI instead of the raw name.";
 fn tenants() -> CollectionSpec {
     CollectionSpec {
         // Kn-dev spec p8/04 R7.
-        agent: agent(true, AgentWrite::Never, Some(AgentReason::Platform), Some("The platform tenant API writes it; read-only here.")),
+        agent: agent(
+            true,
+            AgentWrite::Never,
+            Some(AgentReason::Platform),
+            Some("The platform tenant API writes it; read-only here."),
+        ),
         tenancy: Tenancy::SelfScoped,
         read_only: true,
         field_grants: false,
@@ -246,7 +257,12 @@ fn tenants() -> CollectionSpec {
 fn users() -> CollectionSpec {
     CollectionSpec {
         // Kn-dev spec p8/04 R7.
-        agent: agent(true, AgentWrite::Plan, None, Some("Identity administration (security area): an agent drafts plans a person approves.")),
+        agent: agent(
+            true,
+            AgentWrite::Plan,
+            None,
+            Some("Identity administration (security area): an agent drafts plans a person approves."),
+        ),
         display_field: Some("email".into()),
         natural_key: Some(vec!["email".into()]),
         read_permission: names(&USERS_READ),
@@ -509,7 +525,12 @@ fn collections_collection() -> CollectionSpec {
 fn fields() -> CollectionSpec {
     CollectionSpec {
         // Kn-dev spec p8/04 R7.
-        agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
+        agent: agent(
+            true,
+            AgentWrite::Direct,
+            None,
+            Some("Through the config tools, as the delegated setup grant allows (spec p5/15)."),
+        ),
         // Kn-dev spec p4/03 C7: and their fields.
         module_write: Some(ModuleWrite::User),
         display_field: Some("name".into()),

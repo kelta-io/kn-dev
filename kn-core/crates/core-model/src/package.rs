@@ -200,13 +200,6 @@ impl Package {
                 manifest.format_version
             ));
         }
-        // Kn-dev spec p8/04 R7, R8: every collection of core's package, the kernel's included,
-        // states its agent path.
-        if manifest.id == CORE {
-            for spec in kernel.iter().chain(&collections) {
-                problems.extend(agent_problems(spec));
-            }
-        }
         if !problems.is_empty() {
             return Err(problems);
         }
@@ -223,6 +216,27 @@ impl Package {
             platform,
             hash,
         })
+    }
+
+    /// [`Package::parse`] for kn-core's own system package, with its agent check (kn-dev spec
+    /// p8/04 R7, R8): every collection of the package and of `kernel` states its agent path, or
+    /// the package is refused with every problem. [`core`] loads the embedded package with it.
+    pub fn parse_system(
+        files: &[(&str, &str)],
+        kernel: &[CollectionSpec],
+        default_version: &str,
+    ) -> Result<Self, Vec<String>> {
+        let package = Self::parse(files, kernel, default_version)?;
+        let problems: Vec<String> = kernel
+            .iter()
+            .chain(&package.collections)
+            .flat_map(agent_problems)
+            .collect();
+        if problems.is_empty() {
+            Ok(package)
+        } else {
+            Err(problems)
+        }
     }
 
     /// The package key (`core` or the module id).
@@ -607,7 +621,7 @@ pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The core package, parsed with the kernel.
 pub fn core() -> Result<Package, Vec<String>> {
-    Package::parse(CORE_FILES, &crate::kernel::collections(), CORE_VERSION)
+    Package::parse_system(CORE_FILES, &crate::kernel::collections(), CORE_VERSION)
 }
 
 /// The core package without its platform files, for tests that build a registry without
