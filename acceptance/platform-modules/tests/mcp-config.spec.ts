@@ -499,7 +499,9 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       const attributes = isRecord(exported.data) && isRecord(exported.data.attributes) ? exported.data.attributes : {};
       expect(Array.isArray(attributes.files), JSON.stringify(exported)).toBe(true);
       expect(JSON.stringify(attributes.files)).toContain(name);
-      const again = await plan(request, { files: attributes.files });
+      // An exported file also carries `bytes` and `sha256`; a plan takes a tree file, `{path, content}`.
+      const files = (attributes.files as { path: string; content: string }[]).map(({ path, content }) => ({ path, content }));
+      const again = await plan(request, { files });
       expect(again.empty, JSON.stringify(again)).toBe(true);
     } finally {
       await remove(request, [{ type: 'global-picklists', key: name }]);

@@ -589,9 +589,18 @@ export async function changePassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<ApiResult> {
-  return call(request, { label: 'user', base: env.issuer, token: accessToken }, 'POST', `${env.issuer}/auth/password/change`, {
+  const send = () => call(request, { label: 'user', base: env.issuer, token: accessToken }, 'POST', `${env.issuer}/auth/password/change`, {
     data: { type: 'password-changes', attributes: { currentPassword, newPassword } },
   });
+  let answer = await send();
+  // spec p2/11: each attempt holds its address permit through the failure floor, so a test's
+  // sign-in, change, sign-in, change in a few hundred ms can fill the address: a 503 with
+  // Retry-After counted and changed nothing, so wait and send it again, as a client does.
+  for (let waits = 0; waits < 5 && answer.status === 503 && answer.headers['retry-after'] !== undefined; waits += 1) {
+    await new Promise((resolve) => setTimeout(resolve, Number(answer.headers['retry-after']) * 1000));
+    answer = await send();
+  }
+  return answer;
 }
 
 // ---------------------------------------------------------------------------------------------

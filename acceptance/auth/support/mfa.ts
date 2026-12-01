@@ -319,9 +319,15 @@ export async function directLogin(
   username: string,
   password: string,
 ): Promise<{ status: number; json: Record<string, unknown> }> {
-  const answer = await request.post(`${env.issuer}/auth/direct-login`, {
+  const send = () => request.post(`${env.issuer}/auth/direct-login`, {
     data: { username, password }, headers: { Accept: 'application/json' }, failOnStatusCode: false, maxRedirects: 0,
   });
+  let answer = await send();
+  // spec p2/11: an attempt holds its address permit through the failure floor; wait Retry-After
+  for (let waits = 0; waits < 5 && answer.status() === 503 && answer.headers()['retry-after']; waits += 1) {
+    await new Promise((resolve) => setTimeout(resolve, Number(answer.headers()['retry-after']) * 1000));
+    answer = await send();
+  }
   const text = await answer.text();
   let json: Record<string, unknown> = {};
   try {
