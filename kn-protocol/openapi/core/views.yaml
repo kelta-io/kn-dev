@@ -20,6 +20,7 @@ paths:
   /api/ui-views/{name}/render:
     get:
       operationId: renderUiView
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One admitted view definition.
       description: |
@@ -57,6 +58,7 @@ paths:
   /api/ui-view-validations:
     post:
       operationId: createUiViewValidation
+      x-kn-agent: {expose: tool, tier: read, detail: "Validates the view document; stores nothing."}
       x-kn-caller: admin
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
       summary: Validate a definition without saving it.

@@ -1,0 +1,695 @@
+{
+  "collections": [
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "activity-sources",
+      "readOnly": true,
+      "source": "collections/activity-sources.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "apis",
+      "readOnly": false,
+      "source": "collections/apis.json"
+    },
+    {
+      "agent": {
+        "detail": "An approver's decision, as the caller (the assignee).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "log",
+      "name": "approval-assignments",
+      "readOnly": false,
+      "source": "collections/approval-assignments.json"
+    },
+    {
+      "agent": {
+        "detail": "Automation configuration, like flows; written as the caller with MANAGE_APPROVALS.",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "approval-processes",
+      "readOnly": false,
+      "source": "collections/approval-processes.json"
+    },
+    {
+      "agent": {
+        "detail": "Submit, recall and cancel, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "log",
+      "name": "approval-requests",
+      "readOnly": false,
+      "source": "collections/approval-requests.json"
+    },
+    {
+      "agent": {
+        "detail": "The audit writer records it; no caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "audit-events",
+      "readOnly": true,
+      "source": "collections/audit-events.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "auth-methods",
+      "readOnly": false,
+      "source": "collections/auth-methods.json"
+    },
+    {
+      "agent": {
+        "detail": "The bulk job records each row's result.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "bulk-job-results",
+      "readOnly": true,
+      "source": "collections/bulk-job-results.json"
+    },
+    {
+      "agent": {
+        "detail": "Create and cancel, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "log",
+      "name": "bulk-jobs",
+      "readOnly": false,
+      "source": "collections/bulk-jobs.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "collections",
+      "readOnly": false,
+      "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "components",
+      "readOnly": true,
+      "source": "collections/components.json"
+    },
+    {
+      "agent": {
+        "detail": "The config apply records it; applies are plans a person approves.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "config-applies",
+      "readOnly": true,
+      "source": "collections/config-applies.json"
+    },
+    {
+      "agent": {
+        "detail": "The push route records it; a push is a plan a person approves.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "config-git-pushes",
+      "readOnly": true,
+      "source": "collections/config-git-pushes.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "connected-apps",
+      "readOnly": false,
+      "source": "collections/connected-apps.json"
+    },
+    {
+      "agent": {
+        "detail": "The credential test route records it; the test itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "credential-tests",
+      "readOnly": true,
+      "source": "collections/credential-tests.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "credential-types",
+      "readOnly": true,
+      "source": "collections/credential-types.json"
+    },
+    {
+      "agent": {
+        "detail": "Readable, since the secret is never served (rule 5); a write carries the secret.",
+        "read": true,
+        "reason": "secret",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "credentials",
+      "readOnly": false,
+      "source": "collections/credentials.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "document-assets",
+      "readOnly": false,
+      "source": "collections/document-assets.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "document-templates",
+      "readOnly": false,
+      "source": "collections/document-templates.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "egress-hosts",
+      "readOnly": false,
+      "source": "collections/egress-hosts.json"
+    },
+    {
+      "agent": {
+        "detail": "Admins write it as the caller; kn-notify writes it through the native module-record routes.",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "data",
+      "name": "email-suppressions",
+      "readOnly": false,
+      "source": "collections/email-suppressions.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "event-types",
+      "readOnly": true,
+      "source": "collections/event-types.json"
+    },
+    {
+      "agent": {
+        "detail": "Tenant CUSTOM_ field types, through the config tools (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "field-types",
+      "readOnly": false,
+      "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "fields",
+      "readOnly": false,
+      "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "The flow engine records each step; no caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "flow-run-steps",
+      "readOnly": false,
+      "source": "collections/flow-run-steps.json"
+    },
+    {
+      "agent": {
+        "detail": "Start, cancel and retry, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "log",
+      "name": "flow-runs",
+      "readOnly": false,
+      "source": "collections/flow-runs.json"
+    },
+    {
+      "agent": {
+        "detail": "Send a signal to a waiting run, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "log",
+      "name": "flow-signals",
+      "readOnly": false,
+      "source": "collections/flow-signals.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "flow-tools",
+      "readOnly": false,
+      "source": "collections/flow-tools.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "flows",
+      "readOnly": false,
+      "source": "collections/flows.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "global-picklists",
+      "readOnly": false,
+      "source": "collections/global-picklists.json"
+    },
+    {
+      "agent": {
+        "detail": "The job engine records each run; run now goes through scheduled-jobs.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "job-runs",
+      "readOnly": false,
+      "source": "collections/job-runs.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "job-types",
+      "readOnly": true,
+      "source": "collections/job-types.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "list-views",
+      "readOnly": false,
+      "source": "collections/list-views.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "member-quotas",
+      "readOnly": false,
+      "source": "collections/member-quotas.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "message-templates",
+      "readOnly": false,
+      "source": "collections/message-templates.json"
+    },
+    {
+      "agent": {
+        "detail": "The module host writes it for a module's task calls.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "module-tasks",
+      "readOnly": true,
+      "source": "collections/module-tasks.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "oidc-providers",
+      "readOnly": false,
+      "source": "collections/oidc-providers.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "permissions",
+      "readOnly": true,
+      "source": "collections/permissions.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "profile-field-permissions",
+      "readOnly": false,
+      "source": "collections/profile-field-permissions.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "profile-object-permissions",
+      "readOnly": false,
+      "source": "collections/profile-object-permissions.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "profile-system-permissions",
+      "readOnly": false,
+      "source": "collections/profile-system-permissions.json"
+    },
+    {
+      "agent": {
+        "detail": "Profiles and permissions (security area): an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "profiles",
+      "readOnly": false,
+      "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "Read-only to the records API: written through the sandbox routes, as plans a person approves (security area).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "log",
+      "name": "sandboxes",
+      "readOnly": true,
+      "source": "collections/sandboxes.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "scheduled-jobs",
+      "readOnly": false,
+      "source": "collections/scheduled-jobs.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "setting-values",
+      "readOnly": false,
+      "source": "collections/setting-values.json"
+    },
+    {
+      "agent": {
+        "detail": "The module apply records it; applies are plans a person approves.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "tenant-module-applies",
+      "readOnly": true,
+      "source": "collections/tenant-module-applies.json"
+    },
+    {
+      "agent": {
+        "detail": "Read-only to the records API: replayed and discarded through their own routes, as plans a person approves (security area).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "log",
+      "name": "tenant-module-dead-letters",
+      "readOnly": true,
+      "source": "collections/tenant-module-dead-letters.json"
+    },
+    {
+      "agent": {
+        "detail": "Read-only to the records API: written through tenant-module-plans and tenant-module-applies, which a person approves (security area).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "log",
+      "name": "tenant-modules",
+      "readOnly": true,
+      "source": "collections/tenant-modules.json"
+    },
+    {
+      "agent": {
+        "detail": "The platform tenant API writes it; read-only here.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "tenants",
+      "readOnly": true,
+      "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "trigger-types",
+      "readOnly": true,
+      "source": "collections/trigger-types.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-hierarchies",
+      "readOnly": false,
+      "source": "collections/ui-hierarchies.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-menus",
+      "readOnly": false,
+      "source": "collections/ui-menus.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-messages",
+      "readOnly": false,
+      "source": "collections/ui-messages.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-routes",
+      "readOnly": false,
+      "source": "collections/ui-routes.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-setup-categories",
+      "readOnly": false,
+      "source": "collections/ui-setup-categories.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-slot-assignments",
+      "readOnly": false,
+      "source": "collections/ui-slot-assignments.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-themes",
+      "readOnly": false,
+      "source": "collections/ui-themes.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "ui-views",
+      "readOnly": false,
+      "source": "collections/ui-views.json"
+    },
+    {
+      "agent": {
+        "detail": "writableBy: modules; only a module install's principal writes it.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "user-entitlements",
+      "readOnly": false,
+      "source": "collections/user-entitlements.json"
+    },
+    {
+      "agent": {
+        "detail": "Identity administration (security area): an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "users",
+      "readOnly": false,
+      "source": "kernel"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "validation-rules",
+      "readOnly": false,
+      "source": "collections/validation-rules.json"
+    }
+  ],
+  "description": "Every system collection of core's package and kernel with its agent tag (kn-dev spec p8/04 R7). Generated by core-model's test `package::tests::system_collection_agents_are_generated` (KN_UPDATE_DOCS=1 cargo nextest run -p core-model); do not edit."
+}

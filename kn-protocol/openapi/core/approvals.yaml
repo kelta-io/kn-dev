@@ -40,6 +40,7 @@ paths:
   /api/approval-requests:
     get:
       operationId: listApprovalRequests
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The requests the caller may read.
       description: 'The caller''s scope (C13). With `filter[collection][eq]` and `filter[record][eq]` together, the record''s
@@ -103,6 +104,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createApprovalRequest
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Submits a record for approval.
       description: 'C3: the record''s gate as the caller (an unknown collection or unreadable record `404`, one the caller
@@ -152,6 +154,7 @@ paths:
   /api/approval-requests/{id}:
     get:
       operationId: getApprovalRequest
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One request; `404` outside the caller's scope.
       parameters:
@@ -191,6 +194,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: updateApprovalRequest
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Recalls or cancels a pending request.
       description: 'C8: `RECALLED` (the submitter when the pinned process allows recall, or an approvals admin) applies the
@@ -243,6 +247,7 @@ paths:
   /api/approval-assignments:
     get:
       operationId: listApprovalAssignments
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The assignments the caller may read.
       description: 'The caller''s scope (C13). `filter[approver]`, `filter[status]` and `filter[request]` serve the inbox
@@ -308,6 +313,7 @@ paths:
   /api/approval-assignments/{id}:
     get:
       operationId: getApprovalAssignment
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One assignment; `404` outside the caller's scope.
       parameters:
@@ -347,6 +353,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: decideApprovalAssignment
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Approves or rejects, as the assignment's approver.
       description: 'C6, C7: only the approver, while still available, decides; anyone else who reads it gets `403`. A

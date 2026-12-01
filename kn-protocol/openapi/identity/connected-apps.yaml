@@ -23,6 +23,7 @@ paths:
   /{slug}/connected-app-secrets:
     post:
       operationId: mintConnectedAppSecret
+      x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: 'Mints a client secret (`kcs_` and 43 base64url characters) for a confidential app. The
@@ -113,6 +114,7 @@ paths:
           description: Core or the database is unavailable.
     get:
       operationId: listConnectedAppSecrets
+      x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: The app's secrets, oldest first, an expired one included until it is deleted. Never the secret
@@ -156,6 +158,7 @@ paths:
   /{slug}/connected-app-secrets/{id}:
     get:
       operationId: getConnectedAppSecret
+      x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
       parameters:
@@ -191,6 +194,7 @@ paths:
           description: Core or the database is unavailable.
     delete:
       operationId: deleteConnectedAppSecret
+      x-kn-agent: {expose: never, reason: secret}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: The token endpoint refuses the secret at once. Tokens already issued stay valid; revoking them
@@ -220,6 +224,7 @@ paths:
   /{slug}/connected-app-grants:
     get:
       operationId: listConnectedAppGrants
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: 'The app''s grants, newest first (`sort=-createdAt`, the only sort): one per machine token, one per
@@ -292,6 +297,7 @@ paths:
   /{slug}/connected-app-grants/{id}:
     get:
       operationId: getConnectedAppGrant
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-jsonapi: true
       x-kn-caller: admin
       parameters:
@@ -327,6 +333,7 @@ paths:
           description: The database is unavailable.
     delete:
       operationId: revokeConnectedAppGrant
+      x-kn-agent: {expose: tool, tier: plan}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: Revokes the grant by the revoke procedure (`admin-revoke`); the edge refuses its access tokens

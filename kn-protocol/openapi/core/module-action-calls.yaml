@@ -21,6 +21,7 @@ paths:
   /api/module-action-calls:
     post:
       operationId: createModuleActionCall
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       x-kn-no-location: Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation.
       summary: A user calls a direct module action, outside any flow.

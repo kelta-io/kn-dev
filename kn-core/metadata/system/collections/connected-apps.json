@@ -17,6 +17,11 @@
   "writePermission": [
     "MANAGE_CONNECTED_APPS"
   ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+  },
   "fields": [
     {
       "name": "name",

@@ -77,6 +77,14 @@ glob = ["kn-core/metadata/system/platform/setting-definitions.json"]
 rust = ["kn-core"]
 jobs = ["protocol", "tooling"]
 
+# Core's system package: core-model embeds it (and every crate above core-model reads it), and
+# kn-protocol's check reads each collection's `agent` through the generated
+# system-collection-agents.json, so the agent surface never goes stale (kn-dev spec p8/04 R10).
+[[path]]
+glob = ["kn-core/metadata/system/**"]
+rust = ["core-model"]
+jobs = ["protocol"]
+
 # The shared UI core (kn-dev spec p2/46 R7): its crates run their Rust shard through the Cargo
 # graph; any file under kn-ui-core/ also runs the WASM job (the committed build must still match)
 # and the macOS job (the core's native boundary). The render fixtures, the view corpus and the

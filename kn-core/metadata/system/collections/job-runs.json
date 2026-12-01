@@ -10,6 +10,12 @@
   "writePermission": [
     "MANAGE_WORKFLOWS"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The job engine records each run; run now goes through scheduled-jobs."
+  },
   "fields": [
     {
       "name": "scheduledJob",

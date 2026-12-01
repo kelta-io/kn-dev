@@ -24,6 +24,7 @@ paths:
   /api/me:
     get:
       operationId: getMe
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The caller as a `principals` resource.
       description: |
@@ -50,6 +51,7 @@ paths:
   /api/me/permissions:
     get:
       operationId: getMyPermissions
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The caller's system, object and field permissions (spec p1/06 R23–R25, R28; spec p2/04).
       description: |

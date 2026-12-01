@@ -8,6 +8,12 @@
   "readPermission": [
     "MANAGE_USERS"
   ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The audit writer records it; no caller writes it."
+  },
   "fields": [
     {
       "name": "eventType",

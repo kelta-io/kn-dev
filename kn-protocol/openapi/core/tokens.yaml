@@ -45,6 +45,7 @@ paths:
   /api/me/tokens:
     get:
       operationId: listOwnTokens
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
       summary: The caller's tokens that are not revoked, expired ones included, newest first.
       responses:
@@ -60,6 +61,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: mintOwnToken
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
       summary: Mints a token for the caller (steps 1–7 above).
       requestBody:
@@ -80,6 +82,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getOwnToken
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
       summary: One of the caller's tokens that is not revoked.
       description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
@@ -98,6 +101,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     delete:
       operationId: revokeOwnToken
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
       summary: Revokes one of the caller's tokens; any credential may, the token itself included.
       description: A malformed id, an unknown id, another user's token or a revoked one answers `404` `NOT_FOUND`, detail `Personal access token '<id>' not found`. An expired token can be revoked.
@@ -112,6 +116,7 @@ paths:
       - $ref: '#/components/parameters/userId'
     get:
       operationId: listUserTokens
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
       summary: A user's tokens, as the self-service list shows them.
       description: '`MANAGE_USERS` (else `403` `FORBIDDEN`, detail `Insufficient permissions: MANAGE_USERS required`); `userId` a user of the URL''s tenant (else `404` `NOT_FOUND`, detail `User ''<userId>'' not found`).'
@@ -130,6 +135,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: mintUserToken
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
       summary: Mints a token for a user of the tenant; `createdBy` is the admin.
       description: |
@@ -157,6 +163,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getUserToken
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
       summary: One of a user's tokens that is not revoked (the checks of the admin list).
       description: The token's `links.self` and the mint's `Location`. The same `404` cases as the revoke. No `token` attribute.
@@ -175,6 +182,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     delete:
       operationId: revokeUserToken
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: admin
       summary: Revokes one of a user's tokens (the checks of the admin mint, then the self-service revoke).
       responses:

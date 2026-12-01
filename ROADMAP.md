@@ -285,7 +285,7 @@ most become cheap once the foundation exists.
 | Data classification on fields (`pii`, `sensitive`, `secret`) | drives masking defaults, anonymization, export redaction, retention, AI tool-result masking from one tag | foundational (P2) |
 | Retention + erasure policies as data | per-collection retention, legal hold, GDPR erasure flows, all visible jobs | foundational (P3) |
 | Event catalog with schemas | flow designer, outbound webhooks, module subscriptions and docs all list the same typed events | foundational (P3) |
-| Generated MCP tools + CLI commands | every collection, exposed flow, module action and config type is agent-operable the day it exists | foundational (P2, `kn-mcp` P5) |
+| Generated MCP tools + CLI commands | every collection, exposed flow, module action and config type is agent-operable the day it exists; the agent parity guard (spec p8/04) makes every API operation and system collection state its agent path, and p8/05–06 generate the tools from it | foundational (P2, `kn-mcp` P5, guard P8) |
 | Tenant-defined flow tools (subflow, API operation, script) | reusable automation building blocks without a module | P3 |
 | Permission simulator + preview-as | "view this page / record / route as profile X" in the builder and the record page (Cedar WASM, instant) | Phase 8 (spec p2 → Decisions, Q5) |
 | Access-change analysis | the profile/sharing edit screen shows what the change grants or revokes before save | P2, as the plan of the profile change; no SMT solver (spec p2 → Cut or merged) |
@@ -1018,7 +1018,7 @@ exist, from the end of Phase 3 at the earliest)
 
 **Phase 8 — Enhancements** (in parallel with Phase 7 if Craig wants): record lifecycles,
 criteria sharing, custom API endpoints, metadata change requests, tenant alert rules, tenant
-database (spec p8/01),
+database (spec p8/01), the agent parity guard and the MCP tools built from it (specs p8/04–p8/07),
 multi-currency, tenant test cases, marketplace, the permission simulator and preview-as (Cedar
 WASM in the browser; spec p2 → Decisions, Q5). Each ships with its `metadata-contract/` row and
 UI, and with its slice tests.

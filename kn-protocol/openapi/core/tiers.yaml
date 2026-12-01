@@ -27,6 +27,7 @@ paths:
   /api/admin/tiers:
     get:
       operationId: listTiers
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Every tier, ordered by code. Not paged; `sort`, `page[…]` and `include` answer `400`.
       responses:
@@ -41,6 +42,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createTier
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Creates a tier.
       description: '`code` required, then trimmed and upper-cased, then `^[A-Z][A-Z0-9_]{0,63}$` (`400` `pattern`); `label` required, 1–200 characters. An existing code answers `409` `DUPLICATE` with `meta.id`.'
@@ -72,6 +74,7 @@ paths:
         schema: { type: string }
     get:
       operationId: getTier
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       responses:
         '200':
@@ -85,6 +88,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateTier
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Renames a tier; a different `code` answers `400` `immutable`.
       requestBody:
@@ -106,6 +110,7 @@ paths:
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
     delete:
       operationId: deleteTier
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Deletes a tier and its tier values in one transaction.
       description: '`409` `TIER_IN_USE` (`meta.tenants`, `meta.defaultTier`) while a tenant''s `edition` names it, in any status, or the effective platform value of `tenancy.default-tier` names it.'

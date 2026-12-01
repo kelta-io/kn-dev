@@ -19,6 +19,7 @@ paths:
   /api/bulk-jobs:
     post:
       operationId: createBulkJob
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Creates a bulk record job from a file (`BULK_RECORD_JOBS`).
       description: |-
@@ -71,6 +72,7 @@ paths:
   /api/bulk-jobs/{id}/results:
     get:
       operationId: listBulkJobResults
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: 'A job''s per-row results: the `results` related link (`bulk-job-results` of the job), as JSON:API or CSV.'
       description: |-

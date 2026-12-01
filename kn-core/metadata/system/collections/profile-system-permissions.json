@@ -22,6 +22,11 @@
     "MANAGE_USERS",
     "MODIFY_ALL_DATA"
   ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+  },
   "fields": [
     {
       "name": "profileId",

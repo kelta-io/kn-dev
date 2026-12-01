@@ -16,23 +16,37 @@
 //                   name has a character outside `a-z`;
 //   caller          `x-kn-caller` is `member`, `admin`, `platform` or `public` (no credential: kn-identity's
 //                   headless routes, kn-dev spec p5/11);
-//   location        a `201` declares a `Location` header unless `x-kn-no-location` says why.
+//   location        a `201` declares a `Location` header unless `x-kn-no-location` says why;
+//   agent           `x-kn-agent` states the operation's agent path (kn-dev spec p8/04 R1–R5, R11):
+//                   it validates against schemas/agent/agent-exposure.v1.schema.json; a `GET` is
+//                   tier `read`, any other method `write` or `plan`, or `read` with a `detail`
+//                   when a `POST` only computes and stores nothing; `records` is only on
+//                   openapi/core/records.yaml and `config` only on openapi/core/config*.yaml and
+//                   collections.yaml; a write in a security area (schemas/agent/security-areas.json)
+//                   is not tier `write`. The rule also covers every openapi/modules/*.yaml
+//                   operation, which the other rules do not lint.
 //
 // Then it writes generated/jsonapi-operations.json, the conformance suite's list of operations
-// (kn-dev `acceptance/api/conformance/operations.json` vendors it):
+// (kn-dev `acceptance/api/conformance/operations.json` vendors it), and
+// generated/agent-operations.json, every tagged operation with its `agent` (the module-route
+// files' too), which scripts/agent-surface.mjs reads:
 //
-//   node scripts/jsonapi-lint.mjs           # lints and writes the file
-//   node scripts/jsonapi-lint.mjs --check   # lints and fails when the committed file is stale
+//   node scripts/jsonapi-lint.mjs           # lints and writes the files
+//   node scripts/jsonapi-lint.mjs --check   # lints and fails when a committed file is stale
 //
 // A failure names the file, the path, the method and the rule.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import Ajv2020 from 'ajv/dist/2020.js'
 import YAML from 'yaml'
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const OUT = join(root, 'generated/jsonapi-operations.json')
+export const AGENT_OUT = join(root, 'generated/agent-operations.json')
+export const AGENT_SCHEMA = 'schemas/agent/agent-exposure.v1.schema.json'
+export const SECURITY_AREAS = 'schemas/agent/security-areas.json'
 
 const MEDIA_TYPE = 'application/vnd.api+json'
 const DOCUMENT_SCHEMA = 'schemas/jsonapi/document.schema.json'
@@ -81,6 +95,58 @@ const pointer = (doc, fragment) => {
   }
   return node
 }
+
+const validateAgentTag = new Ajv2020({ allErrors: true, strict: false }).compile(
+  JSON.parse(readFileSync(join(root, AGENT_SCHEMA), 'utf8')),
+)
+
+/** The security areas (spec p8/04 R11). */
+export const securityAreas = () => JSON.parse(readFileSync(join(root, SECURITY_AREAS), 'utf8')).areas
+
+/** The security area an operation of `file` at `path` is in, or undefined. */
+export function securityAreaOf(file, path, areas = securityAreas()) {
+  return areas.find(
+    (area) => area.files.includes(file) || area.paths.some((p) => path === p || path.startsWith(`${p}/`)),
+  )
+}
+
+const RECORDS_FILES = /^openapi\/core\/records\.yaml$/
+const CONFIG_FILES = /^openapi\/core\/(config[a-z-]*|collections)\.yaml$/
+
+/**
+ * The rule `agent` (spec p8/04 R1–R5, R11) for one operation: its failure messages.
+ * @param {{file: string, method: string, path: string, op: object, areas?: object[]}} input
+ */
+export function agentProblems({ file, method, path, op, areas = securityAreas() }) {
+  const tag = op['x-kn-agent']
+  if (tag === undefined) return ['x-kn-agent is required: tool, records, config or never, with its tier or reason (kn-dev spec p8/04)']
+  if (!validateAgentTag(tag)) {
+    return validateAgentTag.errors
+      .filter((e) => e.keyword !== 'if')
+      .map((e) => `x-kn-agent ${e.instancePath || '/'} ${e.message}${e.params?.allowedValues ? ` (${e.params.allowedValues.join(', ')})` : ''}${e.params?.additionalProperty ? `: ${e.params.additionalProperty}` : ''}`)
+  }
+  const problems = []
+  const verb = method.toUpperCase()
+  if (tag.expose !== 'never') {
+    if (verb === 'GET' && tag.tier !== 'read') problems.push(`x-kn-agent tier of a GET must be read, got ${tag.tier}`)
+    if (verb !== 'GET' && tag.tier === 'read') {
+      if (verb !== 'POST') problems.push(`x-kn-agent tier of a ${verb} must be write or plan, got read`)
+      else if (!(typeof tag.detail === 'string' && tag.detail.trim() !== '')) {
+        problems.push('x-kn-agent tier read on a POST needs a detail saying it only computes and stores nothing')
+      }
+    }
+  }
+  if (tag.expose === 'records' && !RECORDS_FILES.test(file)) problems.push('x-kn-agent expose records is only for openapi/core/records.yaml (the generic record tools)')
+  if (tag.expose === 'config' && !CONFIG_FILES.test(file)) problems.push('x-kn-agent expose config is only for openapi/core/config*.yaml and collections.yaml (the config tools)')
+  const area = securityAreaOf(file, path, areas)
+  if (area && verb !== 'GET' && tag.tier === 'write') {
+    problems.push(`x-kn-agent tier write in the security area ${area.name}: an agent drafts a plan a person approves (tier plan), or never`)
+  }
+  return problems
+}
+
+/** The agent-operations.json entry of one operation. */
+const agentEntry = ({ server, method, path, operationId, caller, file, agent }) => ({ server, method, path, operationId, caller, file, agent })
 
 /**
  * Lints one OpenAPI document.
@@ -132,15 +198,27 @@ export function lintDocument({ file, doc }) {
 
   const failures = []
   const operations = []
+  const agentOperations = []
   const server = doc.servers?.[0]?.url ?? '{issuer}'
+  const moduleRoutes = file.startsWith('openapi/modules/')
+  const areas = securityAreas()
   for (const [path, rawItem] of Object.entries(doc.paths ?? {})) {
     const { file: itemFile, node: item } = deref(file, rawItem)
     for (const method of ALL_METHODS) {
       const op = item?.[method]
       if (!op) continue
-      if (!path.startsWith('/api/') && op['x-kn-jsonapi'] !== true) continue
       const where = `${file} ${method.toUpperCase()} ${path}`
       const fail = (rule, message) => failures.push(`${where}: [${rule}] ${message}`)
+      if (moduleRoutes && !path.startsWith('/api/')) {
+        // A module's own routes (kn-dev spec p4/06): not JSON:API-linted, but every one states its
+        // agent path (spec p8/04 R1).
+        for (const problem of agentProblems({ file, method, path, op, areas })) fail('agent', problem)
+        agentOperations.push(
+          agentEntry({ server, method: method.toUpperCase(), path, operationId: op.operationId, caller: op['x-kn-caller'], file, agent: op['x-kn-agent'] }),
+        )
+        continue
+      }
+      if (!path.startsWith('/api/') && op['x-kn-jsonapi'] !== true) continue
       if (op['x-kn-jsonapi'] === false) {
         // A document another standard mandates (kn-dev CLAUDE.md rule 2), such as the module JWKS
         // (RFC 7517): it names the standard and is left out of the operations list.
@@ -223,10 +301,13 @@ export function lintDocument({ file, doc }) {
         file,
       }
       if (op['x-kn-no-location'] !== undefined) entry.noLocation = op['x-kn-no-location']
+      for (const problem of agentProblems({ file, method, path, op, areas })) fail('agent', problem)
+      entry.agent = op['x-kn-agent']
       operations.push(entry)
+      agentOperations.push(agentEntry(entry))
     }
   }
-  return { failures, operations }
+  return { failures, operations, agentOperations }
 }
 
 function walk(dir, out = []) {
@@ -241,55 +322,80 @@ function walk(dir, out = []) {
 
 const METHOD_ORDER = ['GET', 'POST', 'PATCH', 'DELETE', 'PUT', 'HEAD', 'OPTIONS', 'TRACE']
 
-/** Lints every OpenAPI document of the repo; returns the failures and the operations list. */
+const byOperation = (a, b) =>
+  (a.server < b.server ? -1 : a.server > b.server ? 1 : 0) ||
+  (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
+  METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method)
+
+/** Lints every OpenAPI document of the repo; returns the failures and the two operations lists. */
 export function lintRepo() {
   const failures = []
   const operations = []
+  const agentOperations = []
   for (const path of walk(join(root, 'openapi'))) {
     const file = relative(root, path)
     try {
       const result = lintDocument({ file, doc: readData(path) })
       failures.push(...result.failures)
       operations.push(...result.operations)
+      agentOperations.push(...result.agentOperations)
     } catch (e) {
       failures.push(`${file}: ${e.message}`)
     }
   }
-  operations.sort(
-    (a, b) =>
-      (a.server < b.server ? -1 : a.server > b.server ? 1 : 0) ||
-      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
-      METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method),
-  )
-  return { failures, operations }
+  operations.sort(byOperation)
+  agentOperations.sort(byOperation)
+  return { failures, operations, agentOperations }
+}
+
+/** The text of the two generated files, by path. */
+export function outputs({ operations, agentOperations }) {
+  const text = (value) => `${JSON.stringify(value, null, 2)}\n`
+  return new Map([
+    [
+      OUT,
+      text({
+        description:
+          'Every JSON:API operation of kn-protocol (kn-dev spec p2/40 → Conformance suite). Generated by scripts/jsonapi-lint.mjs; do not edit.',
+        operations,
+      }),
+    ],
+    [
+      AGENT_OUT,
+      text({
+        description:
+          "Every operation's agent path (kn-dev spec p8/04 R6): each JSON:API operation and each module route of openapi/modules/, with its x-kn-agent. Generated by scripts/jsonapi-lint.mjs; do not edit.",
+        operations: agentOperations,
+      }),
+    ],
+  ])
+}
+
+/** The generated files that differ from their committed text. */
+export function staleOutputs(result, read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '')) {
+  return [...outputs(result)].filter(([path, text]) => read(path) !== text).map(([path]) => relative(root, path))
 }
 
 function main() {
-  const { failures, operations } = lintRepo()
+  const result = lintRepo()
+  const { failures, operations, agentOperations } = result
   if (failures.length > 0) {
     for (const f of failures) console.error(`FAIL ${f}`)
     process.exit(1)
   }
-  const output = `${JSON.stringify(
-    {
-      description:
-        'Every JSON:API operation of kn-protocol (kn-dev spec p2/40 → Conformance suite). Generated by scripts/jsonapi-lint.mjs; do not edit.',
-      operations,
-    },
-    null,
-    2,
-  )}\n`
   if (process.argv.includes('--check')) {
-    const current = existsSync(OUT) ? readFileSync(OUT, 'utf8') : ''
-    if (current !== output) {
-      console.error(`FAIL ${relative(root, OUT)} is stale: run npm run generate`)
+    const stale = staleOutputs(result)
+    if (stale.length > 0) {
+      for (const path of stale) console.error(`FAIL ${path} is stale: run npm run generate`)
       process.exit(1)
     }
-    console.log(`ok: ${operations.length} JSON:API operations pass the lint; ${relative(root, OUT)} is current`)
+    console.log(`ok: ${operations.length} JSON:API operations pass the lint; ${agentOperations.length} operations state their agent path; the generated files are current`)
   } else {
-    mkdirSync(dirname(OUT), { recursive: true })
-    writeFileSync(OUT, output)
-    console.log(`wrote ${relative(root, OUT)} (${operations.length} operations)`)
+    for (const [path, text] of outputs(result)) {
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, text)
+      console.log(`wrote ${relative(root, path)}`)
+    }
   }
 }
 

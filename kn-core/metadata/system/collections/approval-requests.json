@@ -12,6 +12,11 @@
     "process",
     "comment"
   ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Submit, recall and cancel, as the caller."
+  },
   "fields": [
     {
       "name": "collection",

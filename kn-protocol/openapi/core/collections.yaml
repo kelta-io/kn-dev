@@ -33,6 +33,7 @@ paths:
   /api/collection-definitions:
     get:
       operationId: listCollectionDefinitions
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: member
       summary: Every active collection's definition, with its JSON Schema (spec p2/10 K5).
       description: |
@@ -63,6 +64,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createCollectionDefinition
+      x-kn-agent: {expose: config, tier: plan}
       x-kn-caller: admin
       summary: Create a collection, its fields and its table in one call, all or nothing (spec p1/07 C20).
       description: |
@@ -99,6 +101,7 @@ paths:
   /api/collection-definitions/{name}:
     get:
       operationId: getCollectionDefinition
+      x-kn-agent: {expose: config, tier: read}
       x-kn-caller: admin
       summary: A collection's definition and its active fields in field order (spec p1/07 R23).
       description: |

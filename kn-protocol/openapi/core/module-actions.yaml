@@ -18,6 +18,7 @@ paths:
   /api/module-actions:
     get:
       operationId: listModuleActions
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The direct module actions the caller may call, ordered by id.
       description: Route `core.module-actions`. `filter[module]` narrows by module id. `page[size]` defaults to 100 and is clamped to 1–200; `page[number]` from 1.
@@ -63,6 +64,7 @@ paths:
   /api/module-actions/{id}:
     get:
       operationId: getModuleAction
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One direct module action the caller may call.
       description: Route `core.module-actions`. An unknown id, a non-direct action, an inactive install's action and an action the caller may not call are the same `404 NOT_FOUND`.

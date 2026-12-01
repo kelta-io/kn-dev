@@ -50,6 +50,7 @@ paths:
   /api/ui/manifest:
     get:
       operationId: getUiManifest
+      x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: member
       summary: The routes the caller may open and the setup categories they name.
       description: |
@@ -91,6 +92,7 @@ paths:
   /api/ui/messages:
     get:
       operationId: getUiMessages
+      x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: member
       summary: The caller's message catalog, in the caller's locale.
       description: |
@@ -120,6 +122,7 @@ paths:
   /api/ui/safe/manifest:
     get:
       operationId: getSafeUiManifest
+      x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
       summary: Safe mode's manifest, built from the embedded package's rows.
       description: |
@@ -151,6 +154,7 @@ paths:
   /api/ui/safe/views/{name}:
     get:
       operationId: renderSafeUiView
+      x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
       summary: One packaged view definition, for safe mode.
       description: |
@@ -186,6 +190,7 @@ paths:
   /api/ui/safe/messages:
     get:
       operationId: getSafeUiMessages
+      x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
       summary: Safe mode's message catalog, from the embedded package's rows.
       description: |
@@ -213,6 +218,7 @@ paths:
   /api/ui/safe/entries:
     post:
       operationId: createSafeUiEntry
+      x-kn-agent: {expose: never, reason: transport, detail: "The shell's boot and safe-mode reads, which no agent needs."}
       x-kn-caller: admin
       x-kn-no-location: Nonpersisted entry; its fresh resource id has no GET, list or retained representation.
       summary: Records the caller entering safe mode.
@@ -250,6 +256,7 @@ paths:
   /api/me/ui-menus:
     get:
       operationId: listOwnMenus
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The caller's personal menus (at most one).
       responses:
@@ -265,6 +272,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createOwnMenu
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Creates the caller's personal menu. A second one answers `409`.
       requestBody:
@@ -296,6 +304,7 @@ paths:
         schema: { type: string, format: uuid }
     get:
       operationId: getOwnMenu
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One of the caller's personal menus.
       responses:
@@ -312,6 +321,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateOwnMenu
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Updates the caller's personal menu. A stale `If-Match` answers `409` `STALE_WRITE`.
       parameters:
@@ -341,6 +351,7 @@ paths:
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
     delete:
       operationId: deleteOwnMenu
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Deletes the caller's personal menu.
       responses:
@@ -353,6 +364,7 @@ paths:
   /api/me/list-views:
     get:
       operationId: listOwnListViews
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: The caller's saved list views, of one collection with `filter[collectionId][eq]`.
       parameters:
@@ -373,6 +385,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createOwnListView
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Saves a list view for the caller. Past the limit per collection answers `400`.
       requestBody:
@@ -404,6 +417,7 @@ paths:
         schema: { type: string, format: uuid }
     get:
       operationId: getOwnListView
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: One of the caller's saved list views.
       responses:
@@ -420,6 +434,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     patch:
       operationId: updateOwnListView
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Updates one of the caller's list views. A stale `If-Match` answers `409` `STALE_WRITE`.
       parameters:
@@ -449,6 +464,7 @@ paths:
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
     delete:
       operationId: deleteOwnListView
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: member
       summary: Deletes one of the caller's list views.
       responses:

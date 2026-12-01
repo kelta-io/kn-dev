@@ -118,6 +118,56 @@ pub struct NativeWrite {
     pub fields: Vec<String>,
 }
 
+/// How an agent reaches a system collection (kn-dev spec p8/04 R7, R8): kn-protocol's
+/// `schemas/agent/agent-exposure.v1.schema.json#/$defs/collection`. Every collection of core's
+/// package carries one (the package check); a user collection carries none and is
+/// `read: true, write: direct`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentAccess {
+    /// Whether an agent reads the rows (as the caller).
+    pub read: bool,
+    /// How an agent writes them.
+    pub write: AgentWrite,
+    /// Why there is no agent path; required when `read` is false or `write` is `never`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<AgentReason>,
+    /// Free text: who writes a read-only collection, or why the tag is what it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1))]
+    pub detail: Option<String>,
+}
+
+/// How an agent writes a system collection's rows (kn-dev spec p8/04 R7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentWrite {
+    /// Directly, as the caller.
+    Direct,
+    /// As a plan a person approves (decision D-A: every security-administration write).
+    Plan,
+    /// Never.
+    Never,
+}
+
+/// Why an agent has no path (kn-dev spec p8/04 R4): a closed list; a new reason needs Craig.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentReason {
+    /// The rows or the request carry a secret value.
+    Secret,
+    /// The caller's own sign-in material.
+    CallerCredential,
+    /// Written by a module's own principal, never by a person.
+    ModulePrincipal,
+    /// No caller.
+    Public,
+    /// Only the platform writes it (core, its package, the module host), or a platform-tier path.
+    Platform,
+    /// The MCP endpoint itself, or the shell's boot reads.
+    Transport,
+}
+
 /// Which record tools of a flow may use a collection's records (spec p3/06 C12).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -828,6 +878,10 @@ pub struct CollectionSpec {
     /// its collections (absent: `none`); a user collection's comes from its `flowAccess`.
     #[serde(default, skip_serializing_if = "FlowAccess::is_default")]
     pub flow_access: FlowAccess,
+    /// How an agent reads and writes the rows (kn-dev spec p8/04 R7): required on every
+    /// collection of core's package and on the kernel's, absent on a user collection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentAccess>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

@@ -10,7 +10,9 @@
 use core_catalogs::{StorageType, ValidationRules};
 use serde_json::{Value, json};
 
-use crate::spec::{CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleWrite, ReferenceSpec, Tenancy};
+use crate::spec::{
+    AgentAccess, AgentReason, AgentWrite, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleWrite, ReferenceSpec, Tenancy,
+};
 
 /// `tenants`, the self-scoped collection of tenants.
 pub const TENANTS: &str = "tenants";
@@ -35,6 +37,11 @@ pub fn collections() -> Vec<CollectionSpec> {
         fields(),
         field_types(),
     ]
+}
+
+/// A kernel collection's agent tag (kn-dev spec p8/04 R7).
+fn agent(read: bool, write: AgentWrite, reason: Option<AgentReason>, detail: Option<&str>) -> Option<AgentAccess> {
+    Some(AgentAccess { read, write, reason, detail: detail.map(str::to_owned) })
 }
 
 /// Builder shorthands for the declarations below.
@@ -159,6 +166,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         grants: false,
         read_through: None,
         flow_access: FlowAccess::None,
+        agent: None,
         fields,
     }
 }
@@ -188,6 +196,8 @@ const DISPLAY_NAME: &str = "Label shown in the UI instead of the raw name.";
 /// (spec p1/06 C2: the platform tenant API writes it) and its slug never changes (C5).
 fn tenants() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p8/04 R7.
+        agent: agent(true, AgentWrite::Never, Some(AgentReason::Platform), Some("The platform tenant API writes it; read-only here.")),
         tenancy: Tenancy::SelfScoped,
         read_only: true,
         field_grants: false,
@@ -235,6 +245,8 @@ fn tenants() -> CollectionSpec {
 /// `users` (table `platform_user`; kind data, Q6). Kept fields: C31.
 fn users() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p8/04 R7.
+        agent: agent(true, AgentWrite::Plan, None, Some("Identity administration (security area): an agent drafts plans a person approves.")),
         display_field: Some("email".into()),
         natural_key: Some(vec!["email".into()]),
         read_permission: names(&USERS_READ),
@@ -337,6 +349,8 @@ fn users() -> CollectionSpec {
 /// them; Phase 2 adds the editor.
 fn profiles() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p8/04 R7.
+        agent: agent(true, AgentWrite::Plan, None, Some("Profiles and permissions (security area): an agent drafts plans a person approves.")),
         // Spec p2/04 lifts Phase 1's `readOnly` (spec p1/06 C25): built-in profiles are guarded
         // by core-authz's `profiles` hooks instead (C5).
         display_field: Some("name".into()),
@@ -395,6 +409,8 @@ fn profiles() -> CollectionSpec {
 /// `collections` (table `collection`).
 fn collections_collection() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p8/04 R7.
+        agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
         // Kn-dev spec p4/03 C7: a module package defines user collections as the admin.
         module_write: Some(ModuleWrite::User),
         display_field: Some("name".into()),
@@ -492,6 +508,8 @@ fn collections_collection() -> CollectionSpec {
 /// p1/07 Q6).
 fn fields() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p8/04 R7.
+        agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
         // Kn-dev spec p4/03 C7: and their fields.
         module_write: Some(ModuleWrite::User),
         display_field: Some("name".into()),
@@ -642,6 +660,8 @@ fn fields() -> CollectionSpec {
 fn field_types() -> CollectionSpec {
     let storage_types: Vec<&str> = StorageType::ALL.iter().map(|t| t.as_str()).collect();
     CollectionSpec {
+        // Kn-dev spec p8/04 R7.
+        agent: agent(true, AgentWrite::Direct, None, Some("Tenant CUSTOM_ field types, through the config tools (spec p5/15).")),
         description: Some(
             "The field types a field can have: storage, type rules, companions, aliases, renderer and search.".into(),
         ),

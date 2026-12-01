@@ -27,6 +27,7 @@ paths:
   /{slug}/mfa-factors:
     get:
       operationId: listMfaFactors
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: 'The user''s factor, a list of 0 or 1 resources. A user of another tenant, or an
@@ -82,6 +83,7 @@ paths:
   /{slug}/mfa-factors/{id}:
     delete:
       operationId: resetMfaFactor
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: 'The reset (kn-dev spec p5/05 R15). In one transaction under the user''s lock: the

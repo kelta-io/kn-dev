@@ -89,6 +89,7 @@ paths:
   /api/flow-runs:
     get:
       operationId: listFlowRuns
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: Flow runs (`MANAGE_WORKFLOWS`), or one record's runs, projected, for the record's readers (kn-dev spec p3/12
         C6).
@@ -182,6 +183,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createFlowRun
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: admin
       summary: Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`).
       description: 'A launch names `flow` and carries `input` (default `{}`), checked against the flow''s `inputSchema` when
@@ -245,6 +247,7 @@ paths:
   /api/flow-runs/_aggregate:
     get:
       operationId: aggregateFlowRuns
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: member
       summary: Counts and measures per group over the runs a list would return (spec p2/03 → Aggregate contract), or over one
         record's runs for its readers (kn-dev spec p3/12 C6).
@@ -297,6 +300,7 @@ paths:
   /api/flow-runs/{id}:
     get:
       operationId: getFlowRun
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: One run.
       parameters:
@@ -336,6 +340,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: cancelFlowRun
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: admin
       summary: Cancels a run that has not ended (`MANAGE_WORKFLOWS`).
       description: 'The only update: `status: CANCELLED`; any other status is `400 enum` at `/data/attributes/status`, any
@@ -389,6 +394,7 @@ paths:
   /api/flow-runs/{id}/steps:
     get:
       operationId: listFlowRunSteps
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: 'A run''s step log: the `steps` related link (`flow-run-steps` of the run).'
       description: 'One step per attempt of a state, by the flow''s `stepLogging`: `full` every step, `errors` failed steps,
@@ -449,6 +455,7 @@ paths:
   /api/flow-run-steps/{id}:
     get:
       operationId: getFlowRunStep
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: One step.
       parameters:
@@ -489,6 +496,7 @@ paths:
   /api/flow-runs/{id}/signals:
     get:
       operationId: listFlowRunSignals
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: 'The signals sent to a run: the `signals` related link (`flow-signals` of the run, spec p3/08 C13).'
       description: A run the caller cannot read is `404`. A child run has none; signals go to its root run.
@@ -540,6 +548,7 @@ paths:
   /api/flow-signals:
     get:
       operationId: listFlowSignals
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: Signals (`MANAGE_WORKFLOWS`, spec p3/08 C13).
       description: 'A signal has `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `createdAt` and
@@ -589,6 +598,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createFlowSignal
+      x-kn-agent: {expose: tool, tier: write}
       x-kn-caller: admin
       summary: Sends a signal to a waiting or running root run (`MANAGE_WORKFLOWS`, spec p3/08 C8).
       description: 'Names `run` (a root run) and `name`, with an optional `key` (1 to 200 characters) and `payload` (any
@@ -646,6 +656,7 @@ paths:
   /api/flow-signals/{id}:
     get:
       operationId: getFlowSignal
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: One signal.
       parameters:

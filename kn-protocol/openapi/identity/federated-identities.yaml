@@ -25,6 +25,7 @@ paths:
   /{slug}/federated-identities:
     get:
       operationId: listFederatedIdentities
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: The user's federated identities, oldest first.
@@ -77,6 +78,7 @@ paths:
   /{slug}/federated-identities/{id}:
     delete:
       operationId: deleteFederatedIdentity
+      x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
       description: 'Removes the link. The sessions it opened end (with the edge''s revocation markers),

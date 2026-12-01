@@ -16,6 +16,11 @@
   "writePermission": [
     "MANAGE_WORKFLOWS"
   ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Send a signal to a waiting run, as the caller."
+  },
   "fields": [
     {
       "name": "run",

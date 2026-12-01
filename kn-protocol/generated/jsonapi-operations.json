@@ -18,7 +18,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/search.yaml"
+      "file": "openapi/core/search.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -44,7 +48,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/audit.yaml"
+      "file": "openapi/core/audit.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -57,7 +65,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/audit.yaml"
+      "file": "openapi/core/audit.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -75,7 +87,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-plans.yaml"
+      "file": "openapi/core/config-plans.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -88,7 +104,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-plans.yaml"
+      "file": "openapi/core/config-plans.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -101,7 +121,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-plans.yaml"
+      "file": "openapi/core/config-plans.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -115,7 +139,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/config-plans.yaml",
-      "noLocation": "an approval has no read route; its row is not a resource"
+      "noLocation": "an approval has no read route; its row is not a resource",
+      "agent": {
+        "expose": "config",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -140,7 +168,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-audit.yaml"
+      "file": "openapi/core/config-audit.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -153,7 +185,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-audit.yaml"
+      "file": "openapi/core/config-audit.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -167,7 +203,12 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/config-exports.yaml",
-      "noLocation": true
+      "noLocation": true,
+      "agent": {
+        "expose": "config",
+        "tier": "read",
+        "detail": "Serializes the config tree; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -184,7 +225,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -198,7 +243,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/config.yaml",
-      "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "config",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -212,7 +261,12 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/config-plans.yaml",
-      "noLocation": "a plan is not stored"
+      "noLocation": "a plan is not stored",
+      "agent": {
+        "expose": "config",
+        "tier": "read",
+        "detail": "Computes the plan and its digest; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -225,7 +279,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-plans.yaml"
+      "file": "openapi/core/config-plans.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -238,7 +296,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -251,7 +313,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -273,7 +339,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -291,7 +361,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -309,7 +383,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -322,7 +400,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config.yaml"
+      "file": "openapi/core/config.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -342,7 +424,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -355,7 +441,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -368,7 +458,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -385,7 +479,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -398,7 +496,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -425,7 +527,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -438,7 +544,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -455,7 +565,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -468,7 +582,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -481,7 +599,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -494,7 +616,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -507,7 +633,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -520,7 +650,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -533,7 +667,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -553,7 +691,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -566,7 +708,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -579,7 +725,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -599,7 +749,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -612,7 +766,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -625,7 +783,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -638,7 +800,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -651,7 +817,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/platform-credentials.yaml"
+      "file": "openapi/core/platform-credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -671,7 +841,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/sandboxes.yaml"
+      "file": "openapi/core/sandboxes.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -684,7 +858,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/sandboxes.yaml"
+      "file": "openapi/core/sandboxes.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -697,7 +875,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/sandboxes.yaml"
+      "file": "openapi/core/sandboxes.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -710,7 +892,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/sandboxes.yaml"
+      "file": "openapi/core/sandboxes.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -723,7 +909,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": null,
-      "file": "openapi/core/sandboxes.yaml"
+      "file": "openapi/core/sandboxes.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -737,7 +927,11 @@
       "parameters": [],
       "success": 202,
       "file": "openapi/core/sandboxes.yaml",
-      "noLocation": "an archive is the row's status change"
+      "noLocation": "an archive is the row's status change",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -751,7 +945,12 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/sandboxes.yaml",
-      "noLocation": "a plan is not stored"
+      "noLocation": "a plan is not stored",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Computes the refresh plan; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -765,7 +964,11 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/sandboxes.yaml",
-      "noLocation": "the answer is the sandbox's apply log row, read in the sandbox"
+      "noLocation": "the answer is the sandbox's apply log row, read in the sandbox",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -778,7 +981,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/search.yaml"
+      "file": "openapi/core/search.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -791,7 +998,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 202,
-      "file": "openapi/core/search.yaml"
+      "file": "openapi/core/search.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -804,7 +1015,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/search.yaml"
+      "file": "openapi/core/search.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -822,7 +1037,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -835,7 +1054,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -848,7 +1071,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -861,7 +1088,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -874,7 +1105,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -894,7 +1129,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -916,7 +1155,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -940,7 +1183,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -953,7 +1200,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -966,7 +1217,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -979,7 +1234,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/platform-admin.yaml"
+      "file": "openapi/core/platform-admin.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -993,7 +1252,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/config.yaml",
-      "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1010,7 +1273,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1023,7 +1290,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1036,7 +1307,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1049,7 +1324,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1062,7 +1341,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1080,7 +1363,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1093,7 +1380,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-settings.yaml"
+      "file": "openapi/core/tenant-settings.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1106,7 +1397,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tiers.yaml"
+      "file": "openapi/core/tiers.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1119,7 +1414,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/tiers.yaml"
+      "file": "openapi/core/tiers.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1132,7 +1431,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tiers.yaml"
+      "file": "openapi/core/tiers.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1145,7 +1448,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tiers.yaml"
+      "file": "openapi/core/tiers.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1158,7 +1465,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/tiers.yaml"
+      "file": "openapi/core/tiers.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1171,7 +1482,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1184,7 +1499,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1197,7 +1516,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1210,7 +1533,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1238,7 +1565,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1255,7 +1586,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1268,7 +1603,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1296,7 +1635,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1309,7 +1652,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1326,7 +1673,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1339,7 +1690,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/approvals.yaml"
+      "file": "openapi/core/approvals.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1352,7 +1707,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/bulk-jobs.yaml"
+      "file": "openapi/core/bulk-jobs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1374,7 +1733,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/bulk-jobs.yaml"
+      "file": "openapi/core/bulk-jobs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1400,7 +1763,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/collections.yaml"
+      "file": "openapi/core/collections.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1413,7 +1780,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/collections.yaml"
+      "file": "openapi/core/collections.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1432,7 +1803,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/collections.yaml"
+      "file": "openapi/core/collections.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1457,7 +1832,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-git.yaml"
+      "file": "openapi/core/config-git.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1470,7 +1849,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/config-git.yaml"
+      "file": "openapi/core/config-git.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1487,7 +1870,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/config-git.yaml"
+      "file": "openapi/core/config-git.yaml",
+      "agent": {
+        "expose": "config",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1512,7 +1899,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1525,7 +1916,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1542,7 +1937,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1567,7 +1966,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1584,7 +1987,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1610,7 +2017,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1623,7 +2034,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret",
+        "detail": "The body holds the secret."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1640,7 +2056,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1653,7 +2073,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret",
+        "detail": "The body holds the secret."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1666,7 +2091,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/credentials.yaml"
+      "file": "openapi/core/credentials.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1680,7 +2109,12 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/documents.yaml",
-      "noLocation": "A preview is not stored, so there is nothing to locate."
+      "noLocation": "A preview is not stored, so there is nothing to locate.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Renders a preview of the template; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1697,7 +2131,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1720,7 +2158,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1733,7 +2175,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1746,7 +2192,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1759,7 +2209,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": null,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1772,7 +2226,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1785,7 +2243,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/documents.yaml"
+      "file": "openapi/core/documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1802,7 +2264,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1833,7 +2299,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1846,7 +2316,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1869,7 +2343,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1886,7 +2364,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1899,7 +2381,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1923,7 +2409,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1948,7 +2438,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1973,7 +2467,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -1986,7 +2484,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2003,7 +2505,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/flow-runs.yaml"
+      "file": "openapi/core/flow-runs.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2017,7 +2523,12 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/formulas.yaml",
-      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Compiles and checks the formula; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2034,7 +2545,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/me.yaml"
+      "file": "openapi/core/me.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2051,7 +2566,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2064,7 +2583,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2077,7 +2600,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2090,7 +2617,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2103,7 +2634,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2116,7 +2651,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/me.yaml"
+      "file": "openapi/core/me.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2133,7 +2672,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2146,7 +2689,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2159,7 +2706,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2172,7 +2723,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2185,7 +2740,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2202,7 +2761,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2215,7 +2778,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/settings.yaml"
+      "file": "openapi/core/settings.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2228,7 +2795,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2241,7 +2812,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2254,7 +2829,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2267,7 +2846,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/tokens.yaml"
+      "file": "openapi/core/tokens.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2280,7 +2863,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2293,7 +2880,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2306,7 +2897,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2319,7 +2914,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2332,7 +2931,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2346,7 +2949,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-action-calls.yaml",
-      "noLocation": "Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation."
+      "noLocation": "Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2366,7 +2973,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-actions.yaml"
+      "file": "openapi/core/module-actions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2379,7 +2990,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-actions.yaml"
+      "file": "openapi/core/module-actions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2393,7 +3008,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-tasks.yaml",
-      "noLocation": "Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2407,7 +3026,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-events.yaml",
-      "noLocation": "Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation."
+      "noLocation": "Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2421,7 +3044,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-quota-consumptions.yaml",
-      "noLocation": "Nonpersisted answer; the consume adds to the period's usage and has no GET, list or retained representation."
+      "noLocation": "Nonpersisted answer; the consume adds to the period's usage and has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2435,7 +3062,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-tasks.yaml",
-      "noLocation": "Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2452,7 +3083,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-tasks.yaml"
+      "file": "openapi/core/module-tasks.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2465,7 +3100,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-tasks.yaml"
+      "file": "openapi/core/module-tasks.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2491,7 +3130,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2504,7 +3147,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2521,7 +3168,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2534,7 +3185,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/module-versions.yaml"
+      "file": "openapi/core/module-versions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2566,7 +3221,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/notify/email-messages.yaml"
+      "file": "openapi/notify/email-messages.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2579,7 +3238,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/notify/email-messages.yaml"
+      "file": "openapi/notify/email-messages.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2596,7 +3259,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/notify/email-messages.yaml"
+      "file": "openapi/notify/email-messages.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2609,7 +3276,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/notify/push.yaml"
+      "file": "openapi/notify/push.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "The caller's own devices and their push tokens."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2622,7 +3294,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/notify/push.yaml"
+      "file": "openapi/notify/push.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "The caller's own devices and their push tokens."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2635,7 +3312,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/notify/push.yaml"
+      "file": "openapi/notify/push.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "The caller's own devices and their push tokens."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2648,7 +3330,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/notify/push.yaml"
+      "file": "openapi/notify/push.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2661,7 +3347,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/notify/push.yaml"
+      "file": "openapi/notify/push.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2675,7 +3365,11 @@
       "parameters": [],
       "success": 202,
       "file": "openapi/core/oidc-provider-discoveries.yaml",
-      "noLocation": "An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own."
+      "noLocation": "An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own.",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2689,7 +3383,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/port-calls.yaml",
-      "noLocation": "Nonpersisted answer; a port call is not stored and has no GET, list or retained representation."
+      "noLocation": "Nonpersisted answer; a port call is not stored and has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2714,7 +3412,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-modules.yaml"
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2727,7 +3429,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-modules.yaml"
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2744,7 +3450,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-modules.yaml"
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2758,7 +3468,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-events.yaml",
-      "noLocation": "Nonpersisted replay; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted replay; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2783,7 +3497,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-events.yaml"
+      "file": "openapi/core/module-events.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2800,7 +3518,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/module-events.yaml"
+      "file": "openapi/core/module-events.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2813,7 +3535,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/core/module-events.yaml"
+      "file": "openapi/core/module-events.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2827,7 +3553,12 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/module-tasks.yaml",
-      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2841,7 +3572,12 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/tenant-modules.yaml",
-      "noLocation": "a plan is not stored"
+      "noLocation": "a plan is not stored",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Computes the install plan and its digest; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2867,7 +3603,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-modules.yaml"
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2884,7 +3624,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-modules.yaml"
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2897,7 +3641,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/tenant-modules.yaml"
+      "file": "openapi/core/tenant-modules.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2911,7 +3659,12 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/views.yaml",
-      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Validates the view document; stores nothing."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2924,7 +3677,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/views.yaml"
+      "file": "openapi/core/views.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2937,7 +3694,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2950,7 +3712,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2964,7 +3731,12 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/ui.yaml",
-      "noLocation": "Nonpersisted entry; its fresh resource id has no GET, list or retained representation."
+      "noLocation": "Nonpersisted entry; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2977,7 +3749,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -2990,7 +3767,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3003,7 +3785,12 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/ui.yaml"
+      "file": "openapi/core/ui.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "The shell's boot and safe-mode reads, which no agent needs."
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3030,7 +3817,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3043,7 +3834,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3090,7 +3885,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3111,7 +3910,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3130,7 +3933,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3148,7 +3955,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3166,7 +3977,11 @@
         }
       ],
       "success": 204,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "write"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3188,7 +4003,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3206,7 +4025,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3219,7 +4042,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/core/records.yaml"
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "records",
+        "tier": "read"
+      }
     },
     {
       "server": "/{tenantSlug}",
@@ -3233,7 +4060,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/core/records.yaml",
-      "noLocation": "The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`."
+      "noLocation": "The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.",
+      "agent": {
+        "expose": "records",
+        "tier": "write"
+      }
     },
     {
       "server": "{issuer}",
@@ -3247,7 +4078,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/identity/admin.yaml",
-      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation."
+      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "{issuer}",
@@ -3260,7 +4095,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 202,
-      "file": "openapi/identity/admin.yaml"
+      "file": "openapi/identity/admin.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "{issuer}",
@@ -3282,7 +4121,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/app-consents.yaml"
+      "file": "openapi/identity/app-consents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3299,7 +4142,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/app-consents.yaml"
+      "file": "openapi/identity/app-consents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3312,7 +4159,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/identity/app-consents.yaml"
+      "file": "openapi/identity/app-consents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3326,7 +4177,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/identity/account.yaml",
-      "noLocation": "A `password-changes` resource records one change and has no read URL (spec p2/40 A22, A23)."
+      "noLocation": "A `password-changes` resource records one change and has no read URL (spec p2/40 A22, A23).",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3340,7 +4195,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/identity/headless.yaml",
-      "noLocation": "A challenge is solved once and has no read URL."
+      "noLocation": "A challenge is solved once and has no read URL.",
+      "agent": {
+        "expose": "never",
+        "reason": "public"
+      }
     },
     {
       "server": "{issuer}",
@@ -3354,7 +4213,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/identity/admin.yaml",
-      "noLocation": "The link is shown once and has no read URL (spec p2/40 A23)."
+      "noLocation": "The link is shown once and has no read URL (spec p2/40 A23).",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "{issuer}",
@@ -3377,7 +4240,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "{issuer}",
@@ -3390,7 +4257,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "{issuer}",
@@ -3403,7 +4274,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "{issuer}",
@@ -3420,7 +4295,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret"
+      }
     },
     {
       "server": "{issuer}",
@@ -3433,7 +4312,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret"
+      }
     },
     {
       "server": "{issuer}",
@@ -3446,7 +4329,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret"
+      }
     },
     {
       "server": "{issuer}",
@@ -3459,7 +4346,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/identity/connected-apps.yaml"
+      "file": "openapi/identity/connected-apps.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret"
+      }
     },
     {
       "server": "{issuer}",
@@ -3473,7 +4364,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/identity/device-sessions.yaml",
-      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation."
+      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3497,7 +4392,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/device-sessions.yaml"
+      "file": "openapi/identity/device-sessions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3514,7 +4413,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/device-sessions.yaml"
+      "file": "openapi/identity/device-sessions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3527,7 +4430,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/identity/device-sessions.yaml"
+      "file": "openapi/identity/device-sessions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3540,7 +4447,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 202,
-      "file": "openapi/identity/admin.yaml"
+      "file": "openapi/identity/admin.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "{issuer}",
@@ -3557,7 +4468,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/federated-identities.yaml"
+      "file": "openapi/identity/federated-identities.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3570,7 +4485,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/identity/federated-identities.yaml"
+      "file": "openapi/identity/federated-identities.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3587,7 +4506,11 @@
       ],
       "parameters": [],
       "success": 200,
-      "file": "openapi/identity/mfa-factors.yaml"
+      "file": "openapi/identity/mfa-factors.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3600,7 +4523,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 204,
-      "file": "openapi/identity/mfa-factors.yaml"
+      "file": "openapi/identity/mfa-factors.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     },
     {
       "server": "{issuer}",
@@ -3613,7 +4540,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 202,
-      "file": "openapi/identity/headless.yaml"
+      "file": "openapi/identity/headless.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "public"
+      }
     },
     {
       "server": "{issuer}",
@@ -3626,7 +4557,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 202,
-      "file": "openapi/identity/headless.yaml"
+      "file": "openapi/identity/headless.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "public"
+      }
     },
     {
       "server": "{issuer}",
@@ -3644,7 +4579,11 @@
         }
       ],
       "success": 200,
-      "file": "openapi/identity/admin.yaml"
+      "file": "openapi/identity/admin.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read"
+      }
     },
     {
       "server": "{issuer}",
@@ -3657,7 +4596,11 @@
       "familyParameters": [],
       "parameters": [],
       "success": 202,
-      "file": "openapi/identity/admin.yaml"
+      "file": "openapi/identity/admin.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan"
+      }
     },
     {
       "server": "{issuer}",
@@ -3671,7 +4614,11 @@
       "parameters": [],
       "success": 201,
       "file": "openapi/identity/device-sessions.yaml",
-      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation."
+      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
     }
   ]
 }

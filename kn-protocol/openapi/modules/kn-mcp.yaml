@@ -14,9 +14,17 @@ info:
     kept between requests: no `Mcp-Session-Id`, no resumption.
 
     Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`,
-    `resources/templates/list`, `resources/read`; any other is JSON-RPC `-32601`. Tools:
-    `list_collections`, `describe_collection`, `list_records`, `get_record`, `create_record`,
-    `update_record`, `delete_record`, each `collection` argument an enum of what the caller may do.
+    `resources/templates/list`, `resources/read`; any other is JSON-RPC `-32601`. Tools are
+    generic, built per request from the caller's view (kn-dev spec p5/14 D1): no per-collection
+    tool and no alias. The 22 tools: the record tools `list_collections`, `describe_collection`,
+    `list_records`, `get_record`, `create_record`, `update_record`, `delete_record` (each
+    `collection` argument an enum of what the caller may do; spec p5/14); the config tools
+    `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`,
+    `plan_config`, `apply_config`, `export_config`, `seed_records` (for a config reader; spec
+    p5/15); and `describe_flow`, `run_flow`, `get_flow_run`, `list_flow_runs`,
+    `submit_for_approval`, `list_approvals`, `search` (spec p5/16). Then one `<moduleId>.<key>`
+    tool per direct module action the caller may call (spec p5/16). Each API operation's agent
+    path is its `x-kn-agent` (spec p8/04, `generated/agent-surface.json`).
     Resources: `kn://collections`, `kn://collections/{name}`, `kn://docs/{topic}`.
 servers:
   - url: /{tenantSlug}/modules/kn-mcp
@@ -29,6 +37,7 @@ paths:
   /:
     post:
       operationId: mcpMessage
+      x-kn-agent: {expose: never, reason: transport}
       summary: One JSON-RPC message.
       x-kn-caller: user
       parameters:
@@ -66,6 +75,7 @@ paths:
         '415': { $ref: '#/components/responses/RpcError' }
     get:
       operationId: mcpStream
+      x-kn-agent: {expose: never, reason: transport}
       summary: Not served; there is no server-initiated stream.
       x-kn-caller: user
       responses:

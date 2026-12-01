@@ -44,6 +44,99 @@
       ],
       "type": "object"
     },
+    "AgentAccess": {
+      "additionalProperties": false,
+      "description": "How an agent reaches a system collection (kn-dev spec p8/04 R7, R8): kn-protocol's\n`schemas/agent/agent-exposure.v1.schema.json#/$defs/collection`. Every collection of core's\npackage carries one (the package check); a user collection carries none and is\n`read: true, write: direct`.",
+      "properties": {
+        "detail": {
+          "description": "Free text: who writes a read-only collection, or why the tag is what it is.",
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "read": {
+          "description": "Whether an agent reads the rows (as the caller).",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why there is no agent path; required when `read` is false or `write` is `never`."
+        },
+        "write": {
+          "$ref": "#/$defs/AgentWrite",
+          "description": "How an agent writes them."
+        }
+      },
+      "required": [
+        "read",
+        "write"
+      ],
+      "type": "object"
+    },
+    "AgentReason": {
+      "description": "Why an agent has no path (kn-dev spec p8/04 R4): a closed list; a new reason needs Craig.",
+      "oneOf": [
+        {
+          "const": "secret",
+          "description": "The rows or the request carry a secret value.",
+          "type": "string"
+        },
+        {
+          "const": "caller-credential",
+          "description": "The caller's own sign-in material.",
+          "type": "string"
+        },
+        {
+          "const": "module-principal",
+          "description": "Written by a module's own principal, never by a person.",
+          "type": "string"
+        },
+        {
+          "const": "public",
+          "description": "No caller.",
+          "type": "string"
+        },
+        {
+          "const": "platform",
+          "description": "Only the platform writes it (core, its package, the module host), or a platform-tier path.",
+          "type": "string"
+        },
+        {
+          "const": "transport",
+          "description": "The MCP endpoint itself, or the shell's boot reads.",
+          "type": "string"
+        }
+      ]
+    },
+    "AgentWrite": {
+      "description": "How an agent writes a system collection's rows (kn-dev spec p8/04 R7).",
+      "oneOf": [
+        {
+          "const": "direct",
+          "description": "Directly, as the caller.",
+          "type": "string"
+        },
+        {
+          "const": "plan",
+          "description": "As a plan a person approves (decision D-A: every security-administration write).",
+          "type": "string"
+        },
+        {
+          "const": "never",
+          "description": "Never.",
+          "type": "string"
+        }
+      ]
+    },
     "Apply": {
       "description": "How `migrate` applies a platform file (kn-dev spec p2/06 → Seed content).",
       "oneOf": [
@@ -106,6 +199,17 @@
       "additionalProperties": false,
       "description": "One collection document (`collections/<name>.json`).",
       "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentAccess"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How an agent reads and writes the rows (kn-dev spec p8/04 R7): required on every\ncollection of core's package and on the kernel's, absent on a user collection."
+        },
         "description": {
           "description": "What the collection holds.",
           "maxLength": 500,
@@ -1148,6 +1252,12 @@
   "description": "One file of a metadata package (spec p1/03 → Package format contract): package.json, collections/<name>.json, records/<collection>.json or platform/<resource>.json. kn-core's core package and module packages use it.",
   "examples": [
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "The component vocabulary generated from UI descriptors (spec p2/09). Only packages write it; every API caller may read it.",
       "displayField": "displayName",
       "displayName": "Components",
@@ -19130,6 +19240,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "The audit writer records it; no caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.",
       "displayName": "Audit events",
       "fields": [
@@ -19265,6 +19381,12 @@
       "table": "audit_event"
     },
     {
+      "agent": {
+        "detail": "The config apply records it; applies are plans a person approves.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.",
       "displayName": "Config applies",
       "fields": [
@@ -19411,6 +19533,12 @@
       "table": "config_apply"
     },
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
       "displayField": "displayName",
       "displayName": "Event types",
@@ -29309,6 +29437,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Shared ordered picklist options, resolved by tenant natural key.",
       "displayField": "displayName",
       "displayName": "Global picklists",
@@ -29413,6 +29546,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
       "displayName": "Setting values",
       "fieldGrants": false,
@@ -29922,6 +30060,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
       "displayField": "displayName",
       "displayName": "Permissions",
@@ -30336,6 +30480,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
       "displayName": "Profile system permissions",
       "fieldGrants": false,
@@ -30552,6 +30701,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
       "displayName": "Profile object permissions",
       "fieldGrants": false,
@@ -30628,6 +30782,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
       "displayName": "Profile field permissions",
       "fieldGrants": false,
@@ -30688,6 +30847,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.",
       "displayField": "name",
       "displayName": "Activity sources",
@@ -30870,6 +31035,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
       "displayField": "displayName",
       "displayName": "UI setup categories",
@@ -30991,6 +31161,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "The shell's routes (spec p1/11 → ui-routes, p2/33): each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
       "displayField": "name",
       "displayName": "UI routes",
@@ -33165,6 +33340,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Declarative tenant views (spec p2/29): a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
       "displayField": "displayName",
       "displayName": "UI views",
@@ -33272,6 +33452,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
       "displayField": "displayName",
       "displayName": "UI menus",
@@ -33503,6 +33688,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A saved query of one collection (spec p2/28): columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.",
       "displayField": "displayName",
       "displayName": "List views",
@@ -33636,6 +33826,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
       "displayField": "displayName",
       "displayName": "UI themes",
@@ -33725,6 +33920,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them; customizers write them.",
       "displayField": "displayName",
       "displayName": "UI hierarchies",
@@ -33780,6 +33980,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.",
       "displayField": "key",
       "displayName": "UI messages",
@@ -43977,6 +44182,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
       "displayField": "name",
       "displayName": "UI slot assignments",
@@ -49948,6 +50158,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
       "displayField": "name",
       "displayName": "Validation rules",
@@ -50060,6 +50275,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it: core's, a system module's, and an installed module's job types (kn-dev spec p4/04 C15).",
       "displayField": "displayName",
       "displayName": "Job types",
@@ -50787,6 +51008,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A job type run on a cron schedule in an IANA time zone (spec p3/01). nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
       "displayField": "name",
       "displayName": "Scheduled jobs",
@@ -51040,6 +51266,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "The job engine records each run; run now goes through scheduled-jobs.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "One run of a scheduled job: a due slot or a run now (spec p3/01 C8, C10). Its one write is run now (POST naming scheduledJob); edits and deletes are refused.",
       "displayName": "Job runs",
       "fields": [
@@ -51179,6 +51411,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "What can start a flow (spec p3/02 C14), each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.",
       "displayField": "displayName",
       "displayName": "Trigger types",
@@ -51587,6 +51825,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes; and the rows core derives from each operation of an apis item (kind api-operation, kn-dev spec p6/10 C3), which no one else writes.",
       "displayField": "displayName",
       "displayName": "Flow tools",
@@ -51778,6 +52021,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
       "displayField": "displayName",
       "displayName": "Flows",
@@ -52737,6 +52985,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Start, cancel and retry, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
       "description": "One execution of one flow version (spec p3/03): launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides (C15).",
       "displayName": "Flow runs",
       "fields": [
@@ -52991,6 +53244,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "The flow engine records each step; no caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
       "displayName": "Flow run steps",
       "fields": [
@@ -53121,6 +53380,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Send a signal to a waiting run, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A signal sent to a root flow run (spec p3/08 C8, C13): POST names the run, the signal's name, an optional key and payload. It ends the wait in the run tree that started waiting first for that name and key (DELIVERED), else waits for one (PENDING); when the run ends first it is DISCARDED. Never updated or deleted by a client; readable and sent with MANAGE_WORKFLOWS only.",
       "displayName": "Flow signals",
       "fields": [
@@ -53212,6 +53476,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "What the vault can store (kn-dev spec p3/05 C1): each type's non-secret properties, its write-only secret, the properties that bind the secret to its destination, the scopes it may be used in and whether it has a test. Only packages write it: core's (`github-token`) and a system module's (kn-notify's `smtp-login`).",
       "displayField": "displayName",
       "displayName": "Credential types",
@@ -53577,6 +53847,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Readable, since the secret is never served (rule 5); a write carries the secret.",
+        "read": true,
+        "reason": "secret",
+        "write": "never"
+      },
       "description": "A tenant's stored credentials (kn-dev spec p3/05 C2): the name, type, description and non-secret properties. The secret is never part of the item: it is sealed in the vault, written only through the resource route's input-only `secret`, and never served, exported, evented or versioned.",
       "displayField": "name",
       "displayName": "Credentials",
@@ -53655,6 +53931,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "The credential test route records it; the test itself is a tool write.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "One run of a credential type's test against its destination (spec p3/05 C15). Written by the test action, never edited; deleted with its credential, and only the last vault.tests.keep-per-credential per credential are kept. It never holds the destination's answer.",
       "displayName": "Credential tests",
       "fieldGrants": false,
@@ -53735,6 +54017,12 @@
       "table": "credential_test"
     },
     {
+      "agent": {
+        "detail": "The push route records it; a push is a plan a person approves.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "One save of the tenant's configuration to git (spec p3/15 C3-C8): written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.",
       "displayName": "Saves to git",
       "fieldGrants": false,
@@ -53954,6 +54242,11 @@
       "table": "config_git_push"
     },
     {
+      "agent": {
+        "detail": "Read-only to the records API: written through the sandbox routes, as plans a person approves (security area).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "The tenant's sandboxes (kn-dev spec p6/03): one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.",
       "displayField": "name",
       "displayName": "Sandboxes",
@@ -54110,6 +54403,11 @@
       "table": "sandbox"
     },
     {
+      "agent": {
+        "detail": "Automation configuration, like flows; written as the caller with MANAGE_APPROVALS.",
+        "read": true,
+        "write": "direct"
+      },
       "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
       "displayField": "displayName",
       "displayName": "Approval processes",
@@ -54253,6 +54551,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Submit, recall and cancel, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
       "description": "One submission of one record (kn-dev spec p3/11 C3, C4, C8): submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers (C13). It pins a copy of its process, which is not served.",
       "displayName": "Approval requests",
       "fieldGrants": false,
@@ -54387,6 +54690,11 @@
       "table": "approval_request"
     },
     {
+      "agent": {
+        "detail": "An approver's decision, as the caller (the assignee).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "One approver of one started step of a request (kn-dev spec p3/11 C5, C6; spec p3/12 C5). The approvals engine writes it when its step starts; its approver approves or rejects it by PATCH status. Read by its approver, its request's submitter, approvals admins and its record's readers (C13).",
       "displayName": "Approval assignments",
       "fieldGrants": false,
@@ -54496,6 +54804,12 @@
       "table": "approval_assignment"
     },
     {
+      "agent": {
+        "detail": "The module host writes it for a module's task calls.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
       "description": "One async module action call waiting for its outcome (kn-dev spec p4/04 C10, C15a). Written by the flow engine and the task routes only.",
       "displayName": "Module tasks",
       "fields": [
@@ -54586,6 +54900,12 @@
       "table": "module_task"
     },
     {
+      "agent": {
+        "detail": "writableBy: modules; only a module install's principal writes it.",
+        "read": true,
+        "reason": "module-principal",
+        "write": "never"
+      },
       "description": "One member's resolved entitlements, or the tenant's default (the row with no user): features on or off, caps and lists of allowed options (kn-dev spec p4/13 C1). Written by the one module install that holds the write grant (writableBy modules); read by member quotas inside every write.",
       "displayName": "User entitlements",
       "fields": [
@@ -54670,6 +54990,11 @@
       "writableBy": "modules"
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
       "displayField": "label",
       "displayName": "Member quotas",
@@ -54765,6 +55090,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "The module apply records it; applies are plans a person approves.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
       "displayName": "Module applies",
       "fields": [
@@ -54935,6 +55266,11 @@
       "table": "tenant_module_apply"
     },
     {
+      "agent": {
+        "detail": "Read-only to the records API: written through tenant-module-plans and tenant-module-applies, which a person approves (security area).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "The tenant's module installs (kn-dev spec p4/03 C1): one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).",
       "displayName": "Modules",
       "fields": [
@@ -55132,6 +55468,11 @@
       "table": "tenant_module"
     },
     {
+      "agent": {
+        "detail": "Read-only to the records API: replayed and discarded through their own routes, as plans a person approves (security area).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "A module delivery the module refused or never accepted (kn-dev spec p4/05 C16, C17): the install's rows of the platform's one dead-letter table, without the stored body or headers. Written by the delivery handler only; replayed through tenant-module-dead-letter-replays and discarded by DELETE.",
       "displayName": "Module dead letters",
       "fields": [
@@ -55199,6 +55540,11 @@
       "table": "tenant_module_dead_letter"
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Tenant email templates; packaged defaults may be overridden with version history.",
       "displayField": "name",
       "displayName": "Message templates",
@@ -55300,6 +55646,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
       "displayField": "label",
       "displayName": "Sign-in methods",
@@ -55434,6 +55785,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Admins write it as the caller; kn-notify writes it through the native module-record routes.",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Addresses mail is no longer sent to: unsubscribed, bounced, complained or added by an admin (kn-dev spec p5/13 C1). Every address is lower case, so one entry stands for an address whoever writes it.",
       "displayField": "address",
       "displayName": "Email suppressions",
@@ -55516,6 +55872,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
       "displayField": "displayName",
       "displayName": "Connected apps",
@@ -55691,6 +56052,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
       "displayField": "displayName",
       "displayName": "OIDC providers",
@@ -55893,6 +56259,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "The outside hosts this tenant's flows may call (kn-dev spec p6/10 C2): one DNS name and port each. An apis item's baseUrl must be on one. Approval never opens a private address: kn-egress still refuses every resolved address in net.egress.denied-cidrs. Adding a host or changing its host or port on a PAT needs PAT consent (C15).",
       "displayField": "host",
       "displayName": "Approved hosts",
@@ -55944,6 +56315,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
       "description": "The outside HTTP APIs this tenant's flows call (kn-dev spec p6/10 C1): a base URL on an approved host, an optional credential bound to that base URL, and the operations. Each operation is a derived flow-tools row api.<name>.<operation> of kind api-operation, written by core with the item (C3).",
       "displayField": "displayName",
       "displayName": "APIs",
@@ -56040,6 +56416,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Create and cancel, as the caller.",
+        "read": true,
+        "write": "direct"
+      },
       "description": "One bulk record job (kn-dev spec p6/09): one file, one collection, one operation. Created by POST with the file as base64 (C5); every row is written through the record entry as the job's owner (C2, C3); cancelled by PATCH status CANCELLED (C14). The job's own fields are written by the batch runner; fileName and columns are computed per reader (C22).",
       "displayName": "Bulk jobs",
       "fields": [
@@ -56239,6 +56620,12 @@
       ]
     },
     {
+      "agent": {
+        "detail": "The bulk job records each row's result.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
       "description": "One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).",
       "displayName": "Bulk job results",
       "fields": [
@@ -56327,6 +56714,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
       "displayField": "label",
       "displayName": "Document templates",
@@ -56474,6 +56866,11 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "A PNG or JPEG image document templates show by key, such as a logo (kn-dev spec p6/12 C9). A save sniffs the bytes and refuses any other format, SVG included, and an image over 4096 by 4096 pixels. A list answers every attribute but content; a single item's read answers it.",
       "displayField": "label",
       "displayName": "Document assets",

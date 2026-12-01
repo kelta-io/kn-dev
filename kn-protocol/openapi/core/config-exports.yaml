@@ -17,6 +17,7 @@ paths:
   /api/admin/config/exports:
     post:
       operationId: exportConfigTree
+      x-kn-agent: {expose: config, tier: read, detail: "Serializes the config tree; stores nothing."}
       x-kn-caller: admin
       x-kn-no-location: true
       summary: Compute a complete deterministic configuration file set without mutations.

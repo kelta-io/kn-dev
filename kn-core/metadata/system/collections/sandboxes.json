@@ -14,6 +14,11 @@
   "readPermission": [
     "MANAGE_SANDBOXES"
   ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "Read-only to the records API: written through the sandbox routes, as plans a person approves (security area)."
+  },
   "fields": [
     {
       "name": "name",

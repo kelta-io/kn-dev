@@ -16,6 +16,12 @@
     "scope": "ALL"
   },
   "readThrough": "collectionRef",
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The bulk job records each row's result."
+  },
   "fields": [
     {
       "name": "job",

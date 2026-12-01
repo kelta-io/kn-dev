@@ -24,6 +24,7 @@ paths:
   /api/tenant-modules:
     get:
       operationId: listTenantModules
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: The tenant's installs (`VIEW_SETUP`), through the generic record list, sorted by `moduleId`.
       parameters:
@@ -79,6 +80,7 @@ paths:
   /api/tenant-modules/{id}:
     get:
       operationId: getTenantModule
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: One install (`VIEW_SETUP`); another tenant's, or an uninstalled one, is `404`.
       parameters:
@@ -118,6 +120,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: updateTenantModule
+      x-kn-agent: {expose: tool, tier: plan}
       x-kn-caller: admin
       summary: Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`), or sets its settings (`MANAGE_MODULES`).
       description: |-
@@ -175,6 +178,7 @@ paths:
   /api/tenant-module-plans:
     post:
       operationId: planTenantModule
+      x-kn-agent: {expose: tool, tier: read, detail: "Computes the install plan and its digest; stores nothing."}
       x-kn-caller: admin
       x-kn-no-location: a plan is not stored
       summary: Plans an install, an upgrade or an uninstall, without writing (`VIEW_SETUP`).
@@ -224,6 +228,7 @@ paths:
   /api/tenant-module-applies:
     get:
       operationId: listTenantModuleApplies
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: The tenant's module applies (`VIEW_SETUP`), newest first, through the generic record list.
       parameters:
@@ -272,6 +277,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: applyTenantModulePlan
+      x-kn-agent: {expose: tool, tier: plan}
       x-kn-caller: admin
       summary: Applies one reviewed module plan, all or nothing (`MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, a signed-in session).
       description: |-
@@ -333,6 +339,7 @@ paths:
   /api/tenant-module-applies/{id}:
     get:
       operationId: getTenantModuleApply
+      x-kn-agent: {expose: tool, tier: read}
       x-kn-caller: admin
       summary: One module apply (`VIEW_SETUP`); another tenant's is `404`.
       parameters:

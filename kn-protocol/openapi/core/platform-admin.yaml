@@ -53,6 +53,7 @@ paths:
   /api/admin/tenants:
     get:
       operationId: listTenants
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Every tenant, ordered by slug (one `PlatformTx` labelled `tenants-list`).
       parameters:
@@ -102,6 +103,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     post:
       operationId: createTenant
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Provisions a tenant in one `PlatformTx` labelled `tenant-provision` (C1).
       description: 'The write is built from an allow-list: `slug`, `name` and `edition` for the tenant, and
@@ -170,6 +172,7 @@ paths:
     - $ref: '#/components/parameters/id'
     get:
       operationId: getTenant
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: One tenant.
       responses:
@@ -194,6 +197,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     patch:
       operationId: updateTenant
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Changes `name`, `edition` or `status`, in the target tenant's own `TenantTx`.
       description: "Built from the allow-list `name`, `edition` and `status`; every other attribute except\n`slug`\
@@ -236,6 +240,7 @@ paths:
   /api/admin/platform-admins:
     get:
       operationId: listPlatformAdmins
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Every grant that is not revoked.
       description: 'Reads `platform_admin` in a `PlatformTx`, then each grantee''s email in that tenant''s own
@@ -263,6 +268,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     post:
       operationId: grantPlatformAdmin
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Grants a user the platform-admin role.
       description: 'The user must be an `ACTIVE` `INTERNAL` user of a routable tenant, else `400` with a
@@ -315,6 +321,7 @@ paths:
     - $ref: '#/components/parameters/id'
     get:
       operationId: getPlatformAdmin
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: One grant that is not revoked (its `links.self`, the create's `Location`).
       description: A grant already revoked, or unknown, answers `404`.
@@ -340,6 +347,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     delete:
       operationId: revokePlatformAdmin
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Revokes a grant; the row stays with `revoked_at` and `revoked_by` (C26).
       description: 'A grant already revoked, or unknown, answers `404`. A revoke that would leave no
@@ -367,6 +375,7 @@ paths:
   /api/admin/module-signing-keys:
     get:
       operationId: listModuleSigningKeys
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Both signing rings' keys, without their private halves (kn-dev spec p4/02 C5).
       description: |
@@ -411,6 +420,7 @@ paths:
     - $ref: '#/components/parameters/id'
     get:
       operationId: getModuleSigningKey
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: One signing key (its `links.self`).
       description: |
@@ -445,6 +455,7 @@ paths:
   /api/admin/module-signing-key-rotations:
     get:
       operationId: listModuleSigningKeyRotations
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Every rotation, newest first (kn-dev spec p4/02 C5).
       description: |
@@ -486,6 +497,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     post:
       operationId: rotateModuleSigningKey
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: Rotates one ring (kn-dev spec p4/02 C3, C5).
       description: |
@@ -539,6 +551,7 @@ paths:
     - $ref: '#/components/parameters/id'
     get:
       operationId: getModuleSigningKeyRotation
+      x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       summary: One rotation (its `links.self`, the create's `Location`).
       description: |

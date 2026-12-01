@@ -21,6 +21,11 @@
     "CUSTOMIZE_APPLICATION",
     "MODIFY_ALL_DATA"
   ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
   "fields": [
     {
       "name": "key",

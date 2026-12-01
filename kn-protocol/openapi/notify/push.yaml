@@ -38,6 +38,7 @@ paths:
   /api/notify/push-devices:
     get:
       operationId: listPushDevices
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: The caller's own devices, newest first.
       x-kn-caller: member
       responses:
@@ -52,6 +53,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: registerPushDevice
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: Registers one device of the caller (steps 1–5 above).
       x-kn-caller: member
       requestBody:
@@ -89,6 +91,7 @@ paths:
         description: The device's id. Another user's device, or anything not a UUID, is `404`.
     delete:
       operationId: deletePushDevice
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: Deletes one of the caller's devices (sign-out, workspace removal).
       x-kn-caller: member
       responses:
@@ -100,6 +103,7 @@ paths:
   /api/notify/push-messages:
     post:
       operationId: sendPushMessage
+      x-kn-agent: {expose: tool, tier: plan}
       summary: Queues one push to one user (steps 1–8 above).
       x-kn-caller: admin
       requestBody:
@@ -131,6 +135,7 @@ paths:
         description: The push's id (a UUID; anything else is `404`).
     get:
       operationId: getPushMessage
+      x-kn-agent: {expose: tool, tier: read}
       summary: One push and its delivery state (`SEND_PUSH`).
       x-kn-caller: admin
       responses:

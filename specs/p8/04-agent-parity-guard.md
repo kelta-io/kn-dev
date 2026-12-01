@@ -1,6 +1,6 @@
 # P8.04 — Agent parity guard: every API operation and system collection states its agent path
 
-> **Status:** ⚪ Draft, §5 answered (extractor, 2026-12-01; Craig answered Q1 and Q2 as recommended, 2026-12-01). Not a security slice by path. It tags kn-identity's
+> **Status:** 🟢 Built (implementer, 2026-12-01: every rule of §6 passes; §2 updated where the code needed it, see the notes under the tag table). §5 answered (extractor, 2026-12-01; Craig answered Q1 and Q2 as recommended, 2026-12-01). Not a security slice by path. It tags kn-identity's
 > operations in kn-protocol but changes no behavior. Slices p8/05 and p8/06, which act on the tags,
 > are security slices.
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/metadata/system/`, `kn-core/crates/core-model/`,
@@ -68,7 +68,7 @@ Inventory rows:
   text (R12).
 - `mcp.agent-parity` (new): this guard and the surface.
 
-The slice adds the `x-kn-agent` vocabulary and tags all 222 linted operations. It also tags the
+The slice adds the `x-kn-agent` vocabulary and tags all 232 linted operations (222 at `23e68447`; 247 with the module routes). It also tags the
 operations of `openapi/modules/kn-files.yaml` and `kn-observability.yaml`. kn-mcp's own endpoint is
 `never`, with reason `transport`. The slice adds `agent` to every system collection and the two
 checks, and writes the agent surface. No gate suite moves.
@@ -81,23 +81,23 @@ checks, and writes the agent surface. No gate suite moves.
 |---|---|
 | R1 | Every operation the JSON:API lint checks, and every operation in `openapi/modules/*.yaml`, carries `x-kn-agent`. The lint's new rule `agent` fails an operation without it and names the file, method and path. |
 | R2 | `x-kn-agent` is an object with members `expose`, `tier`, `reason` and `detail`, and nothing else:<br>• `expose` is `tool`, `records`, `config` or `never`;<br>• `tier` is `read`, `write` or `plan`, required unless `expose` is `never` and absent when it is;<br>• `reason` is required when `expose` is `never` and absent otherwise;<br>• `detail` is optional free text.<br>The schema is `kn-protocol/schemas/agent/agent-exposure.v1.schema.json`, and the lint validates against it. |
-| R3 | `tier` agrees with the method: a `GET` is `read`, and any other method is `write` or `plan`. One exception: a `POST` that only computes and stores nothing may be `read` if `detail` says so (`formula-checks`, `ui-view-validations`, `document-previews`, `admin/config/plans`, `tenant-module-plans`, `refresh-plans`). |
+| R3 | `tier` agrees with the method: a `GET` is `read`, and any other method is `write` or `plan`. One exception: a `POST` that only computes and stores nothing may be `read` if `detail` says so (`formula-checks`, `ui-view-validations`, `document-previews`, `admin/config/plans`, `admin/config/exports`, `tenant-module-plans`, `refresh-plans`, `tenant-module-health-checks`, kn-files' `download-links`). A `PATCH` or `DELETE` is never `read`. |
 | R4 | `reason` is a closed enum, so a lazy `never` cannot hide a gap:<br>• `secret`: the request or answer carries a secret value;<br>• `caller-credential`: the caller's own sign-in material (tokens, password, MFA, consents, federated links);<br>• `module-principal`: called by a module's own principal, never by a person;<br>• `public`: no caller;<br>• `platform`: a platform-tier operation; kn-mcp is tenant-tier (§5 Q1);<br>• `transport`: the MCP endpoint itself.<br>A new reason needs Craig, as a new `api-prefixes` entry does. |
-| R5 | `expose: records` is allowed only on `openapi/core/records.yaml`'s generic operations. `expose: config` is allowed only on `openapi/core/config*.yaml`. The config tools already map those operations one to one; `expose: tool` there would make a second tool. |
-| R6 | The lint adds `agent` (the tag as written) to each entry of `generated/jsonapi-operations.json`. It writes `generated/agent-operations.json` with the same entries for the module-route files too. `--check` fails when either file is stale. |
+| R5 | `expose: records` is allowed only on `openapi/core/records.yaml`'s generic operations. `expose: config` is allowed only on `openapi/core/config*.yaml` and `openapi/core/collections.yaml` (the tag table gives `collection-definitions` to the config tools' `describe_collection`). The config tools already map those operations one to one; `expose: tool` there would make a second tool. |
+| R6 | The lint adds `agent` (the tag as written) to each entry of `generated/jsonapi-operations.json`. It writes `generated/agent-operations.json`: every tagged operation, the module-route files' too, each `{server, method, path, operationId, caller, file, agent}`. `--check` fails when either file is stale. |
 
 ### The collection tag
 
 | # | Rule |
 |---|---|
-| R7 | Every system collection definition carries `agent: {read, write, reason?, detail?}`. That covers each file in `kn-core/metadata/system/collections/` and each system collection core-model defines elsewhere (`users`, `collections`, `fields`, `profiles`, wherever it builds them; the implementer lists them in the PR).<br>• `read` is a boolean.<br>• `write` is `direct`, `plan` or `never`.<br>• `reason` (R4's enum) is required when `read` is false or `write` is `never`.<br>core-model's package check refuses to load a system package with a collection that lacks it. The test is `core_model::package::tests::system_collection_needs_agent`. |
-| R8 | A `readOnly` system collection has `write: never` with reason `module-principal` or `public`. Otherwise it has a `detail` that says who writes it (the platform, packages). User collections are not tagged: they are `read: true, write: direct`, as p5/14 serves them today. |
+| R7 | Every system collection definition carries `agent: {read, write, reason?, detail?}`. That covers each file in `kn-core/metadata/system/collections/` and each system collection core-model defines elsewhere: the six kernel collections of `core_model::kernel` (`tenants`, `users`, `profiles`, `collections`, `fields`, `field-types`). Platform resources are not tenant collections and carry none.<br>• `read` is a boolean.<br>• `write` is `direct`, `plan` or `never`.<br>• `reason` (R4's enum) is required when `read` is false or `write` is `never`.<br>core-model's package check refuses to load a system package with a collection that lacks it. The test is `core_model::package::tests::system_collection_needs_agent`. |
+| R8 | A `readOnly` system collection is never `write: direct`. Unless it is `write: never` with reason `module-principal` or `public`, its `detail` says who writes it (the platform, packages, or its own routes: `tenant-modules`, `tenant-module-dead-letters` and `sandboxes` are `write: plan`, written through their routes, which are plan-tier). For a collection, reason `platform` means only the platform writes it (core, its package, the module host). User collections are not tagged: they are `read: true, write: direct`, as p5/14 serves them today. |
 
 ### The surface and the guard
 
 | # | Rule |
 |---|---|
-| R9 | `node kn-protocol/scripts/agent-surface.mjs` writes `generated/agent-surface.json`: every operation (R6) and every system collection (R7) with its path and tier, sorted. It also writes `reports/agent-parity.md`, a table grouped by area. `--check` fails when either file is stale. |
+| R9 | `node kn-protocol/scripts/agent-surface.mjs` reads `generated/agent-operations.json` (R6) and `generated/system-collection-agents.json` (every system collection with its `agent`, the kernel's included; written by core-model's test `package::tests::system_collection_agents_are_generated`, which fails when it is stale) and writes `generated/agent-surface.json`: every operation (R6) and every system collection (R7) with its path and tier, sorted. It also writes `reports/agent-parity.md`, a table grouped by area. `--check` fails when either file is stale. |
 | R10 | The guard runs where its inputs change. kn-protocol's `check` runs R1–R6 and R9 in the Protocol job. core-model's test runs R7 and R8. `monorepo/affects.toml` makes a change under `kn-core/metadata/system/` affect kn-protocol's check, so the surface never goes stale. A new UI feature either adds an operation (rule 9) or a system collection, and neither lands untagged. |
 | R11 | The tags follow D-A:<br>• no operation or collection on a security-administration area is `write`/`direct`: it is `plan`;<br>• anything that carries a secret or the caller's own credential is `never`.<br>The lint enforces the first with a closed list of security areas. Each entry is an OpenAPI file or path prefix and a collection list, in `kn-protocol/schemas/agent/security-areas.json`: identity admin, connected apps, profiles and permissions, auth methods, OIDC providers, credentials, APIs, egress hosts, tenant modules, settings, sandboxes. |
 | R12 | Docs fixed in the same PR:<br>• `openapi/modules/kn-mcp.yaml`'s description lists the 22 tools and the module-action tools;<br>• the three inventory rows' `why` say "generic tools from the caller's view, no per-collection tools or aliases" (p5/14 D1);<br>• `mcp.user-automation-tools` names the manifest member `direct`, not `mcp`. |
@@ -135,6 +135,14 @@ path already served today is marked ✓.
 | `modules/kn-files.yaml` | `tool`; list, get and download links `read`; create, complete and delete `write` | → p8/05 |
 | `modules/kn-observability.yaml` | `tool` `read` | → p8/06 |
 | `modules/kn-mcp.yaml` | `never` `transport` | — |
+| `core/config-audit.yaml`, `config-exports.yaml`, `config-git.yaml` | `config` (the `config*.yaml` row): GET `read`; exports `read` (R3); git pushes `plan` | ✓ except audit, git → p8/05 |
+| `core/module-tasks.yaml` `tenant-module-health-checks` | `tool` `read` (R3: a probe answered, not persisted; `VIEW_SETUP`) | → p8/06 |
+| `notify/push.yaml` | `push-devices` `never` `caller-credential` (the caller's own devices and push tokens); `push-messages` GET `read`, POST `plan` (as the email test send) | → p8/06 |
+| `identity/device-sessions.yaml` | `never` `caller-credential` (the caller's own sessions, device approvals, sign-out everywhere) | — |
+
+Implementer's notes (2026-12-01): the last four rows were not in the table; they are raised in the
+PR for Craig. `oidc-provider-discoveries` has only its `POST` (it records the request and enqueues
+the discovery), so it is `plan`.
 
 System collections follow the same split. Each is `read: true` unless its rows hold a secret:
 - `credentials` keeps `read: true`, because the secret is server-only (rule 5). Its writes are
@@ -173,6 +181,9 @@ System collections follow the same split. Each is `read: true` unless its rows h
   Note that `admin/audit-events` is caller `platform` in the contract while the shell shows a
   tenant audit page: the implementer checks whether a tenant-scoped read exists. If one does, it is
   tagged `tool` `read` (→ p8/06).
+  *Implementer (2026-12-01):* the tenant read is the system collection `audit-events` through the
+  generic records route (`readPermission` `MANAGE_USERS`), not an OpenAPI operation; its collection
+  tag is `read: true, write: never` (`platform`), and `admin/audit-events` stays `never` `platform`.
 - **Q2. Personal UI state** (`me/ui-menus` favorites, `me/list-views`).
   **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* `tool` `write`. It is the caller's own state, which the caller can change in
   the UI with no approval.
@@ -199,11 +210,13 @@ System collections follow the same split. Each is `read: true` unless its rows h
 
 | Kind | Files |
 |---|---|
-| New | `kn-protocol/schemas/agent/agent-exposure.v1.schema.json` (the operation tag and the collection tag as `$defs`); `kn-protocol/schemas/agent/security-areas.json`; `kn-protocol/scripts/agent-surface.mjs` and its test; `kn-protocol/generated/agent-operations.json`, `agent-surface.json`; `reports/agent-parity.md` |
+| New | `kn-protocol/schemas/agent/agent-exposure.v1.schema.json` (the operation tag and the collection tag as `$defs`); `kn-protocol/schemas/agent/security-areas.json`; `kn-protocol/scripts/agent-surface.mjs` and its test; `kn-protocol/generated/agent-operations.json`, `system-collection-agents.json`, `agent-surface.json`; `reports/agent-parity.md` |
 | Changed | every `kn-protocol/openapi/{core,identity,notify,modules}/*.yaml` operation (the tag only); `kn-protocol/scripts/jsonapi-lint.mjs` and its test; `generated/jsonapi-operations.json`; every `kn-core/metadata/system/collections/*.json` and the code-defined collections; `kn-core/crates/core-model/src/package.rs`; `monorepo/affects.toml`; `kn-protocol/openapi/modules/kn-mcp.yaml` (description) |
 
 The system package's `sha256` pins change wherever the collections file is pinned. The implementer
 regenerates them with the existing tooling, and `kn-core/scripts/precheck.sh` catches a stale pin.
+*Implementer:* core's package is not pinned by digest (its hash is computed at startup and written by
+`migrate`); `schemas/metadata/package.v1.schema.json` gains `agent` (generated from `CollectionSpec`).
 
 ## 8. Docs to update
 
