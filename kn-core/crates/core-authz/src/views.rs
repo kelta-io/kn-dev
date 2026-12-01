@@ -1663,6 +1663,11 @@ pub(crate) async fn render(
 async fn render_view(state: &AuthzState, head: &RequestHead, slug: String, name: &str) -> Result<Response, ApiError> {
     let deadline = Instant::now() + BUDGET;
     let caller = state.auth.signed_in(head).await?;
+    // Kn-dev spec p5/01 C11, p8/05 C11: the view admission proves the caller's own profile, so a
+    // module acting for the caller renders no view; the refusal is every admission refusal's.
+    if caller.principal.delegation.is_some() {
+        return Err(not_found());
+    }
     let views = state.views.as_ref().ok_or_else(|| broken("not wired"))?;
     let links = LinkBuilder::new(&slug);
     let mut body = views.render(&subject(&caller, slug), name, deadline).await?.body;
@@ -1679,6 +1684,11 @@ pub(crate) async fn validate(
 ) -> Result<Response, ApiError> {
     let deadline = Instant::now() + BUDGET;
     let caller = state.auth.signed_in(&head).await?;
+    // Kn-dev spec p5/01 C11, p8/05 C11: the author proof reads the caller's own profile, so a
+    // module acting for the caller validates no view, whatever both sides hold.
+    if caller.principal.delegation.is_some() {
+        return Err(ApiError::forbidden("A module acting for the caller validates no view"));
+    }
     let views = state.views.as_ref().ok_or_else(|| broken("not wired"))?;
     let request: Value = serde_json::from_slice(&body).map_err(|_| ApiError::invalid("The body is not JSON"))?;
     // A foreign type is `409 TYPE_CONFLICT`, as on every create (spec p2/40).

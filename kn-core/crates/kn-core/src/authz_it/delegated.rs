@@ -974,3 +974,63 @@ async fn a_delegated_cancel_is_allowed(pool: PgPoolOptions, connect: PgConnectOp
     let (ended_as, body) = ended(h, &run).await;
     assert_eq!(ended_as, "CANCELLED", "{body}");
 }
+
+fn queue_view(name: &str) -> Value {
+    json!({"data": {"type": "ui-views", "attributes": {
+        "name": name, "displayName": "Queue", "area": "app", "published": true,
+        "definition": view_definition("kn.page-header", json!({"title": "Queue"})),
+    }}})
+}
+
+/// Kn-dev spec p5/01 C11, p8/05 C11: the view admission proves the caller's own profile, so a
+/// delegated render is the admission's `404 VIEW_NOT_FOUND` whatever both sides hold; the same
+/// caller's session renders it.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_view_render_is_denied(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    let views = api_path(&h.b, "ui-views");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &views,
+            &h.b,
+            Some(admin),
+            Some(queue_view("acc.agent-queue")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let path = format!("/{}/api/ui-views/acc.agent-queue/render", h.b.slug);
+    let (status, body) = f.delegated(admin, via, Method::GET, &path, None).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::NOT_FOUND, "VIEW_NOT_FOUND"),
+        "{body}"
+    );
+    let (status, body) = h.call(Method::GET, &path, &h.b, Some(admin), None).await;
+    assert_eq!(status, StatusCode::OK, "a session's render: {body}");
+}
+
+/// Kn-dev spec p5/01 C11, p8/05 C11: a delegated view validation is `403 FORBIDDEN` whatever both
+/// sides hold; the same caller's session validates.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_view_validation_is_denied(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    let path = format!("/{}/api/ui-view-validations", h.b.slug);
+    let body = json!({"data": {"type": "view-validations", "attributes": {
+        "definition": view_definition("kn.page-header", json!({"title": "Queue"})),
+    }}});
+    let (status, refused) = f.delegated(admin, via, Method::POST, &path, Some(body.clone())).await;
+    assert_eq!(
+        (status, code(&refused)),
+        (StatusCode::FORBIDDEN, "FORBIDDEN"),
+        "{refused}"
+    );
+    let (status, report) = h.call(Method::POST, &path, &h.b, Some(admin), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "a session's validation: {report}");
+}
