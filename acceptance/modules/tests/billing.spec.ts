@@ -119,6 +119,17 @@ function refused(answer: RouteAnswer, status: number, code: string): void {
   expect(errorCodeOf(answer)).toBe(code);
 }
 
+/** The edge's answer to a call with no credential that no public route matches (spec p4/06 C9 (b)). */
+function refusedAtEdge(reply: { status: number; body: Buffer }): boolean {
+  if (reply.status !== 401) return false;
+  try {
+    const error = (JSON.parse(reply.body.toString("utf8")) as { errors?: { code?: string; detail?: string }[] }).errors?.[0];
+    return error?.code === "UNAUTHORIZED" && error.detail === "Missing Authorization header";
+  } catch {
+    return false;
+  }
+}
+
 test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
   test.describe.configure({ mode: "serial" });
   test.skip(
@@ -789,7 +800,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     expect(await ledgerOf(request, admin, unconfiguredEvent)).toBeNull();
   });
 
-  test("a disabled install's webhook answers 404 and records nothing", async ({
+  test("a disabled install's webhook is refused at the edge and records nothing", async ({
     request,
   }) => {
     const install = installed();
@@ -819,12 +830,15 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
             event.body,
             stripeSignature(event.body, install.webhookSecret),
           ),
-        (reply) => reply.status === 404,
-        // The case before re-activates the credential, and the webhook secret cache (spec C9 (2))
-        // may still hold "no secret" for up to 60 s: a 401 until then.
+        (reply) => refusedAtEdge(reply),
+        // A disabled install serves no route, and an anonymous call that no public route matches is
+        // the edge's 401 (spec p4/06 C9 (b), D10), never the module's. The module's own 401 (the
+        // webhook secret cache of spec C9 (2) may hold "no secret" for up to 60 s after the case
+        // before re-activates the credential) carries another detail, so the wait is for the edge's.
         90_000,
       );
-      expect(answer.status).toBe(404);
+      expect(answer.status).toBe(401);
+      expect(refusedAtEdge(answer), answer.body.toString("utf8").slice(0, 300)).toBe(true);
     } finally {
       const enabled = await patchEnabled(
         request,
