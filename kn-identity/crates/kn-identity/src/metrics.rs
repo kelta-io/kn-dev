@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Counter, ObservableGauge};
+use opentelemetry::metrics::{Counter, Histogram, ObservableGauge};
 
 use crate::store::revoke::Reason;
 
@@ -24,7 +24,27 @@ pub const FEDERATION_METRICS: [&str; 3] = [
     "kn_identity_federated_identities_unlinked_total",
 ];
 
+/// The client metadata document metrics (kn-dev spec p8/07 C16).
+pub const CLIENT_DOCUMENT_METRICS: [&str; 2] = [
+    "kn_identity_client_documents_total",
+    "kn_identity_client_document_fetch_seconds",
+];
+
+/// Every `outcome` of `kn_identity_client_documents_total` (kn-dev spec p8/07 C15): a closed set,
+/// never a URL, a host, a tenant or a user.
+pub const CLIENT_DOCUMENT_OUTCOMES: [&str; 7] = [
+    "ok",
+    "cached",
+    "fetch-failed",
+    "invalid",
+    "not-allowed",
+    "disabled",
+    "busy",
+];
+
 struct Instruments {
+    client_documents: Counter<u64>,
+    client_document_fetch: Histogram<f64>,
     federated_sign_ins: Counter<u64>,
     links_made: Counter<u64>,
     links_removed: Counter<u64>,
@@ -59,6 +79,15 @@ fn instruments() -> &'static Instruments {
     INSTRUMENTS.get_or_init(|| {
         let meter = opentelemetry::global::meter("kn-identity");
         Instruments {
+            client_documents: meter
+                .u64_counter(CLIENT_DOCUMENT_METRICS[0])
+                .with_description("URL client lookups at authorize, by outcome (kn-dev spec p8/07 C16)")
+                .build(),
+            client_document_fetch: meter
+                .f64_histogram(CLIENT_DOCUMENT_METRICS[1])
+                .with_unit("s")
+                .with_description("Client metadata document fetches, connect to last byte (kn-dev spec p8/07 C16)")
+                .build(),
             reset_floor_overruns: meter
                 .u64_counter("identity_password_reset_floor_overrun_total")
                 .with_description("Forgot-password answers that came after the failure floor (kn-dev spec p5/03)")
@@ -308,6 +337,24 @@ pub fn federated_identities_unlinked(reason: &'static str, count: u64) {
         .add(count, &[KeyValue::new("reason", reason)]);
 }
 
+/// One URL client lookup (kn-dev spec p8/07 C16); `outcome` is one of
+/// [`CLIENT_DOCUMENT_OUTCOMES`], anything else is counted as `invalid`.
+pub fn client_document(outcome: &'static str) {
+    let outcome = if CLIENT_DOCUMENT_OUTCOMES.contains(&outcome) {
+        outcome
+    } else {
+        "invalid"
+    };
+    instruments()
+        .client_documents
+        .add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// One client metadata document fetch's duration (no label).
+pub fn client_document_fetch(seconds: f64) {
+    instruments().client_document_fetch.record(seconds, &[]);
+}
+
 /// A forgot-password answer that overran the failure floor (kn-dev spec p5/03 request step 3).
 pub fn password_reset_floor_overrun() {
     instruments().reset_floor_overruns.add(1, &[]);
@@ -339,6 +386,40 @@ mod tests {
         connected_app_secret_check("hmac-sha256", "ok");
         connected_apps_reload_failed();
         connected_app_revocation(Reason::GrantLimit.as_str());
+    }
+
+    /// kn-dev spec p8/07 C16: the document metrics exist under their names and the outcome label
+    /// is a closed set; an unknown outcome is folded into `invalid`.
+    #[test]
+    fn client_document_labels_are_bounded() {
+        assert_eq!(
+            CLIENT_DOCUMENT_METRICS,
+            [
+                "kn_identity_client_documents_total",
+                "kn_identity_client_document_fetch_seconds"
+            ]
+        );
+        assert_eq!(
+            CLIENT_DOCUMENT_OUTCOMES,
+            [
+                "ok",
+                "cached",
+                "fetch-failed",
+                "invalid",
+                "not-allowed",
+                "disabled",
+                "busy"
+            ]
+        );
+        for outcome in CLIENT_DOCUMENT_OUTCOMES {
+            assert!(outcome.len() < 16 && !outcome.contains(['/', '.', ':']), "{outcome}");
+            client_document(outcome);
+        }
+        for outcome in crate::clients::url::Outcome::ALL {
+            assert!(CLIENT_DOCUMENT_OUTCOMES.contains(&outcome.as_str()));
+        }
+        client_document("https://agent.example.test/x");
+        client_document_fetch(0.01);
     }
 
     /// kn-dev spec p8/03 R25: the native counters record their closed label sets.

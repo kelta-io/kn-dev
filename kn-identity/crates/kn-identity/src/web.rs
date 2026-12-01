@@ -85,6 +85,8 @@ pub struct Identity {
     pub sign_in_log: crate::pages::read::Throttle,
     /// The federation client and the providers' key cache (kn-dev spec p5/06).
     pub federation: Arc<crate::federation::Client>,
+    /// The URL clients' document fetcher and cache (kn-dev spec p8/07 C8).
+    pub client_documents: Arc<crate::clients::url::Documents>,
 }
 
 impl std::fmt::Debug for Identity {

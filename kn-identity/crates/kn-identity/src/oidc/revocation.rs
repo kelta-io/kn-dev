@@ -127,7 +127,7 @@ async fn revoke_presented(
     }
     // 5. Another client's token: nothing revoked; a public caller learns nothing (finding 11).
     if grant.client_id != client.client_id {
-        tracing::info!(target: "security", action = "revocation.foreign_client", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %client.client_id, grant_id = %grant.id, "a client tried to revoke another client's token");
+        tracing::info!(target: "security", action = "revocation.foreign_client", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %crate::clients::url::log_id(&client.client_id), grant_id = %grant.id, "a client tried to revoke another client's token");
         if with_secret {
             return Err(TokenError::BadRequest(
                 "invalid_request",

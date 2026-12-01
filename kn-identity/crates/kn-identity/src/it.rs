@@ -954,6 +954,7 @@ mod dpop;
 mod federation;
 mod headless;
 mod logout;
+mod oauth_resources;
 mod outbox;
 pub(crate) mod password;
 mod portal;
@@ -2303,6 +2304,7 @@ impl Stack {
                 dpop_jkt: Some(&jkt),
                 user_agent,
                 device_code: false,
+                resource: None,
             },
         )
         .await

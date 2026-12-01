@@ -553,6 +553,7 @@ async fn redeem(
                 dpop_jkt: Some(&redeemed.dpop_jkt),
                 user_agent: user_agent.as_deref(),
                 device_code: true,
+                resource: None,
             },
         },
     )
@@ -584,7 +585,7 @@ async fn redeem(
         action = "device_code.redeemed",
         tenant_id = %ctx.id(),
         user_id = %user,
-        client_id = %client.client_id,
+        client_id = %crate::clients::url::log_id(&client.client_id),
         "device grant issued"
     );
     Ok(refresh::token_answer(
@@ -842,7 +843,7 @@ async fn approve(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Resour
         action = "device_code.decided",
         tenant_id = %ctx.id(),
         user_id = %caller.user,
-        client_id = %read.value.client_id,
+        client_id = %crate::clients::url::log_id(&read.value.client_id),
         decision,
         "device code decided"
     );

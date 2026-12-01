@@ -312,6 +312,19 @@ pub struct ConsentForm<'a> {
     pub destination: crate::consent::Destination,
     /// The requested scopes, new ones first.
     pub scopes: &'a [ConsentScope],
+    /// A URL client's publisher: the ASCII host of its `client_id` (kn-dev spec p8/07 C12).
+    pub publisher: Option<&'a str>,
+    /// The resource the request asks to act through (kn-dev spec p8/07 C12).
+    pub resource: Option<ConsentResource>,
+}
+
+/// The resource line of the consent page (kn-dev spec p8/07 C12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConsentResource {
+    /// The module's title.
+    pub title: String,
+    /// The tenant's slug (the copy fills `{tenant}` with the tenant's name).
+    pub tenant: String,
 }
 
 /// One scope of the consent page: `<li data-scope="…" data-new="true|false">`.
@@ -346,6 +359,12 @@ impl ConsentScope {
 
 /// The consent page's heading: "{app} wants to access your {tenant} account".
 pub const CONSENT_HEADING: Key = Key("module.kn-identity.consent.heading");
+/// "published by" beside a URL client's name (kn-dev spec p8/07 C12).
+pub const CONSENT_PUBLISHER_BY: Key = Key("module.kn-identity.consent.publisher.by");
+/// The notice that a URL client's name is its publisher's own claim, with `{host}`.
+pub const CONSENT_PUBLISHER_NOTICE: Key = Key("module.kn-identity.consent.publisher.notice");
+/// "Act as you through {title} in {tenant}: …" (kn-dev spec p8/07 C12).
+pub const CONSENT_RESOURCE_ACT: Key = Key("module.kn-identity.consent.resource.act");
 
 /// One section of the sign-in page.
 #[derive(Debug, Serialize)]
@@ -719,6 +738,16 @@ impl Pages {
             crate::consent::Destination::Site(site) => (false, site.clone()),
             crate::consent::Destination::Device(what) => (true, what.clone()),
         };
+        let publisher_notice = form.publisher.map(|host| {
+            self.texts.message(&Message::with(
+                CONSENT_PUBLISHER_NOTICE,
+                vec![("host", host.to_owned())],
+            ))
+        });
+        let resource_line = form.resource.as_ref().map(|r| {
+            self.texts
+                .message(&Message::with(CONSENT_RESOURCE_ACT, vec![("title", r.title.clone())]))
+        });
         let html = self.render(
             "consent.html",
             context! {
@@ -732,6 +761,9 @@ impl Pages {
                 scopes => form.scopes,
                 device,
                 destination,
+                publisher => form.publisher,
+                publisher_notice,
+                resource_line,
             },
         );
         self.page(
@@ -1435,7 +1467,47 @@ mod tests {
             email: "ann@example.test",
             destination,
             scopes,
+            publisher: None,
+            resource: None,
         }
+    }
+
+    /// Kn-dev spec p8/07 C12: a URL client's page shows "published by" and its host as
+    /// prominently as its name, the notice that the name is its claim, and the resource line.
+    #[tokio::test]
+    async fn consent_shows_publisher_host_and_resource() {
+        let pages = Pages::new();
+        let mut form = consent_form(&[], crate::consent::destination("https://agent.example.test/cb"));
+        form.app_name = "Acme Agent";
+        form.description = None;
+        form.publisher = Some("agent.example.test");
+        form.resource = Some(ConsentResource {
+            title: "Acme MCP".into(),
+            tenant: "acme".into(),
+        });
+        let html = body(pages.consent(&form, "https://agent.example.test")).await;
+        let by = &copy::packaged()[CONSENT_PUBLISHER_BY.0];
+        assert!(
+            html.contains(&format!(
+                r#"id="consent-publisher">{by} <strong>agent.example.test</strong>"#
+            )),
+            "{html}"
+        );
+        assert!(html.contains(r#"id="consent-publisher-notice""#), "{html}");
+        assert!(html.contains("Act as you through Acme MCP in"), "{html}");
+        assert!(!html.contains(r#"id="consent-scopes""#), "{html}");
+        let app = body(pages.consent(
+            &consent_form(
+                &[ConsentScope::new("openid", true)],
+                crate::consent::destination("https://app.test/cb"),
+            ),
+            "https://app.test",
+        ))
+        .await;
+        assert!(
+            !app.contains("consent-publisher") && !app.contains("consent-resource"),
+            "{app}"
+        );
     }
 
     /// C7: the page is framed by nobody, its `form-action` names only `'self'` and the
@@ -1531,6 +1603,9 @@ mod tests {
             );
         }
         assert!(copy::packaged().contains_key(CONSENT_HEADING.0));
+        for key in [CONSENT_PUBLISHER_BY, CONSENT_PUBLISHER_NOTICE, CONSENT_RESOURCE_ACT] {
+            assert!(copy::packaged().contains_key(key.0), "{}", key.0);
+        }
     }
 
     // ---- Spec p5/02: sign-in methods, the theme and the copy -------------------------------

@@ -99,6 +99,12 @@ pub enum Reason {
     SignedOutEverywhere,
     /// An approved device code redeemed a second time (kn-dev spec p8/03 R18).
     DeviceCodeReuse,
+    /// URL clients turned off for the tenant, or the client's host no longer allowed (kn-dev
+    /// spec p8/07 C13).
+    ClientNotAllowed,
+    /// The grant's resource route is gone: uninstalled, disabled or no longer flagged (kn-dev
+    /// spec p8/07 C13).
+    ResourceGone,
 }
 
 impl Reason {
@@ -126,6 +132,8 @@ impl Reason {
             Self::UserRevoke => "user-revoke",
             Self::SignedOutEverywhere => "signed-out-everywhere",
             Self::DeviceCodeReuse => "device-code-reuse",
+            Self::ClientNotAllowed => "client-not-allowed",
+            Self::ResourceGone => "resource-gone",
         }
     }
 }
@@ -360,7 +368,7 @@ impl Revocations {
                 action = "grant.revoked",
                 tenant_id = %tenant,
                 user_id = %grant.user_id,
-                client_id = %grant.client_id,
+                client_id = %crate::clients::url::log_id(&grant.client_id),
                 grant_id = %grant.id,
                 reason = grant.reason.as_str(),
                 markers = grant.markers,

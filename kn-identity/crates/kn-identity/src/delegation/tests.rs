@@ -168,6 +168,7 @@ impl Delegator {
                 audience: &self.audience,
                 source,
                 min_lifetime,
+                resource: None,
             },
             self.now(),
             Uuid::new_v4().to_string(),
@@ -1462,4 +1463,94 @@ mod revoke {
         };
         assert!(holders.contains(&d.actor) && holders.contains(&d.caller), "{holders:?}");
     }
+}
+
+// ---- kn-dev spec p8/07 C21: a resource token as a delegation source --------------------------
+
+fn oauth_resource(install: Uuid, principal: Uuid) -> crate::core_client::OauthResource {
+    crate::core_client::OauthResource {
+        resource: "https://kelta.example.test/acme/modules/kn-mcp".into(),
+        module_id: "kn-mcp".into(),
+        install_id: install,
+        principal_id: principal,
+        title: "Acme MCP".into(),
+        permission: "KN_MCP__USE".into(),
+        caller_holds: None,
+    }
+}
+
+/// C21: a resource token whose resource the request claims is admitted for the install whose
+/// principal acts.
+#[test]
+fn resource_source_admitted_for_its_install() {
+    let uri = "https://kelta.example.test/acme/modules/kn-mcp";
+    assert_eq!(resource_binding(Some(uri), Some(uri)), Ok(Some(uri)));
+    let (install, principal) = (Uuid::now_v7(), Uuid::now_v7());
+    assert_eq!(
+        resource_install(&oauth_resource(install, principal), principal, install),
+        Ok(())
+    );
+}
+
+/// C21: another install's route, another principal or another URI is refused.
+#[test]
+fn resource_source_of_another_install_refused() {
+    let (install, principal) = (Uuid::now_v7(), Uuid::now_v7());
+    let route = oauth_resource(install, principal);
+    assert_eq!(
+        resource_install(&route, principal, Uuid::now_v7()),
+        Err(Refusal::InvalidGrant("source_resource_install"))
+    );
+    assert_eq!(
+        resource_install(&route, Uuid::now_v7(), install),
+        Err(Refusal::InvalidGrant("source_resource_install"))
+    );
+    let uri = "https://kelta.example.test/acme/modules/kn-mcp";
+    assert_eq!(
+        resource_binding(Some(uri), Some("https://kelta.example.test/acme/modules/other")),
+        Err(Refusal::InvalidGrant("source_resource_mismatch"))
+    );
+}
+
+/// C21: a `claims.resource` for a source that is not a resource token, or a resource token
+/// without one, is `invalid_grant`.
+#[test]
+fn resource_claim_without_a_resource_token_refused() {
+    let uri = "https://kelta.example.test/acme/modules/kn-mcp";
+    assert_eq!(
+        resource_binding(None, Some(uri)),
+        Err(Refusal::InvalidGrant("source_resource_claim"))
+    );
+    assert_eq!(
+        resource_binding(Some(uri), None),
+        Err(Refusal::InvalidGrant("source_resource_unclaimed"))
+    );
+    assert_eq!(resource_binding(None, None), Ok(None));
+}
+
+/// C21 keeps p5/01 C8 (11): a third-party or narrowed source without a resource is refused.
+#[test]
+fn third_party_source_still_refused() {
+    let mut third = crate::consent::tests::app_client(crate::clients::ClientType::Public, true);
+    third.first_party = false;
+    let scope = vec!["openid".to_owned(), "api".to_owned()];
+    assert_eq!(
+        first_party_source(Some(&third), &scope),
+        Err(Refusal::InvalidGrant("source_third_party"))
+    );
+    assert_eq!(
+        first_party_source(None, &scope),
+        Err(Refusal::InvalidGrant("source_client"))
+    );
+    let mut first = third.clone();
+    first.first_party = true;
+    first.app = None;
+    first.api_access = true;
+    let identity = vec!["openid".to_owned()];
+    assert!(first_party_source(Some(&first), &identity).is_ok());
+    first.api_access = false;
+    assert_eq!(
+        first_party_source(Some(&first), &identity),
+        Err(Refusal::InvalidGrant("source_narrowed"))
+    );
 }

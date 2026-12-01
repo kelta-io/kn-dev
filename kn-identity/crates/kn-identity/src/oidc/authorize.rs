@@ -129,19 +129,28 @@ pub fn check_with(
         return Err(AuthError::Page(NOT_VALID));
     }
 
-    // Step 2: every error from here on redirects.
+    // Step 2: every error from here on redirects, except a URL client's: only its document's
+    // anonymous publisher vouches for its redirect URI, so each is the error page (kn-dev spec
+    // p8/07 C11).
+    let url_client = client.url.is_some();
     let mut state = None;
-    let fail = |state: &Option<String>, error: &'static str, description: &'static str| AuthError::Redirect {
-        redirect_uri: redirect_uri.to_owned(),
-        state: state.clone(),
-        error,
-        description,
+    let fail = |state: &Option<String>, error: &'static str, description: &'static str| {
+        if url_client {
+            AuthError::Page(NOT_VALID)
+        } else {
+            AuthError::Redirect {
+                redirect_uri: redirect_uri.to_owned(),
+                state: state.clone(),
+                error,
+                description,
+            }
+        }
     };
     let names: BTreeSet<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
     if let Ok(Some(s)) = single(pairs, "state") {
         state = Some(s.to_owned());
     }
-    for name in &names {
+    for name in names.iter().filter(|n| **n != "resource") {
         if single(pairs, name).is_err() {
             return Err(fail(&state, "invalid_request", "A parameter is repeated."));
         }
@@ -179,6 +188,33 @@ pub fn check_with(
             "Only response_mode=query is supported.",
         ));
     }
+    // Kn-dev spec p8/07 C11 step 2: `resource` (RFC 8707), at most once, normalized (C2): only a
+    // URL client asks for one, and it must.
+    let asked: Vec<&str> = pairs
+        .iter()
+        .filter(|(k, _)| k == "resource")
+        .map(|(_, v)| v.as_str())
+        .collect();
+    if asked.len() > 1 {
+        return Err(fail(&state, "invalid_target", "resource must be sent once."));
+    }
+    let resource = asked
+        .first()
+        .map(|r| kn_routes::module::normalize_resource(r).to_owned());
+    match &resource {
+        Some(_) if !url_client => {
+            return Err(fail(&state, "invalid_target", "This client cannot ask for a resource."));
+        }
+        None if url_client => return Err(AuthError::Page(NOT_VALID)),
+        Some(r) if !values.resource_shape_ok(slug, r) => {
+            return Err(fail(
+                &state,
+                "invalid_target",
+                "The resource is not one of this tenant's.",
+            ));
+        }
+        _ => {}
+    }
     let scope_text = get("scope").unwrap_or_default();
     let mut scope: Vec<String> = Vec::new();
     for s in scope_text.split(' ').filter(|s| !s.is_empty()) {
@@ -186,7 +222,12 @@ pub fn check_with(
             scope.push(s.to_owned());
         }
     }
-    if !scope.iter().any(|s| s == "openid") || scope.iter().any(|s| !client.scopes.contains(s)) {
+    if resource.is_some() {
+        // A resource token carries no scope (C11).
+        if !scope.is_empty() {
+            return Err(fail(&state, "invalid_scope", "A request with resource takes no scope."));
+        }
+    } else if !scope.iter().any(|s| s == "openid") || scope.iter().any(|s| !client.scopes.contains(s)) {
         return Err(fail(
             &state,
             "invalid_scope",
@@ -266,6 +307,12 @@ pub fn check_with(
             code_challenge: challenge.map(str::to_owned),
             acr_requested,
             dpop_jkt: dpop_jkt.filter(|_| client.require_dpop).map(str::to_owned),
+            resource,
+            url_client: client.url.as_ref().map(|u| super::UrlSnapshot {
+                client_name: u.name.clone(),
+                host: u.host.clone(),
+                title: String::new(),
+            }),
         },
         client,
         prompt,
@@ -385,6 +432,41 @@ fn hint_subject(state: &Identity, ctx: &TenantCtx, hint: &str) -> Option<Uuid> {
         .and_then(|s| Uuid::parse_str(s).ok())
 }
 
+/// Why a URL client was refused before the request's checks.
+enum UrlRefusal {
+    /// The error page.
+    Page,
+    /// The settings could not be read.
+    Unavailable,
+}
+
+/// Kn-dev spec p8/07 C7–C9: the URL client `client_id` at `ctx`'s issuer: the tenant's setting
+/// and both host lists, then its document through the per-replica cache and fetcher.
+async fn resolve_url_client(state: &Identity, ctx: &TenantCtx, client_id: &str) -> Result<Client, UrlRefusal> {
+    let tenant = ctx.tenant_id().ok_or(UrlRefusal::Unavailable)?;
+    let values = state
+        .settings
+        .tenant(tenant)
+        .await
+        .map_err(|_| UrlRefusal::Unavailable)?;
+    let platform = state.settings.platform();
+    let knobs = platform.document_fetch();
+    let policy = platform.document_egress_policy(&knobs.private_hosts);
+    state
+        .client_documents
+        .client(
+            client_id,
+            values.url_clients_enabled(),
+            &platform.url_client_hosts(),
+            &values.url_client_hosts(),
+            &knobs,
+            policy,
+            values.resource_token_ttl(),
+        )
+        .await
+        .map_err(|_| UrlRefusal::Page)
+}
+
 async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: &HeaderMap, raw: &str) -> Response {
     let ctx = match resolve(state, headers, method, uri, slug) {
         Ok(ctx) => ctx,
@@ -396,8 +478,26 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID);
     }
     let tenant = ctx.id();
-    let apps = |id: &str| state.connected_apps.client(tenant, id);
-    let request = match check_with(&pairs(raw), &ctx.tenant.slug, &values, &apps) {
+    let raw_pairs = pairs(raw);
+    // Kn-dev spec p8/07 C7, C8: a URL client is never looked up in `identity.clients` or among
+    // connected apps; its document is fetched (or read from the cache) here, before any other
+    // check, and every refusal is the error page.
+    let url_client = match single(&raw_pairs, "client_id") {
+        Ok(Some(id)) if clients::url::is_url_client(id) => match resolve_url_client(state, &ctx, id).await {
+            Ok(client) => Some(client),
+            Err(UrlRefusal::Page) => return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID),
+            Err(UrlRefusal::Unavailable) => return tenant_pages(state, &ctx, headers).await.unavailable(),
+        },
+        _ => None,
+    };
+    let apps = |id: &str| {
+        if clients::url::is_url_client(id) {
+            url_client.clone().filter(|c| c.client_id == id)
+        } else {
+            state.connected_apps.client(tenant, id)
+        }
+    };
+    let request = match check_with(&raw_pairs, &ctx.tenant.slug, &values, &apps) {
         Ok(request) => request,
         Err(AuthError::Page(message)) => return tenant_pages(state, &ctx, headers).await.sign_in_error(message),
         Err(AuthError::Redirect {
@@ -443,6 +543,9 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                 .as_deref()
                 .is_none_or(|hint| hint_subject(state, &ctx, hint) == Some(user));
             if fresh && !hint_matches && request.prompt.none {
+                if request.client.url.is_some() {
+                    return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID);
+                }
                 return error_redirect(
                     &ctx,
                     &request.grant.redirect_uri,
@@ -493,6 +596,9 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         }
     }
     if request.prompt.none {
+        if request.client.url.is_some() {
+            return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID);
+        }
         return error_redirect(
             &ctx,
             &request.grant.redirect_uri,

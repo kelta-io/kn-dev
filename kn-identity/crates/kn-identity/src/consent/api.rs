@@ -114,13 +114,54 @@ fn fields_of(params: &QueryParams) -> Option<BTreeSet<String>> {
         .map(|set| set.iter().map(|s| (*s).to_owned()).collect())
 }
 
-fn resource(ctx: &TenantCtx, row: &Consent, app: &ConnectedApp, fields: Option<&BTreeSet<String>>) -> Resource {
+/// Whose a consent row is: a connected app the registry knows, or a URL client (kn-dev spec
+/// p8/07 C12: listed although no registry knows it).
+enum Owner {
+    App(std::sync::Arc<ConnectedApp>),
+    Url { name: String, host: String },
+}
+
+impl Owner {
+    fn name(&self) -> String {
+        match self {
+            Self::App(app) => app.display_name.clone().unwrap_or_else(|| app.name.clone()),
+            Self::Url { name, .. } => name.clone(),
+        }
+    }
+
+    fn audit(&self) -> (audit::Subject, String) {
+        match self {
+            Self::App(app) => (audit::Subject::App(app.app_id), app.name.clone()),
+            Self::Url { name, host } => (audit::Subject::Url { host: host.clone() }, name.clone()),
+        }
+    }
+}
+
+/// The owner of `row` in `tenant`, `None` when it is neither (C11: not listed, read or withdrawn).
+fn owner_of(state: &Identity, tenant: Uuid, row: &Consent) -> Option<Owner> {
+    if crate::clients::url::is_url_client(&row.client_id) {
+        let host = crate::clients::url::shape(&row.client_id)?;
+        let name = row.client_name.clone().unwrap_or_else(|| host.clone());
+        return Some(Owner::Url { name, host });
+    }
+    state
+        .connected_apps
+        .app_by_client(tenant, &row.client_id)
+        .map(Owner::App)
+}
+
+fn resource(ctx: &TenantCtx, row: &Consent, owner: &Owner, fields: Option<&BTreeSet<String>>) -> Resource {
     let wanted = |name: &str| fields.is_none_or(|f| f.contains(name));
     let mut resource = Resource::new(TYPE, row.id.to_string());
-    let name = app.display_name.clone().unwrap_or_else(|| app.name.clone());
-    let attributes: [(&str, Value); 5] = [
+    let client_name = match owner {
+        Owner::Url { name, .. } => Value::String(name.clone()),
+        Owner::App(_) => Value::Null,
+    };
+    let attributes: [(&str, Value); 7] = [
         ("clientId", Value::String(row.client_id.clone())),
-        ("appName", Value::String(name)),
+        ("appName", Value::String(owner.name())),
+        ("clientName", client_name),
+        ("resources", json!(row.resources)),
         ("scopes", json!(row.scopes)),
         ("grantedAt", Value::String(row.granted_at.to_string())),
         ("updatedAt", Value::String(row.updated_at.to_string())),
@@ -131,10 +172,11 @@ fn resource(ctx: &TenantCtx, row: &Consent, app: &ConnectedApp, fields: Option<&
         }
     }
     if wanted("connectedApp") {
-        resource = resource.relationship(
-            "connectedApp",
-            Relationship::to_one(Some(Identifier::new("connected-apps", app.app_id.to_string()))),
-        );
+        let linked = match owner {
+            Owner::App(app) => Some(Identifier::new("connected-apps", app.app_id.to_string())),
+            Owner::Url { .. } => None,
+        };
+        resource = resource.relationship("connectedApp", Relationship::to_one(linked));
     }
     resource.self_link(ctx.url(&format!("/{TYPE}/{}", row.id)))
 }
@@ -188,8 +230,8 @@ pub async fn list(
         let built: Result<Vec<Value>, _> = rows
             .iter()
             .filter_map(|row| {
-                let app = state.connected_apps.app_by_client(tenant, &row.client_id)?;
-                Some(resource(&ctx, row, &app, fields.as_ref()).build())
+                let owner = owner_of(&state, tenant, row)?;
+                Some(resource(&ctx, row, &owner, fields.as_ref()).build())
             })
             .collect();
         let document = built.map(Document::collection).map_err(|_| internal())?;
@@ -225,12 +267,9 @@ pub async fn get(
         let row = sql::consent::by_id(&mut tx, id).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         let row = row.filter(|r| r.user_id == user).ok_or_else(not_found)?;
-        let app = state
-            .connected_apps
-            .app_by_client(ctx.id(), &row.client_id)
-            .ok_or_else(not_found)?;
+        let owner = owner_of(&state, ctx.id(), &row).ok_or_else(not_found)?;
         let fields = fields_of(&params);
-        let built = resource(&ctx, &row, &app, fields.as_ref())
+        let built = resource(&ctx, &row, &owner, fields.as_ref())
             .build()
             .map_err(|_| internal())?;
         Ok(Document::resource(built).render(StatusCode::OK).into_response())
@@ -272,10 +311,7 @@ async fn withdraw(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Err
         .map_err(storage)?
         .filter(|r| r.user_id == user)
         .ok_or_else(not_found)?;
-    let app = state
-        .connected_apps
-        .app_by_client(tenant, &row.client_id)
-        .ok_or_else(not_found)?;
+    let owner = owner_of(state, tenant, &row).ok_or_else(not_found)?;
     let Some(row) = sql::consent::delete(&mut tx, &lock, id).await.map_err(storage)? else {
         return Err(not_found());
     };
@@ -296,10 +332,11 @@ async fn withdraw(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Err
         &mut tx,
         &mut staged,
         ctx,
-        (app.app_id, Some(app.name.clone())),
+        owner.audit(),
         &row.client_id,
         user,
         &row.scopes,
+        &row.resources,
         u64::try_from(revoked).unwrap_or(u64::MAX),
     )
     .await
@@ -313,7 +350,7 @@ async fn withdraw(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Err
         action = "consent.withdrawn",
         tenant_id = %tenant,
         user_id = %user,
-        app_id = %app.app_id,
+        client_id = %crate::clients::url::log_id(&row.client_id),
         grants = revoked,
         "consent withdrawn"
     );
@@ -337,6 +374,8 @@ mod tests {
             user_id: Uuid::now_v7(),
             client_id: "kca_x".into(),
             scopes: vec!["openid".into()],
+            resources: Vec::new(),
+            client_name: None,
             granted_at: Timestamp::from_microsecond(1_700_000_000_000_001).unwrap(),
             updated_at: Timestamp::from_microsecond(1_700_000_000_000_002).unwrap(),
         };

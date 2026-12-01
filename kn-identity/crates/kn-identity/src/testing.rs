@@ -82,6 +82,13 @@ pub(crate) struct StubCore {
     provision_requests: Mutex<Vec<(Uuid, serde_json::Value)>>,
     /// Core's portal-signup routes (kn-dev spec p5/11).
     pub(crate) signup: Mutex<SignupStub>,
+    /// Core's resource routes per tenant (kn-dev spec p8/07 C11).
+    resources: Mutex<Vec<(Uuid, crate::core_client::OauthResource)>>,
+    /// Users that do not hold a resource route's permission.
+    resource_denied: Mutex<HashSet<Uuid>>,
+    resources_failing: std::sync::atomic::AtomicBool,
+    /// Every resource read, as `(tenant, resource, caller)`.
+    pub(crate) resource_reads: Mutex<Vec<(Uuid, String, Option<Uuid>)>>,
 }
 
 /// The stub's signup create: the tenant and the address, to core's answer.
@@ -371,6 +378,47 @@ impl StubCore {
             .iter()
             .find(|a| a.tenant_id == tenant && a.client_id == client_id)
             .cloned()
+    }
+
+    /// Adds a resource route `resource` to `tenant` (kn-dev spec p8/07 C11), installed with
+    /// `principal`; its title is "Acme MCP" and its permission `KN_MCP__USE`.
+    pub(crate) fn add_resource(
+        &self,
+        tenant: Uuid,
+        resource: &str,
+        principal: Uuid,
+    ) -> crate::core_client::OauthResource {
+        let row = crate::core_client::OauthResource {
+            resource: resource.to_owned(),
+            module_id: "kn-mcp".to_owned(),
+            install_id: Uuid::now_v7(),
+            principal_id: principal,
+            title: "Acme MCP".to_owned(),
+            permission: "KN_MCP__USE".to_owned(),
+            caller_holds: None,
+        };
+        self.resources.lock().unwrap().push((tenant, row.clone()));
+        row
+    }
+
+    /// Removes every resource route of `tenant` (an uninstall).
+    pub(crate) fn remove_resources(&self, tenant: Uuid) {
+        self.resources.lock().unwrap().retain(|(t, _)| *t != tenant);
+    }
+
+    /// Whether `user` lacks every resource route's permission.
+    pub(crate) fn deny_resource(&self, user: Uuid, denied: bool) {
+        let mut set = self.resource_denied.lock().unwrap();
+        if denied {
+            set.insert(user);
+        } else {
+            set.remove(&user);
+        }
+    }
+
+    /// Makes the resource read fail (or succeed again).
+    pub(crate) fn fail_resources(&self, failing: bool) {
+        self.resources_failing.store(failing, Ordering::SeqCst);
     }
 
     /// Makes both connected-app reads fail (or succeed again).
@@ -861,6 +909,33 @@ impl CoreApi for StubCore {
         })
     }
 
+    fn oauth_resource<'a>(
+        &'a self,
+        tenant: Uuid,
+        resource: &'a str,
+        caller: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<crate::core_client::OauthResource, CoreError>> {
+        Box::pin(async move {
+            self.resource_reads
+                .lock()
+                .unwrap()
+                .push((tenant, resource.to_owned(), caller));
+            if self.resources_failing.load(Ordering::SeqCst) {
+                return Err(CoreError::Unavailable("stub failing".to_owned()));
+            }
+            let mut found = self
+                .resources
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(t, r)| *t == tenant && r.resource == resource)
+                .map(|(_, r)| r.clone())
+                .ok_or(CoreError::NotFound)?;
+            found.caller_holds = caller.map(|c| !self.resource_denied.lock().unwrap().contains(&c));
+            Ok(found)
+        })
+    }
+
     fn connected_app(
         &self,
         tenant: Uuid,
@@ -1305,6 +1380,9 @@ pub(crate) async fn harness_with_notify(
         pages: Pages::new(),
         sign_in_log: crate::pages::read::Throttle::default(),
         federation: Arc::new(crate::federation::Client::new(&test_idp_roots()).unwrap()),
+        client_documents: Arc::new(crate::clients::url::Documents::new(
+            kn_egress::Egress::new(&test_idp_roots()).unwrap(),
+        )),
     });
     Harness {
         state,

@@ -333,6 +333,7 @@ pub fn client_of(app: &ConnectedApp) -> Client {
         // Kn-dev spec p5/09 C1: a portal app (kn-dev spec p5/11) is the tenant's own, so its
         // client asks no consent and its refresh re-checks none (C9), whatever `requireConsent`.
         consent: app.require_consent && !app.is_portal(),
+        url: None,
     }
 }
 

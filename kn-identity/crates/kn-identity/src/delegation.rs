@@ -85,6 +85,8 @@ struct Request<'a> {
     actor: Uuid,
     install: Uuid,
     source: Source,
+    /// The request's `claims.resource` (kn-dev spec p8/07 C6, C21).
+    resource: Option<String>,
     min_lifetime: i64,
     assertion_jti: Uuid,
 }
@@ -142,11 +144,64 @@ pub(crate) async fn grant(
             actor,
             install,
             source,
+            resource: claims.resource.clone(),
             min_lifetime: claims.min_lifetime,
             assertion_jti,
         },
     )
     .await
+}
+
+/// Kn-dev spec p8/07 C21: how a source token's resource and the request's `claims.resource`
+/// must agree. `Ok(Some(uri))` for a resource token bound to the claimed URI, `Ok(None)` for a
+/// token without one and no claim.
+///
+/// # Errors
+///
+/// `invalid_grant`: a claim without a resource token, a resource token without its claim, or
+/// two different URIs.
+pub(crate) fn resource_binding<'a>(token: Option<&'a str>, claimed: Option<&str>) -> Result<Option<&'a str>, Refusal> {
+    match (token, claimed) {
+        (Some(token), Some(claimed)) if token == claimed => Ok(Some(token)),
+        (Some(_), Some(_)) => Err(Refusal::InvalidGrant("source_resource_mismatch")),
+        (Some(_), None) => Err(Refusal::InvalidGrant("source_resource_unclaimed")),
+        (None, Some(_)) => Err(Refusal::InvalidGrant("source_resource_claim")),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Kn-dev spec p8/07 C21: the resource route core read is one of the install whose principal
+/// acts.
+///
+/// # Errors
+///
+/// `invalid_grant` for another install's route.
+pub(crate) fn resource_install(
+    found: &crate::core_client::OauthResource,
+    actor: Uuid,
+    install: Uuid,
+) -> Result<(), Refusal> {
+    if found.principal_id == actor && found.install_id == install {
+        Ok(())
+    } else {
+        Err(Refusal::InvalidGrant("source_resource_install"))
+    }
+}
+
+/// C8 (11): a source token without a resource must be a first-party client's, unnarrowed.
+///
+/// # Errors
+///
+/// `invalid_grant`.
+pub(crate) fn first_party_source(client: Option<&crate::clients::Client>, scope: &[String]) -> Result<(), Refusal> {
+    let client = client.ok_or(Refusal::InvalidGrant("source_client"))?;
+    if !client.first_party {
+        return Err(Refusal::InvalidGrant("source_third_party"));
+    }
+    if !client.is_unnarrowed(scope) {
+        return Err(Refusal::InvalidGrant("source_narrowed"));
+    }
+    Ok(())
 }
 
 /// (9), and again under the locks: core's `SERVICE` principal, `ACTIVE`, not retired, of `install`.
@@ -180,8 +235,9 @@ async fn access_token_source(
     state: &Identity,
     tx: &mut kn_db::TenantTx<'_>,
     lock: &UserLock,
-    source: &Source,
+    request: &Request<'_>,
 ) -> Result<i64, Refusal> {
+    let source = &request.source;
     let found = sql::live_source_token(tx, lock, source.id)
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?
@@ -192,17 +248,19 @@ async fn access_token_source(
     if found.delegated || found.client_id.eq_ignore_ascii_case(MODULE_HOST_CLIENT) {
         return Err(Refusal::InvalidGrant("source_module_host"));
     }
-    let client = state
-        .settings
-        .platform()
-        .client(&found.client_id)
-        .ok_or(Refusal::InvalidGrant("source_client"))?;
-    if !client.first_party {
-        return Err(Refusal::InvalidGrant("source_third_party"));
+    // Kn-dev spec p8/07 C21: a resource token is admitted only for the install its resource names.
+    if let Some(resource) = resource_binding(found.resource.as_deref(), request.resource.as_deref())? {
+        return match crate::consent::read_resource(state, request.tenant.id, resource, None).await {
+            crate::consent::ResourceRead::Found(route) => {
+                resource_install(&route, request.actor, request.install)?;
+                Ok(found.exp)
+            }
+            crate::consent::ResourceRead::Refused(_) => Err(Refusal::InvalidGrant("source_resource_gone")),
+            crate::consent::ResourceRead::Unavailable => Err(Refusal::Unavailable("core_unavailable")),
+        };
     }
-    if !client.is_unnarrowed(&found.scope) {
-        return Err(Refusal::InvalidGrant("source_narrowed"));
-    }
+    let client = state.settings.platform().client(&found.client_id);
+    first_party_source(client.as_ref(), &found.scope)?;
     Ok(found.exp)
 }
 
@@ -238,7 +296,10 @@ async fn mint(state: &Identity, request: &Request<'_>) -> Result<ServiceIssued, 
     }
     // (11) The source, under the caller's lock: a revoke of it waits for this mint, or ran first.
     let source_exp = if request.source.kind == SOURCE_ACCESS_TOKEN {
-        access_token_source(state, &mut tx, lock, &request.source).await?
+        access_token_source(state, &mut tx, lock, request).await?
+    } else if request.resource.is_some() {
+        // Kn-dev spec p8/07 C21: a resource claim for a PAT source.
+        return Err(Refusal::InvalidGrant("source_resource_claim"));
     } else {
         request.source.exp
     };

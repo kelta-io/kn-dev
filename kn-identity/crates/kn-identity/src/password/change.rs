@@ -609,7 +609,7 @@ async fn run_bounded(
         action = "password.changed",
         tenant_id = %ctx.id(),
         user_id = %caller.user,
-        client_id = %caller.grant.client_id,
+        client_id = %crate::clients::url::log_id(&caller.grant.client_id),
         grant_id = %caller.grant.id,
         grants,
         sessions,

@@ -753,7 +753,9 @@ mod tests {
         assert_eq!(capabilities["tools"]["listChanged"], false);
         assert_eq!(capabilities["resources"]["listChanged"], false);
         assert!(capabilities.get("prompts").is_none());
-        assert!(!include_str!("transport.rs").contains(concat!("notifications/tools/", "list_changed")));
+        assert!(
+            !include_str!("transport.rs").contains(concat!("notifications/tools/", "list_changed"))
+        );
     }
 
     /// C9: `initialize` answers the requested version when served, else the newest.
