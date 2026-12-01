@@ -603,12 +603,21 @@ export async function claimUser(
       }
     }
     const action = new URL(attribute(` ${form[1]}`, 'action') ?? '', url).toString();
-    const posted = await credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
+    const post = () => credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
       form: { ...hidden, token: claimToken, newPassword: password, confirmPassword: password },
       headers: { Accept: 'text/html' },
       maxRedirects: 0,
       failOnStatusCode: false,
     }), "POST");
+    // A full sign-in admission answers 503 (spec p2/11: an attempt holds its permit through the
+    // failure floor, so parallel workers from one address can fill it). A 503 never sets the
+    // password, so the same link is posted again.
+    let posted = await post();
+    for (let attempt = 0; attempt < 5 && posted.status() === 503; attempt += 1) {
+      const wait = Number(posted.headers()['retry-after'] ?? '1');
+      await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(wait) && wait > 0 ? wait : 1) * 1000));
+      posted = await post();
+    }
     return { password, status: posted.status() };
   } finally {
     await browser.dispose();

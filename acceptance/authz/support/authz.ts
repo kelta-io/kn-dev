@@ -590,12 +590,20 @@ async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: AP
       }
     }
     const action = new URL(attribute(` ${form[1]}`, 'action') ?? '', url).toString();
-    const posted = await credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
+    const post = () => credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
       form: { ...hidden, token: claimToken, newPassword: password, confirmPassword: password },
       headers: { Accept: 'text/html' },
       maxRedirects: 0,
       failOnStatusCode: false,
     }), "POST");
+    // A full sign-in admission answers 503 (spec p2/11); a 503 never sets the password, so the
+    // same link is posted again.
+    let posted = await post();
+    for (let attempt = 0; attempt < 5 && posted.status() === 503; attempt += 1) {
+      const wait = Number(posted.headers()['retry-after'] ?? '1');
+      await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(wait) && wait > 0 ? wait : 1) * 1000));
+      posted = await post();
+    }
     expect(posted.status(), 'the claim post').toBeLessThan(400);
     return password;
   } finally {
