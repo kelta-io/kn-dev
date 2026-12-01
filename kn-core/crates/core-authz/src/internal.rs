@@ -36,7 +36,7 @@ pub struct InternalState {
     token: Secret<String>,
     template_registry: Option<Arc<core_model::SystemCollectionRegistry>>,
     pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
-    settings: Option<kn_settings::Settings>,
+    pub(crate) settings: Option<kn_settings::Settings>,
 }
 
 impl std::fmt::Debug for InternalState {

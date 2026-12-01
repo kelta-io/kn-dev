@@ -148,7 +148,7 @@ fn decided(
 
 /// Runs `attempt` again while it answers `503` (a replica converging after a config change:
 /// the attempt rolled back, its evidence is read afresh) within `api.authz-refresh-wait-ms`.
-async fn converging<T, F, Fut>(settings: &kn_settings::Settings, mut attempt: F) -> Result<T, ApiError>
+pub(crate) async fn converging<T, F, Fut>(settings: &kn_settings::Settings, mut attempt: F) -> Result<T, ApiError>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, ApiError>>,
