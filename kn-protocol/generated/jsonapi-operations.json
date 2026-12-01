@@ -21,7 +21,8 @@
       "file": "openapi/core/search.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -90,7 +91,11 @@
       "file": "openapi/core/config-plans.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -107,7 +112,10 @@
       "file": "openapi/core/config-plans.yaml",
       "agent": {
         "expose": "config",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -124,7 +132,11 @@
       "file": "openapi/core/config-plans.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -172,7 +184,11 @@
       "file": "openapi/core/config-audit.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -189,7 +205,11 @@
       "file": "openapi/core/config-audit.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -208,7 +228,10 @@
       "agent": {
         "expose": "config",
         "tier": "read",
-        "detail": "Serializes the config tree; stores nothing."
+        "detail": "Serializes the config tree; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -229,7 +252,11 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -247,7 +274,10 @@
       "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation.",
       "agent": {
         "expose": "config",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -266,7 +296,10 @@
       "agent": {
         "expose": "config",
         "tier": "read",
-        "detail": "Computes the plan and its digest; stores nothing."
+        "detail": "Computes the plan and its digest; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -283,7 +316,11 @@
       "file": "openapi/core/config-plans.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -300,7 +337,10 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -317,7 +357,10 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -343,7 +386,10 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -365,7 +411,11 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -387,7 +437,11 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -404,7 +458,11 @@
       "file": "openapi/core/config.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -845,7 +903,10 @@
       "file": "openapi/core/sandboxes.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -862,7 +923,10 @@
       "file": "openapi/core/sandboxes.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -879,7 +943,10 @@
       "file": "openapi/core/sandboxes.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -896,7 +963,10 @@
       "file": "openapi/core/sandboxes.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -913,7 +983,10 @@
       "file": "openapi/core/sandboxes.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -931,7 +1004,10 @@
       "noLocation": "an archive is the row's status change",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -950,7 +1026,10 @@
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "detail": "Computes the refresh plan; stores nothing."
+        "detail": "Computes the refresh plan; stores nothing.",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -968,7 +1047,10 @@
       "noLocation": "the answer is the sandbox's apply log row, read in the sandbox",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_SANDBOXES"
+        }
       }
     },
     {
@@ -985,7 +1067,10 @@
       "file": "openapi/core/search.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1002,7 +1087,10 @@
       "file": "openapi/core/search.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1019,7 +1107,10 @@
       "file": "openapi/core/search.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1041,7 +1132,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -1058,7 +1152,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1075,7 +1172,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -1092,7 +1192,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1109,7 +1212,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1133,7 +1239,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -1159,7 +1268,10 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -1569,7 +1681,8 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -1590,7 +1703,9 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "approvals"
       }
     },
     {
@@ -1607,7 +1722,9 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "approvals"
       }
     },
     {
@@ -1639,7 +1756,8 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -1656,7 +1774,8 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none"
       }
     },
     {
@@ -1677,7 +1796,9 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "approvals"
       }
     },
     {
@@ -1694,7 +1815,9 @@
       "file": "openapi/core/approvals.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "approvals"
       }
     },
     {
@@ -1769,7 +1892,8 @@
       "file": "openapi/core/collections.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -1786,7 +1910,10 @@
       "file": "openapi/core/collections.yaml",
       "agent": {
         "expose": "config",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1809,7 +1936,8 @@
       "file": "openapi/core/collections.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -1838,7 +1966,11 @@
       "file": "openapi/core/config-git.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -1855,7 +1987,10 @@
       "file": "openapi/core/config-git.yaml",
       "agent": {
         "expose": "config",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        }
       }
     },
     {
@@ -1876,7 +2011,11 @@
       "file": "openapi/core/config-git.yaml",
       "agent": {
         "expose": "config",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "config"
       }
     },
     {
@@ -1905,7 +2044,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_CREDENTIALS"
+        }
       }
     },
     {
@@ -1923,7 +2065,10 @@
       "agent": {
         "expose": "tool",
         "tier": "plan",
-        "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1)."
+        "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1).",
+        "gate": {
+          "system": "MANAGE_CREDENTIALS"
+        }
       }
     },
     {
@@ -1944,7 +2089,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_CREDENTIALS"
+        }
       }
     },
     {
@@ -1973,7 +2121,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_CREDENTIALS"
+        }
       }
     },
     {
@@ -1994,7 +2145,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_CREDENTIALS"
+        }
       }
     },
     {
@@ -2024,7 +2178,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_CREDENTIALS"
+        }
       }
     },
     {
@@ -2063,7 +2220,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_CREDENTIALS"
+        }
       }
     },
     {
@@ -2098,7 +2258,10 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_CREDENTIALS"
+        }
       }
     },
     {
@@ -2117,7 +2280,11 @@
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "detail": "Renders a preview of the template; stores nothing."
+        "detail": "Renders a preview of the template; stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks"
       }
     },
     {
@@ -2138,7 +2305,11 @@
       "file": "openapi/core/documents.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "GENERATE_DOCUMENTS"
+        },
+        "toolset": "documents"
       }
     },
     {
@@ -2165,7 +2336,9 @@
       "file": "openapi/core/documents.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
       }
     },
     {
@@ -2182,7 +2355,11 @@
       "file": "openapi/core/documents.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "system": "GENERATE_DOCUMENTS"
+        },
+        "toolset": "documents"
       }
     },
     {
@@ -2199,7 +2376,9 @@
       "file": "openapi/core/documents.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
       }
     },
     {
@@ -2252,7 +2431,9 @@
       "file": "openapi/core/documents.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
       }
     },
     {
@@ -2273,7 +2454,11 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "flows"
       }
     },
     {
@@ -2308,7 +2493,10 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        }
       }
     },
     {
@@ -2325,7 +2513,10 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        }
       }
     },
     {
@@ -2352,7 +2543,9 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "flows"
       }
     },
     {
@@ -2373,7 +2566,10 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        }
       }
     },
     {
@@ -2390,7 +2586,11 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "flows"
       }
     },
     {
@@ -2418,7 +2618,11 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "flows"
       }
     },
     {
@@ -2447,7 +2651,10 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        }
       }
     },
     {
@@ -2476,7 +2683,11 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "flows"
       }
     },
     {
@@ -2493,7 +2704,12 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "flows",
+        "destructive": true
       }
     },
     {
@@ -2514,7 +2730,11 @@
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "flows"
       }
     },
     {
@@ -2533,7 +2753,11 @@
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "detail": "Compiles and checks the formula; stores nothing."
+        "detail": "Compiles and checks the formula; stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks"
       }
     },
     {
@@ -2554,7 +2778,9 @@
       "file": "openapi/core/me.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2575,7 +2801,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2592,7 +2820,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2609,7 +2839,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2626,7 +2858,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2643,7 +2877,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2660,7 +2896,9 @@
       "file": "openapi/core/me.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2681,7 +2919,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2698,7 +2938,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2715,7 +2957,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2732,7 +2976,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2749,7 +2995,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2770,7 +3018,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2787,7 +3037,9 @@
       "file": "openapi/core/settings.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2872,7 +3124,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2889,7 +3143,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2906,7 +3162,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2923,7 +3181,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2940,7 +3200,9 @@
       "file": "openapi/core/ui.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none",
+        "toolset": "me"
       }
     },
     {
@@ -2958,7 +3220,8 @@
       "noLocation": "Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation.",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "write",
+        "gate": "none"
       }
     },
     {
@@ -2982,7 +3245,8 @@
       "file": "openapi/core/module-actions.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -2999,7 +3263,8 @@
       "file": "openapi/core/module-actions.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": "none"
       }
     },
     {
@@ -3139,7 +3404,10 @@
       "file": "openapi/core/module-versions.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3156,7 +3424,10 @@
       "file": "openapi/core/module-versions.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_MODULES"
+        }
       }
     },
     {
@@ -3177,7 +3448,10 @@
       "file": "openapi/core/module-versions.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3194,7 +3468,10 @@
       "file": "openapi/core/module-versions.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_MODULES"
+        }
       }
     },
     {
@@ -3230,7 +3507,10 @@
       "file": "openapi/notify/email-messages.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_EMAIL_LOG"
+        }
       }
     },
     {
@@ -3247,7 +3527,10 @@
       "file": "openapi/notify/email-messages.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "SEND_EMAIL"
+        }
       }
     },
     {
@@ -3268,7 +3551,10 @@
       "file": "openapi/notify/email-messages.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_EMAIL_LOG"
+        }
       }
     },
     {
@@ -3339,7 +3625,10 @@
       "file": "openapi/notify/push.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "SEND_PUSH"
+        }
       }
     },
     {
@@ -3356,7 +3645,10 @@
       "file": "openapi/notify/push.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "SEND_PUSH"
+        }
       }
     },
     {
@@ -3374,7 +3666,10 @@
       "noLocation": "An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own.",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {
@@ -3421,7 +3716,10 @@
       "file": "openapi/core/tenant-modules.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3438,7 +3736,10 @@
       "file": "openapi/core/tenant-modules.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_MODULES"
+        }
       }
     },
     {
@@ -3459,7 +3760,10 @@
       "file": "openapi/core/tenant-modules.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3477,7 +3781,10 @@
       "noLocation": "Nonpersisted replay; its fresh resource id has no GET, list or retained representation.",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_MODULES"
+        }
       }
     },
     {
@@ -3506,7 +3813,10 @@
       "file": "openapi/core/module-events.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3527,7 +3837,10 @@
       "file": "openapi/core/module-events.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3544,7 +3857,10 @@
       "file": "openapi/core/module-events.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_MODULES"
+        }
       }
     },
     {
@@ -3563,7 +3879,10 @@
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "detail": "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted."
+        "detail": "Probes the install now and answers what it saw (VIEW_SETUP); the check is not persisted.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3582,7 +3901,10 @@
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "detail": "Computes the install plan and its digest; stores nothing."
+        "detail": "Computes the install plan and its digest; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3612,7 +3934,10 @@
       "file": "openapi/core/tenant-modules.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3633,7 +3958,10 @@
       "file": "openapi/core/tenant-modules.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_SETUP"
+        }
       }
     },
     {
@@ -3650,7 +3978,10 @@
       "file": "openapi/core/tenant-modules.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_MODULES"
+        }
       }
     },
     {
@@ -3827,7 +4158,11 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        }
       }
     },
     {
@@ -3844,7 +4179,11 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "collection": "{collection}",
+          "action": "create"
+        }
       }
     },
     {
@@ -3895,7 +4234,12 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        },
+        "toolset": "records"
       }
     },
     {
@@ -3920,7 +4264,12 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        },
+        "toolset": "records"
       }
     },
     {
@@ -3943,7 +4292,11 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        }
       }
     },
     {
@@ -3965,7 +4318,11 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "collection": "{collection}",
+          "action": "edit"
+        }
       }
     },
     {
@@ -3987,7 +4344,11 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "collection": "{collection}",
+          "action": "delete"
+        }
       }
     },
     {
@@ -4013,7 +4374,12 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        },
+        "toolset": "records"
       }
     },
     {
@@ -4035,7 +4401,12 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        },
+        "toolset": "records"
       }
     },
     {
@@ -4052,7 +4423,12 @@
       "file": "openapi/core/records.yaml",
       "agent": {
         "expose": "records",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "collection": "{collection}",
+          "action": "read"
+        },
+        "toolset": "records"
       }
     },
     {
@@ -4070,7 +4446,13 @@
       "noLocation": "The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.",
       "agent": {
         "expose": "records",
-        "tier": "write"
+        "tier": "write",
+        "gate": {
+          "collection": "{collection}",
+          "action": "edit"
+        },
+        "toolset": "records",
+        "destructive": true
       }
     },
     {
@@ -4088,7 +4470,10 @@
       "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {
@@ -4105,7 +4490,10 @@
       "file": "openapi/identity/admin.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {
@@ -4223,7 +4611,10 @@
       "noLocation": "The link is shown once and has no read URL (spec p2/40 A23).",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {
@@ -4250,7 +4641,10 @@
       "file": "openapi/identity/connected-apps.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_CONNECTED_APPS"
+        }
       }
     },
     {
@@ -4267,7 +4661,10 @@
       "file": "openapi/identity/connected-apps.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_CONNECTED_APPS"
+        }
       }
     },
     {
@@ -4284,7 +4681,10 @@
       "file": "openapi/identity/connected-apps.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_CONNECTED_APPS"
+        }
       }
     },
     {
@@ -4457,7 +4857,10 @@
       "file": "openapi/identity/admin.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {
@@ -4589,7 +4992,10 @@
       "file": "openapi/identity/admin.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "read"
+        "tier": "read",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {
@@ -4606,7 +5012,10 @@
       "file": "openapi/identity/admin.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "plan"
+        "tier": "plan",
+        "gate": {
+          "system": "MANAGE_USERS"
+        }
       }
     },
     {

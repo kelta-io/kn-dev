@@ -94,7 +94,7 @@ paths:
       - $ref: '#/components/parameters/collection'
     get:
       operationId: listRecords
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}}
       x-kn-caller: member
       summary: One page of a collection's records (spec p1/08 R8–R18).
       description: |
@@ -121,7 +121,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     post:
       operationId: createRecord
-      x-kn-agent: {expose: records, tier: write}
+      x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: create}}
       x-kn-caller: member
       summary: Creates a record through the write pipeline (spec p1/08 R19, R23, R24; spec p2/40 rule 6).
       description: |
@@ -153,7 +153,7 @@ paths:
       - $ref: '#/components/parameters/collection'
     get:
       operationId: getRecord
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}}
       x-kn-caller: member
       summary: One record, with its `ETag` (spec p1/08 R5, R6, R29).
       description: |
@@ -178,7 +178,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     patch:
       operationId: patchRecord
-      x-kn-agent: {expose: records, tier: write}
+      x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}}
       x-kn-caller: member
       summary: Changes only the fields sent; answers the whole stored record (spec p1/08 R21, R30).
       description: |
@@ -208,7 +208,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     delete:
       operationId: deleteRecord
-      x-kn-agent: {expose: records, tier: write}
+      x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: delete}}
       x-kn-caller: member
       summary: Deletes a record and its master-detail children (spec p1/08 R22, R27, C22).
       description: |
@@ -238,7 +238,7 @@ paths:
       - $ref: '#/components/parameters/collection'
     get:
       operationId: aggregateRecords
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
       summary: Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).
       description: |
@@ -345,7 +345,7 @@ paths:
       - $ref: '#/components/parameters/collection'
     get:
       operationId: listCollectionVersions
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
       summary: A user collection's versions across records, newest first (spec p2/30 C15).
       description: |
@@ -387,7 +387,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: listRecordVersions
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
       summary: The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).
       description: |
@@ -426,7 +426,7 @@ paths:
         schema: { type: integer, minimum: 1 }
     get:
       operationId: getRecordVersion
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
       summary: One version of the record, under the same rules as the list.
       responses:
@@ -450,7 +450,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: diffRecordVersions
-      x-kn-agent: {expose: records, tier: read}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
       x-kn-caller: member
       summary: The tracked attributes that differ between two versions, in field order.
       description: |
@@ -492,7 +492,7 @@ paths:
       - $ref: '#/components/parameters/id'
     post:
       operationId: revertRecord
-      x-kn-agent: {expose: records, tier: write}
+      x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}, toolset: records, destructive: true}
       x-kn-caller: admin
       x-kn-no-location: The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.
       summary: Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).

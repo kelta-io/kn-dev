@@ -22,7 +22,7 @@ function document(change = () => {}) {
         get: {
           operationId: 'listWidgets',
           'x-kn-caller': 'member',
-          'x-kn-agent': { expose: 'tool', tier: 'read' },
+          'x-kn-agent': { expose: 'tool', tier: 'read', gate: 'none' },
           parameters: [
             { name: 'page[number]', in: 'query', schema: { type: 'string' } },
             { name: 'page[size]', in: 'query', schema: { type: 'string' } },
@@ -41,7 +41,7 @@ function document(change = () => {}) {
         post: {
           operationId: 'createWidget',
           'x-kn-caller': 'admin',
-          'x-kn-agent': { expose: 'tool', tier: 'write' },
+          'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' },
           requestBody: json({ type: 'object' }),
           responses: {
             201: {
@@ -114,7 +114,7 @@ test('a PUT fails', () => {
     doc.paths['/api/widgets/{id}'].put = {
       operationId: 'putWidget',
       'x-kn-caller': 'member',
-      'x-kn-agent': { expose: 'tool', tier: 'write' },
+      'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' },
       requestBody: json({ type: 'object' }),
       responses: { 200: { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) } },
     }
@@ -204,8 +204,13 @@ test('every operation of the repo passes', () => {
 
 // The rule `agent` (kn-dev spec p8/04 → Test map R1–R6, R11).
 const AREAS = [{ name: 'widgets-admin', files: ['openapi/identity/widgets.yaml'], paths: ['/api/admin/widgets'], collections: ['widgets'] }]
+// A tag with a tier and no `gate` member gets `gate: none` (spec p8/05 C4), so the p8/04 cases
+// read as before; a case about the gate passes its own.
+const withGate = (tag) => (tag && tag.tier !== undefined && !('gate' in tag) ? { ...tag, gate: 'none' } : tag)
+const SETS = ['records', 'me']
+const PERMISSIONS = new Set(['VIEW_SETUP', 'KN_FILES__USE'])
 const problems = (method, tag, { file = FILE, path = '/api/widgets' } = {}) =>
-  agentProblems({ file, method, path, op: tag === undefined ? {} : { 'x-kn-agent': tag }, areas: AREAS })
+  agentProblems({ file, method, path, op: tag === undefined ? {} : { 'x-kn-agent': withGate(tag) }, areas: AREAS, sets: SETS, permissions: PERMISSIONS })
 
 test('agent › an operation without x-kn-agent fails', () => {
   const result = document((doc) => {
@@ -222,7 +227,7 @@ test('agent › a module route without x-kn-agent fails, and one with it is list
     servers: [{ url: '/{tenantSlug}/modules/kn-widgets' }],
     paths: {
       '/widgets': { get: { operationId: 'listWidgets', 'x-kn-caller': 'member', responses: { 200: { description: 'x' } } } },
-      '/widgets/{id}': { delete: { operationId: 'deleteWidget', 'x-kn-agent': { expose: 'tool', tier: 'write' }, responses: { 204: { description: 'x' } } } },
+      '/widgets/{id}': { delete: { operationId: 'deleteWidget', 'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' }, responses: { 204: { description: 'x' } } } },
     },
   }
   const result = lintDocument({ file: 'openapi/modules/kn-widgets.yaml', doc })
@@ -285,6 +290,27 @@ test('agent › a security-area write that is not plan fails', () => {
   const byPath = { path: '/api/admin/widgets/{id}' }
   assert.match(problems('PATCH', { expose: 'tool', tier: 'write' }, byPath).join(), /security area/)
   assert.deepEqual(problems('PATCH', { expose: 'tool', tier: 'write' }, { path: '/api/admin/widgets-other' }), [], 'a prefix matches whole segments')
+})
+
+// Spec p8/05 → Test map C4, C7.
+test('agent › a generated operation without gate fails; an unknown permission in a gate fails; destructive on a read fails', () => {
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', gate: undefined }).join(), /required property 'gate'/)
+  assert.deepEqual(problems('GET', { expose: 'tool', tier: 'read', gate: { system: 'VIEW_SETUP' } }), [])
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', gate: { system: 'NO_SUCH' } }).join(), /unknown permission NO_SUCH/)
+  assert.deepEqual(problems('GET', { expose: 'tool', tier: 'read', gate: { system: 'KN_FILES__USE' } }), [], 'a module permission')
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', gate: { collection: 'orders' } }).join(), /action/, 'a collection gate names its action')
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', gate: { collection: '{collection}', action: 'read' } }).join(), /path parameter \{collection\}/)
+  assert.deepEqual(problems('GET', { expose: 'records', tier: 'read', gate: { collection: '{collection}', action: 'read' } }, { file: 'openapi/core/records.yaml', path: '/api/{collection}/_history' }), [])
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', destructive: true }).join(), /destructive is only for tier write/)
+  assert.match(problems('DELETE', { expose: 'tool', tier: 'plan', destructive: false }).join(), /destructive is only for tier write/)
+  assert.deepEqual(problems('POST', { expose: 'tool', tier: 'write', destructive: true }), [])
+})
+
+test('agent › an unlisted toolset fails; a toolset on never fails', () => {
+  assert.deepEqual(problems('GET', { expose: 'tool', tier: 'read', toolset: 'me' }), [])
+  assert.match(problems('GET', { expose: 'tool', tier: 'read', toolset: 'elsewhere' }).join(), /toolset elsewhere is not in/)
+  assert.ok(problems('GET', { expose: 'never', reason: 'platform', toolset: 'me' }).length > 0)
+  assert.ok(problems('GET', { expose: 'never', reason: 'platform', gate: 'none' }).length > 0, 'a gate on never fails too')
 })
 
 test('the operations list carries agent; a stale generated file fails --check', () => {

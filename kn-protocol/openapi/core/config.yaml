@@ -39,7 +39,7 @@ paths:
   /api/admin/config/types:
     get:
       operationId: listConfigTypes
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}}
       x-kn-caller: admin
       summary: Every config type, sorted by name, without its schema. Not paged.
       responses:
@@ -57,7 +57,7 @@ paths:
       - $ref: '#/components/parameters/type'
     get:
       operationId: getConfigType
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}}
       x-kn-caller: admin
       summary: One config type, with its JSON Schema in attribute `schema`.
       description: '`schemaHash` is the SHA-256 of the schema''s canonical compact form (`schemas/config/README.md`), which a client recomputes from the value.'
@@ -77,7 +77,7 @@ paths:
       - $ref: '#/components/parameters/type'
     get:
       operationId: listConfigItems
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}}
       x-kn-caller: admin
       summary: A type's items as `config-items`, sorted by key (code point), paged.
       description: |
@@ -106,7 +106,7 @@ paths:
       - $ref: '#/components/parameters/key'
     get:
       operationId: listConfigItemDependants
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
       summary: The items that refer to one item, within `maxDepth`.
       description: Ordered by distance, then (type, key). `meta.found` is false, with `data` empty, for a key no item has.
@@ -129,7 +129,7 @@ paths:
       - $ref: '#/components/parameters/key'
     get:
       operationId: listConfigItemDependencies
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
       summary: The items one item refers to, within `maxDepth`.
       description: Ordered by distance, then (type, key). `meta.found` is false, with `data` empty, for a key no item has.
@@ -152,7 +152,7 @@ paths:
       - $ref: '#/components/parameters/key'
     get:
       operationId: getPackagedConfigItem
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
       summary: The embedded package's item form for one item, for a diff before a reset.
       description: |
@@ -181,7 +181,7 @@ paths:
   /api/admin/config/graph:
     get:
       operationId: getConfigGraph
-      x-kn-agent: {expose: config, tier: read}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
       x-kn-caller: admin
       summary: The tenant's config graph, the `config-graphs` singleton `current`.
       parameters:
@@ -199,7 +199,7 @@ paths:
   /api/admin/config/item-resets:
     post:
       operationId: createConfigItemReset
-      x-kn-agent: {expose: config, tier: plan}
+      x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}}
       x-kn-caller: admin
       x-kn-no-location: Nonpersisted operation result; its fresh resource id has no GET, list or retained representation.
       summary: Resets one package row, or the admin set, to the embedded package content.

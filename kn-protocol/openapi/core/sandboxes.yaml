@@ -19,7 +19,7 @@ paths:
   /api/admin/sandboxes:
     get:
       operationId: listSandboxes
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       summary: The tenant's sandboxes, newest first.
       parameters:
@@ -60,7 +60,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createSandbox
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       summary: Create a sandbox of the caller's tenant (a session only).
       description: 'In order: admission and the session rule; the caller''s tenant is not a sandbox (`409 SANDBOX_OF_SANDBOX`); the name''s pattern and length (`400` at `/data/attributes/name`); the slug `<parent slug>--<name>` against the reserved slugs (`400 reserved`); a name any row of the tenant holds (`409 unique` with `meta.conflicting` `{id, name, status}`) and a slug any tenant holds (`409 unique`); `quota.max-sandboxes` (`409 QUOTA_EXCEEDED`). One transaction writes the `PROVISIONING` row and enqueues its provision; the answer is at once. The provision creates the tenant, invites the caller as its first admin and, unless `copyConfig` is false, copies the tree; the row then becomes `ACTIVE`, or `FAILED` with `failure`. No password is in any answer.'
@@ -112,7 +112,7 @@ paths:
         format: uuid
     get:
       operationId: getSandbox
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       summary: One sandbox; another tenant's is `404`.
       responses:
@@ -143,7 +143,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: updateSandbox
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       summary: Change a sandbox's description (a session only).
       description: Any attribute but `description` is `400 immutable` at its pointer.
@@ -187,7 +187,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     delete:
       operationId: deleteSandbox
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       summary: "Not allowed: a sandbox is archived, never deleted (C13)."
       responses:
@@ -207,7 +207,7 @@ paths:
         format: uuid
     post:
       operationId: planSandboxRefresh
-      x-kn-agent: {expose: tool, tier: read, detail: "Computes the refresh plan; stores nothing."}
+      x-kn-agent: {expose: tool, tier: read, detail: "Computes the refresh plan; stores nothing.", gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       x-kn-no-location: a plan is not stored
       summary: The plan of a refresh (the owner, a session only); writes nothing.
@@ -259,7 +259,7 @@ paths:
         format: uuid
     post:
       operationId: refreshSandbox
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       x-kn-no-location: the answer is the sandbox's apply log row, read in the sandbox
       summary: Apply a refresh whose plan the owner saw (the owner, a session only).
@@ -313,7 +313,7 @@ paths:
         format: uuid
     post:
       operationId: archiveSandbox
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}}
       x-kn-caller: admin
       x-kn-no-location: an archive is the row's status change
       summary: Archive a sandbox (any MANAGE_SANDBOXES holder, a session only).

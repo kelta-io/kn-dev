@@ -23,7 +23,10 @@
 //                   when a `POST` only computes and stores nothing; `records` is only on
 //                   openapi/core/records.yaml and `config` only on openapi/core/config*.yaml and
 //                   collections.yaml; a write in a security area (schemas/agent/security-areas.json)
-//                   is not tier `write`. The rule also covers every openapi/modules/*.yaml
+//                   is not tier `write`; a tier needs a `gate` (`none`, a system permission of
+//                   core's or a module's catalog, or a collection action; spec p8/05 C4), a
+//                   `toolset` is one of schemas/agent/toolsets.json (C7), and `destructive` is
+//                   only on tier `write`. The rule also covers every openapi/modules/*.yaml
 //                   operation, which the other rules do not lint.
 //
 // Then it writes generated/jsonapi-operations.json, the conformance suite's list of operations
@@ -47,6 +50,8 @@ export const OUT = join(root, 'generated/jsonapi-operations.json')
 export const AGENT_OUT = join(root, 'generated/agent-operations.json')
 export const AGENT_SCHEMA = 'schemas/agent/agent-exposure.v1.schema.json'
 export const SECURITY_AREAS = 'schemas/agent/security-areas.json'
+export const TOOLSETS = 'schemas/agent/toolsets.json'
+const CORE_PACKAGE = 'schemas/metadata/package.v1.schema.json'
 
 const MEDIA_TYPE = 'application/vnd.api+json'
 const DOCUMENT_SCHEMA = 'schemas/jsonapi/document.schema.json'
@@ -110,6 +115,30 @@ export function securityAreaOf(file, path, areas = securityAreas()) {
   )
 }
 
+/** The toolset names (spec p8/05 C7), in order. */
+export const toolsets = () => JSON.parse(readFileSync(join(root, TOOLSETS), 'utf8')).toolsets.map((t) => t.name)
+
+/**
+ * Every permission name a gate may name (spec p8/05 C4): core's permission catalog (the core
+ * package's `permissions` records, `schemas/metadata/package.v1.schema.json`'s example) and each
+ * module package's `records/permissions.json`.
+ */
+export function permissionNames() {
+  const names = new Set()
+  const core = JSON.parse(readFileSync(join(root, CORE_PACKAGE), 'utf8'))
+  for (const example of core.examples ?? []) {
+    if (example?.collection === 'permissions') for (const r of example.records ?? []) names.add(r.name)
+  }
+  const modules = join(root, 'modules')
+  for (const id of existsSync(modules) ? readdirSync(modules).sort() : []) {
+    const file = join(modules, id, 'package/records/permissions.json')
+    if (!existsSync(file)) continue
+    const doc = JSON.parse(readFileSync(file, 'utf8'))
+    for (const r of Array.isArray(doc) ? doc : (doc.records ?? [])) names.add(r.name)
+  }
+  return names
+}
+
 const RECORDS_FILES = /^openapi\/core\/records\.yaml$/
 const CONFIG_FILES = /^openapi\/core\/(config[a-z-]*|collections)\.yaml$/
 
@@ -117,7 +146,7 @@ const CONFIG_FILES = /^openapi\/core\/(config[a-z-]*|collections)\.yaml$/
  * The rule `agent` (spec p8/04 R1–R5, R11) for one operation: its failure messages.
  * @param {{file: string, method: string, path: string, op: object, areas?: object[]}} input
  */
-export function agentProblems({ file, method, path, op, areas = securityAreas() }) {
+export function agentProblems({ file, method, path, op, areas = securityAreas(), sets = toolsets(), permissions = permissionNames() }) {
   const tag = op['x-kn-agent']
   if (tag === undefined) return ['x-kn-agent is required: tool, records, config or never, with its tier or reason (kn-dev spec p8/04)']
   if (!validateAgentTag(tag)) {
@@ -138,6 +167,12 @@ export function agentProblems({ file, method, path, op, areas = securityAreas() 
   }
   if (tag.expose === 'records' && !RECORDS_FILES.test(file)) problems.push('x-kn-agent expose records is only for openapi/core/records.yaml (the generic record tools)')
   if (tag.expose === 'config' && !CONFIG_FILES.test(file)) problems.push('x-kn-agent expose config is only for openapi/core/config*.yaml and collections.yaml (the config tools)')
+  if (tag.destructive !== undefined && tag.tier !== 'write') problems.push(`x-kn-agent destructive is only for tier write, got ${tag.tier}`)
+  if (tag.toolset !== undefined && !sets.includes(tag.toolset)) problems.push(`x-kn-agent toolset ${tag.toolset} is not in ${TOOLSETS} (${sets.join(', ')})`)
+  if (tag.gate && typeof tag.gate === 'object') {
+    if (tag.gate.system !== undefined && !permissions.has(tag.gate.system)) problems.push(`x-kn-agent gate names the unknown permission ${tag.gate.system}`)
+    if (tag.gate.collection === '{collection}' && !path.split('/').includes('{collection}')) problems.push('x-kn-agent gate collection {collection} needs the path parameter {collection}')
+  }
   const area = securityAreaOf(file, path, areas)
   if (area && verb !== 'GET' && tag.tier === 'write') {
     problems.push(`x-kn-agent tier write in the security area ${area.name}: an agent drafts a plan a person approves (tier plan), or never`)
@@ -202,6 +237,8 @@ export function lintDocument({ file, doc }) {
   const server = doc.servers?.[0]?.url ?? '{issuer}'
   const moduleRoutes = file.startsWith('openapi/modules/')
   const areas = securityAreas()
+  const sets = toolsets()
+  const permissions = permissionNames()
   for (const [path, rawItem] of Object.entries(doc.paths ?? {})) {
     const { file: itemFile, node: item } = deref(file, rawItem)
     for (const method of ALL_METHODS) {
@@ -212,7 +249,7 @@ export function lintDocument({ file, doc }) {
       if (moduleRoutes && !path.startsWith('/api/')) {
         // A module's own routes (kn-dev spec p4/06): not JSON:API-linted, but every one states its
         // agent path (spec p8/04 R1).
-        for (const problem of agentProblems({ file, method, path, op, areas })) fail('agent', problem)
+        for (const problem of agentProblems({ file, method, path, op, areas, sets, permissions })) fail('agent', problem)
         agentOperations.push(
           agentEntry({ server, method: method.toUpperCase(), path, operationId: op.operationId, caller: op['x-kn-caller'], file, agent: op['x-kn-agent'] }),
         )
@@ -301,7 +338,7 @@ export function lintDocument({ file, doc }) {
         file,
       }
       if (op['x-kn-no-location'] !== undefined) entry.noLocation = op['x-kn-no-location']
-      for (const problem of agentProblems({ file, method, path, op, areas })) fail('agent', problem)
+      for (const problem of agentProblems({ file, method, path, op, areas, sets, permissions })) fail('agent', problem)
       entry.agent = op['x-kn-agent']
       operations.push(entry)
       agentOperations.push(agentEntry(entry))

@@ -7,20 +7,25 @@
 //   generated/system-collection-agents.json every system collection's `agent` (core-model's test
 //                                           `package::tests::system_collection_agents_are_generated`)
 //
-// and writes generated/agent-surface.json and kn-dev's reports/agent-parity.md, a table by area:
+// and writes generated/agent-surface.json, kn-dev's reports/agent-parity.md (a table by area) and
+// generated/agent-tools.json, kn-mcp's generator input (spec p8/05 C1, `scripts/agent-tools.mjs`):
+// every `tool`, `records` and `config` operation with its parameters, body, success answer and
+// every schema they reach. Two operations whose snake_case names are equal fail (C2).
 //
-//   node scripts/agent-surface.mjs           # writes both files
-//   node scripts/agent-surface.mjs --check   # fails when either committed file is stale
+//   node scripts/agent-surface.mjs           # writes the three files
+//   node scripts/agent-surface.mjs --check   # fails when a committed file is stale
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { builder, collisions } from './agent-tools.mjs'
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const OPERATIONS = join(root, 'generated/agent-operations.json')
 export const COLLECTIONS = join(root, 'generated/system-collection-agents.json')
 export const SURFACE = join(root, 'generated/agent-surface.json')
 export const REPORT = join(root, '../reports/agent-parity.md')
+export const TOOLS = join(root, 'generated/agent-tools.json')
 
 const METHOD_ORDER = ['GET', 'POST', 'PATCH', 'DELETE']
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
@@ -44,6 +49,8 @@ export function surface({ operations, collections }) {
       ...(o.agent.tier ? { tier: o.agent.tier } : {}),
       ...(o.agent.reason ? { reason: o.agent.reason } : {}),
       ...(o.agent.detail ? { detail: o.agent.detail } : {}),
+      ...(o.agent.gate ? { gate: o.agent.gate } : {}),
+      ...(o.agent.toolset ? { toolset: o.agent.toolset } : {}),
     }))
     .sort(
       (a, b) =>
@@ -80,7 +87,10 @@ export function report({ operations, collections }) {
     'How an agent does what each API operation and each system collection lets a person do (kn-dev spec',
     '[p8/04](../specs/p8/04-agent-parity-guard.md)). `tool` is a generated tool (spec p8/05, p8/06),',
     '`records` the generic record tools and `config` the config tools (spec p5/14, p5/15). A `plan` is',
-    "drafted by the agent and applied by a person's approval; `never` names its reason.",
+    "drafted by the agent and applied by a person's approval; `never` names its reason. The toolset is",
+    "where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-operation-tools.md)",
+    'C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written',
+    'tool serves it.',
     '',
     `${operations.length} operations, ${collections.length} system collections.`,
     '',
@@ -94,9 +104,9 @@ export function report({ operations, collections }) {
   for (const o of operations) {
     if (o.area !== area) {
       area = o.area
-      lines.push('', `### ${area}`, '', '| Method | Path | Operation | Agent path | Detail |', '|---|---|---|---|---|')
+      lines.push('', `### ${area}`, '', '| Method | Path | Operation | Agent path | Toolset | Detail |', '|---|---|---|---|---|---|')
     }
-    lines.push(`| ${o.method} | \`${o.path}\` | ${o.operationId} | ${pathOf(o)} | ${cell(o.detail)} |`)
+    lines.push(`| ${o.method} | \`${o.path}\` | ${o.operationId} | ${pathOf(o)} | ${o.toolset ?? ''} | ${cell(o.detail)} |`)
   }
   lines.push(
     '',
@@ -117,9 +127,18 @@ export function report({ operations, collections }) {
 
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
 
-/** The two outputs' text, by path. */
-export function outputs(input = { operations: read(OPERATIONS).operations, collections: read(COLLECTIONS).collections }) {
+const defaults = () => ({ operations: read(OPERATIONS).operations, collections: read(COLLECTIONS).collections })
+
+/**
+ * The three outputs' text, by path. `tools` is the agent-tools document (built from `input`'s
+ * operations when absent). Throws when two generated operations share a snake_case name (C2).
+ */
+export function outputs(input = defaults(), tools = undefined) {
   const s = surface(input)
+  const generated = input.operations.filter((o) => ['tool', 'records', 'config'].includes(o.agent.expose))
+  const clashes = collisions(generated)
+  if (clashes.length > 0) throw new Error(`operations whose snake_case tool names are equal (kn-dev spec p8/05 C2): ${clashes.join('; ')}`)
+  const toolDocument = tools ?? builder().document(input.operations)
   return new Map([
     [
       SURFACE,
@@ -134,6 +153,18 @@ export function outputs(input = { operations: read(OPERATIONS).operations, colle
       )}\n`,
     ],
     [REPORT, report(s)],
+    [
+      TOOLS,
+      `${JSON.stringify(
+        {
+          description:
+            "Every tool, records and config operation with its parameters, request body, success answer and the schemas they reach, kn-mcp's generator input (kn-dev spec p8/05 C1). Each $ref is the key of its target under components: <file>#<pointer>, the file relative to kn-protocol. Generated by scripts/agent-surface.mjs; do not edit.",
+          ...toolDocument,
+        },
+        null,
+        2,
+      )}\n`,
+    ],
   ])
 }
 
@@ -150,7 +181,7 @@ function main() {
       for (const p of paths) console.error(`FAIL ${p} is stale: run node scripts/agent-surface.mjs`)
       process.exit(1)
     }
-    console.log('ok: the agent surface and reports/agent-parity.md are current')
+    console.log('ok: the agent surface, agent-tools.json and reports/agent-parity.md are current')
   } else {
     for (const [p, text] of files) {
       mkdirSync(dirname(p), { recursive: true })

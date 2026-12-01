@@ -42,7 +42,7 @@ paths:
   /attachments:
     get:
       operationId: listAttachments
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}}
       summary: The parent's STORED attachments, newest first.
       description: |
         Needs read access to the parent. Both filters are required: a missing one is `400
@@ -72,7 +72,7 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
     post:
       operationId: createAttachment
-      x-kn-agent: {expose: tool, tier: write}
+      x-kn-agent: {expose: never, reason: secret, detail: "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."}
       summary: Create a PENDING attachment and its upload link (→ Create).
       description: |
         Checks, in order; the first that fails answers and nothing is written: (1) the body (a
@@ -118,7 +118,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     get:
       operationId: getAttachment
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}}
       summary: One attachment, PENDING or STORED.
       description: Needs read access to the parent. A `DELETING` attachment is `404 NOT_FOUND`, as is an id that is not a UUID.
       x-kn-caller: member
@@ -135,7 +135,7 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
     delete:
       operationId: deleteAttachment
-      x-kn-agent: {expose: tool, tier: write}
+      x-kn-agent: {expose: tool, tier: write, gate: {system: KN_FILES__USE}}
       summary: Delete an attachment (→ Delete).
       description: |
         Needs update access to the parent (Q1: any editor of the parent, not only the uploader).
@@ -156,7 +156,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     post:
       operationId: completeAttachment
-      x-kn-agent: {expose: tool, tier: write}
+      x-kn-agent: {expose: never, reason: secret, detail: "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."}
       summary: Complete the upload (→ Complete).
       description: |
         No body. Needs update access to the parent. On a PENDING attachment: `HEAD` the object with
@@ -189,7 +189,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     post:
       operationId: createAttachmentDownloadLink
-      x-kn-agent: {expose: tool, tier: read, detail: "Mints a presigned read link to an attachment the caller may read; stores nothing but its audit event."}
+      x-kn-agent: {expose: never, reason: secret, detail: "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."}
       summary: A download link of a STORED attachment (→ Download).
       description: |
         No body. Needs read access to the parent. Not STORED is `409 ATTACHMENT_NOT_STORED`. The
@@ -217,7 +217,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     get:
       operationId: getAttachmentContent
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}}
       summary: The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).
       description: |
         Needs read access to the parent, the check a get makes: a parent the caller cannot read is

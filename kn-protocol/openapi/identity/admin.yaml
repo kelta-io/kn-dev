@@ -15,7 +15,7 @@ paths:
   /{slug}/claim-links:
     post:
       operationId: mintClaimLink
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}}
       x-kn-jsonapi: true
       x-kn-caller: admin
       x-kn-no-location: The link is shown once and has no read URL (spec p2/40 A23).
@@ -100,7 +100,7 @@ paths:
   /{slug}/user-invitations:
     post:
       operationId: requestUserInvitation
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues
@@ -161,7 +161,7 @@ paths:
   /{slug}/admin-password-resets:
     post:
       operationId: requestAdminPasswordReset
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues
@@ -222,7 +222,7 @@ paths:
   /{slug}/account-unlocks:
     post:
       operationId: requestAccountUnlock
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}}
       x-kn-jsonapi: true
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
       x-kn-caller: admin
@@ -284,7 +284,7 @@ paths:
   /{slug}/email-verifications:
     post:
       operationId: requestEmailVerification
-      x-kn-agent: {expose: tool, tier: plan}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: kn-dev spec p5/03 C11. Mails an EMAIL_VERIFICATION link to the user's current email. Only a
@@ -349,7 +349,7 @@ paths:
   /{slug}/user-delivery-work/{operationId}:
     get:
       operationId: getUserDeliveryWork
-      x-kn-agent: {expose: tool, tier: read}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_USERS}}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: Authenticated OIDC-only read, not credential issuance. Coarse current caller/tenant admission
