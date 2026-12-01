@@ -232,9 +232,10 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
           price,
           user: buyer,
         }),
-        // One second after the create: an event no newer than the last applied one is an older
-        // event and changes nothing (spec p4/12), and the create may have been sent this second.
-        Math.floor(Date.now() / 1000) + 1,
+        // Two seconds on: an event no newer than the last applied one is an older event or, on an
+        // equal second, a fetch of what Stripe holds (spec p4/12 C11), and the create or an update
+        // dated one second on may have been sent this second.
+        Math.floor(Date.now() / 1000) + 2,
       ),
     );
     await awaitRecords(
@@ -927,6 +928,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
           price,
           user: buyer,
         }),
+        // One second after the create, which may have been sent this second: an equal second is
+        // a fetch from Stripe (spec p4/12 C11), and stripe-mock holds its own canned object.
+        Math.floor(Date.now() / 1000) + 1,
       ),
     );
     await awaitRecords(
