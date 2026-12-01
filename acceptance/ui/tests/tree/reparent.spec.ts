@@ -31,9 +31,18 @@ test.describe('P2.42 tree reparent', forSlice('p2/42'), () => {
     fixture = await makeTree(page.request, data);
     const { folders, ids } = fixture;
     view = await treeView(page.request, fixture, { persistKey: '', reparent: true });
-    // The page hears no realtime change, so it keeps the tree it read: the cycle below is one
-    // only the server sees.
-    await page.routeWebSocket(/.*/, () => undefined);
+    // The page hears no change of the folders, so it keeps the tree it read: the cycle below is
+    // one only the server sees. The socket itself stays up: an app view draws once its watch is
+    // acked (spec p2/41).
+    await page.routeWebSocket(/\/ws\/realtime$/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        const text = typeof message === 'string' ? message : message.toString();
+        if (text.includes('"record.changed"') && text.includes(`"collection":"${folders.name}"`)) return;
+        ws.send(message);
+      });
+    });
     await page.goto(viewPath(view));
     await page.getByTestId(`view-node-library-tree-toggle-folder/${ids.Projects}`).click();
     await page.getByTestId(`view-node-library-tree-toggle-folder/${ids.Alpha}`).click();
