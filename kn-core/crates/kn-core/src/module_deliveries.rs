@@ -488,7 +488,19 @@ pub const DELIVERY_SPAN: &str = "kn.module.event-delivery";
 impl WorkHandler for DeliveryHandler {
     fn handle<'a>(&'a self, message: &'a WorkMessage) -> BoxFuture<'a, Result<(), WorkFailure>> {
         let span = tracing::info_span!(parent: None, DELIVERY_SPAN, stream_seq = message.stream_seq);
-        Box::pin(tracing::Instrument::instrument(self.handle_one(message), span))
+        Box::pin(tracing::Instrument::instrument(
+            async move {
+                let handled = self.handle_one(message).await;
+                // A failure before the verdict (the tenant, the install, the principal's read) is
+                // retried with no outcome line of its own: say so, or the next attempt's number is
+                // all that shows of it.
+                if let Err(WorkFailure::Transient(error)) = &handled {
+                    tracing::warn!(attempt = message.deliveries, %error, "module event delivery failed before its verdict");
+                }
+                handled
+            },
+            span,
+        ))
     }
 
     fn dead_letter<'a>(&'a self, letter: &'a DeadLetter) -> BoxFuture<'a, Result<(), String>> {
