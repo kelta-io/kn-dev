@@ -1,20 +1,23 @@
 # P8.06 — kn-mcp admin read and plan: security administration an agent reads, and changes a person approves
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01). **Security slice:** it changes kn-mcp's delegated grant,
-> core-authz's two-sided decision, kn-identity's bearer rule (spec p5/01 C12), the edge's route check and
-> kn-cli's approve command. The reviewer bot reads this spec, and Craig reviews it (CLAUDE.md rule
-> 10). Every code PR waits for Craig.
-> **Depends on:** [p8/04](04-agent-parity-guard.md) (kelta-io/kn-dev#906, not merged yet; this spec
-> is written against that branch's text, including Craig's §5 answers of 2026-12-01). It also depends
-> on p8/05 (generated operation tools). p8/05 has no spec yet, so §0 → Assumptions about p8/05 states
-> what this spec takes from it.
+> **Status:** ⚪ Draft (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
+> kelta-io/kn-dev#909, §9). **Security slice:** it changes kn-mcp's delegated grant, core-authz's
+> two-sided decision, kn-identity's and kn-notify's admission of a delegated token (spec p5/01 C11,
+> C12), core's internal principal read, kn-sdk-rust's `PlatformClient` reach and kn-cli's approve
+> command. The reviewer bot read the first draft (kelta-io/kn-dev#909), and its findings are answered in §9. Craig
+> reviews this spec (CLAUDE.md rule 10). Every code PR waits for Craig.
+> **Depends on:** [p8/04](04-agent-parity-guard.md) (the tags; on main) and
+> [p8/05](05-mcp-operation-tools.md) (the generated tools, `agent-tools.json`, `gate`,
+> `delegatedCallers`; on main). This slice amends both where §3 says so, and lands those amendments
+> in its own build PRs.
 > **Repos (directories of kn-dev):** `kn-protocol/`, `kn-core/` (core-authz, core-modules, a new
-> `core-plans` module, system metadata), `kn-identity/`, `kn-edge/`, `kn-notify/` (tags only),
-> `kn-observability/` (route data only), `kn-mcp/`, `kn-cli/`, `acceptance/platform-modules/`.
+> `core-plans` module, system metadata), `kn-identity/`, `kn-notify/`, `kn-edge/` (route rows
+> only), `kn-observability/` (route data only), `kn-sdk-rust/` (`kn-module`'s `PlatformClient`),
+> `kn-mcp/`, `kn-cli/`, `acceptance/platform-modules/`.
 > **Extractor session:** the p8/06 extractor session, 2026-12-01. **Implementer session:** a
 > different session (CLAUDE.md → Spec workflow).
 > **Reference:** none. Today's Kelta has no agent path to security administration. The jobs kept are
-> the admin jobs the shell does today (p8/04 §0). Every claim about kn-dev was checked at `cbccd6dc`.
+> the admin jobs the shell does today (p8/04 §0). Every claim about kn-dev was checked at `8456197f`.
 
 ## 0. Why
 
@@ -26,93 +29,91 @@ Craig decided on 2026-12-01 (p8/04 D-A):
 
 kn-mcp 1.4.0 cannot do the first half. Its delegated grant reads three system collections
 (`collections`, `fields`, `users`) and holds three setup permissions (`VIEW_SETUP`,
-`CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`). Three rules shut the rest of security administration
-off:
+`CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`). Four things shut the rest of security
+administration off. Each was checked in the code:
 
 1. **The permissions are not delegable.** Every admin read in scope needs a permission that the
    catalog marks `delegationGrantable: false`: `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`,
-   `MANAGE_SANDBOXES`, `MANAGE_EGRESS` (spec p5/01 C2, Q3). Q3 made them non-delegable because each
-   can mint a credential or a standing authority. That reason covers their **writes**. Reading what
-   they guard mints nothing.
-2. **kn-identity admits no delegated token.** Every bearer route in kn-identity admits
-   `auth_method: internal` only (p5/01 C12). So `GET connected-app-grants` and
-   `GET user-delivery-work` are closed to an agent, even for a caller who holds the permission.
-3. **Module routes refuse a delegated token** at the edge and in core (p5/01 C12). That closes
-   kn-observability's reads.
+   `MANAGE_SANDBOXES`, `MANAGE_EGRESS` (`kn-core/metadata/system/records/permissions.json`;
+   spec p5/01 C2, Q3). Q3 made them non-delegable because each can mint a credential or a
+   standing authority. That reason covers their **writes**. Reading what they guard mints nothing.
+   The compile and each decision withhold a non-delegable grant (core-authz `principal.rs`,
+   `DELEGATED_PERMISSIONS`).
+2. **kn-identity's admin reads take a signed-in session only.** `GET connected-app-grants`,
+   `GET connected-app-grants/{id}` and `GET user-delivery-work/{operationId}` are
+   `Credential::OidcAssertion` routes (kn-identity `routes.rs`). They refuse `amr != oidc`
+   (`connected_apps/routes.rs`). The edge rows `identity.connected-app-grants` and
+   `identity.connected-app-grant` are also tagged `session-only`, and the second row serves the
+   revoke (`DELETE`) too.
+3. **kn-identity and kn-notify decide from the user's own profile.** Both read the caller's
+   authority from core's `GET /internal/principals/{tenantId}/{userId}` (core-authz
+   `internal.rs`, `get_principal`), which reads the user's raw profile and knows no install. A
+   delegated request decided there would ignore the install's grant set (p5/01 C11).
+4. **Module routes refuse a delegated token** at the edge and in core (p5/01 C12). That closes
+   kn-observability's reads. p8/05 C9 adds a consented opt-in, `delegatedCallers`, which this slice
+   reuses.
 
 The second half has three plan → apply flows already, each with a digest:
 
 - the config plan (p2/31, with the C10 approval of p5/15);
 - the module plan (`tenant-module-plans`, p4/03);
-- the sandbox refresh plan (`refresh-plans`, p6/03).
+- the sandbox refresh plan (`refresh-plans`, p6/03). Only a signed-in owner may compute it
+  (core-authz `sandboxes.rs`, `session()`), so an agent cannot.
 
 Every other admin write has no plan: the identity admin actions, a credential delete, a setting
-write, a reindex, a test send, a dead-letter replay, a grant revoke. This slice adds the reads, and
-one generic plan for every `plan`-tier operation.
+write, a reindex, a test send, a dead-letter replay, a grant revoke. p8/05 generates no tool for
+any `plan`-tier operation. Its D2 leaves the design to this slice: "the platform to bind a person's
+approval to one exact request and consume it in the operation's own transaction, in core, in
+kn-identity and in kn-notify".
 
 ### The design in one paragraph
 
 A delegated token gets a second, smaller grant set: **read-only delegated permissions**. A read-only
-permission satisfies a check only on an operation that p8/04 tags `tier: read`, and never on a
-write. Core, kn-identity and the edge enforce this with the same generated list of operations. A
-`plan`-tier operation is never performed by a delegated token. The agent's call stores an
-**operation plan**: the operation's id, its parameters and its body. That changes nothing. The
-person runs `kelta approve <plan>` on a signed-in session. The CLI builds the request from its own
-copy of the contract, shows it, and on a yes **sends it with the person's own session**. The platform
-then decides that request as for any other request from that person. So the agent never holds a
-write it could misuse, and a credential the operation returns (a claim link) reaches only the
-person's terminal. The PAT refusal on credential-issuing routes (`pat-no-credential-issuance`)
-applies unchanged, because the person's request is an OIDC session request.
+permission satisfies a check only on a read: a `GET` or `HEAD`, or a compute-only `POST` named in
+one code-side list. It never satisfies a write. A delegated token never performs a `plan`-tier
+operation. Instead, the agent stores an **operation plan**: the operation, its parameters and its
+body, with the digest of that exact request. Storing it changes nothing else. The person runs
+`kelta approve <plan>` at a terminal on their signed-in session. The CLI builds the request from
+its own copy of the contract, shows it, and on a typed yes **sends it as the person** with the
+header `Kn-Operation-Plan`. The service that owns the operation consumes the plan in its own
+transaction, or under a reservation for kn-identity and kn-notify. It checks the person, the
+operation and the request digest, and it refuses a mismatch before any effect. That service, not
+the CLI, records the outcome. No plan-tier operation returns a secret: a claim link is `never`
+`secret`. The PAT refusal on credential-issuing routes (`pat-no-credential-issuance`) applies
+unchanged, because the person's request is an OIDC session request.
 
 ### What already exists, and is reused
 
 | Piece | Where | Used here for |
 |---|---|---|
-| The tags, the agent surface and the security areas | p8/04 R1–R11: `generated/agent-operations.json`, `generated/agent-surface.json`, `schemas/agent/security-areas.json` | which operations are read and which are plan (R1, R6); the generated grant (R2) |
-| The two-sided decision and its one choke point | p5/01 C11, kn-core `core-authz` (`Caller` built once at admission) | the read-only set (R4) |
-| `delegationGrantable` in the permission catalog | kn-core `metadata/system/records/permissions.json` | its sibling `delegationReadable` (R3) |
-| Config plan → digest → apply, and C10's approval | p2/31 R24, R50; p5/15 C5, C10, C14 (`kelta approve --digest`) | the `basis` of a config operation plan (R11); the existing approve command, which this slice extends (R13) |
-| `tenant-module-plans`, `tenant-module-applies` | p4/03 C5–C9 | the `basis` of a module operation plan (R11) |
-| `refresh-plans`, `refreshes` | p6/03 | the `basis` of a sandbox refresh operation plan (R11) |
-| `credential-issuance` route tag, the policy `pat-no-credential-issuance` | p2/01 C2; kn-edge `route-policies.cedar` | the approval route (R12); the person's request (R15) |
-| p5/14's record read tools, p8/05's generated tools | kn-mcp `catalog.rs` | reading system collections (R6); the plan-tier tools (R9) |
+| The tags, the agent surface and the security areas | p8/04 R1–R11 | which operations are read, write or plan (R1, R8) |
+| `generated/agent-tools.json`: every `tool`, `records` and `config` operation with its server, path, parameters, request schema and `components` | p8/05 C1 | the plan's request check (R9), the CLI's request build (R13), the secret lint (R16) |
+| `gate` in `x-kn-agent` | p8/05 C4 | who may create a plan (R9); listing read and plan tools (R18) |
+| `delegatedCallers` and `permissions.delegated.moduleRoutes` | p8/05 C9 | kn-observability's reads (R7) |
+| The two-sided decision and its one choke point | p5/01 C11, kn-core `core-authz` | the read-only set (R4); the via-keyed principal read (R5) |
+| `delegationGrantable` in the permission catalog | `permissions.json` | its sibling `delegationReadable` (R3) |
+| Config plan → digest → apply, and C10's approval | p2/31 R24, R50; p5/15 C5, C10, C14 | the `basis` of a config plan (R11); `kelta approve`, which R13 extends |
+| `tenant-module-plans`, `tenant-module-applies` | p4/03 C5–C9 | the `basis` of a module plan (R11) |
+| `refresh-plans`, `refreshes` | p6/03 | the refresh the CLI plans as the person (R11) |
+| `credential-issuance` route tag, the policy `pat-no-credential-issuance` | p2/01 C2; kn-edge `route-policies.cedar` | the person's request (R15) |
 
 ### Terms
 
 | Term | Meaning |
 |---|---|
-| read-only delegated permission | A system permission that the install's delegation side holds for read-tier operations only (R3, R4). |
-| read-tier operation | An operation whose `x-kn-agent.tier` is `read` (p8/04 R2, R3), as listed in `generated/agent-operations.json`. Every other operation, tagged or not, is a write for this rule. |
-| operation plan | A row of the new system collection `operation-plans`: one plan-tier operation, its parameters and its body, waiting for a person (R7). |
-| basis | The digest of an existing plan that an operation plan applies: a config plan, a module plan or a refresh plan (R11). |
-| approver | The signed-in person who runs `kelta approve` on an operation plan (R12). |
-
-### Assumptions about p8/05
-
-p8/05 (generated operation tools) is being specced in parallel. This spec assumes:
-
-- **A1.** p8/05 generates one MCP tool for each operation tagged `expose: tool`, from
-  `generated/agent-operations.json`. The tool's input schema comes from the operation's parameters
-  and body. The tool is listed only when the caller's meet passes the operation's permission check,
-  read-only set included (R4).
-- **A2.** For `tier: read` and `tier: write`, the tool calls the operation with the delegated token.
-  This slice adds nothing to that path. It only makes the reads in scope pass authz.
-- **A3.** For `tier: plan`, the tool's call is `POST /api/operation-plans` (R9), never the
-  operation. If p8/05 lists no plan-tier tool, this slice's build adds that branch to p8/05's
-  generator. It does not write a second generator.
-- **A4.** kn-mcp's platform seam (`platform::Api`, p5/14 design call 8) can call kn-identity's
-  issuer base and module routes as well as `/api/**`, always with the call's delegated token.
-
-If p8/05 lands with a different mechanism, the build PR maps R6, R9 and R10 onto it and fixes this
-section in the same PR. The assumptions are in the shared notes for p8/05's session.
+| read-only delegated permission | A system permission that the install's delegation side holds for reads only (R3, R4). |
+| read | A `GET` or `HEAD`, or a `POST` in core-authz's `COMPUTE_ONLY` list (R4). Everything else is a write. |
+| operation plan | A row of `operation-plans`: one plan-tier operation, its parameters, its body and its request digest, waiting for its person (R9). |
+| request digest | SHA-256 over the canonical form of one request (R9). |
+| basis | The digest of an existing plan that an operation plan applies: a config plan or a module plan (R11). |
 
 ## 1. Scope
 
 Inventory rows:
 
 - `mcp.admin-read` (new): an agent reads security administration as its caller.
-- `mcp.operation-plans` (new): plan-tier writes become operation plans, and a person approves them.
-- `identity.delegated-read` (new): kn-identity's read-tier routes admit a delegated token.
+- `mcp.operation-plans` (new): plan-tier writes become operation plans that the person performs.
+- `identity.delegated-read` (new): kn-identity's admin reads admit a delegated token, decided two-sided.
 - `mcp.agent-parity` (p8/04): the p8/06 rows of its table turn ✓.
 
 This slice serves the "→ p8/06" rows of p8/04's tag table:
@@ -123,18 +124,19 @@ This slice serves the "→ p8/06" rows of p8/04's tag table:
 | Admin settings (`core/settings.yaml` `admin/*`) | `listAdminSettings`, `getAdminSetting`, `listSettingValues`, `getSettingValue` | `createSettingValue`, `updateSettingValue`, `deleteSettingValue` |
 | Credentials (`core/credentials.yaml`) | `listCredentialTypes`, `getCredentialType`, `listCredentials`, `getCredential`, `listCredentialTests`, `getCredentialTest` | `deleteCredential`, `createCredentialTest` (§5 Q1) |
 | Tenant modules (`core/tenant-modules.yaml`, tenant `module-versions.yaml`, `module-events.yaml` dead letters) | `listTenantModules`, `getTenantModule`, `planTenantModule` (compute-only), `listTenantModuleApplies`, `getTenantModuleApply`, `listModuleVersions`, `getModuleVersion`, `listTenantModuleDeadLetters`, `getTenantModuleDeadLetter` | `updateTenantModule`, `applyTenantModulePlan`, `fetchModuleVersion`, `deleteModuleVersion`, `deleteTenantModuleDeadLetter`, `createTenantModuleDeadLetterReplay` |
-| Sandboxes, OIDC discovery (`core/sandboxes.yaml`, `oidc-provider-discoveries.yaml`) | `listSandboxes`, `getSandbox`, `planSandboxRefresh` (compute-only) | `createSandbox`, `updateSandbox`, `deleteSandbox`, `refreshSandbox`, `archiveSandbox`, `createOidcProviderDiscovery` |
+| Sandboxes, OIDC discovery (`core/sandboxes.yaml`, `oidc-provider-discoveries.yaml`) | `listSandboxes`, `getSandbox` | `createSandbox`, `updateSandbox`, `deleteSandbox`, `refreshSandbox`, `archiveSandbox`, `createOidcProviderDiscovery` |
 | Notify (`notify/email-messages.yaml`) | `listEmailMessages`, `getEmailMessage` | `sendEmailMessage` (the test send) |
-| Identity admin (`identity/admin.yaml`) | `user-delivery-work` GET | `mintClaimLink`, `requestUserInvitation`, `requestAdminPasswordReset`, account unlocks, email verifications |
+| Identity admin (`identity/admin.yaml`) | `getUserDeliveryWork` | `requestUserInvitation`, `requestAdminPasswordReset`, account unlocks, email verifications. `mintClaimLink` becomes `never` `secret` (R16) |
 | Connected apps (`identity/connected-apps.yaml`) | `listConnectedAppGrants`, `getConnectedAppGrant` | `revokeConnectedAppGrant` (secrets stay `never` `secret`) |
-| Observability (`modules/kn-observability.yaml`) | all six GETs | — |
-| System collections | every one with `agent.read: true` (R2) | writes of every one with `agent.write: plan`, through the records operations (R8) |
+| Observability (`modules/kn-observability.yaml`) | all eight routes, the two span routes included once they have operations (R7) | — |
+| System collections | every one with `agent.read: true` that the grant can reach (R2) | writes of every one with `agent.write: plan`, through the records operations (R8) |
 
 Out of scope:
 
 - platform operations (`never` `platform`; p8/04 Q1, decided);
 - personal `me/*` state (p8/05; p8/04 Q2, decided);
-- everything tagged `never`: secrets, the caller's own credentials, module principals, transport.
+- everything tagged `never`: secrets, the caller's own credentials, module principals, transport;
+- an approval page in the shell (§4).
 
 The black-box cases are `acceptance/platform-modules/tests/mcp-admin.spec.ts` (`forSlice('p8/06')`)
 and `acceptance/platform-modules/tests/cli-approve.spec.ts`. No earlier gate suite moves. The Phase
@@ -142,18 +144,17 @@ and `acceptance/platform-modules/tests/cli-approve.spec.ts`. No earlier gate sui
 
 ## 2. Behavior to keep
 
-These are the rules this slice must not break, with where each is defined now.
-
 | # | Rule | Where it is today |
 |---|---|---|
 | K1 | The agent reaches only what both sides allow: the caller as themself, and the install's delegation grant set. Rows, owner scope and sharing are the caller's alone. | p5/01 C11 |
 | K2 | A delegated token never issues a credential, opens a session, approves a plan, writes a guard setting or activates a flow. Every rule written `amr != oidc` binds it. | p5/01 C12, p5/15 C7, C9 |
 | K3 | A PAT never issues a credential: a route tagged `credential-issuance` refuses `amr: pat`. | p2/01 C2 |
 | K4 | A config apply applies exactly the plan its digest names. A destructive delegated apply consumes only an approval that its own person made in a session. | p2/31 R24, R50; p5/15 C5, C10 |
-| K5 | A module apply and a sandbox refresh apply only a plan they recompute and match. | p4/03 C9; p6/03 |
+| K5 | A module apply and a sandbox refresh apply only a plan they recompute and match. A sandbox change needs its signed-in owner. | p4/03 C9; p6/03, core-authz `sandboxes.rs` |
 | K6 | A secret never reaches a generic read path. `credentials` serves no secret. | rule 5; p3/05 C9 |
 | K7 | kn-mcp keeps nothing between requests, holds no credential of its own and never widens what its caller may do. | p5/14 C11, C18; `kn-mcp/CLAUDE.md` → Rules |
 | K8 | A new delegated grant is a consent change: the upgrade lists it as `consent.widened`, and the consenting admin must hold it (`CONSENT_EXCEEDS_CALLER`). | p4/03 C9, C25; p5/01 C5 |
+| K9 | p8/05 generates no tool for a `plan`-tier operation, and its call path is the only operation-tool path. | p8/05 C5, C8 |
 
 ## 3. Deliberate changes
 
@@ -161,44 +162,47 @@ These are the rules this slice must not break, with where each is defined now.
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| R1 | **The route table knows each operation's tier.** The generated `agent-operations.json` (p8/04 R6) is compiled into every service's route table as one member per route, `agentTier` (`read`, `write`, `plan` or absent for `never`). Core's router, kn-identity's router and the edge's registry rows carry it. A route-table snapshot test (rule 7) in each service fails when a route's `agentTier` differs from the contract's tag. An untagged route has no `agentTier` and counts as a write. | no | One source for "is this a read", so the three enforcement points cannot disagree. Absent means write, which fails closed |
-| R2 | **kn-mcp's grant is generated from p8/04's collection tags.** A new script, `node kn-protocol/scripts/agent-grant.mjs`, reads `generated/agent-surface.json` and the permission catalog, and writes into `kn-protocol/modules/kn-mcp/kn-module.json`:<br>• `permissions.delegated.objects`: `read` on every system collection with `agent.read: true`, sorted by name. Today that is `collections`, `fields` and `users`.<br>• `permissions.delegated.readOnlySystem` (R3): the permissions that a `read`-tier operation in scope, or an `agent.read` collection's `readPermission`, needs and the catalog marks `delegationGrantable: false`.<br>• `permissions.delegated.system`: unchanged (`VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`), plus the delegable read permissions the same reads need (`VIEW_CREDENTIALS`, kn-notify's email-log read permission, `KN_OBSERVABILITY__READ`).<br>`userCollections` and `directActions` stay as written. `--check` fails when the manifest is stale. The script also fails when a needed permission is neither delegable nor `delegationReadable`. That makes the decision visible in the PR that adds the read. The Protocol job runs it beside p8/04's surface check. The manifest's `description` and `docs/agents/configuration.md` name the read-only grants. kn-core's `config_types_opened_by_kn_mcps_grants` gains the readable-type list. | yes (consent) | Scope 1: a grant generated from data, so a newly tagged collection does not need a hand edit in kn-mcp (rule 1). The script picks; Craig reviews the diff |
-| R3 | **`delegationReadable` in the permission catalog, and `readOnlySystem` in the manifest** (kn-protocol `manifest.v2`, permission catalog schema; amends p5/01 C2). This is a new boolean catalog attribute, default `false`. The seed sets it `true` for `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`, `MANAGE_SANDBOXES` and `MANAGE_EGRESS`. It stays `false` for `MODIFY_ALL_DATA`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_TENANTS`, every `platformOnly` permission and `MANAGE_MODULES`, which no read needs. `permissions.delegated.readOnlySystem` lists 0–16 permission names, each `delegationReadable: true` and not also in `delegated.system`. Otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated-read"`. **Consent** lists it as `{kind: "readOnlySystem", permissions, setupGrade}` with the disclosure "This module may read what these permissions show, for each signed-in caller who holds them. It can never use them to change anything." The consenting admin must hold each one (K8). Adding one widens the consent. It is stored as a `delegation` profile attribute, `delegatedReadOnlySystem` (read-only, written only by `MODULE_HOST`). | yes (consent, modules) | Q3 of p5/01 made these permissions non-delegable because their writes mint credentials. A read mints nothing. A separate list, rather than a flag on `system`, keeps every existing check of `system` unchanged |
-| R4 | **The read-only set in the two-sided decision** (core-authz; amends p5/01 C11). The delegation side's grant set gains `read_only_system`. A permission check carries the operation's intent: `Read` when the matched route's `agentTier` is `read`, and `Write` otherwise. A record route's `readPermission` check is `Read`. Every `writePermission`, action, setting and hook check is `Write`. On the delegation side, a `Read` check passes when the permission is in `system` or in `read_only_system`, and a `Write` check consults `system` only. The `Caller` is still built once at admission (p5/01 C11's choke point), with the two sets kept apart. A delegated request whose route has no `agentTier`, or a `plan`/`write` one, therefore never sees a read-only permission. A source scan test fails the build if any reader of held grants merges the two sets. `GET /api/me/permissions` serves the meet as today, plus `readOnlySystemPermissions` for a delegated caller, so kn-mcp's catalog can list a read tool. | yes (`/api/me/permissions`) | One choke point (K1). The intent comes from the route row (R1), not from the handler, so a handler cannot widen it |
-| R5 | **kn-identity admits a delegated token on its read-tier routes** (amends p5/01 C12; kn-identity's router). A bearer route of kn-identity admits `auth_method: delegated` exactly when its `agentTier` is `read` (R1). Today those routes are `GET user-delivery-work/{operationId}`, `GET connected-app-grants` and `GET connected-app-grants/{id}`. Every other bearer route keeps `internal` only. The route-table test `no_bearer_route_admits_delegated` becomes `only_read_tier_routes_admit_delegated`. kn-identity reads the caller's authority from core as today, sending the token's `act.sub`, so core answers the meet with the read-only set (R4). The routes' "Not an OIDC session" refusal becomes "not an OIDC session or a delegated read". The edge rule from p5/01 C12, a delegated token refused on session-only routes, is unchanged: no read-tier route is session-only. | yes | Rule 2 above. Admin reads in kn-identity are reads like core's, and the same table decides them |
-| R6 | **System collections in kn-mcp's read tools** (amends p5/14 C11, C12, C15). `list_records`, `get_record`, `describe_collection` and the resource `kn://collections/{name}` take, in their `collection` enum, every system collection that the caller may read (its `readPermission` on the meet, read-only set included) and that the delegated grant reads (R2). The write tools' enums stay user collections only. `list_collections` without `includeSystem` is unchanged, and with it, it marks each system collection `agentRead: true` or `false`. `max-collections` bounds the sum. | yes | Scope 1. p5/14's enums held user collections only because the grant reached no other |
-| R7 | **kn-observability's reads through an opt-in on the module route** (kn-protocol `module-routes.v1`; amends p4/06 C10, C13 and p5/01 C12). A module route entry may declare `agentRead: true` when its `methods` are `GET` only, `auth` is `required` and it has no `actsFor`. Otherwise the package check refuses it `INVALID_PACKAGE` `ROUTES` at `/routes/<n>/agentRead`. The edge and core admit a delegated token on such a route, decide its `permission` on the meet (R4, `Read`), and forward it as today: a platform native route call with no delegated token, so the module acts as itself for the caller's tenant (p5/17 C11, C15). kn-observability's six routes declare it (a new module minor version). A route without it keeps the `403`. `agentRead` joins the route's consent capability. p8/04's lint checks that every `agentRead` route is tagged `tool` `read`. | yes (modules) | Rule 3 above. kn-observability already scopes every query to the signed call's tenant and checks its permission. An opt-in per route keeps "a module never makes another act for the user" true for every route that did not choose it |
+| R1 | **The service route tables know each operation's tier.** The build compiles p8/04's `x-kn-agent.tier` into the route tables of core, kn-identity and kn-notify as one member per route, `agentTier` (`read`, `write`, `plan`, or absent for `never` and untagged). A route-table snapshot test (rule 7) in each service fails when a route's `agentTier` differs from the contract's tag. `agentTier` decides one thing only: R8's plan-tier refusal. It never grants a read (R4 does that from code). The edge carries no tier: its rows are coarse prefixes such as `core.api` (`/api/**`, every method), so one row covers every tier. | no | One source for "this is a plan operation", in each service that owns plan operations. Answers B5 |
+| R2 | **kn-mcp's grant is generated from p8/04's collection tags.** A new script, `node kn-protocol/scripts/agent-grant.mjs`, reads `generated/agent-surface.json` and the permission catalog. It writes into `kn-protocol/modules/kn-mcp/kn-module.json`:<br>• `permissions.delegated.objects`: `read` on each system collection with `agent.read: true` whose `readPermission` the grant can meet. Sorted by name.<br>• `permissions.delegated.readOnlySystem` (R3).<br>• the read permissions it needs in `permissions.delegated.system`.<br>**Meeting a `readPermission`** (an any-of list):<br>1. An empty list, or one with a member already in `delegated.system`, adds nothing.<br>2. Otherwise a member that is `delegationGrantable` is added to `system`. The first one in catalog order is used.<br>3. Otherwise a member that is `delegationReadable` (R3) is added to `readOnlySystem`. The first one in catalog order is used.<br>4. Otherwise the collection is left out of `objects`, and the surface report (p8/04 R9) lists it as "not reachable by delegation". At `8456197f` that is `bulk-jobs` and `bulk-job-results` (`BULK_RECORD_JOBS` only; p8/05 Q1).<br>The plan-tier and read-tier operations in scope add their `gate` the same way. Operations behind a module route are left out of this step, because their permission comes with the route's consent (R7).<br>`userCollections`, `directActions` and `delegated.moduleRoutes` stay as p8/05 C10 writes them. `--check` fails when the manifest is stale. The Protocol job runs it beside p8/04's surface check. The manifest's `description` and `docs/agents/configuration.md` name the read-only grants. kn-core's `config_types_opened_by_kn_mcps_grants` gains the readable-type list. | yes (consent) | Scope 1: a grant generated from data, so a newly tagged collection needs no hand edit in kn-mcp (rule 1). The generated manifest is a security path (R19), so every widening is reviewed. Answers N3 |
+| R3 | **`delegationReadable` in the permission catalog, and `readOnlySystem` in the manifest** (kn-protocol `manifest.v2`, permission catalog schema; amends p5/01 C2). This is a new boolean catalog attribute, default `false`. The seed sets it `true` for `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`, `MANAGE_SANDBOXES` and `MANAGE_EGRESS`. It stays `false` for `MODIFY_ALL_DATA`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_TENANTS`, `BULK_RECORD_JOBS`, `DELETE_DOCUMENTS`, every `platformOnly` permission and `MANAGE_MODULES`.<br>`permissions.delegated.readOnlySystem` lists 0–16 permission names, each `delegationReadable: true` and not also in `delegated.system`. Otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated-read"`.<br>**Consent** lists it as `{kind: "readOnlySystem", permissions, setupGrade}` with the disclosure "This module may read what these permissions show, for each signed-in caller who holds them. It can never use them to change anything." The consenting admin must hold each one (K8, §5 Q4). Adding one widens the consent.<br>It is stored as grant rows of the install's `delegation` profile with `read_only = true` (a new column on `profile_system_permission`), written only by `MODULE_HOST`. Each decision filters them by `delegation_readable` from the catalog, as `DELEGATED_PERMISSIONS` filters `delegation_grantable` today. So a catalog change that turns the flag off withholds the grant at the next decision. Grant rows recompile the bundle as any profile change does (p5/01 C11). | yes (consent, modules) | p5/01 Q3 made these permissions non-delegable because their writes mint credentials. A read mints nothing. Grant rows, rather than a profile attribute, reuse the existing filter and cache invalidation. Answers N4 |
+| R4 | **The read-only set in the two-sided decision** (core-authz; amends p5/01 C11). The delegation side's grant set gains `read_only_system`, kept apart from `system`. A permission check carries an intent:<br>• `Read`, when the request's method is `GET` or `HEAD`, or it is a `POST` whose route is in core-authz's constant `COMPUTE_ONLY` (`planTenantModule`, the config plan, export and check routes that p8/04 R3 names, and nothing else);<br>• `Write` otherwise. Every `writePermission`, action, setting and hook check is `Write`.<br>On the delegation side, a `Read` check passes on `system` or `read_only_system`, and a `Write` check consults `system` only.<br>The intent comes from the method and a list in code, never from a tag, so a mistagged `POST` cannot widen a read. The `Caller` is still built once at admission (p5/01 C11's choke point). A source scan test fails the build if any reader of held grants merges the two sets. The one sanctioned union is R9's plan-creation gate, which the test names.<br>`GET /api/me/permissions` serves the meet as today, plus `readOnlySystemPermissions` for a delegated caller. | yes (`/api/me/permissions`) | One choke point (K1). Answers B6's intent point |
+| R5 | **The via-keyed principal read, and delegated reads in kn-identity and kn-notify** (amends p5/01 C12; core-authz `internal.rs`; kn-identity `routes.rs`; kn-notify `api.rs`; kn-identity's edge rows).<br>(a) Core gains `GET /internal/principals/{tenantId}/{userId}?via=<principal id>`. With `via` it answers the two-sided principal: the user's side, the install's grant set, `read_only_system` apart, and `platform_admin: false`. A `via` that is not an active install's principal in that tenant is `404`.<br>(b) kn-identity and kn-notify call it with `via` = the token's `act.sub` on every delegated request, and decide the request on that answer with R4's intent rule. A source scan test in each fails the build if a delegated request reaches a decision through the read without `via`.<br>(c) kn-identity admits `amr: delegated` on exactly its `GET` `OidcAssertion` routes that are read-tier: `getUserDeliveryWork`, `listConnectedAppGrants`, `getConnectedAppGrant`. The list is a constant in `routes.rs`, which the route-table test checks against the tags. Every other route keeps `amr: oidc` only. The admin's ability to act on `tenantId` other than the URL's is never admitted to a delegated request (`403`).<br>(d) The edge row `identity.connected-app-grant` splits in two. `GET` has no `session-only` tag, and `DELETE` keeps it. `identity.connected-app-grants` (`GET` only) drops the tag.<br>(e) kn-notify admits a delegated request only on its read-tier routes, decided through (a). Every other kn-notify route refuses it `403`, and the plan-tier ones refuse it with R8's code. | yes | Rules 2 and 3 of §0. A delegated read in another service is decided on the same two-sided grant set as in core. Answers B3 and N7 |
+| R6 | **System collections in kn-mcp's read tools** (amends p5/14 C11, C12, C15). `list_records`, `get_record`, `describe_collection` and the resource `kn://collections/{name}` take, in their `collection` enum, every system collection that the caller may read (its `readPermission` on the meet, read-only set included) and that the grant reads (R2). The write tools' enums stay user collections only. `list_collections` with `includeSystem` marks each system collection `agentRead: true` or `false`. `max-collections` bounds the sum. | yes | Scope 1. p5/14's enums held user collections only because the grant reached no other |
+| R7 | **kn-observability's reads use p8/05 C9's `delegatedCallers`.** kn-observability's eight `GET` routes declare `delegatedCallers: true` (a new module minor version). kn-mcp's `permissions.delegated.moduleRoutes` gains `kn-observability` with those route keys, generated by R2 from the routes that `agent-tools.json` lists. The consent entry covers the routes' permission `KN_OBSERVABILITY__READ` on the delegation side, as p8/05 C9 does for `KN_FILES__USE`. Core forwards the call with the delegated token, and kn-observability decides as any delegated request: two-sided, through R5(a). `request-spans` and `request-span` gain OpenAPI operations in `modules/kn-observability.yaml`, so p8/04's lint tags them and `agent-tools.json` lists them (rule 9). The first draft's `agentRead` is dropped. | yes (consent, modules) | One opt-in for delegated module routes, consented per install. Answers B2 and N5 |
 
 ### B. Plans (`mcp.operation-plans`)
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| R8 | **A delegated token never performs a plan-tier operation.** Core, kn-identity and kn-notify refuse a delegated request whose route has `agentTier: plan` with `403 OPERATION_NEEDS_APPROVAL`, before the handler. `meta` holds `{operation: <operationId>}`, and the detail says to create an operation plan. The generic records routes are decided per collection: a delegated create, update or delete of a system collection tagged `agent.write: plan` gets the same refusal with `meta.collection`. **One exception:** the config routes (`expose: config`, p8/04 R5) keep p5/15's rules unchanged (K4). A config apply of types the agent may write still applies with its digest, under C10 when destructive. A config step on a security type is already `unwritable` with reason `delegated`, and its apply goes through R11. The grant (R2) already refuses most of these writes. This rule makes the refusal one named code that does not depend on a grant list. | yes | D-A: an agent drafts and a person applies. A refusal that names the operation lets the agent turn it into a plan without guessing |
-| R9 | **`POST /api/operation-plans` stores a plan and changes nothing else** (kn-protocol `openapi/core/operation-plans.yaml`, `schemas/agent/operation-plan.v1.schema.json`; tag `tool` `write`). The body's attributes:<br>• `operation`: an `operationId` from `agent-operations.json` with `tier: plan`. For the records operations, a collection whose `agent.write` is `plan`. Anything else is `422 OPERATION_NOT_PLANNABLE`.<br>• `parameters`: the operation's path and query parameters, by name. Each is checked against the contract's parameter schema. `slug` is not accepted: it is the URL's tenant.<br>• `body`: the request document, at most `operations.plans.max-body-bytes` (setting, 1024–262144, default 65536). Core checks it against the operation's request schema from the generated list, so a malformed plan fails now and not at approval: `400` with `source.pointer` under `/data/attributes/body`.<br>• `basis`: required for the three operations with a plan of their own (R11). Otherwise absent.<br>• `note`: the agent's explanation, 0–2000 characters, shown to the person as the agent's words (R13).<br>The answer is `201` with the plan: `state: pending`, `expiresAt`, `requestedBy` the caller, `via` the install's principal (the `actorVia` relationship), and `approveCommand`, which is `kelta approve <id>`. Who may create one: any caller of the tenant, delegated or not, for an operation they could call **except** for its tier. For a delegated caller that means the operation's permission on the meet, read-only set included. The plan never confers that permission, because the person's own request is decided at apply (R15). A caller has at most `operations.plans.max-pending` (1–1000, default 50) plans pending, else `429 TOO_MANY_PENDING_PLANS`. A plan expires after `operations.plans.ttl-seconds` (300–86400, default 3600). These settings are tenant scope with platform defaults (rule 1). | yes | Scope 3: one plan shape for every operation that has none, built from the contract, so a new plan-tier operation needs no code here |
-| R10 | **`operation-plans` is a system collection** (kn-core `metadata/system/collections/operation-plans.json`; `readOnly` to the generic record routes; `readPermission: []`, with owner scope `requestedBy`, so a caller reads their own plans). An admin with `VIEW_SETUP` reads them all. `agent: {read: true, write: never, reason: human-approval}` (§5 Q3). Its rows hold no secret: every plan-tier operation is one p8/04 R4 keeps out of `secret` (R16 checks this). State moves only forward: `pending` → `approved` → `applied`, `failed` or `unknown`; `pending` → `rejected` or `expired`. Its writer is closed: only R9, R12 and R14 write it, under RLS. Its history is the audit (R17). | yes | A row the agent can read back ("was it approved?") through the same record tools, with nothing new to cache |
-| R11 | **An existing plan is the basis, never a copy.** `applyConfig` (`POST /api/admin/config/applies`), `applyTenantModulePlan` and `refreshSandbox` take `basis: {kind: "config" \| "tenant-module" \| "sandbox-refresh", digest}`. The agent made that plan first with the compute-only operation, which is a read: `plan_config`, `planTenantModule`, `planSandboxRefresh`. The body is the plan request itself, as the apply takes it. At approval the CLI recomputes that plan as the person (R13) and refuses a digest that differs (`PLAN_CHANGED`, as p5/15 C14). The apply then recomputes it under its own locks, as K4 and K5 already require. For a config basis, `allowDestructive` is in the body, so the person sees it. A person's session apply needs no R50 approval (p2/31 R32). | yes | Scope 3: reuse the three digests. The basis binds the person's yes to the steps the agent showed |
-| R12 | **`POST /api/operation-plans/{id}/approvals` marks one plan approved, once** (tags `credential-issuance` and `session-only`; agent tag `never` `human-approval`). It needs `amr: oidc`: the edge's `pat-no-credential-issuance` policy refuses a PAT, p5/01 C12 refuses a delegated token, and core checks again. The approver must be the plan's `requestedBy` (§5 Q2), else `403 FORBIDDEN`. The plan must be `pending` and unexpired, else `409 PLAN_NOT_PENDING` with `meta.state`. A second approval is that same `409`, so a plan is approved at most once. The answer is the plan, now `approved` with `approvedAt`. Core does not perform the operation. | yes | A person's yes, recorded where a PAT, a delegated token and a different user cannot make it (K2, K3) |
-| R13 | **`kelta approve <plan-id>`** (kn-cli `src/commands/approve.ts`; extends p5/15 C14, whose `--digest -f` form stays). With a plan id, the CLI:<br>1. needs a session profile, and refuses a PAT profile with exit 1 before any request;<br>2. reads the plan;<br>3. builds the request from the CLI's own bundled copy of `agent-operations.json`: method and path template by `operation`, parameters substituted and percent-encoded, the profile's own origin and slug. It never uses a URL, path or method from the row. An operation it does not know, or one that is not `tier: plan`, is `PLAN_UNKNOWN_OPERATION` (exit 5): a newer server needs a newer CLI;<br>4. prints the operation's summary, the method and path, the body, and the referenced records' display values. These are read as the person for each `x-kn-ref` id in the request schema, such as the user of an invitation. It prints the `note` under a heading that says it is the agent's text;<br>5. for a basis, recomputes the plan as the person, prints it as `kelta config apply` does (p5/20 C16), and refuses a changed digest (`PLAN_CHANGED`, exit 5);<br>6. asks on a terminal. `--yes` skips the question. Off a terminal without `--yes`, it is `CONFIRMATION_REQUIRED` (exit 2) before any write;<br>7. sends R12's approval, then the request with the person's session and the header `Kn-Operation-Plan: <id>`;<br>8. prints the answer to the terminal only, and sends R14's outcome.<br>`kelta approve <id> --reject` sets `rejected`. `kelta approve --list` lists the person's pending plans. | yes | The person performs the change with their own authority on their own device. A row cannot steer their session anywhere else, because the CLI builds the request from the contract it ships with |
-| R14 | **`PATCH /api/operation-plans/{id}` records the outcome** (session only, approver only, `approved` state only; agent tag `never` `human-approval`). The body is `{outcome: {status, errorCodes}}` and nothing else: the HTTP status and the JSON:API error `code`s, at most 20. Any other member is `400`. `2xx` sets `applied`. Anything else sets `failed`. An `approved` plan with no outcome after `operations.plans.ttl-seconds` more becomes `unknown`, and the CLI says so: the operation may have run. The answer body of the person's request, such as a claim link's `url`, is never sent to the platform. | yes | The agent can read whether its plan ran, and nothing an operation returned to the person reaches the agent |
-| R15 | **The person's request is an ordinary request.** The services that perform the operation decide it as for any request on that session. The person's own permissions apply, `pat-no-credential-issuance` applies (an OIDC session passes it, K3), session-only rules apply, R50 is not needed for a session, and audit records `actor` the person. Each service that serves a plan-tier operation writes `Kn-Operation-Plan`, when it holds a UUID, into that request's audit event as `operationPlanId`. The header is evidence only and grants nothing. The edge forwards it as an end-to-end header. | yes (audit) | Scope 4: the credential-issuing routes keep their refusal word for word, because the plan path adds no new caller kind |
-| R16 | **The tag rules that keep secrets human-only** (extends p8/04 R11's lint). An operation tagged `plan` must not have a response schema with `writeOnly` secret members other than the claim link `url`, and it must not carry `x-kn-secret` in its request. The claim link is allowed because R13 prints it to the terminal only. The lint also fails a `plan` operation whose request schema has no `x-kn-ref` on an id that names a record, so R13 can always show the person what it targets. A `never` `secret` or `caller-credential` operation is refused by R9 as not plannable. | no | D-A: secrets, tokens and passwords stay human-only, checked on the contract and not trusted to a reviewer |
-| R17 | **Events and audit.** Creating, approving, rejecting and expiring a plan, and its outcome, are audit events `operation-plan.created`, `.approved`, `.rejected`, `.expired`, `.applied`, `.failed` and `.unknown`. Each carries `actor`, `actor.via` (p5/01 C18), `operation`, the basis digest, and never the body. They go through the transactional outbox (rule 8). Expiry is a job-queue task per tenant, under that tenant's `TenantTx` (rule 4). | yes (audit) | An admin can see what agents proposed and who approved it |
+| R8 | **A delegated token never performs a plan-tier operation.** Core, kn-identity and kn-notify refuse a delegated request whose route has `agentTier: plan` with `403 OPERATION_NEEDS_APPROVAL`, before the handler. `meta` holds `{operation: <operationId>}`, and the detail says to create an operation plan. The generic records routes are decided per collection: a delegated create, update or delete of a system collection tagged `agent.write: plan` gets the same refusal with `meta.collection`.<br>**One exception:** the config routes (`expose: config`, p8/04 R5) keep p5/15's rules unchanged (K4). A config apply of types the agent may write still applies with its digest, under C10 when destructive. A config step on a security type whose `writePermission` the meet lacks is already `unwritable` with reason `permission` (p5/15 C8). Its apply goes through R11. | yes | D-A: an agent drafts and a person applies. A refusal that names the operation lets the agent turn it into a plan without guessing. Answers N8 |
+| R9 | **`POST /api/operation-plans` stores a plan and changes nothing else** (kn-protocol `openapi/core/operation-plans.yaml`, `schemas/agent/operation-plan.v1.schema.json`; tags `tool` `write`, `gate` none: any caller may draft). The attributes:<br>• `operation`: an `operationId` that `agent-tools.json` lists with `tier: plan`, or a records operation on a collection whose `agent.write` is `plan`. Anything else is `422 OPERATION_NOT_PLANNABLE`, a `never` operation included.<br>• `parameters`: the operation's path and query parameters, by name, each checked against its schema in `agent-tools.json`. `slug` is the URL's tenant and is refused as a parameter. A parameter or body attribute named `tenantId` must equal the URL's tenant, else `422 CROSS_TENANT_PLAN` with its pointer.<br>• `body`: the request document, at most `operations.plans.max-body-bytes` (setting, 1024–262144, default 65536), checked against the operation's request schema in `agent-tools.json`. A bad body is `400` with `source.pointer` under `/data/attributes/body`.<br>• `basis`: required for the two operations with a plan of their own (R11), otherwise absent.<br>• `note`: the agent's explanation, 0–2000 characters, shown to the person as the agent's words.<br>**Who may create one:** a caller whose meet holds the operation's `gate` (p8/05 C4). For this check only, `system` and `read_only_system` count together. This is R4's one sanctioned union: drafting is not performing, and the person's own authority decides the request at R15.<br>**The request digest** is computed at creation: SHA-256 over the JSON Canonicalization Scheme (RFC 8785) form of `{tenantId, operation, method, pathTemplate, parameters, body}`. For an operation with a basis, `body` is taken with its digest member removed. The digest is stored with the row.<br>The answer is `201` with the plan: `state: pending`, `expiresAt`, `requestDigest`, `requestedBy` the caller, `via` the install's principal, and `approveCommand` (`kelta approve <id>`).<br>A caller has at most `operations.plans.max-pending` (1–1000, default 50) plans pending, else `429 TOO_MANY_PENDING_PLANS`. A plan expires after `operations.plans.ttl-seconds` (300–86400, default 3600). These settings are tenant scope with platform defaults (rule 1). | yes | Scope 3: one plan shape for every operation without one, built from the contract, so a new plan-tier operation needs no code here. Answers B1's schema and gate points and N2 |
+| R10 | **`operation-plans` is a table with its own routes, not a system collection** (kn-core `core-plans`; migration). RLS by tenant; its writer is closed (R9, the withdraw below, R12 and R14's expiry task). Routes:<br>• `GET /api/operation-plans` and `GET /api/operation-plans/{id}` (`tool` `read`): a delegated caller sees only plans where `requestedBy` is its user. A session caller sees its own plans, and with `VIEW_SETUP` every plan of the tenant.<br>• `PATCH /api/operation-plans/{id}` `{state: "withdrawn"}` (`tool` `write`): the requester withdraws a `pending` plan, by any `amr`, delegated included.<br>State moves only forward: `pending` → `reserved` → `applied`, `failed` or `unknown`; or `pending` → `withdrawn` or `expired`. No route writes `reserved`, `applied`, `failed` or `unknown`: only R12 does. Rows hold no secret: no plan-tier operation carries one (R16). | yes | A plan reads back through a generated tool. A table, like `config_plan_approval` (p2/31 R50), needs no collection tag, so no new `never` reason. Answers N6 and N9 |
+| R11 | **An existing plan is the basis, never a copy.**<br>• `applyConfig` (`POST /api/admin/config/applies`): basis kind `config`, digest member `planDigest`. The agent made the plan with `plan_config` (a read).<br>• `applyTenantModulePlan`: basis kind `tenant-module`, digest member `planDigest`. The agent made the plan with `planTenantModule` (a read).<br>The body is the apply's own request. At approval the CLI recomputes the plan as the person (R13), refuses a changed digest (`PLAN_CHANGED`, as p5/15 C14), and sends the apply with the agent's digest. The apply recomputes under its own locks (K4, K5).<br>**A sandbox refresh has no basis.** `planSandboxRefresh` needs the signed-in owner (K5), and this slice does not change that. The plan holds `refreshSandbox`'s parameters and an empty body. At approval the CLI calls `planSandboxRefresh` as the person, prints the plan, and sends `refreshSandbox` with that digest. R9 removes the digest member before hashing, so the request still matches the plan.<br>For a config basis, `allowDestructive` is in the body, so the person sees it. A person's session apply needs no R50 approval (p2/31 R32). | yes | Scope 3: reuse the digests where an agent may plan. Answers B4 |
+| R12 | **The owning service consumes the plan, in its own transaction or under a reservation.** A request that carries `Kn-Operation-Plan: <id>`, on a route with `agentTier: plan` or a records write of an `agent.write: plan` collection, is accepted only when all of these hold:<br>• the plan is of this tenant and `pending`, and not expired;<br>• the caller's `amr` is `oidc` (so a PAT or delegated token is refused, K2, K3);<br>• the caller is the plan's `requestedBy` (§5 Q2);<br>• the matched route's `operationId` is the plan's `operation`;<br>• the request digest of the received request (R9's rule, computed by the service on the request as parsed) equals the plan's `requestDigest`.<br>Otherwise the answer is `409 PLAN_MISMATCH` with `meta.reason` (`state`, `actor`, `operation`, `digest`, `session`), and nothing runs.<br>**In core** the consumption (`pending` → `applied`) is in the operation's transaction, so a rollback leaves the plan `pending`.<br>**In kn-identity and kn-notify** the service first calls core's `POST /internal/operation-plans/{id}/reservations` (the internal token) with `{tenantId, actor, operation, requestDigest}`. Core checks the rules above and moves the plan to `reserved` (`409` on a race, so one request wins). After its own commit or rollback, the service calls `…/outcomes` with `{status, errorCodes}` (at most 20 codes). A `reserved` plan with no outcome after `operations.plans.reservation-seconds` (30–600, default 120) becomes `unknown`.<br>A request without the header is an ordinary request from the person. It consumes nothing, and R8 still refuses it to a delegated token. | yes | p8/05 D2: the platform binds the person's request to the plan and consumes it once, where the effect happens. The services record the outcome, not the client. Answers B1's gate point and N1 |
+| R13 | **`kelta approve <plan-id>`** (kn-cli `src/commands/approve.ts`; extends p5/15 C14, whose `--digest -f` form stays). With a plan id, the CLI:<br>1. needs a session profile, and refuses a PAT profile with exit 1 before any request;<br>2. needs an interactive terminal on stdin and stdout. Otherwise it is `CONFIRMATION_REQUIRED` (exit 2) before any request. There is no `--yes` for this form;<br>3. reads the plan;<br>4. builds the request from its own bundled copy of `agent-tools.json`: server, method and path template by `operation`, parameters substituted and percent-encoded, the profile's own origin and slug. It never uses a URL, path or method from the row. An operation it does not know, or one that is not plan-tier, is `PLAN_UNKNOWN_OPERATION` (exit 5): a newer server needs a newer CLI. It computes the request digest itself and refuses a plan whose digest differs (`PLAN_CHANGED`, exit 5);<br>5. prints the operation's summary, the target tenant, the method and path, and the body. It also prints the display values of the records the request names: each `x-kn-ref` id in the request schema, read as the person. It prints the `note` under a heading that says it is the agent's text;<br>6. for a basis, recomputes the plan as the person and prints it as `kelta config apply` does (p5/20 C16); for a sandbox refresh, plans it as the person (R11);<br>7. asks the person to type the plan's first eight characters. Anything else ends with exit 1 and nothing sent;<br>8. sends the request with the person's session and `Kn-Operation-Plan: <id>`, and prints the status and any error to the terminal.<br>`kelta approve <id> --reject` withdraws it. `kelta approve --list` lists the person's pending plans. | yes | The person performs the change with their own authority. A row cannot steer their session anywhere else. The typed confirmation and the terminal rule stop a script from approving. Answers B7's CLI points |
+| R14 | **Expiry and audit.** Creating, withdrawing, expiring, reserving, applying and failing a plan, and an `unknown` outcome, are audit events `operation-plan.created`, `.withdrawn`, `.expired`, `.reserved`, `.applied`, `.failed` and `.unknown`. Each carries `actor`, `actor.via` (p5/01 C18), `operation`, `requestDigest`, the basis digest, and never the body. They go through the transactional outbox (rule 8). The audit event of the operation itself records `operationPlanId` only when R12 consumed that plan for that request. A header that did not match is not recorded, because the request was refused. Expiry is a job-queue task per tenant, under that tenant's `TenantTx` (rule 4). | yes (audit) | An admin can see what agents drafted and which request carried out each plan. Answers N1 |
+| R15 | **The person's request is an ordinary request.** The services decide it as for any request on that session. The person's own permissions apply, `pat-no-credential-issuance` applies (an OIDC session passes it, K3), and session-only rules apply. R50 is not needed for a session. Audit records `actor` the person. The edge forwards `Kn-Operation-Plan` as an end-to-end header. It grants nothing: R12 only adds checks. | yes (audit) | Scope 4: the credential-issuing routes keep their refusal word for word, because the plan path adds no new caller kind |
+| R16 | **Secrets stay human-only, checked on the contract** (extends p8/04 R11's lint). An operation tagged `plan` must not have a request or success response schema with a `writeOnly` member, an `x-kn-secret` member, or a member the contract describes as a token, link or secret. The lint reads a closed list of names in `schemas/agent/secret-members.json`: `url` on `claim-links`, `token`, `secret`, `password`, and the presigned `href`. A `plan` operation whose request schema names a record id without `x-kn-ref` also fails, so R13 can show the person what it targets. **Retags** (amends p8/04's table): `mintClaimLink` becomes `never` `secret`, because its answer is a bearer link. An agent asks for an invitation instead. A `never` operation is refused by R9 as not plannable. | no | D-A: secrets, tokens and passwords stay human-only, checked on the contract and not trusted to a reviewer. Answers B7's claim-link point |
 
-### C. kn-mcp
+### C. kn-mcp, the SDK and the review rule
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| R18 | **The catalog.** The reads in scope are p8/05's generated tools (A1, A2), listed when the meet, read-only set included, passes them. Each plan-tier operation is one generated tool (A3) whose description starts "Drafts a change for your person to approve" and whose annotations are `readOnlyHint: false`, `destructiveHint: false` and `idempotentHint: false`. Its result is the created plan, and it adds `approval: {command}` with `kelta approve <id>`. Two fixed tools read the plans back: `list_operation_plans` and `get_operation_plan` (read-only). A call refused with R8's `OPERATION_NEEDS_APPROVAL` names in its tool error the plan-tier tool to use instead. | yes | One place the agent learns "you draft, the person applies" |
-| R19 | **Docs and instructions.** A new agent doc topic, `administration` (`kn://docs/administration`), explains: the read-only grants; that a plan changes nothing; that the agent shows the person the plan and the command; that it reads the plan's state; and that a secret never comes back to it. The packaged `instructions.md` says the same in two sentences. | yes | p5/14 C15: docs are package data |
-| R20 | **Version.** kn-mcp's next minor version (1.5.0, or the one after p8/05's or p8/07's if either lands first). The manifest and `Cargo.toml` move together, and the route table is unchanged (only grows). An install upgrades by its admin's plan and apply, and `consent.widened` lists the new `objects`, `system` and `readOnlySystem` entries (K8). | yes (consent) | p4/03 C25: nothing upgrades on its own |
+| R17 | **The catalog** (amends p8/05 C4, C8).<br>• p8/05 C4's gate check also passes on `readOnlySystemPermissions[<p>]` for an operation whose method R4 calls a read. So the reads in scope are listed for a caller who holds them.<br>• p8/05 C8 changes: a `plan`-tier operation in `agent-tools.json` gets one generated tool, `draft_<snake operationId>`. Its input schema is the operation's, built as p8/05 C5 builds it, plus `note`. Its call is `POST /api/operation-plans`, never the operation. It is listed when the meet holds the operation's gate under R9's union.<br>• Its annotations are `readOnlyHint: false`, `destructiveHint: false` and `idempotentHint: false`. Its description starts "Drafts a change for your person to approve; it changes nothing until they run kelta approve".<br>• Its result is the created plan plus `approval: {command}`.<br>• The test `plan_tier_is_never_generated` becomes `plan_tier_generates_only_a_draft_tool`, which fails if a plan-tier tool's call path is anything but `POST /api/operation-plans`.<br>• The plan routes themselves (R10) are generated tools (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`).<br>• A call refused with R8's `OPERATION_NEEDS_APPROVAL` names in its tool error the draft tool to use.<br>• The budget test `admin_catalog_fits_the_budget` (p8/05 C7) is rerun. The draft tools join a new toolset, `admin`, which the install can drop (`operation-toolsets`). | yes | p8/05 D2's condition holds: the platform is the gate (R12), so kn-mcp may list draft tools. Answers B1's A1 and A3 points |
+| R18 | **Where kn-mcp sends the token** (kn-sdk-rust `kn-module` `PlatformClient`; amends p5/14 design call 8 and p8/05 C9). `PlatformClient::request` takes a path under `/{slug}/`, not only `/{slug}/api/`. It sends the delegated token only to `KN_MODULE_API_BASE`'s origin, never follows a redirect (p4/10 C24), and refuses a path that is not absolute, has a `..` segment, or begins with `/{slug}/modules/` for a module whose route `agent-tools.json` does not list. kn-mcp passes only paths built from `agent-tools.json`'s `server` and `path` (p8/05 C5). Tests: `kn_module::platform::tests::token_only_to_the_api_base_origin`, `::no_dot_segments`, `::issuer_paths_reach_the_slug`. | no | kn-identity's reads live on the issuer base (`/{slug}/connected-app-grants`). Where a delegated token may go is an SDK security rule. Answers B1's A4 point |
+| R19 | **The files that now decide what an agent may do are security paths** (`.github/security-paths.yaml`, in the build PR that adds each): `kn-protocol/modules/kn-mcp/` (the generated grant and its consent), `kn-protocol/schemas/agent/` (the security areas, the secret members), `kn-protocol/generated/agent-*.json`, `kn-protocol/scripts/agent-grant.mjs`, `kn-protocol/scripts/agent-surface.mjs`, kn-core's `core-plans`, and `kn-cli/src/commands/approve.ts`. The tags in `openapi/**` and `agent.read` in `kn-core/metadata/system/collections/` are not listed: R4 takes the read intent from code, and a tag or collection change that widens the grant changes the generated manifest, which is listed. | no | A widening of what an agent may do cannot merge without Craig. Answers B6 |
+| R20 | **Docs and instructions.** A new agent doc topic, `administration` (`kn://docs/administration`), explains these points:<br>• the read-only grants;<br>• that a draft changes nothing;<br>• that the agent shows the person the plan and the command, then reads the plan's state;<br>• that no secret comes back to it.<br>It also says plainly that a plan protects nothing when the agent runs on the person's machine with the person's own CLI profile, because the agent is then the person (§5 Q3). The packaged `instructions.md` adds two sentences. | yes | p5/14 C15: docs are package data. Answers B7's residual-risk point |
+| R21 | **Version.** kn-mcp's next minor version after p8/05's 1.5.0 and p8/07's, whichever lands last. The manifest and `Cargo.toml` move together, and the route table is unchanged (it only grows). An install upgrades by its admin's plan and apply, and `consent.widened` lists the new `objects`, `system`, `readOnlySystem` and `moduleRoutes` entries (K8). | yes (consent) | p4/03 C25: nothing upgrades on its own |
 
 ## 4. Not ported
 
 | What | Why | Evidence |
 |---|---|---|
-| A server that performs the approved operation for the person | It would need to carry the person's credential from the approval to another service (kn-identity, kn-notify) and would make core a proxy for every plan-tier route. The person's CLI already holds a session (R13). | p5/15 C14 already sends the approval from the CLI |
-| Approval in the shell | The shell's approval UI is a later slice. `kelta approve` covers the job now, and the routes (R12, R14) are what a shell page would call | — |
-| An approval by a person other than the requester | §5 Q2 | — |
+| A core service that performs the approved operation for the person | It would carry the person's credential from core to kn-identity and kn-notify, and make core a proxy for every plan-tier route. R12 gets the binding p8/05 D2 asks for without that, because the owning service consumes the plan where the effect happens. | p8/05 D2; p5/15 C14 already sends from the CLI |
+| Approval in the shell | A later slice. The routes (R10, R12) are what a shell page would call, and a browser page would also close §5 Q3 | — |
+| Claim links drafted by an agent | Its answer is a bearer link (R16). An invitation does the job and mails the link to the user | `identity/admin.yaml` `mintClaimLink` |
+| Sandbox refresh plans computed by an agent | `planSandboxRefresh` needs the signed-in owner (K5). The CLI plans it as the person at approval (R11) | core-authz `sandboxes.rs` `refresh_plan` |
+| The first draft's `agentRead` module-route flag and its client-reported outcome | Replaced by p8/05 C9's consented `delegatedCallers` (R7) and the service-reported outcome (R12) | §9 B2, N1 |
 | Platform-tier admin (tenants, tiers, platform credentials and admins, signing keys, platform audit) | `never` `platform` (p8/04 Q1, decided) | p8/04 §5 |
 
 ## 5. Open questions
@@ -206,77 +210,107 @@ These are the rules this slice must not break, with where each is defined now.
 For Craig. Each has the extractor's recommendation.
 
 - **Q1. Credential tests: `write` or `plan`?** p8/04's table tags `POST credential-tests` as `write`.
-  That route needs `MANAGE_CREDENTIALS`, which is not delegable. It also uses the stored secret
+  That route needs `MANAGE_CREDENTIALS`, which is not delegable. It also spends the stored secret
   against an outside host, and `credentials` is one of p8/04 R11's security areas, whose lint
-  refuses `write`. *Recommendation:* `plan`. The test changes no setting, but it spends the secret
-  on the network. p8/04's tag changes with this answer.
-- **Q2. Who may approve an operation plan?** *Recommendation:* only the person whose agent made it
-  (R12). This matches p5/15 C10's binding: a person approves for their own agent, never for another
-  user's. The alternative is any person who could perform the operation, with the approver's own
-  authority deciding at apply (R15). That gives a four-eyes flow for free, but it lets one user's
-  agent queue work in another user's inbox. If wanted, it is a setting later
-  (`operations.plans.approver`).
-- **Q3. A new `never` reason, `human-approval`.** The approval and outcome routes (R12, R14) and the
-  `operation-plans` collection's writes fit none of p8/04 R4's reasons. p8/04 says a new reason
-  needs Craig. *Recommendation:* add it, defined as "the operation is a person's approval of an
-  agent's plan".
+  refuses `write`. *Recommendation:* `plan`. p8/04's tag changes with this answer.
+- **Q2. Who may carry out an operation plan?** *Recommendation:* only the person whose agent drafted
+  it (R12). This matches p5/15 C10's binding. The alternative is any person whose own authority
+  passes the request, which gives a four-eyes flow but lets one user's agent queue work for another
+  user. If wanted, it is a setting later (`operations.plans.approver`).
+- **Q3. An agent that runs with the person's own CLI profile.** The usual setup, `kelta mcp serve`
+  (p5/22), runs the agent's MCP client on the person's machine. An agent with a shell there can
+  drive the person's session directly, for example with `kelta api`, so no plan design stops it.
+  The typed confirmation and the terminal rule (R13) stop only casual scripting. *Recommendation:*
+  accept this for now and say it plainly (R20). The plan protects every agent confined to MCP's
+  delegated token, which includes every remote client from p8/07. A strong gate would need either
+  a fresh interactive sign-in for each approval (an `auth_time` bound, which needs kn-identity's
+  `max_age` support and a browser round trip), or the shell's approval page. Both are product
+  choices for a later slice.
 - **Q4. The consent bound on read-only grants.** The consenting admin must hold every read-only
   grant (K8). A custom admin profile without `MANAGE_SANDBOXES` could then no longer upgrade
-  kn-mcp. *Recommendation:* keep the bound. System Administrator holds all four. An admin who lacks
-  one is exactly the person who should not hand an agent its reads. Optional consent per grant
-  would be a new generic consent feature, and is a separate slice if wanted.
-- **Q5. Delegating another module's permission.** R2 puts `KN_OBSERVABILITY__READ` and kn-notify's
-  email-log permission in kn-mcp's `delegated.system`. *Recommendation:* allow a manifest to
-  delegate a `delegationGrantable` permission of another module. That module's catalog row decides,
-  so it stays data. If p4/02 refuses foreign names today, the build amends that check in its PR.
+  kn-mcp. *Recommendation:* keep the bound. System Administrator holds all four. Optional consent
+  per grant would be a new generic consent feature.
+- **Q5. Delegating kn-notify's email-log permission.** R2 puts kn-notify's `VIEW_EMAIL_LOG` in
+  kn-mcp's `delegated.system`, because kn-notify's routes are `/api/notify/**`, not module routes,
+  so p8/05 C9's consent does not cover them. *Recommendation:* allow a manifest to delegate a
+  `delegationGrantable` permission of another module. That module's catalog row decides, so it
+  stays data. If p4/02 refuses foreign names today, the build amends that check in its PR.
 
 ## 6. Test map
 
 | Rule | Test | Where |
 |---|---|---|
-| K1–K8 | The p5/01, p5/14, p5/15 and p2/01 suites stay green (unchanged) | existing |
-| R1 | `kn_core::routes::tests::agent_tier_matches_the_contract`; `kn_identity::routes::tests::agent_tier_matches_the_contract`; `kn_edge_core::registry::tests::rows_carry_agent_tier` | kn-core, kn-identity, kn-edge unit |
-| R2 | `agent-grant › writes objects, system and readOnlySystem from the surface`; `› fails a needed permission that is neither delegable nor readable`; `--check` on a stale manifest fails | `kn-protocol/scripts/agent-grant.test.mjs`; CI Protocol job |
-| R3 | `core_modules::plan::tests::read_only_system_needs_delegation_readable`, `::read_only_system_is_consented_and_widens`; `kn_core::authz_it::delegated::consent_exceeds_caller_on_a_read_only_grant` | kn-core |
-| R4 | `core_authz::delegated::tests::{read_only_passes_a_read_tier_route, read_only_never_passes_a_write_check, an_untagged_route_is_a_write, read_permission_of_a_record_list_is_read}`; `core_authz::delegated::tests::no_reader_merges_the_sets` (source scan) | kn-core unit |
+| K1–K9 | The p5/01, p5/14, p5/15, p2/01, p6/03 and p8/05 suites stay green (p8/05's `plan_tier_is_never_generated` becomes R17's test) | existing |
+| R1 | `kn_core::routes::tests::agent_tier_matches_the_contract`; `kn_identity::routes::tests::agent_tier_matches_the_contract`; `kn_notify::routes::tests::agent_tier_matches_the_contract` | kn-core, kn-identity, kn-notify unit |
+| R2 | `agent-grant › writes objects, system, readOnlySystem and moduleRoutes from the surface`; `› an any-of list with a delegable member adds nothing new`; `› an unreachable collection is reported, not granted` (bulk-jobs); `--check` on a stale manifest fails | `kn-protocol/scripts/agent-grant.test.mjs`; CI Protocol job |
+| R3 | `core_modules::plan::tests::read_only_system_needs_delegation_readable`, `::read_only_system_is_consented_and_widens`; `kn_core::authz_it::delegated::{consent_exceeds_caller_on_a_read_only_grant, read_only_grant_drops_when_delegation_readable_turns_false}` | kn-core |
+| R4 | `core_authz::delegated::tests::{read_only_passes_a_get, read_only_never_passes_a_write_check, read_only_never_passes_a_post_outside_the_compute_only_list, read_permission_of_a_record_list_is_read}`; `core_authz::delegated::tests::no_reader_merges_the_sets` (source scan; R9's gate is its one allowed union) | kn-core unit |
 | R4 | `mcp-admin.spec.ts › as tenant A's admin › list_records of connected-apps, sandboxes and egress-hosts returns rows`; `› update_record of profiles is OPERATION_NEEDS_APPROVAL` | acceptance |
-| R5 | `kn_identity::routes::tests::only_read_tier_routes_admit_delegated`; `mcp-admin.spec.ts › lists a connected app's grants and reads delivery work`; `› a delegated token on POST user-invitations is refused` | kn-identity unit; acceptance |
+| R5 | `kn_core::authz_it::internal::principal_with_via_is_two_sided`, `::an_unknown_via_is_404`; `kn_identity::routes::tests::only_listed_reads_admit_delegated`; `kn_identity::scans::delegated_reads_use_via`; `kn_notify::scans::delegated_reads_use_via`; `kn_edge_core::registry::tests::connected_app_grant_get_and_delete_are_split` | kn-core, kn-identity, kn-notify, kn-edge |
+| R5 | `mcp-admin.spec.ts › lists a connected app's grants and reads delivery work`; `› a delegated read without the install's read-only grant is 403`; `› a delegated DELETE connected-app-grants/{id} is refused at the edge and in kn-identity`; `› a delegated POST user-invitations is refused`; `› a delegated read with another tenantId is 403` | acceptance |
 | R6 | `kn_mcp::catalog::tests::{system_collections_in_read_enums_only, list_collections_marks_agent_read}` | kn-mcp unit |
-| R7 | `kn_routes::module::tests::agent_read_needs_get_required_and_no_acts_for`; `kn_core::modules_it::route_calls::a_delegated_get_on_an_agent_read_route_is_forwarded`, `::a_route_without_agent_read_stays_403`; `mcp-admin.spec.ts › reads the request log through kn-observability` | kn-sdk-rust, kn-core; acceptance |
-| R8 | `kn_core::authz_it::delegated::a_plan_tier_route_is_operation_needs_approval`, `::a_plan_collection_write_is_operation_needs_approval`, `::config_routes_keep_p5_15`; `mcp-admin.spec.ts › a direct reindex is refused with the plan tool named` | kn-core; acceptance |
-| R9 | `kn_core::plans_it::{create_stores_and_changes_nothing, not_plannable_operation_is_422, a_body_against_the_schema, too_many_pending_is_429, slug_is_the_urls}`; `mcp-admin.spec.ts › an invitation plan changes nothing until approved` | kn-core; acceptance |
-| R10 | `core_model::package::tests::operation_plans_is_read_only_to_records`; `kn_core::plans_it::{a_caller_reads_only_their_plans, states_move_forward_only}` | kn-core |
-| R11 | `kn_core::plans_it::basis_required_for_the_three_applies`; `cli-approve.spec.ts › a module plan whose digest moved is PLAN_CHANGED`; `› a config plan of profiles applies as the person` | kn-core; acceptance |
-| R12 | `cli-approve.spec.ts › a PAT profile is refused`; `› a second approval is PLAN_NOT_PENDING`; `› another user cannot approve`; `kn_core::plans_it::a_delegated_approval_is_refused` | acceptance; kn-core |
-| R13 | `kn-cli approve.test.ts › builds the request from the bundled contract, never the row`; `› an unknown operation is PLAN_UNKNOWN_OPERATION`; `› off a terminal without --yes is CONFIRMATION_REQUIRED`; `› prints the note as the agent's text`; `› --reject and --list` | kn-cli unit |
-| R14 | `kn_core::plans_it::{outcome_takes_status_and_codes_only, unknown_after_ttl}`; `cli-approve.spec.ts › a claim link plan prints the link to the terminal and the plan holds no url` | kn-core; acceptance |
-| R15 | `cli-approve.spec.ts › the approved invitation is audited with the person as actor and the plan id`; `› a person without MANAGE_USERS approves and the request is 403` | acceptance |
-| R16 | `jsonapi-lint › agent › a plan operation with a secret member fails`; `› a plan operation without x-kn-ref on a record id fails` | `kn-protocol/scripts/jsonapi-lint.test.mjs` |
-| R17 | `kn_core::audit_writer::it::operation_plan_events_carry_via_and_no_body`; `kn_core::plans_it::expiry_runs_per_tenant` | kn-core |
-| R18 | `kn_mcp::catalog::tests::{plan_tools_post_operation_plans, plan_tool_annotations, needs_approval_names_the_plan_tool}`; `mcp-admin.spec.ts › get_operation_plan shows applied after kelta approve` | kn-mcp; acceptance |
-| R19 | `kn_mcp::resources::tests::administration_doc_is_listed`; review | kn-mcp; PR |
-| R20 | `kn_mcp::tests::version_files`, `route_table_only_grows`; `mcp-admin.spec.ts › the upgrade's consent lists the read-only grants` | kn-mcp; acceptance |
+| R7 | `mcp-admin.spec.ts › reads the request log and a request's spans through kn-observability`; `› an install without the moduleRoutes consent is 403 on kn-observability`; p8/05 C9's tests, run with kn-observability's routes | acceptance; kn-core, kn-edge |
+| R8 | `kn_core::authz_it::delegated::{a_plan_tier_route_is_operation_needs_approval, a_plan_collection_write_is_operation_needs_approval, config_routes_keep_p5_15, a_security_config_step_is_unwritable_permission}`; `kn_notify::api::tests::a_delegated_post_email_messages_is_operation_needs_approval`; `mcp-admin.spec.ts › a direct reindex is refused with the draft tool named` | kn-core, kn-notify; acceptance |
+| R9 | `kn_core::plans_it::{create_stores_and_changes_nothing, not_plannable_operation_is_422, never_operation_is_not_plannable, a_body_against_the_schema, cross_tenant_plan_is_422, too_many_pending_is_429, gate_counts_read_only_for_drafting, digest_is_canonical}`; `mcp-admin.spec.ts › an invitation draft changes nothing until carried out` | kn-core; acceptance |
+| R10 | `kn_core::plans_it::{a_delegated_caller_reads_only_its_plans, view_setup_session_reads_all, withdraw_only_pending, states_move_forward_only}` | kn-core |
+| R11 | `kn_core::plans_it::basis_required_for_config_and_module_applies`; `cli-approve.spec.ts › a module plan whose digest moved is PLAN_CHANGED`; `› a config plan of profiles applies as the person`; `› a sandbox refresh is planned as the person and carried out`; `kn_core::authz_it::sandboxes::a_delegated_refresh_plan_stays_refused` | kn-core; acceptance |
+| R12 | `kn_core::plans_it::{consumed_in_the_operations_transaction, rollback_leaves_pending, mismatch_reasons}`; `kn_core::plans_it::reservation::{one_wins_a_race, unknown_after_reservation_seconds}`; `cli-approve.spec.ts › a PAT with the plan header is PLAN_MISMATCH session`; `› another user's session is PLAN_MISMATCH actor`; `› an edited body is PLAN_MISMATCH digest`; `› a second request with the header is PLAN_MISMATCH state`; `› kn-identity reports the outcome of an approved invitation` | kn-core; acceptance |
+| R13 | `kn-cli approve.test.ts › builds the request from the bundled contract, never the row`; `› refuses a digest it computes differently`; `› an unknown operation is PLAN_UNKNOWN_OPERATION`; `› no terminal is CONFIRMATION_REQUIRED`; `› --yes is refused for a plan id`; `› a wrong confirmation sends nothing`; `› prints the note as the agent's text and the target tenant`; `› --reject and --list` | kn-cli unit |
+| R14 | `kn_core::audit_writer::it::operation_plan_events_carry_via_and_no_body`; `cli-approve.spec.ts › the carried-out invitation is audited with the person as actor and the plan id`; `› a forged plan header is refused and not recorded`; `kn_core::plans_it::expiry_runs_per_tenant` | kn-core; acceptance |
+| R15 | `cli-approve.spec.ts › a person without MANAGE_USERS carries out an invitation draft and gets 403` | acceptance |
+| R16 | `jsonapi-lint › agent › a plan operation with a secret member fails`; `› a plan operation without x-kn-ref on a record id fails`; `› mintClaimLink is never secret`; `kn_core::plans_it::a_claim_link_draft_is_not_plannable` | kn-protocol; kn-core |
+| R17 | `kn_mcp::operations::tests::{plan_tier_generates_only_a_draft_tool, draft_tool_annotations, gate_passes_on_read_only_for_reads, needs_approval_names_the_draft_tool}`; p8/05's `admin_catalog_fits_the_budget`; `mcp-admin.spec.ts › get_operation_plan shows applied after kelta approve` | kn-mcp; acceptance |
+| R18 | `kn_module::platform::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_reach_the_slug, unlisted_module_path_refused}` | kn-sdk-rust |
+| R19 | `scripts/codeowners.py --check` (the generated CODEOWNERS holds the new paths); review | CI; PR |
+| R20 | `kn_mcp::resources::tests::administration_doc_is_listed`; review | kn-mcp; PR |
+| R21 | `kn_mcp::tests::version_files`, `route_table_only_grows`; `mcp-admin.spec.ts › the upgrade's consent lists the read-only grants and kn-observability's routes` | kn-mcp; acceptance |
 
 ## 7. Contracts touched
 
 | Kind | Files |
 |---|---|
-| New | `kn-protocol/openapi/core/operation-plans.yaml`; `schemas/agent/operation-plan.v1.schema.json`; `scripts/agent-grant.mjs` and its test; `kn-core/metadata/system/collections/operation-plans.json`; the settings `operations.plans.ttl-seconds`, `.max-pending`, `.max-body-bytes` (kn-core's setting definitions); the errors `OPERATION_NEEDS_APPROVAL`, `OPERATION_NOT_PLANNABLE`, `TOO_MANY_PENDING_PLANS`, `PLAN_NOT_PENDING` (`errors.yaml`) |
-| Changed | `modules/kn-mcp/kn-module.json` (generated grant, version); `schemas/modules/manifest.v2` (`readOnlySystem`); the permission catalog schema and `kn-core/metadata/system/records/permissions.json` (`delegationReadable`); `schemas/modules/module-routes.v1` (`agentRead`); `modules/kn-observability/package/module-routes.json` (`agentRead` on six routes; version); `openapi/core/me.yaml` (`readOnlySystemPermissions`); `openapi/identity/admin.yaml` and `connected-apps.yaml` (descriptions of R5); `schemas/agent/security-areas.json` and the lint (R16); `cli/` error codes (`PLAN_UNKNOWN_OPERATION`); the route tables of core, kn-identity and kn-edge (`agentTier`) |
+| New | `kn-protocol/openapi/core/operation-plans.yaml`; `schemas/agent/operation-plan.v1.schema.json`; `schemas/agent/secret-members.json`; `scripts/agent-grant.mjs` and its test; the internal routes `GET /internal/principals/{tenantId}/{userId}?via=` and `POST /internal/operation-plans/{id}/reservations`, `…/outcomes` (kn-protocol `openapi/internal/`); the settings `operations.plans.ttl-seconds`, `.max-pending`, `.max-body-bytes`, `.reservation-seconds`; the errors `OPERATION_NEEDS_APPROVAL`, `OPERATION_NOT_PLANNABLE`, `CROSS_TENANT_PLAN`, `TOO_MANY_PENDING_PLANS`, `PLAN_MISMATCH` (`errors.yaml`); the header `Kn-Operation-Plan` |
+| Changed | `modules/kn-mcp/kn-module.json` (generated grant, version); `schemas/modules/manifest.v2` (`readOnlySystem`); the permission catalog schema and `kn-core/metadata/system/records/permissions.json` (`delegationReadable`); `modules/kn-observability/package/module-routes.json` (`delegatedCallers` on eight routes; version) and `openapi/modules/kn-observability.yaml` (the two span operations); `modules/kn-identity/package/routes.json` (the split row, `session-only`); `openapi/core/me.yaml` (`readOnlySystemPermissions`); `openapi/identity/admin.yaml` (`mintClaimLink` `never` `secret`) and `connected-apps.yaml` (descriptions of R5); `openapi/core/credentials.yaml` (§5 Q1); `schemas/agent/security-areas.json` and the lint (R16); p8/05's `agent-tools.json` generator (draft tools, R17); `cli/` error codes (`PLAN_UNKNOWN_OPERATION`); the route tables of core, kn-identity and kn-notify (`agentTier`) |
 
-The kn-mcp and kn-observability package digests move (`node kn-protocol/scripts/module-packages.mjs`).
-The system package's `sha256` pins move for the new collection. `kn-core/scripts/precheck.sh` catches
-a stale pin.
+The kn-mcp, kn-observability and kn-identity package digests move
+(`node kn-protocol/scripts/module-packages.mjs`). `kn-core/scripts/precheck.sh` catches a stale pin.
 
 ## 8. Docs to update
 
-- `kn-mcp/CLAUDE.md`: the catalog (R18), the grant is generated (R2), the plan rule.
+- `kn-mcp/CLAUDE.md`: the catalog (R17), the generated grant (R2), the draft rule.
 - `kn-mcp/docs/agents/administration.md` (new) and `instructions.md`.
-- `kn-core/CLAUDE.md`: the read-only set, the `agentTier` route member and `operation-plans`.
-- `kn-identity/CLAUDE.md`: the read-tier delegated rule (R5).
+- `kn-core/CLAUDE.md`: the read-only set and `COMPUTE_ONLY`, the via-keyed principal read, `operation-plans`.
+- `kn-identity/CLAUDE.md` and `kn-notify/CLAUDE.md`: delegated reads through the via-keyed read (R5), and plan consumption (R12).
+- `kn-sdk-rust` `kn-module` docs: `PlatformClient`'s reach (R18).
 - `kn-cli/CLAUDE.md`: `kelta approve <id>`.
-- `kn-protocol/README.md`: rows for `operation-plans.yaml`, the plan schema and `agent-grant.mjs`.
-- `.github/security-paths.yaml`: `kn-cli/src/commands/approve.ts` (it performs a person's request
-  from a row an agent wrote), and kn-core's `core-plans` module (spec p8/06).
+- `kn-protocol/README.md`: rows for `operation-plans.yaml`, the plan schema, `secret-members.json` and `agent-grant.mjs`.
+- `.github/security-paths.yaml`: R19's paths.
+- `specs/p8/05-mcp-operation-tools.md`: C4 and C8 as amended by R17, in the build PR.
+- `specs/p8/04-agent-parity-guard.md`: the `mintClaimLink` retag (R16), and Q1's answer.
 - `inventory/features.yaml`: the three new rows; `mcp.agent-parity`'s p8/06 rows.
 - `specs/p8/README.md` row; this status line.
+
+## 9. Review answers
+
+The reviewer bot reviewed the first draft at `9e3ab107`
+([comment](https://github.com/kelta-io/kn-dev/pull/909#issuecomment-7321760733)). Each finding was
+checked against the code or spec it cites, at `8456197f`, before being accepted or declined.
+
+| Finding | Checked | Answer |
+|---|---|---|
+| B1. The p8/05 assumptions are false; the generated file lacks schemas and permissions | True. p8/05 is on main: it uses `agent-tools.json` and `gate`, generates no plan tool (C8), and asks the platform to be the gate (D2). `platform.rs` reaches `/{slug}/api/` only. `agent-operations.json` holds parameter names and no schemas | **Accepted.** §0 no longer assumes: it builds on p8/05's text. R9, R13 and R16 read `agent-tools.json`. R9's creation check reads `gate`, and R4's scan test names it as the one union. R12 makes the platform the gate, as p8/05 D2 asks, so R17 amends p8/05 C4 and C8 to generate draft tools. R18 states the SDK's new reach as a rule with tests |
+| B2. `agentRead` and p8/05's `delegatedCallers` are opposite opt-ins | True (p8/05 C9) | **Accepted.** R7 uses `delegatedCallers` with per-install `moduleRoutes` consent. `agentRead` is dropped |
+| B3. kn-identity's change rests on false claims and ignores the grant set | True: the routes are `OidcAssertion`, the grant rows are `session-only` and one serves `DELETE`, and `get_principal` reads the raw profile | **Accepted.** R5 adds the via-keyed principal read, admits delegated on three listed `GET` routes, splits the edge row, and tests each refusal |
+| B4. An agent cannot make a sandbox-refresh basis | True: `refresh_plan` calls `session()`, which refuses a delegation | **Accepted.** R11 drops the `sandbox-refresh` basis: the CLI plans the refresh as the person. p6/03 is not amended |
+| B5. The edge's rows cannot carry a tier | True: `core.api` is `/api/**` with every method | **Accepted.** R1 drops the edge. The tier is read only where operations are routed (core, kn-identity, kn-notify), and only for R8's refusal |
+| B6. Authorization comes from files outside the security-path list | True: none of the agent files is listed | **Accepted.** R4 takes the read intent from the method and a code-side `COMPUTE_ONLY` list, never from a tag. R19 lists the generated manifest, the agent schemas, the generated lists, the scripts, `core-plans` and `approve.ts` |
+| B7. `--yes` and a shared CLI profile let an agent approve; a claim link reaches it | True for `--yes` and the claim link. The shared-profile risk holds for any design, because an agent with the person's session is the person | **Accepted in part.** R13 removes `--yes` for a plan id, needs a terminal and a typed confirmation. R16 makes `mintClaimLink` `never` `secret`. R20 states the residual risk. A fresh sign-in per approval is a product choice, now §5 Q3 |
+| N1. The plan header and the outcome are client claims | True | **Accepted.** R12: the owning service checks the header and records the outcome. R14: audit records `operationPlanId` only for a consumed plan |
+| N2. Cross-tenant targets | True: `getUserDeliveryWork` and the claim-link body take `tenantId` | **Accepted.** R9 refuses a foreign `tenantId` (`CROSS_TENANT_PLAN`), R5(c) refuses it to a delegated read, and R13 prints the target tenant |
+| N3. "Needed" undefined for any-of lists | True: `bulk-jobs` reads with `BULK_RECORD_JOBS` only | **Accepted.** R2 defines the four steps and reports unreachable collections instead of failing |
+| N4. A catalog change must revoke a read-only grant | True: `DELEGATED_PERMISSIONS` filters at each decision | **Accepted.** R3 stores read-only grants as flagged grant rows, filtered by `delegation_readable` the same way, so the bundle recompiles as for any grant |
+| N5. kn-observability has eight routes | True: `request-spans` and `request-span` have no operation | **Accepted.** R7 covers all eight and adds the two operations (rule 9) |
+| N6. Two new `never` reasons for one idea; p8/04 R8 blocks R10's tag | True | **Accepted.** R10 makes `operation-plans` a table with routes, not a collection, and the approval is the person's own request (R12). p8/06 needs no new reason. p8/05 Q4's `attestation` stays p8/05's |
+| N7. kn-notify is not "tags only" | True: `caller_with` reads the raw principal and checks no `amr` | **Accepted.** R1, R5(e), R8 and R12 cover kn-notify, and the repos line lists it. Whether a delegated token reaches kn-notify today and is decided on the raw profile is a possible existing gap. The build checks this first, and fixes it in its first PR if it is real |
+| N8. Wrong reason named | True: p5/15 C8's `permission` is the reason | **Accepted.** R8 names `permission` |
+| N9. An admin's agent reads every user's plans | True under the first draft | **Accepted.** R10: a delegated caller reads only its own plans |
