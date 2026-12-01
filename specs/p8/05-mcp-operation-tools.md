@@ -1,7 +1,7 @@
 # P8.05 — kn-mcp: generated operation tools
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01; revised the same day for the reviewer bot's findings
-> on #908, §9). **Security slice:** kn-mcp's crates are a security path whole (spec p5/14 C24), and
+> **Status:** ⚪ Draft, §5 answered (extractor, 2026-12-01; revised the same day for the reviewer
+> bot's findings on #908, §9; Craig answered Q1–Q4 as recommended, 2026-12-01). **Security slice:** kn-mcp's crates are a security path whole (spec p5/14 C24), and
 > C9 and C10 amend kn-core's module-host and authz paths and kn-sdk-rust's platform client, so Craig
 > reviews this spec and its code PRs never auto-merge (CLAUDE.md rule 10).
 > **Depends on:** [p8/04](04-agent-parity-guard.md) (the tags) and [p8/06](06-mcp-admin-read-plan.md)
@@ -148,19 +148,19 @@ The jobs today's Kelta's tool classes do for an agent, and p8/04's audit found k
 
 ## 5. Open questions
 
-For Craig. Each has the extractor's recommendation.
+For Craig. Each has the extractor's recommendation. Craig answered all four on 2026-12-01: "Accept all (Recommended)".
 
 - **Q1. Bulk jobs through an agent.** `BULK_RECORD_JOBS` is not delegation-grantable (p6/09 C4: "a
   file of ten thousand deletes is a different risk from one delete"). p8/04 tags bulk jobs `tool`.
   *Recommendation:* keep the permission non-delegable, and give the bulk-job operations no toolset
   and Q4's tag. If tenants ask, a later slice can serve bulk-job create as a `plan` (p8/06): the
   agent's dry run is the plan, and a person runs the job. The alternative makes the permission
-  delegable now, against p6/09's reasoning.
+  delegable now, against p6/09's reasoning. **Decided (Craig, 2026-12-01): as recommended.**
 - **Q2. kn-files beyond reads** (C9). *Recommendation:* reads only in this slice. A delegated
   delete would need a second per-method opt-in (`agentWrite`) and its consent. An upload needs a
   kn-files route that takes the bytes itself, so no presigned link reaches the model's context.
   Both can come later, if wanted. The alternative opens delete now, behind an `agentWrite: [DELETE]`
-  opt-in.
+  opt-in. **Decided (Craig, 2026-12-01): as recommended.**
 - **Q3. Agent decisions that stand for a person.** p5/16 Q1 (decided) left approval decisions out,
   because an approval is a person's attestation. It also named a fallback: a decision tool behind
   its own permission. p8/04 tags `decideApprovalAssignment` `tool` `write`. `create_flow_signal`
@@ -169,7 +169,7 @@ For Craig. Each has the extractor's recommendation.
   assignee), it is recorded with `via` kn-mcp (spec p5/01 C21), and the consent names it (C10).
   *Alternatives:* (a) p5/16's fallback, a delegation-grantable permission (for example
   `DECIDE_APPROVALS_BY_AGENT`) that the gate names, so a tenant opts in per profile; or (b) tag
-  `decideApprovalAssignment` `plan`, so a person approves each decision through p8/06.
+  `decideApprovalAssignment` `plan`, so a person approves each decision through p8/06. **Decided (Craig, 2026-12-01): as recommended.**
 - **Q4. A tag for operations the platform refuses to a delegated caller.** `renderUiView`,
   `createUiViewValidation`, `updateDocument`, `deleteDocument`, the bulk-job operations (and the
   `me` setting-value operations, if refused) fit none of p8/04 R4's `never` reasons. With
@@ -177,7 +177,7 @@ For Craig. Each has the extractor's recommendation.
   `refused`: "the platform refuses this operation to a delegated caller, or to every caller". Its
   `detail` names the rule (p5/01 C11's profile proof, p6/12 C22, a non-delegable permission). Also
   tag `approveConfigPlan` `never` `human-approval`, the reason p8/06 Q3 proposes: p5/01 C12 already
-  refuses a delegated config plan approval, so the tag matches the platform.
+  refuses a delegated config plan approval, so the tag matches the platform. **Decided (Craig, 2026-12-01): as recommended.**
 
 ## 6. Test map
 
