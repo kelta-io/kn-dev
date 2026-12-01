@@ -49,6 +49,8 @@ test.describe('P2.44 layout and display controls', forSlice('p2/44'), () => {
   const processIds: string[] = [];
   const stageIds: Record<string, string[]> = {};
   let taskId = '';
+  /** When the newest task happened: an hour before the fixture ran. */
+  let firstAt = 0;
   const owned: string[] = [];
 
   test.beforeAll(async ({ playwright }) => {
@@ -79,6 +81,7 @@ test.describe('P2.44 layout and display controls', forSlice('p2/44'), () => {
         }
       }
       const now = Date.now();
+      firstAt = now - HOUR;
       taskId = await createRecord(request, tasks.name, {
         title: 'First task', status: 'open', happenedAt: new Date(now - HOUR).toISOString(), used: 92,
       }, { stage: { data: { type: name(stages), id: stageIds[processIds[0]][0] } } });
@@ -315,9 +318,11 @@ test.describe('P2.44 layout and display controls', forSlice('p2/44'), () => {
     await page.goto(path(key));
     const timeline = page.getByTestId('view-node-tl');
     await expect(timeline.getByTestId('kn-timeline-entry')).toHaveCount(5);
-    // R33: newest first; the first day group is today.
+    // R33: newest first; the first day group is the newest task's day, today unless the fixture
+    // ran in the hour after midnight (the runner's zone, UTC, is the user's).
     await expect(timeline.getByTestId('kn-timeline-entry').first()).toContainText('First task');
-    await expect(timeline.getByTestId('kn-timeline-day').first()).toContainText(/today/i);
+    const sameDay = new Date(firstAt).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10);
+    await expect(timeline.getByTestId('kn-timeline-day').first()).toContainText(sameDay ? /today/i : /yesterday/i);
     await expect(timeline.locator('time[datetime]').first()).toBeVisible();
     const before = reads.length;
     await timeline.getByTestId('kn-timeline-more').click();
