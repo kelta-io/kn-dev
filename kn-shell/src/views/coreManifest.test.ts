@@ -17,25 +17,29 @@ describe('coreManifest', () => {
       data: { type: 'ui-manifests', id: 'u', attributes: { version: 'v' }, relationships: {} },
       included: [],
     };
-    const made = coreManifest(served, { 'ui.manifest.recheck-seconds': 30 }, permissions) as typeof served & {
+    const made = coreManifest(served, { 'ui.manifest.recheck-seconds': 30 }, permissions, 'u-1') as typeof served & {
       data: { attributes: Record<string, unknown> };
     };
     expect(made.data.attributes).toEqual({
       version: 'v',
       settings: { 'ui.manifest.recheck-seconds': 30 },
-      principal: { permissions },
+      principal: { id: 'u-1', permissions },
       adapters,
     });
     expect(made.included).toEqual([]);
   });
 
-  it('adds them to a flat manifest and to none at all', () => {
-    expect(coreManifest({ routes: [] }, {}, permissions)).toEqual({
+  it('adds them to a flat manifest and to none at all; a guest has no id', () => {
+    expect(coreManifest({ routes: [] }, {}, permissions, 'u-1')).toEqual({
       routes: [],
+      settings: {},
+      principal: { id: 'u-1', permissions },
+      adapters,
+    });
+    expect(coreManifest(undefined, {}, permissions, null)).toEqual({
       settings: {},
       principal: { permissions },
       adapters,
     });
-    expect(coreManifest(undefined, {}, permissions)).toEqual({ settings: {}, principal: { permissions }, adapters });
   });
 });
