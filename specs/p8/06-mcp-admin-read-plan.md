@@ -1,6 +1,6 @@
 # P8.06 — kn-mcp admin read and plan: security administration an agent reads, and changes a person approves
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
+> **Status:** ⚪ Draft, §5 answered (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
 > kelta-io/kn-dev#909, §9). **Security slice:** it changes kn-mcp's delegated grant, core-authz's
 > two-sided decision, kn-identity's and kn-notify's admission of a delegated token (spec p5/01 C11,
 > C12), core's internal principal read, kn-sdk-rust's `PlatformClient` reach and kn-cli's approve
@@ -207,20 +207,20 @@ and `acceptance/platform-modules/tests/cli-approve.spec.ts`. No earlier gate sui
 
 ## 5. Open questions
 
-For Craig. Each has the extractor's recommendation.
+Craig answered all five on 2026-12-01: "Accept all (Recommended)".
 
 - **Q1. Credential tests: `write` or `plan`?** p8/04's table tags `POST credential-tests` as `write`.
   That route needs `MANAGE_CREDENTIALS`, which is not delegable. It also spends the stored secret
   against an outside host, and `credentials` is one of p8/04 R11's security areas, whose lint
-  refuses `write`. *Recommendation:* `plan`. p8/04's tag changes with this answer.
-- **Q2. Who may carry out an operation plan?** *Recommendation:* only the person whose agent drafted
+  refuses `write`. **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* `plan`. p8/04's tag changes with this answer.
+- **Q2. Who may carry out an operation plan?** **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* only the person whose agent drafted
   it (R12). This matches p5/15 C10's binding. The alternative is any person whose own authority
   passes the request, which gives a four-eyes flow but lets one user's agent queue work for another
   user. If wanted, it is a setting later (`operations.plans.approver`).
 - **Q3. An agent that runs with the person's own CLI profile.** The usual setup, `kelta mcp serve`
   (p5/22), runs the agent's MCP client on the person's machine. An agent with a shell there can
   drive the person's session directly, for example with `kelta api`, so no plan design stops it.
-  The typed confirmation and the terminal rule (R13) stop only casual scripting. *Recommendation:*
+  The typed confirmation and the terminal rule (R13) stop only casual scripting. **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:*
   accept this for now and say it plainly (R20). The plan protects every agent confined to MCP's
   delegated token, which includes every remote client from p8/07. A strong gate would need either
   a fresh interactive sign-in for each approval (an `auth_time` bound, which needs kn-identity's
@@ -228,11 +228,11 @@ For Craig. Each has the extractor's recommendation.
   choices for a later slice.
 - **Q4. The consent bound on read-only grants.** The consenting admin must hold every read-only
   grant (K8). A custom admin profile without `MANAGE_SANDBOXES` could then no longer upgrade
-  kn-mcp. *Recommendation:* keep the bound. System Administrator holds all four. Optional consent
+  kn-mcp. **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* keep the bound. System Administrator holds all four. Optional consent
   per grant would be a new generic consent feature.
 - **Q5. Delegating kn-notify's email-log permission.** R2 puts kn-notify's `VIEW_EMAIL_LOG` in
   kn-mcp's `delegated.system`, because kn-notify's routes are `/api/notify/**`, not module routes,
-  so p8/05 C9's consent does not cover them. *Recommendation:* allow a manifest to delegate a
+  so p8/05 C9's consent does not cover them. **Decided (Craig, 2026-12-01): as recommended.** *Recommendation:* allow a manifest to delegate a
   `delegationGrantable` permission of another module. That module's catalog row decides, so it
   stays data. If p4/02 refuses foreign names today, the build amends that check in its PR.
 
