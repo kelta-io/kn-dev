@@ -154,9 +154,22 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   test("an admin lists the eight config tools whose type enums name the tenant's types", async ({ request }) => {
-    const tools = await toolsOf(request, admin);
-    const names = tools.map((tool) => tool.name);
-    expect(names).toEqual(expect.arrayContaining(CONFIG_TOOLS));
+    // seed_records is listed only while a user collection takes creates (C12): this case makes its
+    // own, so it does not lean on what another suite left behind.
+    const scratch = await scratchCollection(request, admin, uniqueName('acc_mcp_list'), ['name']);
+    try {
+      await listsConfigTools(request);
+    } finally {
+      await dropScratch(request, admin, scratch);
+    }
+  });
+
+  async function listsConfigTools(request: APIRequestContext): Promise<void> {
+    let tools = await toolsOf(request, admin);
+    await expect.poll(async () => {
+      tools = await toolsOf(request, admin);
+      return tools.map((tool) => tool.name);
+    }, { message: 'the config tools' }).toEqual(expect.arrayContaining(CONFIG_TOOLS));
     for (const type of ['collections', 'fields', 'global-picklists', 'validation-rules', 'ui-views', 'list-views', 'ui-menus', 'flows']) {
       expect(enumAt(tools, 'describe_config_type', ['properties', 'type']), type).toContain(type);
       expect(enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']), type).toContain(type);
@@ -167,7 +180,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     expect(byName.get('apply_config')?.annotations?.destructiveHint).toBe(true);
     expect(byName.get('apply_config')?.annotations?.idempotentHint).toBe(false);
     expect(byName.get('seed_records')?.annotations?.destructiveHint).toBe(false);
-  });
+  }
 
   test.describe('as a Standard User', () => {
     test('a member without VIEW_SETUP lists no config tool', async ({ request }) => {

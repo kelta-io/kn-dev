@@ -820,7 +820,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
             stripeSignature(event.body, install.webhookSecret),
           ),
         (reply) => reply.status === 404,
-        30_000,
+        // The case before re-activates the credential, and the webhook secret cache (spec C9 (2))
+        // may still hold "no secret" for up to 60 s: a 401 until then.
+        90_000,
       );
       expect(answer.status).toBe(404);
     } finally {
