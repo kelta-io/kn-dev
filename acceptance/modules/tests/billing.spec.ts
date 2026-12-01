@@ -1114,7 +1114,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     );
   }
 
-  test("(browser) the plans page lists active plans and Subscribe opens Stripe checkout", async ({
+  test("(browser) the plans page lists active plans and Get this plan opens Stripe checkout", async ({
     page,
     request,
   }) => {
@@ -1138,7 +1138,9 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`/m/kn-billing/plans/${plan.id}$`));
-    await page.getByRole("button", { name: "Subscribe" }).click();
+    // spec p4/13 → Plan page: the one button reads "Get this plan" (package message
+    // module.kn-billing.plan.subscribe).
+    await page.getByRole("button", { name: "Get this plan" }).click();
     await page.waitForURL((url) => url.host === CHECKOUT_HOST, {
       timeout: 30_000,
     });

@@ -294,7 +294,7 @@ route (`support/billing.ts`).
 | C15 | `a plan's price is read from Stripe when its price id is set` |
 | C19 | `core refuses a module redirect answer to a host the route does not declare` |
 | C19 | `a redirect answer on a public route or a GET route is refused at fetch` |
-| C16, C20 | `(browser) the plans page lists active plans and Subscribe opens Stripe checkout` |
+| C16, C20 | `(browser) the plans page lists active plans and Get this plan opens Stripe checkout` |
 | C16, C20 | `(browser) the account page shows the member's subscription and Manage billing opens the portal` |
 | C17 | `(browser) the setup page shows the webhook URL and the event ledger` |
 
