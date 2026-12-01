@@ -11,19 +11,21 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 
 | Agent path | Operations |
 |---|---|
-| tool read | 75 |
+| tool read | 72 |
 | never (platform) | 41 |
-| tool plan | 25 |
+| tool plan | 26 |
 | never (caller-credential) | 24 |
-| tool write | 24 |
+| tool write | 20 |
 | config read | 18 |
 | never (transport) | 8 |
 | never (module-principal) | 7 |
 | records read | 7 |
+| never (refused) | 6 |
 | never (secret) | 6 |
-| config plan | 5 |
+| config plan | 4 |
 | records write | 4 |
 | never (public) | 3 |
+| never (human-approval) | 1 |
 
 ## Operations
 
@@ -50,8 +52,8 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 
 | Method | Path | Operation | Agent path | Detail |
 |---|---|---|---|---|
-| POST | `/api/bulk-jobs` | createBulkJob | tool write |  |
-| GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | tool read |  |
+| POST | `/api/bulk-jobs` | createBulkJob | never (refused) | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
+| GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 
 ### core/collections
 
@@ -103,7 +105,7 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 | GET | `/api/admin/config/applies` | listConfigApplies | config read |  |
 | POST | `/api/admin/config/applies` | applyConfigTree | config plan |  |
 | GET | `/api/admin/config/applies/{id}` | getConfigApply | config read |  |
-| POST | `/api/admin/config/approvals` | approveConfigPlan | config plan |  |
+| POST | `/api/admin/config/approvals` | approveConfigPlan | never (human-approval) | Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve). |
 | POST | `/api/admin/config/plans` | planConfigTree | config read | Computes the plan and its digest; stores nothing. |
 | GET | `/api/admin/config/state` | getConfigState | config read |  |
 
@@ -112,7 +114,7 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 | Method | Path | Operation | Agent path | Detail |
 |---|---|---|---|---|
 | GET | `/api/credential-tests` | listCredentialTests | tool read |  |
-| POST | `/api/credential-tests` | createCredentialTest | tool write |  |
+| POST | `/api/credential-tests` | createCredentialTest | tool plan | Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1). |
 | GET | `/api/credential-tests/{id}` | getCredentialTest | tool read |  |
 | GET | `/api/credential-types` | listCredentialTypes | tool read |  |
 | GET | `/api/credential-types/{id}` | getCredentialType | tool read |  |
@@ -131,8 +133,8 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 | GET | `/api/documents` | listDocuments | tool read |  |
 | POST | `/api/documents` | generateDocument | tool write |  |
 | GET | `/api/documents/{id}` | getDocument | tool read |  |
-| PATCH | `/api/documents/{id}` | updateDocument | tool write |  |
-| DELETE | `/api/documents/{id}` | deleteDocument | tool write |  |
+| PATCH | `/api/documents/{id}` | updateDocument | never (refused) | Kn-dev spec p6/12 C22: refused to a delegated caller. |
+| DELETE | `/api/documents/{id}` | deleteDocument | never (refused) | Kn-dev spec p6/12 C22: refused to a delegated caller. |
 | GET | `/api/documents/{id}/pages/{n}` | getDocumentPage | tool read |  |
 
 ### core/flow-runs
@@ -389,8 +391,8 @@ drafted by the agent and applied by a person's approval; `never` names its reaso
 
 | Method | Path | Operation | Agent path | Detail |
 |---|---|---|---|---|
-| POST | `/api/ui-view-validations` | createUiViewValidation | tool read | Validates the view document; stores nothing. |
-| GET | `/api/ui-views/{name}/render` | renderUiView | tool read |  |
+| POST | `/api/ui-view-validations` | createUiViewValidation | never (refused) | Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused. |
+| GET | `/api/ui-views/{name}/render` | renderUiView | never (refused) | Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. |
 
 ### identity/account
 

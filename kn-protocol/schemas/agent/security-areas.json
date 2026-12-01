@@ -34,7 +34,7 @@
     {
       "name": "credentials",
       "files": [],
-      "paths": ["/api/credentials"],
+      "paths": ["/api/credential-tests", "/api/credentials"],
       "collections": ["credentials"]
     },
     {

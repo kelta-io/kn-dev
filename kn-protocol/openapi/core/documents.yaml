@@ -165,7 +165,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
     patch:
       operationId: updateDocument
-      x-kn-agent: {expose: tool, tier: write}
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/12 C22: refused to a delegated caller."}
       x-kn-caller: member
       summary: Always refused; an issued document never changes (C22).
       description: '`403 DOCUMENT_IMMUTABLE` once the document is readable (C24); `404 NOT_FOUND` before that.'
@@ -184,7 +184,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Error
     delete:
       operationId: deleteDocument
-      x-kn-agent: {expose: tool, tier: write}
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/12 C22: refused to a delegated caller."}
       x-kn-caller: member
       summary: Deletes a document (`DELETE_DOCUMENTS` and update of its record, C28).
       description: |-

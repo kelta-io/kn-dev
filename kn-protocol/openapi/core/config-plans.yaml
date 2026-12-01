@@ -180,7 +180,7 @@ paths:
   /api/admin/config/approvals:
     post:
       operationId: approveConfigPlan
-      x-kn-agent: {expose: config, tier: plan}
+      x-kn-agent: {expose: never, reason: human-approval, detail: "Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve)."}
       x-kn-caller: admin
       x-kn-no-location: an approval has no read route; its row is not a resource
       summary: Record that a signed-in person approved one plan for a PAT apply.

@@ -81,8 +81,9 @@
       "caller": "admin",
       "file": "openapi/core/config-plans.yaml",
       "agent": {
-        "expose": "config",
-        "tier": "plan"
+        "expose": "never",
+        "reason": "human-approval",
+        "detail": "Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve)."
       }
     },
     {
@@ -1068,8 +1069,9 @@
       "caller": "member",
       "file": "openapi/core/bulk-jobs.yaml",
       "agent": {
-        "expose": "tool",
-        "tier": "write"
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
       }
     },
     {
@@ -1080,8 +1082,9 @@
       "caller": "member",
       "file": "openapi/core/bulk-jobs.yaml",
       "agent": {
-        "expose": "tool",
-        "tier": "read"
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
       }
     },
     {
@@ -1177,7 +1180,8 @@
       "file": "openapi/core/credentials.yaml",
       "agent": {
         "expose": "tool",
-        "tier": "write"
+        "tier": "plan",
+        "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1)."
       }
     },
     {
@@ -1347,8 +1351,9 @@
       "caller": "member",
       "file": "openapi/core/documents.yaml",
       "agent": {
-        "expose": "tool",
-        "tier": "write"
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p6/12 C22: refused to a delegated caller."
       }
     },
     {
@@ -1359,8 +1364,9 @@
       "caller": "member",
       "file": "openapi/core/documents.yaml",
       "agent": {
-        "expose": "tool",
-        "tier": "write"
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p6/12 C22: refused to a delegated caller."
       }
     },
     {
@@ -2229,9 +2235,9 @@
       "caller": "admin",
       "file": "openapi/core/views.yaml",
       "agent": {
-        "expose": "tool",
-        "tier": "read",
-        "detail": "Validates the view document; stores nothing."
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused."
       }
     },
     {
@@ -2242,8 +2248,9 @@
       "caller": "member",
       "file": "openapi/core/views.yaml",
       "agent": {
-        "expose": "tool",
-        "tier": "read"
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused."
       }
     },
     {

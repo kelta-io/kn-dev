@@ -88,8 +88,9 @@
       "method": "POST",
       "path": "/api/bulk-jobs",
       "operationId": "createBulkJob",
-      "expose": "tool",
-      "tier": "write"
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
     },
     {
       "area": "core/bulk-jobs",
@@ -97,8 +98,9 @@
       "method": "GET",
       "path": "/api/bulk-jobs/{id}/results",
       "operationId": "listBulkJobResults",
-      "expose": "tool",
-      "tier": "read"
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
     },
     {
       "area": "core/collections",
@@ -296,8 +298,9 @@
       "method": "POST",
       "path": "/api/admin/config/approvals",
       "operationId": "approveConfigPlan",
-      "expose": "config",
-      "tier": "plan"
+      "expose": "never",
+      "reason": "human-approval",
+      "detail": "Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve)."
     },
     {
       "area": "core/config-plans",
@@ -334,7 +337,8 @@
       "path": "/api/credential-tests",
       "operationId": "createCredentialTest",
       "expose": "tool",
-      "tier": "write"
+      "tier": "plan",
+      "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1)."
     },
     {
       "area": "core/credentials",
@@ -462,8 +466,9 @@
       "method": "PATCH",
       "path": "/api/documents/{id}",
       "operationId": "updateDocument",
-      "expose": "tool",
-      "tier": "write"
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p6/12 C22: refused to a delegated caller."
     },
     {
       "area": "core/documents",
@@ -471,8 +476,9 @@
       "method": "DELETE",
       "path": "/api/documents/{id}",
       "operationId": "deleteDocument",
-      "expose": "tool",
-      "tier": "write"
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p6/12 C22: refused to a delegated caller."
     },
     {
       "area": "core/documents",
@@ -1759,9 +1765,9 @@
       "method": "POST",
       "path": "/api/ui-view-validations",
       "operationId": "createUiViewValidation",
-      "expose": "tool",
-      "tier": "read",
-      "detail": "Validates the view document; stores nothing."
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused."
     },
     {
       "area": "core/views",
@@ -1769,8 +1775,9 @@
       "method": "GET",
       "path": "/api/ui-views/{name}/render",
       "operationId": "renderUiView",
-      "expose": "tool",
-      "tier": "read"
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused."
     },
     {
       "area": "identity/account",

@@ -261,6 +261,12 @@ test('agent › an unknown reason fails', () => {
   assert.match(problems('GET', { expose: 'sometimes', tier: 'read' }).join(), /expose must be equal to one of the allowed values/)
 })
 
+test('agent › refused and human-approval are reasons (Craig, 2026-12-01)', () => {
+  for (const reason of ['refused', 'human-approval']) {
+    assert.deepEqual(problems('POST', { expose: 'never', reason, detail: 'Kn-dev spec p5/01 C12.' }), [], reason)
+  }
+})
+
 test('agent › records outside records.yaml fails; config outside config*.yaml fails', () => {
   assert.match(problems('GET', { expose: 'records', tier: 'read' }).join(), /records is only for openapi\/core\/records\.yaml/)
   assert.deepEqual(problems('GET', { expose: 'records', tier: 'read' }, { file: 'openapi/core/records.yaml' }), [])

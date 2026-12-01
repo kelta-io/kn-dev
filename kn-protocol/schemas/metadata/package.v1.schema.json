@@ -114,6 +114,16 @@
           "const": "transport",
           "description": "The MCP endpoint itself, or the shell's boot reads.",
           "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "The platform refuses it to a delegated caller, or to every caller; `detail` names the rule\n(Craig, 2026-12-01).",
+          "type": "string"
+        },
+        {
+          "const": "human-approval",
+          "description": "A person's own approval, which no agent gives (kn-dev spec p5/01 C12; Craig, 2026-12-01).",
+          "type": "string"
         }
       ]
     },

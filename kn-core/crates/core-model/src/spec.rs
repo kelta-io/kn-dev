@@ -166,6 +166,11 @@ pub enum AgentReason {
     Platform,
     /// The MCP endpoint itself, or the shell's boot reads.
     Transport,
+    /// The platform refuses it to a delegated caller, or to every caller; `detail` names the rule
+    /// (Craig, 2026-12-01).
+    Refused,
+    /// A person's own approval, which no agent gives (kn-dev spec p5/01 C12; Craig, 2026-12-01).
+    HumanApproval,
 }
 
 /// Which record tools of a flow may use a collection's records (spec p3/06 C12).

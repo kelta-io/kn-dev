@@ -21,8 +21,8 @@
       "enum": ["read", "write", "plan"]
     },
     "reason": {
-      "description": "Why there is no agent path (spec p8/04 R4). `secret`: the request or answer carries a secret value. `caller-credential`: the caller's own sign-in material (tokens, password, MFA, consents, federated links, device sessions). `module-principal`: called or written by a module's own principal, never by a person. `public`: no caller. `platform`: a platform-tier operation, or a collection only the platform writes (core, its package, the module host); kn-mcp is tenant-tier. `transport`: the MCP endpoint itself, or the shell's boot reads. A new reason needs Craig.",
-      "enum": ["secret", "caller-credential", "module-principal", "public", "platform", "transport"]
+      "description": "Why there is no agent path (spec p8/04 R4). `secret`: the request or answer carries a secret value. `caller-credential`: the caller's own sign-in material (tokens, password, MFA, consents, federated links, device sessions). `module-principal`: called or written by a module's own principal, never by a person. `public`: no caller. `platform`: a platform-tier operation, or a collection only the platform writes (core, its package, the module host); kn-mcp is tenant-tier. `transport`: the MCP endpoint itself, or the shell's boot reads. `refused`: the platform refuses the operation to a delegated caller, or to every caller; `detail` names the rule (spec p5/01 C11's profile proof, p6/12 C22, a permission that is not delegation-grantable). `human-approval`: the operation is a person's own approval, which no agent gives (spec p5/01 C12). A new reason needs Craig (`refused` and `human-approval`: Craig, 2026-12-01).",
+      "enum": ["secret", "caller-credential", "module-principal", "public", "platform", "transport", "refused", "human-approval"]
     },
     "detail": {
       "description": "Free text: why the tag is what it is (a compute-only POST's `read`, the writer of a read-only collection).",
