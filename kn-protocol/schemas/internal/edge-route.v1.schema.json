@@ -149,9 +149,10 @@
                     "robots",
                     "apple-app-site-association",
                     "not-found",
-                    "module-routes"
+                    "module-routes",
+                    "protected-resource-metadata"
                   ],
-                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`."
                 }
               }
             }
@@ -193,6 +194,10 @@
           "const": "caller",
           "description": "kn-dev spec p5/01 C1, C13: only on a route derived from a module's `module-routes.json` (owner `module:<moduleId>`, auth `required`, kind `http` or `sse`). The edge signs the source credential into `Kn-Assertion` (`cexp` with `cjti` for an access token, `cexp` with `cpid` for a PAT), and an acting `sse` route admits a PAT. No other route carries it (kn-routes `validate`)."
         },
+        "oauthResource": {
+          "const": true,
+          "description": "(kn-dev spec p8/07 C1, C22) Only on a route derived from a module route that declares `oauthResource: true` (owner `module:<moduleId>`, auth `required`, `actsFor` `caller`, a path with no `*` and no `**`): the route is an OAuth protected resource. The edge serves its RFC 9728 metadata, names it in every `401`'s challenge, and admits on it a resource token whose `aud` is exactly its resource URI (C3–C5). Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
+        },
         "timeouts": {
           "type": "object",
           "additionalProperties": false,
@@ -232,9 +237,11 @@
         "cors": {
           "enum": [
             "edge",
-            "upstream"
+            "upstream",
+            "public"
           ],
-          "default": "edge"
+          "default": "edge",
+          "description": "Who answers CORS. `public` (kn-dev spec p8/07 C3), allowed only with the handler `protected-resource-metadata`: the edge never refuses the route's CORS and answers `Access-Control-Allow-Origin: *` with no credentials, a preflight included."
         },
         "responseHeaders": {
           "type": "string",
@@ -365,9 +372,10 @@
                     "robots",
                     "apple-app-site-association",
                     "not-found",
-                    "module-routes"
+                    "module-routes",
+                    "protected-resource-metadata"
                   ],
-                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`."
+                  "description": "An edge-local handler. `apple-app-site-association` (kn-dev spec p8/02 R51) serves the platform setting `native.apple.app-ids` as Apple's association file. `module-routes` (kn-dev spec p4/06 C9): the request is decided against the tenant document's `moduleRoutes`, and the matched derived route is the route for every later step; a table holds at most one such route, `tenant: true`, with a path ending in `/**`. `protected-resource-metadata` (kn-dev spec p8/07 C3): the edge answers RFC 9728 protected-resource metadata for a tenant's resource route from the tenant document as held (`/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`), `404` for anything else; at most one such route, `tenant: false`, `GET` only, auth `public`, cors `public`."
                 }
               }
             }
@@ -444,9 +452,11 @@
         "cors": {
           "enum": [
             "edge",
-            "upstream"
+            "upstream",
+            "public"
           ],
-          "default": "edge"
+          "default": "edge",
+          "description": "Who answers CORS. `public` (kn-dev spec p8/07 C3), allowed only with the handler `protected-resource-metadata`: the edge never refuses the route's CORS and answers `Access-Control-Allow-Origin: *` with no credentials, a preflight included."
         },
         "responseHeaders": {
           "type": "string",

@@ -43,8 +43,9 @@ test('tenant Identity settings retain user-management write authority', () => {
  const definitions=read('modules/kn-identity/package/platform/setting-definitions.json').records
  for (const definition of definitions.filter(row=>row.allowedScopes.includes('tenant'))) {
   // kn-dev spec p5/08 C25: a connected app's settings are written by whoever manages the apps;
-  // kn-dev spec p5/11: so are the headless portal's, which act through a portal app.
-  const apps=['identity.connected-apps.','identity.portal-signup.','identity.sign-in-links.','identity.bot-challenge.','identity.portal.']
+  // kn-dev spec p5/11: so are the headless portal's, which act through a portal app; kn-dev spec
+  // p8/07 C17: and the URL clients' (client ID metadata documents) and their resource tokens'.
+  const apps=['identity.connected-apps.','identity.portal-signup.','identity.sign-in-links.','identity.bot-challenge.','identity.portal.','identity.client-metadata-documents.','identity.oauth-resources.']
   const expected=apps.some(prefix=>definition.key.startsWith(prefix))?'MANAGE_CONNECTED_APPS':'MANAGE_USERS'
   assert.equal(definition.writePermission,expected,definition.key)
  }

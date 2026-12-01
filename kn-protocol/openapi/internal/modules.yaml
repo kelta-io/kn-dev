@@ -1,4 +1,4 @@
-# kn-core's internal module routes (kn-dev spec p4/02 C20, p4/07 C9, C18, p6/04 C6). Never routed by the edge
+# kn-core's internal module routes (kn-dev spec p4/02 C20, p4/07 C9, C18, p6/04 C6, p8/07 C11). Never routed by the edge
 # (it answers 404 for `/internal/**`). Plain JSON, like every internal route.
 openapi: 3.1.0
 info:
@@ -15,6 +15,36 @@ info:
     none, and still presents it to core for its reads. On `POST /internal/port-calls` the token
     only opens the route: it names no caller.
 paths:
+  /internal/oauth-resources/{tenantId}:
+    get:
+      operationId: readOauthResource
+      summary: The resource route a resource URI names (caller kn-identity).
+      description: |
+        Kn-dev spec p8/07 C11, C13, C21. kn-identity asks whether `resource` is a resource route of
+        the tenant: an `active` install whose served routes hold a route with `oauthResource: true`
+        whose resource URI (`kn_routes::module::resource_uri`, from `platform.public-base-url`, the
+        tenant's slug, the module id and the route path) equals `resource` after
+        `kn_routes::module::normalize_resource`. One `TenantTx`; nothing is written. With `caller`,
+        `callerHolds` says whether that user holds `API_ACCESS` and the route's permission. Plain
+        JSON, `Cache-Control: no-store`. kn-identity calls it with `identity.core-call.timeout-ms`
+        and treats a timeout or a `5xx` as `temporarily_unavailable`, never as an answer.
+      security:
+        - internalToken: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: resource, in: query, required: true, schema: { type: string, maxLength: 2048 } }
+        - { name: caller, in: query, required: false, schema: { type: string, format: uuid }, description: 'A user of the tenant; `404` when unknown.' }
+      responses:
+        '200':
+          description: The resource route.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/oauth-resource.v1.schema.json' }
+        '400': { description: 'A malformed `tenantId`, `resource` or `caller`; no body.' }
+        '401': { description: 'A missing or wrong internal token; no body.' }
+        '404': { description: 'No active install with a flagged route of that resource URI, an unknown tenant or an unknown caller; no body.' }
   /internal/port-calls:
     post:
       operationId: createSystemPortCall
