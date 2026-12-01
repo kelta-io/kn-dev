@@ -5,6 +5,7 @@
   "encrypted": false,
   "fieldOrder": 5,
   "fieldType": "TEXT",
+  "hierarchical": false,
   "immutable": false,
   "name": "description",
   "required": false,
