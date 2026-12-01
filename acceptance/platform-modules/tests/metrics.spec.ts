@@ -447,10 +447,18 @@ test.describe('P5.18 dashboards', forSlice('p5/18'), () => {
     test.skip(!browserConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_USERNAME and UI_PASSWORD');
     const start = Date.now() - 60_000;
     await traced(request, admin, PROBE);
-    await waitForEndpoint(request, admin, () => ({ ...since(start), 'page[size]': 100 }), () => true);
+    // The probe's endpoint, which has requests in the last minute: the table spans a day by p95,
+    // but the requests page reads the last hour, so the first row may have none in it.
+    const probed = await waitForEndpoint(request, admin, () => ({ ...since(start), 'filter[method]': 'GET', 'page[size]': 100 }), (item) =>
+      Number(item.attributes.requests ?? 0) > 0,
+    );
+    const route = String(probed.attributes.route);
     await signIn(page);
     await page.goto(uiPath('/m/kn-observability/performance'));
-    const row = page.getByTestId('view-node-endpoints-table-row').first();
+    const row = page
+      .getByTestId('view-node-endpoints-table-row')
+      .filter({ has: page.getByRole('cell', { name: route, exact: true }) })
+      .filter({ has: page.getByRole('cell', { name: 'GET', exact: true }) });
     await expect(row).toBeVisible({ timeout: 60_000 });
     await row.getByTestId('view-node-endpoints-table-action').first().click();
     await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/m\/kn-observability\/endpoints\/[^/]+\/[^/]+\/requests$/);
