@@ -65,7 +65,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 2048,
-      "pattern": "^https://",
+      "pattern": "^https?://",
       "description": "(kn-dev spec p8/07 C5) The resource URI the edge checked a resource token's `aud` against: present only for a resource token (an access token whose `aud` is exactly `[<resource URI>]`) on its own resource route (a module route with `oauthResource: true`). Needs `amr` `app` and `cjti`. Core admits such a caller as a delegation source on that route only (C6)."
     },
     "cpid": {

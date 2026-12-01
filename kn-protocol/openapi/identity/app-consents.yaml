@@ -221,7 +221,7 @@ components:
               uniqueItems: true
               items:
                 type: string
-                pattern: ^https://
+                pattern: ^https?://
               description: (kn-dev spec p8/07 C12) The resource URIs the user approved the client for (`[]` for a connected app's scope consent).
             scopes:
               type: array

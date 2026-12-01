@@ -274,5 +274,13 @@
   "response-mode-unknown": {
     "constraint": "enum",
     "pointer": "/routes/0/responseMode"
+  },
+  "oauth-resource-not-acting": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/oauthResource"
+  },
+  "oauth-resource-on-wildcard": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/oauthResource"
   }
 }

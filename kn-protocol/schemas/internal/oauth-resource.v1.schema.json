@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["resource", "moduleId", "installId", "principalId", "title", "permission", "callerHolds"],
   "properties": {
-    "resource": { "type": "string", "pattern": "^https://", "maxLength": 2048, "description": "The resource URI, as core built it (equal to the request's, normalized)." },
+    "resource": { "type": "string", "pattern": "^https?://", "maxLength": 2048, "description": "The resource URI, as core built it (equal to the request's, normalized)." },
     "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The installed module." },
     "installId": { "type": "string", "format": "uuid", "description": "The install (`tenant_module.id`)." },
     "principalId": { "type": "string", "format": "uuid", "description": "The install's service principal: a delegation grant for this resource must name it as `act.sub` (C21)." },
