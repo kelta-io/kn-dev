@@ -5363,7 +5363,7 @@
   decisionSource: reviewed
   why: "Kelta Next only: today's MCP endpoint answers a missing token with `WWW-Authenticate: Bearer` and every client pastes a PAT. MCP clients that speak only OAuth find the issuer through RFC 9728 metadata, register by client ID metadata document (no dynamic registration), sign in with PKCE and `resource` (RFC 8707), and get a token whose audience is the endpoint alone"
   target: { repo: kn-identity, phase: 8 }
-  status: complete
+  status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -5372,7 +5372,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts › P5.14 kn-mcp › OAuth › *"
   notes: |
     built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): `oauthResource` on a module route (kn-protocol module-routes.v1), the edge's `/.well-known/oauth-protected-resource/{slug}/modules/...` and `resource_metadata` challenge, check 6a's resource audience and the `rsrc` assertion claim, core's `app` source on an acting route and `/internal/oauth-resources`, kn-identity's URL clients, document fetch, `resource` at authorize and token, consent additions; kn-mcp's route gains the flag in a new version.
-    Black-box: `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
+    Black-box (written, not yet run against a stack; the row turns complete when they pass): `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
 
 - id: mcp.operation-tools
   name: "MCP operation tools: one tool per tagged API operation, generated from the contracts"
