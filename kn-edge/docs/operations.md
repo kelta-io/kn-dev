@@ -417,6 +417,14 @@ best-effort: a denial answers the same whatever happens to its report, and its l
   `429` too. `kn.user.id` is the user of a token the edge verified for that tenant. The pipeline
   hands these over as `Reply.stamp` / `ForwardPlan.stamp` (`kn_edge_core::Stamp`); the adapter
   records them after `trace::join`, since a started span takes no parent.
+- **Where a request waits.** The entry span opens before the decision (`Edge::client_trace`
+  gives its parent or link first), so its children cover the time before the upstream's own
+  span: `edge.decide`, with a child for each step that can wait (`edge.rate.preauth`,
+  `edge.tenant.learn`, `edge.module-route`, `edge.tenant.settings`, `edge.authenticate`,
+  `edge.rate.postauth`, `edge.guest`), then `edge.upstream.connect` until Pingora holds an
+  upstream connection (`reused = true` for a pooled one), with `edge.upstream.resolve` inside it.
+  A gap after `edge.upstream.connect` and before the upstream's span is the upstream's own: on
+  2026-12-02 it was kn-core's accept queue (kn-dev spec p1/01 C21), not the edge.
 - `kn_edge_protected_resource_metadata_total{outcome}` (kn-dev spec p8/07 C16): answers of the
   RFC 9728 metadata route, `ok` or `not-found` (docs/routes.md → OAuth protected resources). No
   label holds a URL, a host, a tenant or a user.

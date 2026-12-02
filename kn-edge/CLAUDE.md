@@ -38,7 +38,7 @@ auto-merges.
 | `listener` | the public listener as a kn-service `Intake`: its own accept loop, the connection cap, PROXY, Pingora's HTTP/1 session loop, the head deadline and keep-alive wait, the drain; `ServerConf` built in code | Listeners and trust; Limits → Downstream deadlines |
 | `proxy` | `EdgeProxy`, the `ProxyHttp` impl: every hook calls the seam; the upstream peer and pool; `failure_reply` for every transport failure; `early_reply` for every refusal Pingora makes before a filter (fork patch (e)); M5's error-log suppression | the seam |
 | `proxy_protocol` | PROXY v1/v2 (`ppp`): trust before any read, the header timeout, exact reads | M3 |
-| `trace`, `cli` | the request's entry span (kn-dev spec p5/17 C2: `kn.entry`, `kn.request.id`, `url.path`, `kn.route`, the tenant and `kn.user.id` from `Stamp`, after `join`) and the upstream `traceparent`; `kn-edge [serve]` | Observability; Bootstrap config |
+| `trace`, `cli` | the request's entry span (kn-dev spec p5/17 C2: `kn.entry`, `kn.request.id`, `url.path`, `kn.route`, the tenant and `kn.user.id` from `Stamp`, after `join`), opened before `Edge::decide` (`Edge::client_trace` gives its parent or link first) so its children show where a request waits: `edge.decide` and, inside it, `edge.rate.preauth`, `edge.tenant.learn`, `edge.module-route`, `edge.tenant.settings`, `edge.authenticate`, `edge.rate.postauth`, `edge.guest`; then `edge.upstream.connect` (`reused`: a pooled connection) with `edge.upstream.resolve`; the upstream `traceparent`; `kn-edge [serve]` | Observability; Bootstrap config |
 
 Deep dives: [`docs/routes.md`](docs/routes.md) (the route table), [`docs/pingora.md`](docs/pingora.md)
 (the fork, its patches, the residuals and the fallback), [`docs/operations.md`](docs/operations.md)
@@ -52,6 +52,8 @@ It decides nothing itself.
 - `RequestHead { method: String, target: Vec<u8>, version, headers: HeaderMap, peer, proxy_source,
   chunked, content_length }`: the method token and the raw target as received; `proxy_source` is
   the PROXY header's source when there is one.
+- `Edge::client_trace(&head) -> Option<ClientTrace>`: step 4's trace decision before `decide`, so the
+  adapter's entry span covers the decision (`None` for a health or info request, not traced).
 - `Edge::decide(&head, Phase) -> Decision` (async). `Phase` is `Starting`, `Ready` or
   `Draining`, read from `kn_service::Readiness` per request.
   - `Decision::Health`: serve the request with kn-service's health router

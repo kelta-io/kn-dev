@@ -40,13 +40,14 @@ use kn_edge_core::{
     client_ip,
 };
 use kn_service::Readiness;
+use pingora_core::protocols::Digest;
 use pingora_core::protocols::http::ServerSession;
 use pingora_core::upstreams::peer::{HttpPeer, HttpUpstreamRequestPolicy};
 use pingora_error::{Error, ErrorSource, ErrorType, Result};
 use pingora_http::{RequestHeader, ResponseHeader};
 use pingora_proxy::{FailToProxy, ProxyHttp, Session};
 use tower::ServiceExt as _;
-use tracing::Span;
+use tracing::{Instrument as _, Span};
 
 use crate::trace;
 
@@ -75,6 +76,9 @@ pub(crate) struct RequestCtx {
     head_request: bool,
     plan: Option<Box<ForwardPlan>>,
     span: Option<Span>,
+    /// `edge.upstream.connect`: from `upstream_peer` until Pingora holds an upstream connection
+    /// (pooled or new), or the connect failed.
+    connect_span: Option<Span>,
     /// A failure a hook saw (a body over the limit, an unresolvable address).
     failure: Option<Failure>,
     /// The answer to an upstream response head the edge refused.
@@ -343,7 +347,20 @@ impl ProxyHttp for EdgeProxy {
         ctx.head_request = session.req_header().method == Method::HEAD;
         ctx.started = Some(Instant::now());
         ctx.method = Some(head.method.clone());
-        match self.edge.decide(&head, phase).await {
+        // The entry span opens before the decision, so its steps show as its children (a health
+        // or info request is not traced).
+        let entry = self.edge.client_trace(&head).map(|client_trace| {
+            let span = trace::request_span(&head.method, &head.target);
+            trace::join(&span, &client_trace);
+            span
+        });
+        let deciding = match &entry {
+            Some(span) => tracing::info_span!(parent: span, "edge.decide"),
+            None => Span::none(),
+        };
+        let decision = self.edge.decide(&head, phase).instrument(deciding).await;
+        let entry = || entry.unwrap_or_else(|| trace::request_span(&head.method, &head.target));
+        match decision {
             Decision::Health => {
                 ctx.counted = true;
                 self.serve_health(session, ctx.head_request).await?;
@@ -351,7 +368,7 @@ impl ProxyHttp for EdgeProxy {
             }
             Decision::Reply(reply) => {
                 ctx.counted = true;
-                let span = trace::request_span(&head.method, &head.target);
+                let span = entry();
                 trace::stamp(&span, &reply.stamp);
                 trace::status(&span, reply.status.as_u16());
                 ctx.label = Some(reply.stamp.label.clone());
@@ -360,7 +377,7 @@ impl ProxyHttp for EdgeProxy {
                 Ok(true)
             }
             Decision::Forward(plan) => {
-                let span = trace::request_span(&head.method, &head.target);
+                let span = entry();
                 span.record("upstream", plan.service.as_str());
                 if let Some(amr) = plan.amr {
                     span.record("amr", amr);
@@ -368,7 +385,6 @@ impl ProxyHttp for EdgeProxy {
                 if let Some(actor) = plan.actor {
                     span.record("actor", tracing::field::display(actor));
                 }
-                trace::join(&span, &plan.trace);
                 trace::stamp(&span, &plan.stamp);
                 ctx.label = Some(plan.stamp.label.clone());
                 if plan.close {
@@ -422,15 +438,27 @@ impl ProxyHttp for EdgeProxy {
         let Some(plan) = ctx.plan.as_ref() else {
             return Err(Error::explain(ErrorType::InternalError, "no forward plan"));
         };
-        let Some(address) = self
+        // Never a root of its own: without an entry span (none today on a forward) no span.
+        let (connecting, resolving) = match &ctx.span {
+            Some(span) => {
+                let connecting = trace::connect_span(span);
+                let resolving = tracing::info_span!(parent: &connecting, "edge.upstream.resolve");
+                (connecting, resolving)
+            }
+            None => (Span::none(), Span::none()),
+        };
+        let resolved = self
             .resolver
             .resolve(
                 &plan.upstream,
                 plan.timeouts.connect,
                 self.edge.settings().platform().seconds(kn_edge_core::settings::DNS_TTL),
             )
-            .await
-        else {
+            .instrument(resolving)
+            .await;
+        ctx.connect_span = Some(connecting);
+        let Some(address) = resolved else {
+            ctx.connect_span = None;
             ctx.failure = Some(Failure::ConnectRefused);
             return Err(Error::new_up(ErrorType::ConnectError));
         };
@@ -446,6 +474,21 @@ impl ProxyHttp for EdgeProxy {
             HttpUpstreamRequestPolicy::standard()
         };
         Ok(Box::new(peer))
+    }
+
+    async fn connected_to_upstream(
+        &self,
+        _session: &mut Session,
+        reused: bool,
+        _peer: &HttpPeer,
+        _fd: std::os::unix::io::RawFd,
+        _digest: Option<&Digest>,
+        ctx: &mut RequestCtx,
+    ) -> Result<()> {
+        if let Some(span) = ctx.connect_span.take() {
+            span.record("reused", reused);
+        }
+        Ok(())
     }
 
     async fn upstream_request_filter(
@@ -569,6 +612,7 @@ impl ProxyHttp for EdgeProxy {
     ) -> Box<Error> {
         // Only a stale pooled connection is retried (error_while_proxy), never a failed connect.
         e.set_retry(false);
+        ctx.connect_span = None;
         ctx.failure = Some(match e.etype() {
             ErrorType::ConnectTimedout => Failure::ConnectTimeout,
             _ => Failure::ConnectRefused,

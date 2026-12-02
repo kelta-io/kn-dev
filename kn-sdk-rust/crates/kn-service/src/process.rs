@@ -193,14 +193,7 @@ impl Process {
         let http_stop = CancellationToken::new();
         let mut servers: JoinSet<Result<(), BoxError>> = JoinSet::new();
         for listener in listeners {
-            let app = app.clone();
-            let stop = http_stop.clone();
-            servers.spawn(async move {
-                axum::serve(listener, app)
-                    .with_graceful_shutdown(stop.cancelled_owned())
-                    .await
-                    .map_err(BoxError::from)
-            });
+            servers.spawn(serve_listener(listener, app.clone(), http_stop.clone()));
         }
         for intake in intakes {
             let name = intake.name();
@@ -314,4 +307,133 @@ pub(crate) fn listener_route_table<'a>(services: impl Iterator<Item = &'a Routes
     table.extend(health::routes().table().iter().copied());
     table.sort();
     table
+}
+
+/// Serves `app` on `listener` until `stop`, then lets its connections finish.
+///
+/// The accept loop runs on a thread of its own (`Handle::block_on`), not on a runtime worker: a
+/// handler that holds its worker (CPU work, a blocking call) would otherwise also hold the accept
+/// loop when it was woken onto that worker, and new connections would wait in the kernel's accept
+/// queue until the handler yields (staging, 2026-12-02: kn-core took one connection every ~70 ms
+/// during a page's burst, and requests waited up to 1.5 s before any span started; spec p1/01
+/// C21). Connections are still served on the runtime's workers: a task spawned from this thread
+/// goes to the runtime's shared queue, which every worker takes from.
+async fn serve_listener(listener: TcpListener, app: axum::Router, stop: CancellationToken) -> Result<(), BoxError> {
+    let runtime = tokio::runtime::Handle::current();
+    // Dropping this future (the process ended without draining) ends the thread too.
+    let abandoned = CancellationToken::new();
+    let _abandon = abandoned.clone().drop_guard();
+    let (ended_tx, ended_rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("kn-http-accept".to_owned())
+        .spawn(move || {
+            let serve = axum::serve(listener, app).with_graceful_shutdown(stop.cancelled_owned());
+            let ended = runtime.block_on(async move {
+                tokio::select! {
+                    ended = serve => ended.map_err(BoxError::from),
+                    () = abandoned.cancelled() => Ok(()),
+                }
+            });
+            let _ = ended_tx.send(ended);
+        })?;
+    ended_rx
+        .await
+        .unwrap_or_else(|_| Err(BoxError::from("the listener's thread ended without an answer")))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use axum::extract::{Path, State};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+    use crate::testing::{TestProcess, timings};
+
+    /// How long each handler blocks its worker thread, in slices with an await between them (a
+    /// handler doing CPU work or a blocking call between database round trips).
+    /// A page's burst of requests, each on a new connection.
+    const REQUESTS: usize = 27;
+
+    /// When each request reached its handler.
+    type Entered = Arc<Mutex<Vec<(usize, Instant)>>>;
+
+    const SLICE: Duration = Duration::from_millis(100);
+
+    /// A request on a new connection reaches its handler while other handlers block their worker
+    /// threads: the accept loop never waits behind them (staging, 2026-12-02: kn-core's accept
+    /// queue held up to 13 connections, one taken every ~70 ms, behind handlers that blocked for
+    /// 20–165 ms, and the edge's burst requests waited up to 1.5 s before core saw them).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 64)]
+    async fn new_connections_are_accepted_while_handlers_block() {
+        let entered: Entered = Arc::default();
+        let routes = Routes::new()
+            .get(
+                "/block/{i}",
+                |State(entered): State<Entered>, Path(i): Path<usize>| async move {
+                    entered.lock().unwrap().push((i, Instant::now()));
+                    for _ in 0..3 {
+                        std::thread::sleep(SLICE);
+                        tokio::time::sleep(Duration::from_millis(3)).await;
+                    }
+                    "done"
+                },
+            )
+            .with_state(entered.clone());
+        let process = TestProcess::start(Service::new("test", routes), timings()).await;
+        process.wait_ready().await;
+
+        // The client runs on a runtime of its own, as the edge does: the server's runtime gets
+        // nothing but the connections.
+        let address = process.address();
+        let sent = std::thread::spawn(move || {
+            let client = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            client.block_on(async move {
+                let mut sent = Vec::new();
+                let mut requests = Vec::new();
+                for i in 0..REQUESTS {
+                    sent.push(Instant::now());
+                    requests.push(tokio::spawn(async move {
+                        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+                        let head = format!("GET /block/{i} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+                        stream.write_all(head.as_bytes()).await.unwrap();
+                        let mut answer = Vec::new();
+                        stream.read_to_end(&mut answer).await.unwrap();
+                        assert!(
+                            answer.starts_with(b"HTTP/1.1 200"),
+                            "{}",
+                            String::from_utf8_lossy(&answer)
+                        );
+                    }));
+                    tokio::time::sleep(Duration::from_micros(500)).await;
+                }
+                for request in requests {
+                    request.await.unwrap();
+                }
+                sent
+            })
+        });
+        let sent = tokio::task::spawn_blocking(move || sent.join().unwrap()).await.unwrap();
+        let entered = entered.lock().unwrap().clone();
+        assert_eq!(entered.len(), REQUESTS);
+        let mut worst = Duration::ZERO;
+        for (i, at) in entered {
+            let waited = at.duration_since(sent[i]);
+            worst = worst.max(waited);
+            eprintln!("request {i} waited {waited:?}");
+            assert!(
+                waited < SLICE / 2,
+                "request {i} reached its handler after {waited:?}: the accept loop waited behind a blocked worker"
+            );
+        }
+        assert_eq!(process.stop().await, Exit::Clean);
+    }
 }
