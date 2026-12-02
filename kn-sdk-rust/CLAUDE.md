@@ -223,7 +223,8 @@ The spec 01 test map names each test; keep the names when moving code.
 
 kn-outbox's integration tests (`crates/kn-outbox/tests/it.rs`) use `TestOutbox` and a publisher
 double, or a real NATS server; kn-nats' tests start `NatsServer` (Docker, `nats-server -js`,
-published on the network gateway like the CI databases). kn-outbox's dev-dependency on kn-nats
+published on the network gateway like the CI databases, or on 127.0.0.1 when the daemon
+cannot bind the gateway: Docker Desktop, `testing::publish_host`). kn-outbox's dev-dependency on kn-nats
 is a cycle Cargo allows. `tests/crash.rs` is the crash suite (spec p1/05 C1–C3): `#[ignore]`, so
 pull requests skip it. The root `.github/workflows/nightly.yml` runs it every night at 03:37 UTC
 and on demand (`gh workflow run nightly.yml`): it runs every test of the workspace, the ignored

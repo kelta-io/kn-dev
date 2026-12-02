@@ -165,6 +165,12 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   your Docker (`postgres: true`, below, describes what it provides); `scripts/test-db.sh down`
   removes it. Each checkout or worktree has its own cluster, and `up` replaces only that one; two
   sessions in one checkout each set their own `KN_TEST_DB_KEY`.
+- **Docker Desktop (macOS).** CI's test services publish on their Docker network's gateway, which
+  a runner pod reaches on its node. Docker Desktop's daemon cannot bind that address on the Mac
+  (its networks live in a VM), so the `postgres` step and kn-nats' `NatsServer`/`SharedNats`
+  detect the refused publish and publish on `127.0.0.1` instead: `test-db.sh up` then exports
+  loopback URLs. No variable selects it, and a daemon that binds the gateway (CI, Linux) is
+  unchanged.
 
 ## Org templates for out-of-tree repos
 
