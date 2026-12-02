@@ -12,7 +12,9 @@ arguments grouped into test shards, pnpm `--filter` arguments, flags for the oth
 images to rebuild with the reason each other image is not rebuilt.
 
 Fail-safe: no usable base, a failure of this script, or a change to a root build input means
-"everything".
+"everything", with two exceptions. Cargo.lock affects only the crates whose locked packages moved
+between the merge base and head (everything when that cannot be read). A [scoped.<job>] job runs
+on a root build input only if it reads it.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -133,6 +136,49 @@ def pnpm_packages(root: Path) -> dict[str, Package]:
     return pkgs
 
 
+# --- Cargo.lock ----------------------------------------------------------------------------
+def parse_lock(text: str) -> dict[str, list[dict]]:
+    """Cargo.lock's packages by name."""
+    by_name: dict[str, list[dict]] = {}
+    for pkg in tomllib.loads(text).get("package", []):
+        by_name.setdefault(pkg["name"], []).append(pkg)
+    return by_name
+
+
+def lock_closure(text: str | dict[str, list[dict]], roots: list[str]) -> list[str] | None:
+    """The packages Cargo.lock resolves for `roots` and their dependencies, one line each (name,
+    version, source, checksum, dependencies), sorted; None if a root is not in the lock."""
+    by_name = parse_lock(text) if isinstance(text, str) else text
+    if any(r not in by_name for r in roots):
+        return None
+
+    def resolve(dep: str) -> list[dict]:
+        # "name", "name version" or "name version (source)": more than one match is kept (a
+        # superset only makes the comparison stricter).
+        name, _, rest = dep.partition(" ")
+        version = rest.split(" ", 1)[0]
+        return [p for p in by_name.get(name, []) if not version or p["version"] == version]
+
+    seen: dict[tuple, dict] = {}
+    todo = [p for r in roots for p in by_name[r]]
+    while todo:
+        pkg = todo.pop()
+        key = (pkg["name"], pkg["version"], pkg.get("source", ""))
+        if key in seen:
+            continue
+        seen[key] = pkg
+        for dep in pkg.get("dependencies", []):
+            todo.extend(resolve(dep))
+    return sorted(
+        f"{n} {v} {s} {p.get('checksum', '')} {','.join(sorted(p.get('dependencies', [])))}"
+        for (n, v, s), p in seen.items()
+    )
+
+
+# LockChanged(roots) -> did Cargo.lock resolve another package set for these crates?
+LockChanged = Callable[[list[str]], bool]
+
+
 # --- the computation ------------------------------------------------------------------------
 @dataclass
 class Result:
@@ -190,10 +236,17 @@ def load(root: Path = ROOT) -> tuple[dict, dict[str, Package], dict[str, Package
     return cfg, rust_packages(root), pnpm_packages(root), symlinks(root)
 
 
-def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None) -> Result:
+def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None, lock_changed: LockChanged | None = None) -> Result:
+    """lock_changed: does Cargo.lock resolve other packages for these crates? With it, a
+    Cargo.lock change affects only the crates whose locked packages moved (and their dependents);
+    without it (no base, --paths, a failure) a Cargo.lock change is everything."""
     cfg, rust, pnpm, links = ctx or load(root)
+    scoped: dict[str, dict] = cfg.get("scoped", {})
     res = Result()
     res.jobs.add("guards")
+    full = False  # an unmapped root path: every job runs, scoped ones too
+    lock = False  # Cargo.lock changed, and lock_changed can say for which crates
+    lock_unknown = False  # Cargo.lock changed, and nothing can say for which crates
     expanded = list(changed)
     for path in changed:
         for link, target in links:
@@ -202,9 +255,14 @@ def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None) -> 
     areas = {g["area"] for g in cfg["groups"].values()} | {p.dir.split("/")[0] for p in pnpm.values()}
     image_paths: dict[str, list[str]] = {}
     for path in expanded:
+        if path == "Cargo.lock" and lock_changed is not None:
+            lock = True
+            continue
         if matches(path, cfg["everything"]["paths"]):
             res.everything = True
             res.why.append(f"{path}: a root build input")
+            res.jobs |= {j for j, s in scoped.items() if matches(path, s.get("reads", []))}
+            lock_unknown |= path == "Cargo.lock"
             continue
         if matches(path, cfg["nothing"]["paths"]):
             continue
@@ -240,13 +298,35 @@ def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None) -> 
             res.why.append(f"{path}: unmapped file in {top}/, all of {top} runs")
         elif "/" not in path or top in (".github",):
             res.everything = True
+            full = True
             res.why.append(f"{path}: unmapped root path")
+    if lock:
+        assert lock_changed is not None
+        moved = {c for c in sorted(rust) if lock_changed([c])}
+        if moved:
+            res.rust |= moved
+            res.why.append(f"Cargo.lock: other locked packages for {', '.join(sorted(moved))}")
+        else:
+            # A lock change that moves no crate's packages is unexpected: fail safe.
+            res.everything = True
+            lock_unknown = True
+            res.why.append("Cargo.lock: no crate's locked packages moved, everything runs")
+    closure = reverse_closure(res.rust, rust)
+    for job, s in scoped.items():
+        crates = s.get("cargo", [])
+        if job in res.jobs or not crates:
+            continue
+        if set(crates) & closure:
+            res.jobs.add(job)
+        elif lock_unknown:
+            res.jobs.add(job)
+            res.why.append(f"{job}: Cargo.lock may resolve other packages for {', '.join(crates)}")
     if res.everything:
         res.rust = set(rust)
         res.pnpm = set(pnpm)
-        res.jobs |= set(JOBS)
+        res.jobs |= set(JOBS) if full else set(JOBS) - set(scoped)
     else:
-        res.rust = reverse_closure(res.rust, rust)
+        res.rust = closure
         res.pnpm = reverse_closure(res.pnpm, pnpm)
     if any(rust[p].dir.startswith("kn-sdk-rust/") for p in res.rust):
         res.jobs.add("sdk")
@@ -294,12 +374,13 @@ def shards(res: Result) -> list[dict]:
 
 
 # --- pass markers (spec ops/monorepo D7.6) ---------------------------------------------------
-# A unit (a Rust shard, Rust lint, TypeScript, Browser) that passed writes a marker named by the
-# hash of its inputs: every tracked file whose change would make compute() select one of the
-# unit's packages (so the packages, their workspace dependencies, the protocol files they read
-# through links or [[path]] rules, and every root build input: Cargo.lock, rust-toolchain.toml,
-# .github/**, …), plus the unit's own definition. A run that may skip (a main push, the nightly)
-# drops a unit whose marker exists.
+# A unit (a Rust shard, Rust lint, TypeScript, Browser, Apple) that passed writes a marker named by
+# the hash of its inputs: every tracked file whose change would make compute() select one of the
+# unit's packages or its job (so the packages, their workspace dependencies, the protocol files
+# they read through links or [[path]] rules, and every root build input it reads: Cargo.lock,
+# rust-toolchain.toml, .github/**, …), plus the unit's own definition. A scoped job's unit hashes
+# the packages Cargo.lock resolves for its crates in place of the whole lock. A run that may skip
+# (a main push, the nightly) drops a unit whose marker exists.
 def tracked(root: Path = ROOT) -> list[tuple[str, str]]:
     """(path, blob id) of every tracked file at the index (HEAD in a CI checkout)."""
     out = subprocess.run(["git", "-C", str(root), "ls-files", "-s", "-z"], check=True, capture_output=True).stdout
@@ -312,19 +393,53 @@ def tracked(root: Path = ROOT) -> list[tuple[str, str]]:
 
 
 def input_keys(units: dict[str, dict], root: Path = ROOT, prefix: str = "") -> dict[str, str]:
-    """units: name -> {"rust": [...], "pnpm": [...], "def": <anything JSON>} -> name -> key."""
+    """units: name -> {"rust": [...], "pnpm": [...], "jobs": [...], "lock": [crates],
+    "def": <anything JSON>} -> name -> key. A unit with "jobs" takes a file only when that file
+    selects one of its jobs; one with "lock" hashes the lock's packages for those crates."""
     import hashlib
 
     ctx = load(root)
     files = tracked(root)
     digests = {n: hashlib.sha256(json.dumps(u, sort_keys=True).encode()) for n, u in units.items()}
-    wanted = {n: (set(u.get("rust", [])), set(u.get("pnpm", []))) for n, u in units.items()}
+    wanted = {n: (set(u.get("rust", [])), set(u.get("pnpm", [])), set(u.get("jobs", []))) for n, u in units.items()}
     for path, blob in files:
+        # Cargo.lock is hashed below, as the packages it resolves for each unit's crates.
+        if path == "Cargo.lock":
+            continue
         hit = compute([path], root, ctx)
-        for n, (r, p) in wanted.items():
-            if hit.everything or (r & hit.rust) or (p & hit.pnpm):
+        for n, (r, p, j) in wanted.items():
+            if (j & hit.jobs) if j else (hit.everything or (r & hit.rust) or (p & hit.pnpm)):
                 digests[n].update(f"{path}\0{blob}\n".encode())
+    lock_file = root / "Cargo.lock"
+    lock = parse_lock(lock_file.read_text()) if lock_file.exists() else None
+    for n, u in units.items():
+        crates = sorted(set(u.get("rust", [])) | set(u.get("lock", [])))
+        if crates:
+            digests[n].update(json.dumps(lock_closure(lock, crates) if lock is not None else None).encode())
     return {n: f"{prefix}{n}-{d.hexdigest()[:40]}" for n, d in digests.items()}
+
+
+def git_lock_changed(base: str, head: str, root: Path = ROOT) -> LockChanged | None:
+    """Compares the lock at the merge base and at head, each read and parsed once. None (so a
+    Cargo.lock change is everything) when either cannot be read or parsed."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+    try:
+        mb = git("merge-base", base, head).strip()
+        old, new = parse_lock(git("show", f"{mb}:Cargo.lock")), parse_lock(git("show", f"{head}:Cargo.lock"))
+    except (subprocess.CalledProcessError, tomllib.TOMLDecodeError, KeyError):
+        return None
+
+    def changed(crates: list[str]) -> bool:
+        try:
+            a, b = lock_closure(old, crates), lock_closure(new, crates)
+        except KeyError:
+            return True
+        return a is None or b is None or a != b
+
+    return changed
 
 
 def changed_paths(base: str, head: str, root: Path = ROOT) -> list[str] | None:
@@ -345,17 +460,19 @@ def outputs(res: Result, passed: set[str] | None = None, root: Path = ROOT, pref
     matrix = shards(res)
     browser = sorted(p for p in res.pnpm if "test:browser" in pnpm[p].scripts)
     keys: dict[str, str] = {}
-    run = {"rust-lint": bool(res.rust), "typescript": bool(res.pnpm), "browser": bool(browser)}
+    scoped = res._cfg.get("scoped", {})  # type: ignore[attr-defined]
+    run = {"rust-lint": bool(res.rust), "typescript": bool(res.pnpm), "browser": bool(browser), "apple": "apple" in res.jobs}
     if passed is not None:
         units: dict[str, dict] = {
             "rust-lint": {"rust": sorted(res.rust), "def": "clippy --all-targets -D warnings"},
             "typescript": {"pnpm": sorted(res.pnpm), "def": "typecheck test build"},
             "browser": {"pnpm": browser, "def": "test:browser"},
+            "apple": {"jobs": ["apple"], "lock": scoped.get("apple", {}).get("cargo", []), "def": "apple"},
         }
         for e in matrix:
             members = [x.removeprefix("-p ") for x in e["packages"].split(" -p ")]
             units["rust-" + re.sub(r"[^a-z0-9]+", "-", e["name"])] = {"rust": members, "def": e}
-        keys = input_keys({n: u for n, u in units.items() if u.get("rust") or u.get("pnpm")}, root, prefix)
+        keys = input_keys({n: u for n, u in units.items() if u.get("rust") or u.get("pnpm") or u.get("jobs")}, root, prefix)
         for e in matrix:
             e["key"] = keys["rust-" + re.sub(r"[^a-z0-9]+", "-", e["name"])]
         skipped = [e["name"] for e in matrix if e["key"] in passed]
@@ -384,11 +501,14 @@ def outputs(res: Result, passed: set[str] | None = None, root: Path = ROOT, pref
         "key_rust_lint": keys.get("rust-lint", ""),
         "key_typescript": keys.get("typescript", ""),
         "key_browser": keys.get("browser", ""),
+        "key_apple": keys.get("apple", ""),
         "pnpm": str(bool(res.pnpm)).lower(),
         "pnpm_filters": " ".join(f"--filter {p}" for p in sorted(res.pnpm)),
         "browser": str(bool(browser)).lower(),
         "browser_filters": " ".join(f"--filter {p}" for p in browser),
         **{f"job_{j.replace('-', '_')}": str(j in res.jobs).lower() for j in (*JOBS, "sdk")},
+        # Apple has a pass marker: a main push skips it at inputs that already passed.
+        "job_apple": str(run["apple"]).lower(),
         "images": json.dumps(sorted(res.images)),
         "images_matrix": json.dumps({"include": [{"image": i, **res._cfg["images"][i]} for i in sorted(res.images)]}),  # type: ignore[attr-defined]
         "images_kept": json.dumps(res.kept, sort_keys=True),
@@ -419,7 +539,8 @@ def main(argv: list[str]) -> int:
             print("No usable base commit: everything runs.", file=sys.stderr)
             out = everything_outputs(passed, a.key_prefix)
         else:
-            res = compute(changed)
+            lock = git_lock_changed(a.base, a.head) if a.paths is None and "Cargo.lock" in changed else None
+            res = compute(changed, lock_changed=lock)
             for w in res.why:
                 print(w, file=sys.stderr)
             out = outputs(res, passed, prefix=a.key_prefix)
