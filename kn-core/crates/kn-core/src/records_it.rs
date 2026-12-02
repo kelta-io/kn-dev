@@ -48,6 +48,7 @@ mod hierarchy;
 mod history_it;
 mod include;
 mod jobs;
+mod metrics;
 mod protection;
 mod retention;
 mod rich_text_migration;
@@ -287,7 +288,9 @@ impl Server {
     async fn start(state: RecordsState<TestGate>, settings: kn_settings::Settings, limit: BodyLimit) -> Self {
         let method_settings = settings.clone();
         let too_large_settings = settings.clone();
-        let routes = core_api::routes::add::<RecordsState<TestGate>, TestGate>(Routes::new())
+        // Kn-dev spec p8/09: the metric routes over the same gate, ahead of the record routes.
+        let routes = crate::metric_definitions::add::<RecordsState<TestGate>, TestGate>(Routes::new());
+        let routes = core_api::routes::add::<RecordsState<TestGate>, TestGate>(routes)
             .method_not_allowed_fallback(move |id: kn_service::RequestId, head: RequestHead| {
                 core_api::routes::method_not_allowed(method_settings.clone(), id, head)
             })

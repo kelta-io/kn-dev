@@ -55,7 +55,7 @@ one waits for Craig's review.
 | `src/package.rs` | the manifest and package (`include_bytes!` through the link), `version_files`, `seed_module` | C6 |
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
 | `crates/kn-mcp/kn-conformance.json` | the kit's route fixture (`initialize`) | C23 |
-| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16); `operations` (p8/05); `view-app` (p8/08) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
+| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16); `operations` (p8/05); `view-app` (p8/08); `metrics` (p8/09 R17: prefer a metric over `aggregate_records`) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
 
 ## The tool catalog
@@ -76,7 +76,7 @@ offers it to the View, not the model. Each
 
 The install's settings (`module-settings.json`): `max-result-bytes`, `max-collections`,
 `max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),
-`instructions`, `max-seed-records`, `operation-toolsets` (the toolsets, all by default) and
+`instructions`, `max-seed-records`, `operation-toolsets` (the toolsets, all by default; `metrics` from 1.8.0, spec p8/09 R16: an install with a stored value adds it by hand) and
 `max-operation-tools` (0–200, 100), and p8/08's `max-view-bytes` (4096–262144, 65536: the
 largest `show_view` definition). `resources/read` of `ui://kn-mcp/view` is not bounded by
 `max-result-bytes`. The manifest's delegated grants: `system` (`VIEW_SETUP`,

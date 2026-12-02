@@ -29,6 +29,7 @@ pub mod flow_records;
 pub mod flow_runs;
 pub mod internal;
 mod lifecycle;
+pub mod metric_definitions;
 pub mod migrate;
 pub mod module_deliveries;
 pub mod module_fanout;
@@ -887,6 +888,12 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .timings(settings::timings(&settings))
         .startup_task(startup::schema_check(db.clone(), migrate_command))
         .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))
+        // Kn-dev spec p8/09 R1a: not ready while a user collection takes a system name.
+        .startup_task(collections::system_names_check(
+            db.clone(),
+            collections::system_names(&registry),
+            migrate_command,
+        ))
         .startup_task(module_seed::seed_check(db.clone(), migrate_command, native_addresses))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::audit_outbox_partitions(db.clone(), audit_outbox))

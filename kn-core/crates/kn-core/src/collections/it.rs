@@ -101,19 +101,19 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
 }
 
 /// One tenant, provisioned on a migrated database, with core's hooks wired.
-struct Fixture {
-    tdb: TestDatabase,
-    db: Db,
+pub(super) struct Fixture {
+    pub(super) tdb: TestDatabase,
+    pub(super) db: Db,
     registry: Arc<SystemCollectionRegistry>,
     pipeline: Pipeline,
     provisioner: Provisioner,
     emitter: Emitter,
-    scope: TenantScope,
+    pub(super) scope: TenantScope,
     admin: Uuid,
 }
 
 impl Fixture {
-    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+    pub(super) async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         Self::with(pool, connect, None).await
     }
 
@@ -145,7 +145,7 @@ impl Fixture {
     }
 
     /// Provisions tenant `slug`: its scope and first admin.
-    async fn tenant(&self, slug: &str) -> (TenantScope, Uuid) {
+    pub(super) async fn tenant(&self, slug: &str) -> (TenantScope, Uuid) {
         provision(&self.db, &self.provisioner, &self.emitter, slug).await
     }
 
@@ -250,7 +250,7 @@ impl Fixture {
     }
 
     /// A user collection `name` with no fields of its own.
-    async fn collection(&self, name: &str) -> Uuid {
+    pub(super) async fn collection(&self, name: &str) -> Uuid {
         id_of(
             &self
                 .create(COLLECTIONS, json!({"name": name, "displayName": name}))

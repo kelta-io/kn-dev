@@ -2079,6 +2079,62 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions",
+      "operationId": "listMetricDefinitions",
+      "caller": "member",
+      "file": "openapi/core/metrics.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}",
+      "operationId": "getMetricDefinition",
+      "caller": "member",
+      "file": "openapi/core/metrics.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/drivers",
+      "operationId": "listMetricDrivers",
+      "caller": "member",
+      "file": "openapi/core/metrics.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/results",
+      "operationId": "getMetricResults",
+      "caller": "member",
+      "file": "openapi/core/metrics.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/module-action-calls",
       "operationId": "createModuleActionCall",

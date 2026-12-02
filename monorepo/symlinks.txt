@@ -3,6 +3,7 @@
 kn-apple/Sources/KeltaKit/Resources/catalog-blocks.json
 kn-apple/Sources/KeltaKit/Resources/catalog-shell.json
 kn-cli/src/commands/mcp/mcp-clients.json
+kn-core/crates/core-query/date-range-presets.json
 kn-core/crates/core-query/date-range-vectors
 kn-core/crates/core-wasm/wit
 kn-core/crates/documents-render/wit

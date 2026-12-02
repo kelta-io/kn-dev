@@ -73,6 +73,7 @@ kn_export_catalog_guard
 list_view
 member_quota
 message_template
+metric
 migrate_once_step
 module_blob
 module_fetch_budget

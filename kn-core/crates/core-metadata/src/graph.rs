@@ -137,7 +137,8 @@ pub fn edges_of_item(
 /// `definition`, at any slot depth. The definition is a JSON field, opaque to the schema walker,
 /// so its node `type`s are read here. Whether each component exists and may be placed is the view
 /// validator's (`VIEW_INVALID`); the graph adds restrict-delete and the dependants answer. A
-/// `flow.launch` action's literal `flow` is an edge to `flows` too (kn-dev spec p3/12 C13).
+/// `flow.launch` action's literal `flow` is an edge to `flows` too (kn-dev spec p3/12 C13), and a
+/// `metric` source's `metric` one to `metrics` (kn-dev spec p8/09 R18).
 pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Value>) -> Vec<Edge> {
     fn nodes(list: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
         let Some(list) = list.as_array() else { return };
@@ -181,10 +182,30 @@ pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Valu
             }
         }
     }
+    // Kn-dev spec p8/09 R18: a `metric` source's literal metric, so deleting it is `409 IN_USE`;
+    // deactivating it is a plain update and stays allowed.
+    let mut metrics = Vec::new();
+    if let Some(sources) = item
+        .get("definition")
+        .and_then(|d| d.get("sources"))
+        .and_then(serde_json::Value::as_object)
+    {
+        for (name, source) in sources {
+            if source.get("kind").and_then(serde_json::Value::as_str) != Some("metric") {
+                continue;
+            }
+            if let Some(metric) = source.get("metric").and_then(serde_json::Value::as_str) {
+                let path = format!("/definition/sources/{}/metric", pointer_token(name));
+                metrics.push((path, metric.to_owned()));
+            }
+        }
+    }
     let components = found.into_iter().map(|(path, key)| (path, "components", key));
     let flows = flows.into_iter().map(|(path, key)| (path, "flows", key));
+    let metrics = metrics.into_iter().map(|(path, key)| (path, "metrics", key));
     let mut edges: Vec<Edge> = components
         .chain(flows)
+        .chain(metrics)
         .map(|(path, kind, key)| Edge {
             from: from.clone(),
             to: NodeId::new(kind, &key),

@@ -41,6 +41,7 @@ fn phase1_types() {
             "list-views",
             "member-quotas",
             "message-templates",
+            "metrics",
             "oidc-providers",
             "permissions",
             "profile-field-permissions",

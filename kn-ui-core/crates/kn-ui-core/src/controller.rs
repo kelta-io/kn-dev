@@ -894,11 +894,21 @@ impl Controller {
             {
                 continue;
             }
+            // Kn-dev spec p8/09 R18: a metric's range or bucket that resolves to nothing is
+            // not sent.
+            if kind == "metric"
+                && !pointer.starts_with("/filter/")
+                && (value.is_null() || value == "")
+            {
+                continue;
+            }
             let usable = if kind == "module-route" {
                 route_value(&pointer, &value).map(Value::String)
             } else {
                 let scalar = value.is_number() || value.is_boolean() || value.is_array();
-                let widened = kind == "query" || (kind == "aggregate" && pointer != "/timeBucket");
+                let widened = kind == "query"
+                    || (kind == "aggregate" && pointer != "/timeBucket")
+                    || (kind == "metric" && pointer.starts_with("/filter/"));
                 (value.is_string() || (widened && scalar)).then_some(value)
             };
             let Some(usable) = usable else {
@@ -921,6 +931,7 @@ impl Controller {
             ]),
             "module-route" => module_route_spec(source, &resolved),
             "aggregate" => aggregate_spec(source, &resolved, env.time_zone),
+            "metric" => metric_spec(source, &resolved, env.time_zone),
             _ => object([
                 ("kind", Value::from("query")),
                 (
@@ -1114,6 +1125,14 @@ impl Controller {
                     timeout,
                 ))
             }
+            Some("metric") => {
+                let metric = str_of(&spec, "metric").unwrap_or_default();
+                Ok(Request::get(
+                    format!("/api/metric-definitions/{metric}/results"),
+                    metric_pairs(&spec),
+                    timeout,
+                ))
+            }
             Some("record") => record_request(&spec, timeout).ok_or(None),
             _ => list_request(&spec, timeout).ok_or(None),
         };
@@ -1157,7 +1176,13 @@ impl Controller {
     }
 
     /// The answer of a source read.
-    pub(crate) fn source_answered(&mut self, io: &mut Io, serial: u64, reply: &Reply) {
+    pub(crate) fn source_answered(
+        &mut self,
+        io: &mut Io,
+        serial: u64,
+        reply: &Reply,
+        locale: &dyn Locale,
+    ) {
         let Some(read) = self.reads.iter().find(|read| read.serial == serial) else {
             return;
         };
@@ -1165,7 +1190,7 @@ impl Controller {
             return;
         }
         let spec = read.spec.clone();
-        let outcome = read_outcome(&spec, reply);
+        let outcome = read_outcome(&spec, reply, locale);
         self.settle_read(io, serial, outcome);
     }
 
@@ -2795,7 +2820,7 @@ fn module_failure(error: Value) -> Value {
     ])
 }
 
-fn read_outcome(spec: &Value, reply: &Reply) -> ReadOutcome {
+fn read_outcome(spec: &Value, reply: &Reply, locale: &dyn Locale) -> ReadOutcome {
     let denied = reply.error_status() == Some(403);
     if str_of(spec, "kind") == Some("module-route") {
         return match module_page(reply) {
@@ -2831,6 +2856,24 @@ fn read_outcome(spec: &Value, reply: &Reply) -> ReadOutcome {
         Some("aggregate") => {
             if let Some(data) = body.get("data") {
                 value.insert("data".to_owned(), data.clone());
+            }
+            value.insert(
+                "meta".to_owned(),
+                body.get("meta").cloned().unwrap_or(Value::Null),
+            );
+            ReadOutcome::Ready {
+                value: Value::Object(value),
+                next: None,
+            }
+        }
+        // Kn-dev spec p8/09 R18: the `metric-results` document, each bucket labelled in the zone
+        // the request sent.
+        Some("metric") => {
+            if let Some(data) = body.get("data") {
+                let mut data = data.clone();
+                let zone = str_of(spec, "timeZone").unwrap_or("UTC");
+                crate::normalize::metric_labels(&mut data, zone, locale);
+                value.insert("data".to_owned(), data);
             }
             value.insert(
                 "meta".to_owned(),
@@ -3153,6 +3196,78 @@ fn aggregate_spec(source: &Value, inputs: &BTreeMap<String, Value>, time_zone: &
             Value::from(if bucket.is_none() { "" } else { time_zone }),
         ),
     ])
+}
+
+/// A `metric` read (kn-dev spec p8/09 R9, R18): the literal members, the resolved range and
+/// bucket, and the runtime's zone. A preset that resolved wins over `rangeFrom` and `rangeTo`, so
+/// one date range input's three states can all be bound.
+fn metric_spec(source: &Value, inputs: &BTreeMap<String, Value>, time_zone: &str) -> Value {
+    let input = |member: &str| {
+        inputs
+            .get(&format!("/{member}"))
+            .map_or(Value::Null, |value| Value::String(text_of(Some(value))))
+    };
+    let preset = input("rangePreset");
+    let (from, to) = if preset.is_null() {
+        (input("rangeFrom"), input("rangeTo"))
+    } else {
+        (Value::Null, Value::Null)
+    };
+    object([
+        ("kind", Value::from("metric")),
+        (
+            "metric",
+            source.get("metric").cloned().unwrap_or(Value::Null),
+        ),
+        ("rangePreset", preset),
+        ("rangeFrom", from),
+        ("rangeTo", to),
+        ("timeBucket", input("timeBucket")),
+        (
+            "groupBy",
+            source
+                .get("groupBy")
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new())),
+        ),
+        ("filter", filter_spec(source, inputs)),
+        (
+            "compareTo",
+            source.get("compareTo").cloned().unwrap_or(Value::Null),
+        ),
+        ("timeZone", Value::from(time_zone)),
+    ])
+}
+
+/// The query of `GET /api/metric-definitions/<metric>/results`, sorted by name.
+fn metric_pairs(spec: &Value) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for member in [
+        "rangePreset",
+        "rangeFrom",
+        "rangeTo",
+        "timeBucket",
+        "compareTo",
+        "timeZone",
+    ] {
+        if let Some(value) = spec.get(member).filter(|value| !value.is_null()) {
+            pairs.push((member.to_owned(), text_of(Some(value))));
+        }
+    }
+    if spec
+        .get("groupBy")
+        .and_then(Value::as_array)
+        .is_some_and(|group| !group.is_empty())
+    {
+        pairs.push(("groupBy".to_owned(), joined(spec.get("groupBy"))));
+    }
+    for (field, operations) in members(spec.get("filter")) {
+        for (operator, value) in members(Some(operations)) {
+            pairs.push(filter_param(field, operator, value));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    pairs
 }
 
 fn joined(value: Option<&Value>) -> String {

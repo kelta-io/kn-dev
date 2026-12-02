@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11). A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31).",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31).",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -377,6 +377,17 @@
               ]
             }
           },
+          "xLabel": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
           "seriesBy": {
             "type": "array",
             "minItems": 1,
@@ -426,6 +437,115 @@
           "name": "select"
         }
       ],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.stat",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "compare": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "compareLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "delta": {
+            "default": "percent",
+            "enum": [
+              "percent",
+              "absolute"
+            ],
+            "type": "string"
+          },
+          "format": {
+            "additionalProperties": false,
+            "properties": {
+              "currency": {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "digits": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "duration",
+                  "bytes",
+                  "currency",
+                  "datetime",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "enum": [
+                  "ms",
+                  "s",
+                  "min",
+                  "h"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "goodDirection": {
+            "default": "up",
+            "enum": [
+              "up",
+              "down",
+              "none"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "value": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "events": [],
       "slots": [],
       "surface": "runtime",
       "renderers": [
@@ -2975,6 +3095,270 @@
           "pointer": "/sources/counts/sumOf/0"
         }
       ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "metric-source-stat",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "preset": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "from": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          },
+          "to": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "default": null
+          }
+        },
+        "sources": {
+          "openTickets": {
+            "kind": "metric",
+            "metric": "open-tickets",
+            "rangePreset": {
+              "$state": "preset"
+            },
+            "rangeFrom": {
+              "$state": "from"
+            },
+            "rangeTo": {
+              "$state": "to"
+            },
+            "filter": {
+              "status": {
+                "ne": "closed"
+              }
+            },
+            "compareTo": "previous"
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "range",
+            "type": "kn.date-range-input",
+            "componentVersion": "1.0.0",
+            "props": {
+              "fromState": "from",
+              "toState": "to",
+              "presetState": "preset",
+              "presets": [
+                "7d",
+                "30d"
+              ],
+              "defaultPreset": "30d"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "tile",
+            "type": "kn.stat",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Open tickets",
+              "value": {
+                "$source": "openTickets",
+                "path": [
+                  "data",
+                  "attributes",
+                  "total",
+                  "value"
+                ]
+              },
+              "compare": {
+                "$source": "openTickets",
+                "path": [
+                  "data",
+                  "attributes",
+                  "total",
+                  "previous"
+                ]
+              },
+              "format": {
+                "kind": "integer"
+              },
+              "goodDirection": "down"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "metric-source-bucketed-chart",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "openTickets": {
+            "kind": "metric",
+            "metric": "open-tickets",
+            "rangePreset": "this-month",
+            "timeBucket": "day",
+            "groupBy": [
+              "team"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Open tickets by day",
+              "source": "openTickets",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "openedAt"
+              ],
+              "xLabel": [
+                "label",
+                "openedAt"
+              ],
+              "seriesBy": [
+                "key",
+                "team"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "value"
+                  ],
+                  "label": "Open"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "metric-source-bad-compare",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "openTickets": {
+            "kind": "metric",
+            "metric": "open-tickets",
+            "compareTo": "last-week"
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/openTickets/compareTo"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "metric-source-unknown-name",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "openTickets": {
+            "kind": "metric",
+            "metric": "closed-tickets"
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_UNRESOLVED",
+          "pointer": "/sources/openTickets/metric"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "metric-source-undeclared-dimension",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "openTickets": {
+            "kind": "metric",
+            "metric": "open-tickets",
+            "groupBy": [
+              "amount"
+            ],
+            "filter": {
+              "dueOn": {
+                "lt": "2026-01-01"
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/openTickets/groupBy/0"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/openTickets/filter/dueOn"
+        }
+      ],
+      "onlyErrors": true,
       "schemaValid": true,
       "serverOnly": true
     },
