@@ -12,8 +12,25 @@ use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 /// The sign-in page `client`'s replica renders for an authorization request of the seeded SPA
-/// client: the authorize redirect, then the login page, both asked of that replica.
+/// client: the authorize redirect, then the login page, both asked of that replica. A `503`
+/// ("Sign-in is temporarily unavailable": the page fails closed when its sign-in data read from
+/// core fails, which a loaded CI node's core-call timeout reaches) is asked again, as a person
+/// would; it renders no label, so it never stands in for a stale one.
 async fn sign_in_page(client: &Client) -> String {
+    for attempt in 1.. {
+        let (status, body) = sign_in_attempt(client).await;
+        if status == 503 && attempt < 5 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        }
+        assert_eq!(status, 200, "attempt {attempt}: {body}");
+        return body;
+    }
+    unreachable!()
+}
+
+/// One authorize redirect and login page: the page's status and body.
+async fn sign_in_attempt(client: &Client) -> (u16, String) {
     let authorize = Client::issuer_path(&format!(
         "/oauth2/authorize?{}",
         form_urlencoded::Serializer::new(String::new())
@@ -35,8 +52,7 @@ async fn sign_in_page(client: &Client) -> String {
     let location = started.location.as_deref().unwrap();
     let login = &location[location.find("/auth/").expect("a login path under the issuer")..];
     let page = client.send("GET", login, &started.cookies, None).await;
-    assert_eq!(page.status, 200, "{}", page.body);
-    page.body
+    (page.status, page.body)
 }
 
 /// Spec p5/02 R3, C7: kn-identity reads the sign-in data from core on every render, with no
@@ -50,15 +66,11 @@ async fn a_label_change_shows_on_both_replicas(pool: PgPoolOptions, connect: PgC
     assert!(common::migrate(&url, &nats).status.success());
     let port = common::free_port();
     let token = common::bootstrap_with_claim_link(&url, port);
-    let first = Serve::start(&url, &nats, port, "warn");
-    common::wait_for("first replica readiness", Duration::from_secs(90), || {
-        common::status(port, "/actuator/health/readiness") == Some(200)
-    });
+    let mut first = Serve::start(&url, &nats, port, "warn");
+    first.wait_ready(port);
     let other_port = common::free_port();
-    let second = Serve::start_with_issuer(&url, &nats, other_port, port, "warn");
-    common::wait_for("second replica readiness", Duration::from_secs(90), || {
-        common::status(other_port, "/actuator/health/readiness") == Some(200)
-    });
+    let mut second = Serve::start_with_issuer(&url, &nats, other_port, port, "warn");
+    second.wait_ready(other_port);
     let client = Client::new(port);
     client.claim(&token).await;
     let (access, _) = client.sign_in().await;
@@ -124,6 +136,11 @@ async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, conne
     assert!(common::migrate(&url, &nats).status.success());
     let port = common::free_port();
     let token = common::bootstrap_with_claim_link(&url, port);
+    // The module issuer (spec p4/02 C8): blank, core signs no native job call (spec p4/07 C15),
+    // and kn-identity verifies none. Seeded before serve starts, so core and kn-identity both hold
+    // it once ready; written after, kn-identity could refuse the run's first attempt (`503`) before
+    // the broadcast reaches it, and the type's retry comes back only after 60 s.
+    common::seed_platform_setting(&tdb, "platform.public-base-url", &json!(common::origin(port))).await;
     let serve = Serve::ready(&url, &nats, port);
     let client = Client::new(port);
     client.claim(&token).await;
@@ -199,13 +216,6 @@ async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, conne
         job["attributes"]["jobType"], "kn-identity.authorization.retention",
         "{jobs}"
     );
-    // The module issuer (spec p4/02 C8): blank, core signs no native job call (spec p4/07 C15).
-    post(
-        "/api/admin/setting-values",
-        json!({"data":{"type":"setting-values","attributes":{
-            "scope":"platform","key":"platform.public-base-url","value":common::origin(port)}}}),
-    )
-    .await;
     let queued = post(
         "/api/job-runs",
         json!({"data":{"type":"job-runs","attributes":{},"relationships":{

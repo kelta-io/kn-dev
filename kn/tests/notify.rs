@@ -972,6 +972,11 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     assert!(migrate(&url, &nats).status.success());
     let port = free_port();
     let token = common::bootstrap_with_claim_link(&url, port);
+    // The module issuer (spec p4/02 C8): blank, core signs no native job call (spec p4/07 C15).
+    // Seeded before serve starts, so core and kn-notify both hold it once ready (see
+    // `common::seed_platform_setting`): a run refused by a kn-notify still without it is retried
+    // only after the type's 60 s backoff.
+    common::seed_platform_setting(&tdb, "platform.public-base-url", &json!(common::origin(port))).await;
     let serve = Serve::ready(&url, &nats, port);
     let client = Client::new(port);
     client.claim(&token).await;
@@ -1023,16 +1028,6 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     let jobs: Value = serde_json::from_str(&jobs.body).unwrap();
     let job = &jobs["data"][0];
     assert_eq!(job["attributes"]["jobType"], "kn-notify.email-log.retention", "{jobs}");
-    // The module issuer (spec p4/02 C8): blank, core signs no native job call (spec p4/07 C15).
-    create_metadata(
-        &http,
-        &base,
-        &access,
-        "/api/admin/setting-values",
-        json!({"data":{"type":"setting-values","attributes":{
-            "scope":"platform","key":"platform.public-base-url","value":common::origin(port)}}}),
-    )
-    .await;
     let queued = create_metadata(
         &http,
         &base,
