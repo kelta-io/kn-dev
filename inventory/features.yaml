@@ -958,6 +958,23 @@
     Spec p2/43 adds time buckets: `timeBucket` (calendar units or `auto`) and `timeZone` on the first `groupBy` field, both bounds required, filled answers ordered by bucket, settings `query.aggregate.auto-max-buckets` and `calendar.week-start`; cases in `acceptance/api/tests/aggregate-time-buckets.spec.ts`.
     built: slice p2/43: kn-core `core_query::aggregate::buckets` (the calendar in jiff, bound thresholds grouped by `width_bucket`, the filled answer, `auto`), `docs/query.md` → Time buckets; unit tests `buckets::tests`.
 
+- id: core.query.metrics
+  name: "Metrics: named measures of a collection, queried by name with range, grain, breakdown, comparison and drivers"
+  area: core.query
+  decision: change
+  decisionSource: draft
+  why: "Kelta Next only: dashboards (4,974 requests in 30 days, 13 tenants) repeat each number's definition per widget, and agents guess filters and date fields when they aggregate. A `metrics` config type names a measure of one collection once; `GET /api/metric-definitions/{name}/results` compiles it to `_aggregate` under the same read scope, and kn-mcp lists the reads as the generated `metrics` toolset"
+  target: { repo: kn-core, phase: 8 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    Black-box cases to come with the build: `acceptance/api/tests/metrics.spec.ts`, `acceptance/ui-runtime/tests/metric-source.spec.ts` and the `metrics` toolset cases of `acceptance/platform-modules/tests/mcp-operations.spec.ts` (`forSlice('p8/09')`).
+    spec: specs/p8/09-metrics.md (draft, waits for Craig's review; security slice). Not kn-analytics: the `analytics.*` rows stay `drop` (§5 Q1).
+    planned: slice p8/09
+
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
   area: core.query
