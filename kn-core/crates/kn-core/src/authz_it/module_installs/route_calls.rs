@@ -2713,7 +2713,10 @@ pub(crate) async fn an_app_source_without_rsrc_is_403(pool: PgPoolOptions, conne
 }
 
 /// C6: a resource token whose `rsrc` names another resource (another route, another tenant's
-/// URI, a differently written URI) is `403` on this route.
+/// URI, a differently written URI) is `403` on this route. C2 compares by simple string
+/// comparison, so an upper-case host and path do not match. The scheme stays as written: the
+/// edge signs only C2's lower-case URI, and kn-service refuses any other scheme spelling as a
+/// malformed assertion (`401`) before core decides (`assertion::tests::rsrc_needs_app_and_cjti`).
 pub(crate) async fn rsrc_of_another_route_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (p, _) = Proxy::resource(pool, connect).await;
     let jti = Uuid::now_v7().to_string();
@@ -2723,7 +2726,9 @@ pub(crate) async fn rsrc_of_another_route_is_403(pool: PgPoolOptions, connect: P
         p.resource_uri("/oauth/x"),
         uri.replace(&format!("/{}/", p.f.h.b.slug), "/other/"),
         format!("{uri}/"),
-        uri.to_uppercase(),
+        uri.split_once("://")
+            .map(|(scheme, rest)| format!("{scheme}://{}", rest.to_uppercase()))
+            .unwrap(),
     ] {
         let (status, code, body) = p
             .refused(Call::app(Method::GET, "/oauth", p.admin(), &jti, Some(other.clone())))

@@ -1090,12 +1090,18 @@ mod tests {
             verify_at(&verifier, &signer.sign_claims(&bare), NOW),
             Err(AssertionError::Malformed(_))
         ));
-        // Not a URI.
-        let bad = with(token("app"), "rsrc", json!("kn-mcp"));
-        assert!(matches!(
-            verify_at(&verifier, &signer.sign_claims(&bad), NOW),
-            Err(AssertionError::Malformed(_))
-        ));
+        // Not a URI, or a scheme the edge never writes: it signs only C2's built URI, whose
+        // scheme is lower case, so any other spelling is a malformed assertion, never C6's `403`.
+        for rsrc in ["kn-mcp", "HTTPS://kelta.example.com/acme/modules/kn-mcp"] {
+            let bad = with(token("app"), "rsrc", json!(rsrc));
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&bad), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{rsrc}"
+            );
+        }
         assert!(verify_at(&verifier, &signer.sign_claims(&token("app")), NOW).is_ok());
     }
 

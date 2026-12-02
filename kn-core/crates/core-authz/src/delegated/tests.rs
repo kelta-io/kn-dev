@@ -571,6 +571,11 @@ fn no_raw_profile_read_for_delegated() {
         // Kn-dev spec p6/03 C7: every sandbox write refuses a delegated caller first
         // (`sandboxes::session`); the provision run reads its requester, a stored user.
         "core-authz/src/sandboxes.rs",
+        // Kn-dev spec p8/07 C9: `GET /internal/oauth-resources/{tenantId}` behind
+        // `KN_INTERNAL_TOKEN` reads the user kn-identity names in `caller=` (its consent's
+        // `callerHolds`), a named user for a system caller as `get_principal` does; no edge
+        // request, delegated or not, reaches an `/internal/**` route.
+        "kn-core/src/oauth_resources.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",

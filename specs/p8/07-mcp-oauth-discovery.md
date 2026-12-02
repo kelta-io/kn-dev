@@ -401,3 +401,12 @@ rule now.
   unit tests do. The fetch bounds, cache lifetimes, the budget and Q7's session binding are unit
   tests only.
 
+- **kn-mcp is 1.6.0** (C18). p8/05 (kelta-io/kn-dev#920) merged first with 1.5.0, so this slice
+  takes the next minor (p8/05 N6); its acceptance cases upgrade an older install to 1.6.0.
+- **The seeded `urlClient` rule is `ip-path-budgets`' default** (C8), so spec p2/18's
+  "every budget defaults to unlimited" case (`acceptance/platform/tests/rate-limits.spec.ts`) now
+  expects that one rule: it limits only a URL client's authorize requests, and every other path
+  stays unlimited.
+- **The `rsrc` scheme is never compared** (C2, C6): kn-service refuses an `rsrc` whose scheme is
+  not the lower-case `https://` or `http://` the edge writes as a malformed assertion (`401`), so
+  core's string comparison (`403` for another spelling) sees only an upper-case host or path.
