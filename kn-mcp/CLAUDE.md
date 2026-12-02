@@ -87,7 +87,7 @@ The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev
   person who mints a personal access token sees an HTTP client's configuration with the endpoint
   and `Authorization: Bearer <token>`, rendered from the same catalog's `http` templates.
 - **OAuth sign-in** (kn-dev spec p8/07): the route `mcp` sets `oauthResource: true` (kn-mcp
-  1.5.0), so an MCP client that speaks the MCP authorization spec needs only the endpoint URL.
+  1.6.0), so an MCP client that speaks the MCP authorization spec needs only the endpoint URL.
   The edge answers an unauthenticated call `401` with `WWW-Authenticate: Bearer
   resource_metadata="<origin>/.well-known/oauth-protected-resource/<slug>/modules/kn-mcp"`; that
   document names the tenant's issuer, where the client signs the user in as a URL client (its

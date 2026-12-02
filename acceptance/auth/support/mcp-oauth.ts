@@ -14,7 +14,7 @@
  * The resource is kn-mcp's endpoint `{API_BASE_URL}/modules/kn-mcp` (spec C2, C18): `mcpResource`
  * reads it the way a client does, from the endpoint's `401` challenge and the protected-resource
  * metadata it names (C3, C4). `ensureMcpFlagged` installs kn-mcp, or upgrades an older install, to
- * a version whose route sets `oauthResource` (1.5.0, C18) through the admin's plan and apply.
+ * a version whose route sets `oauthResource` (1.6.0, C18) through the admin's plan and apply.
  *
  * `urlAuthorize` drives the code flow as a browser without JavaScript: the authorization request
  * with `resource` (RFC 8707) and PKCE, the sign-in form, the consent page and its decision. A `400`
@@ -77,7 +77,7 @@ export const LOOPBACK = 'http://127.0.0.1:53690/p807/callback';
 export const CLIENT_NAME = 'Acme Agent';
 export const LOOPBACK_CLIENT_NAME = 'Acme Desktop Agent';
 /** kn-mcp's first version whose route sets `oauthResource` (spec C18). */
-export const FLAGGED_VERSION = '1.5.0';
+export const FLAGGED_VERSION = '1.6.0';
 export const MCP = 'kn-mcp';
 export const PROTOCOL = '2025-11-25';
 

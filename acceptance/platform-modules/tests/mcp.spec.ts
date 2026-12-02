@@ -4,7 +4,7 @@
 // changes its settings and restores them. `OAuth` (spec p8/07 §6, `forSlice('p8/07')`) is the
 // endpoint as an OAuth protected resource: its challenge, its protected-resource metadata and a
 // URL client's resource token (support/mcp-oauth.ts); its `beforeAll` upgrades an install older
-// than 1.5.0, and it needs the client document host (compose.p8.test.yaml).
+// than 1.6.0, and it needs the client document host (compose.p8.test.yaml).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, isRecord, member, need, resourceOf, resourcesOf, show, tenantB, uniqueName, until, type Client } from '../support/api';

@@ -498,9 +498,9 @@ tool serves it.
 
 ### modules/oauth-protected-resource
 
-| Method | Path | Operation | Agent path | Detail |
-|---|---|---|---|---|
-| GET | `/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}` | getProtectedResourceMetadata | never (public) | RFC 9728 discovery an MCP client reads before it signs in; no agent needs it. |
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}` | getProtectedResourceMetadata | never (public) |  | RFC 9728 discovery an MCP client reads before it signs in; no agent needs it. |
 
 ### notify/email-messages
 

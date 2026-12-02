@@ -3,7 +3,7 @@
  * metadata, the endpoint's challenge and a URL client's sign-in that yields a resource token. Not a
  * test file.
  *
- * The endpoint is an OAuth protected resource once kn-mcp's install is at 1.5.0 or later (its route
+ * The endpoint is an OAuth protected resource once kn-mcp's install is at 1.6.0 or later (its route
  * sets `oauthResource`, spec C18); `ensureFlagged` installs or upgrades it through the admin's plan
  * and apply when it is older. A `401` from it names `{origin}/.well-known/oauth-protected-resource/
  * {slug}/modules/kn-mcp` (C3, C4), which names the tenant issuer `{OIDC_ISSUER_BASE}/{slug}`.
@@ -27,7 +27,7 @@ import { ensureInstalled, latestVersionId, MODULE_ID, send } from './mcp';
 import { registerSecret } from './run-secrets';
 
 /** kn-mcp's first version whose route sets `oauthResource` (spec C18). */
-export const FLAGGED_VERSION = '1.5.0';
+export const FLAGGED_VERSION = '1.6.0';
 /** The client document host and the valid documents' redirect URI (never fetched). */
 export const DOCS = 'https://client-docs.test';
 export const CALLBACK = `${DOCS}/callback`;

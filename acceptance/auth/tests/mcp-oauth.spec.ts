@@ -8,7 +8,7 @@
  * (compose.p8.test.yaml), the token endpoint, kn-mcp's endpoint (the resource), the user's
  * `I/app-consents`, and the tenant settings `identity.client-metadata-documents.*`. One worker runs
  * the file in order (playwright.config.ts). `beforeAll` installs kn-mcp, or upgrades an older
- * install, to the version whose route sets `oauthResource` (1.5.0, spec C18). Each case takes its
+ * install, to the version whose route sets `oauthResource` (1.6.0, spec C18). Each case takes its
  * own URL client (support/mcp-oauth.ts `familyClient`), and `afterEach` withdraws the admin's
  * consents of the clients it used.
  */

@@ -97,7 +97,7 @@ CLI stores and every PAT a case mints is registered with the run's secret invent
 The kn-mcp OAuth cases (spec p8/07, `tests/mcp.spec.ts › OAuth`, [`support/mcp-oauth.ts`](support/mcp-oauth.ts))
 read `API_BASE_URL` and `API_TOKEN`, `OIDC_ISSUER_BASE` (tenant A's issuer is `<base>/<slug>`) and
 `UI_USERNAME` / `UI_PASSWORD` (the `API_TOKEN` user, who signs in with a URL client). Their
-`beforeAll` upgrades tenant A's kn-mcp install to 1.5.0 or later (its route sets `oauthResource`)
+`beforeAll` upgrades tenant A's kn-mcp install to 1.6.0 or later (its route sets `oauthResource`)
 through the admin's plan and apply when it is older; one case disables and enables the install. The
 URL client's document comes from the client document host `client-docs.test`
 (`compose.p8.test.yaml`; acceptance/auth's README lists its documents), which the stack lists in

@@ -5126,7 +5126,7 @@
     built: slice p5/14 (kn-mcp `kn-mcp/`, a tenant-tier native distribution module a tenant installs:
     one acting `sse` module route `mcp` at `/{slug}/modules/kn-mcp/`, MCP Streamable HTTP 2025-11-25,
     stateless; PAT and access-token bearers through the edge; no session store).
-    built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): OAuth for clients that cannot paste a token (route `mcp` sets `oauthResource`, kn-mcp 1.5.0), row `mcp.oauth-discovery`; `listChanged` stays false (C19).
+    built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): OAuth for clients that cannot paste a token (route `mcp` sets `oauthResource`, kn-mcp 1.6.0), row `mcp.oauth-discovery`; `listChanged` stays false (C19).
 
 - id: mcp.admin-schema-tools
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
