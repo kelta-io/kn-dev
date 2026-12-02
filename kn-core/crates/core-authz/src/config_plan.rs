@@ -942,6 +942,8 @@ async fn compute_plan(
         let present = present.into_iter().collect();
         rebound = core_config::copy::rebind(&mut desired, types, frozen, &snapshot, &present, &copy.owner_email);
     }
+    // Kn-dev spec p8/09 R5: a metric's write check runs in the plan too, so a plan shows it.
+    metric_problems(state, tx, &request.source, &desired, &snapshot).await?;
     let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
     let installed = match &request.bundle {
@@ -972,6 +974,61 @@ async fn compute_plan(
         installed,
         rebound,
     })
+}
+
+/// Kn-dev spec p8/09 R5: the write check of each `metrics` item the plan writes (one that differs
+/// from the tenant's), against the tenant's metadata as it is. Any problem refuses the plan with
+/// `422 METRIC_INVALID`, one entry of `meta.problems` per problem: in the items form at the item's
+/// `content` pointer, in the files form at `files`, naming the item and its attribute.
+async fn metric_problems(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    source: &Source,
+    desired: &Desired,
+    snapshot: &Snapshot,
+) -> Result<(), ApiError> {
+    let written: Vec<(String, Map<String, Value>)> = desired
+        .items
+        .iter()
+        .filter(|(node, item)| {
+            node.kind == crate::metrics::METRICS
+                && snapshot.items.get(*node).is_none_or(|stored| &stored.content != *item)
+        })
+        .map(|(node, item)| (node.key.clone(), item.clone()))
+        .collect();
+    let found = crate::metrics::plan_problems(state.pipeline.registry(), &state.settings, tx, written).await?;
+    if found.is_empty() {
+        return Ok(());
+    }
+    let content_of = |key: &str| match source {
+        Source::Items { items, .. } => items
+            .iter()
+            .position(|entry| {
+                entry.config_type == crate::metrics::METRICS
+                    && entry.content.get("name").and_then(Value::as_str) == Some(key)
+            })
+            .map(|index| format!("/data/attributes/items/{index}/content")),
+        Source::Files(_) => None,
+    };
+    let mut problems = Vec::new();
+    for (key, errors) in &found {
+        let content = content_of(key);
+        for error in errors {
+            let field = error.field.clone().unwrap_or_default();
+            problems.push(match &content {
+                Some(content) => (format!("{content}/{field}"), error.message.clone()),
+                None => (
+                    "/data/attributes/files".to_owned(),
+                    format!("metrics '{key}' /{field}: {}", error.message),
+                ),
+            });
+        }
+    }
+    Err(PlanError::Items {
+        code: crate::metrics::METRIC_INVALID,
+        problems,
+    }
+    .into())
 }
 
 /// The record counts of a plan's drops, for information only (R18).

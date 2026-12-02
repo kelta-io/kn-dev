@@ -602,6 +602,11 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/document-assets.json",
         include_str!("../../../metadata/system/collections/document-assets.json"),
     ),
+    // Kn-dev spec p8/09 R1: named metrics.
+    (
+        "collections/metrics.json",
+        include_str!("../../../metadata/system/collections/metrics.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

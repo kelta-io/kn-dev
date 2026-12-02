@@ -20,7 +20,10 @@ pub mod ui_manifest;
 mod testing;
 
 pub use error::{ApiError, Context};
-pub use records::{Gate, Operation, ReadDecision, ReadDecisions, RecordsState, read_decision_in, read_decisions};
+pub use records::{
+    AggregateRead, Gate, Operation, ReadDecision, ReadDecisions, RecordsState, aggregate_read, read_decision_in,
+    read_decisions,
+};
 
 pub mod formulas;
 

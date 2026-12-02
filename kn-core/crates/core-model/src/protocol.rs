@@ -21,7 +21,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 39] = [
+const FILES: [(&str, &str); 41] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
@@ -182,6 +182,15 @@ const FILES: [(&str, &str); 39] = [
     (
         "documents/document-template.v1.schema.json",
         include_str!("../../../schemas/documents/document-template.v1.schema.json"),
+    ),
+    // Kn-dev spec p8/09 R1, R3: a metric's JSON members, and the value format its `format` names.
+    (
+        "metadata/metric-definition.v1.schema.json",
+        include_str!("../../../schemas/metadata/metric-definition.v1.schema.json"),
+    ),
+    (
+        "ui/value-format.v1.schema.json",
+        include_str!("../../../schemas/ui/value-format.v1.schema.json"),
     ),
 ];
 

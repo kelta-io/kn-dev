@@ -28,6 +28,8 @@ import {
   grant,
   MODULE_ID,
   profileId,
+  resultOf,
+  rpc,
   scratchCollection,
   setSettings,
   settingsOf,
@@ -570,5 +572,169 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       const own = documentOf(await callTool(request, admin, "list_own_setting_values", {}));
       expect(rowsOf(own).map((row) => row.id)).not.toContain(value.id);
     });
+  });
+});
+
+// Spec p8/09 R1, R7, R12, R16, R17: the `metrics` toolset, generated from tags alone, always as the
+// caller through the delegated token. Its own describe: every case skips until the stack has built
+// p8/09. One case changes the install's settings and restores them.
+const METRIC_TOOLS = ["list_metric_definitions", "get_metric_definition", "get_metric_results", "list_metric_drivers"];
+/** kn-mcp's `operation-toolsets` default before p8/09: a stored value an install keeps. */
+const BEFORE_METRICS = ["records", "config", "approvals", "flows", "documents", "checks", "me", "files"];
+
+test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
+  test.describe.configure({ mode: "serial" });
+
+  let installId: string;
+  let scratch: Scratch | null = null;
+  let hidden: Scratch | null = null;
+  const prefix = uniqueName("acc-mcp-metric").replace(/_/g, "-");
+  /** Metric row ids, deleted before the collections. */
+  const metricIds: string[] = [];
+  const grants: string[] = [];
+  /** A count on the member's readable collection, one filtered on its hidden field, one on a collection the member cannot read. */
+  const keys = { readable: `${prefix}-readable`, overHidden: `${prefix}-over-hidden`, unreadable: `${prefix}-unreadable` };
+
+  async function metric(request: APIRequestContext, name: string, collection: string, extra: Record<string, unknown> = {}): Promise<void> {
+    const created = await call(request, admin, "POST", "/api/metrics", {
+      data: {
+        type: "metrics",
+        attributes: { name, displayName: `Acc ${name}`, collection, measure: { kind: "count" }, dimensions: [{ field: "stage" }], ...extra },
+      },
+    });
+    expect(created.status, show(created)).toBe(201);
+    metricIds.push(resourceOf(created).id);
+  }
+
+  test.beforeAll(async ({ request }) => {
+    installId = await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_metrics"), ["title", "secret", "stage"]);
+    hidden = await scratchCollection(request, admin, uniqueName("acc_mcp_metrics_private"), ["stage"]);
+    for (const [target, attributes] of [
+      [scratch, { stage: "a", secret: "s" }], [scratch, { stage: "a", secret: "s" }], [scratch, { stage: "b", secret: "s" }], [hidden, { stage: "a" }],
+    ] as const) {
+      const made = await call(request, admin, "POST", `/api/${target.name}`, { data: { type: target.name, attributes } });
+      expect(made.status, show(made)).toBe(201);
+    }
+    await metric(request, keys.readable, scratch.name);
+    await metric(request, keys.overHidden, scratch.name, { filter: { secret: { eq: "s" } } });
+    await metric(request, keys.unreadable, hidden.name);
+    if (member !== null) {
+      // The member reads the scratch collection, but never its `secret` field, and not the other one.
+      const standard = await profileId(request, admin, "Standard User");
+      grants.push(`profile-object-permissions ${await grant(request, admin, "profile-object-permissions", {
+        profileId: standard, collectionId: scratch.id, canCreate: false, canRead: true, canEdit: false, canDelete: false,
+      })}`);
+      grants.push(`profile-field-permissions ${await grant(request, admin, "profile-field-permissions", {
+        profileId: standard, fieldId: scratch.fieldIds.secret, visibility: "HIDDEN",
+      })}`);
+    }
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const id of metricIds) await call(request, admin, "DELETE", `/api/metrics/${id}`);
+    for (const [collection, id] of grants.map((entry) => entry.split(" "))) await call(request, admin, "DELETE", `/api/${collection}/${id}`);
+    await dropScratch(request, admin, hidden);
+    await dropScratch(request, admin, scratch);
+  });
+
+  /** `total.value` of a `metric-results` document. */
+  function totalValue(document: Record<string, unknown>): unknown {
+    const data = isRecord(document.data) ? document.data : {};
+    const attributes = isRecord(data.attributes) ? data.attributes : {};
+    return isRecord(attributes.total) ? attributes.total.value : undefined;
+  }
+
+  /** The caller's own `GET …/results` document, for comparison with the tool's. */
+  async function direct(request: APIRequestContext, client: Client, name: string): Promise<Record<string, unknown>> {
+    const read = await call(request, client, "GET", `/api/metric-definitions/${name}/results`);
+    expect(read.status, show(read)).toBe(200);
+    return read.body;
+  }
+
+  test("the metrics toolset lists four tools", async ({ request }) => {
+    const tools = await toolsOf(request, admin);
+    const listed = names(tools);
+    for (const name of METRIC_TOOLS) expect(listed, name).toContain(name);
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    for (const name of METRIC_TOOLS) expect(byName.get(name)?.annotations?.readOnlyHint, name).toBe(true);
+    // The toolset comes after `me`, in `toolsets.json`'s order.
+    expect(listed.indexOf("list_metric_definitions")).toBeGreaterThan(listed.indexOf("get_me"));
+    // A Standard User has the same four: the route decides per metric (gate none).
+    const reader = need(member, "MEMBER_TOKEN is required");
+    const theirs = names(await toolsOf(request, reader));
+    for (const name of METRIC_TOOLS) expect(theirs, name).toContain(name);
+  });
+
+  test("get_metric_results answers as the caller", async ({ request }) => {
+    const answered = documentOf(await callTool(request, admin, "get_metric_results", { name: keys.readable }));
+    expect(isRecord(answered.data) ? answered.data.type : undefined).toBe("metric-results");
+    expect(totalValue(answered)).toBe("3");
+    expect(totalValue(answered)).toEqual(totalValue(await direct(request, admin, keys.readable)));
+    const grouped = documentOf(await callTool(request, admin, "get_metric_results", { name: keys.readable, groupBy: "stage" }));
+    expect(JSON.stringify(grouped)).toContain('"stage"');
+    const definition = documentOf(await callTool(request, admin, "get_metric_definition", { name: keys.readable }));
+    expect(isRecord(definition.data) ? definition.data.id : undefined).toBe(keys.readable);
+    // The admin reads the metric over the hidden field; the member does not.
+    expect(totalValue(documentOf(await callTool(request, admin, "get_metric_results", { name: keys.overHidden })))).toBe("3");
+    const reader = need(member, "MEMBER_TOKEN is required");
+    expect(totalValue(documentOf(await callTool(request, reader, "get_metric_results", { name: keys.readable }))))
+      .toEqual(totalValue(await direct(request, reader, keys.readable)));
+    expectToolError(await callTool(request, reader, "get_metric_results", { name: keys.overHidden }), 404, "METRIC_NOT_FOUND");
+  });
+
+  test("get_metric_results under a delegated token is the meet", async ({ request }) => {
+    // The delegated request passes only where the caller and kn-mcp's delegation grants both do
+    // (spec p5/01 C11): kn-mcp reads every user collection, the member only the scratch one.
+    const reader = need(member, "MEMBER_TOKEN is required");
+    expect(totalValue(documentOf(await callTool(request, admin, "get_metric_results", { name: keys.unreadable })))).toBe("1");
+    expectToolError(await callTool(request, reader, "get_metric_results", { name: keys.unreadable }), 404, "METRIC_NOT_FOUND");
+    expectToolError(await callTool(request, reader, "list_metric_drivers", { name: keys.unreadable }), 404, "METRIC_NOT_FOUND");
+    expect(totalValue(documentOf(await callTool(request, reader, "get_metric_results", { name: keys.readable })))).toBe("3");
+  });
+
+  test("a delegated caller sees the meet's metrics", async ({ request }) => {
+    const ids = (document: Record<string, unknown>): string[] =>
+      (Array.isArray(document.data) ? document.data.filter(isRecord) : []).map((row) => String(row.id));
+    const all = ids(documentOf(await callTool(request, admin, "list_metric_definitions", { filter: { q: prefix } })));
+    expect(all.sort()).toEqual([keys.overHidden, keys.readable, keys.unreadable].sort());
+    const reader = need(member, "MEMBER_TOKEN is required");
+    const theirs = ids(documentOf(await callTool(request, reader, "list_metric_definitions", { filter: { q: prefix } })));
+    expect(theirs).toEqual([keys.readable]);
+    expectToolError(await callTool(request, reader, "get_metric_definition", { name: keys.overHidden }), 404, "METRIC_NOT_FOUND");
+  });
+
+  test("list_records on metrics is refused to a member", async ({ request }) => {
+    const reader = need(member, "MEMBER_TOKEN is required");
+    expect(collectionEnum(await toolsOf(request, reader), "list_records")).not.toContain("metrics");
+    const refused = await callTool(request, reader, "list_records", { collection: "metrics" });
+    expect(refused.isError, JSON.stringify(refused.structuredContent)).toBe(true);
+    expect(JSON.stringify(refused)).not.toContain(keys.readable);
+    // The admin, a setup reader, reads the rows.
+    const rows = documentOf(await callTool(request, admin, "list_records", { collection: "metrics" }));
+    expect(JSON.stringify(rows)).toContain(keys.readable);
+  });
+
+  test("an install with a stored operation-toolsets value does not gain metrics", async ({ request }) => {
+    const before = await settingsOf(request, admin, installId);
+    try {
+      await setSettings(request, admin, installId, { ...before, "operation-toolsets": BEFORE_METRICS });
+      const listed = names(await toolsOf(request, admin));
+      for (const name of METRIC_TOOLS) expect(listed, name).not.toContain(name);
+      expect(listed).toContain("get_me");
+      expect(listed).toContain("aggregate_records");
+    } finally {
+      await setSettings(request, admin, installId, before);
+    }
+  });
+
+  test("kn://docs/metrics reads", async ({ request }) => {
+    const listed = resultOf(await rpc(request, admin, "resources/list"));
+    const uris = (Array.isArray(listed.resources) ? listed.resources.filter(isRecord) : []).map((resource) => String(resource.uri));
+    expect(uris).toContain("kn://docs/metrics");
+    const read = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/metrics" })));
+    for (const word of ["list_metric_definitions", "aggregate_records", "displayName", "drivers"]) expect(read, word).toContain(word);
+    const configuration = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/configuration" })));
+    expect(configuration).toContain("metrics");
   });
 });

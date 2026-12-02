@@ -4,8 +4,8 @@ use core_formula::ValueType;
 use serde_json::{Value, json};
 
 use crate::{
-    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, ModuleRoute, Severity, is_record_page,
-    module_route_sources, record_collections, validate,
+    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, Metric, ModuleRoute, Severity,
+    is_record_page, metric_sources, module_route_sources, record_collections, validate,
 };
 
 const CORPUS: &str = include_str!("../../../schemas/ui/view-corpus.v1.json");
@@ -38,6 +38,13 @@ impl Catalog for Fixture {
             ("kn-sample", "hook") => Some(ModuleRoute::of("/hook", ["GET"], "public", None)),
             _ => None,
         }
+    }
+    /// The corpus's one metric: `open-tickets`, with the dimensions `status` and `team` (kn-dev
+    /// spec p8/09 R18).
+    fn metric(&self, name: &str) -> Option<Metric> {
+        (name == "open-tickets").then(|| Metric {
+            dimensions: Some(vec!["status".to_owned(), "team".to_owned()]),
+        })
     }
     /// `collections.name`, and the corpus's `tickets` (kn-dev spec p2/43 R11).
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
@@ -652,6 +659,9 @@ fn seeded_views_are_valid() {
         fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
             None
         }
+        fn metric(&self, _name: &str) -> Option<Metric> {
+            None
+        }
         fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
             None
         }
@@ -1185,4 +1195,123 @@ fn aggregate_source_checks_fields_and_buckets() {
     );
     // A bound unit is a run-time answer.
     assert!(check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["status"], "timeBucket": {"$route": "unit"}})).is_empty());
+}
+
+/// Kn-dev spec p8/09 R18: a `metric` source's checks. Its shape is an error; an unknown metric is
+/// a reference (a draft's warning, a publish's error); an undeclared dimension is an error; a
+/// catalog that may not tell the dimensions passes any field.
+#[test]
+fn metric_source_checks() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let view = |source: Value| {
+        json!({"schemaVersion": 1, "state": {"preset": {"schema": {"type": "string", "maxLength": 40}, "default": "30d"}},
+               "sources": {"m": source}, "actions": {}, "nodes": []})
+    };
+    let found = |definition: &Value, published: bool| -> Vec<(Severity, &'static str, String)> {
+        run(definition, &catalog, published, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.severity, d.code, d.pointer))
+            .collect()
+    };
+    let ok = view(
+        json!({"kind": "metric", "metric": "open-tickets", "rangePreset": {"$state": "preset"},
+                         "timeBucket": "day", "groupBy": ["team"], "filter": {"status": {"eq": "open"}},
+                         "compareTo": "previous-year"}),
+    );
+    assert_eq!(found(&ok, true), []);
+    let unknown = view(json!({"kind": "metric", "metric": "closed-tickets"}));
+    assert_eq!(
+        found(&unknown, false),
+        [(
+            Severity::Warning,
+            "VIEW_SOURCE_UNRESOLVED",
+            "/sources/m/metric".to_owned()
+        )]
+    );
+    assert_eq!(
+        found(&unknown, true),
+        [(
+            Severity::Error,
+            "VIEW_SOURCE_UNRESOLVED",
+            "/sources/m/metric".to_owned()
+        )]
+    );
+    let undeclared = view(
+        json!({"kind": "metric", "metric": "open-tickets", "groupBy": ["amount"],
+                                 "filter": {"owner": {"eq": "me"}}}),
+    );
+    assert_eq!(
+        found(&undeclared, false),
+        [
+            (
+                Severity::Error,
+                "VIEW_SOURCE_INVALID",
+                "/sources/m/groupBy/0".to_owned()
+            ),
+            (
+                Severity::Error,
+                "VIEW_SOURCE_INVALID",
+                "/sources/m/filter/owner".to_owned()
+            ),
+        ]
+    );
+    let shape = view(
+        json!({"kind": "metric", "metric": "Open Tickets", "compareTo": "last", "rangeFrom": 3,
+                            "timeBucket": "fortnight", "sumOf": ["amount"], "groupBy": ["a", "a"]}),
+    );
+    let codes: Vec<String> = found(&shape, false)
+        .into_iter()
+        .map(|(_, code, at)| format!("{code} {at}"))
+        .collect();
+    for wanted in [
+        "VIEW_SOURCE_INVALID /sources/m/metric",
+        "VIEW_SOURCE_INVALID /sources/m/compareTo",
+        "VIEW_SOURCE_INVALID /sources/m/rangeFrom",
+        "VIEW_SOURCE_INVALID /sources/m/timeBucket",
+        "VIEW_SOURCE_INVALID /sources/m/sumOf",
+        "VIEW_SOURCE_INVALID /sources/m/groupBy",
+    ] {
+        assert!(codes.iter().any(|code| code == wanted), "{wanted}: {codes:?}");
+    }
+    // A caller who may not learn the dimensions: any field passes.
+    struct Permissive(Fixture);
+    impl Catalog for Permissive {
+        fn component(&self, key: &str) -> Option<&Descriptor> {
+            self.0.component(key)
+        }
+        fn route(&self, name: &str) -> bool {
+            self.0.route(name)
+        }
+        fn adapter(&self, adapter: &str, operation: &str) -> bool {
+            self.0.adapter(adapter, operation)
+        }
+        fn flow(&self, name: &str) -> bool {
+            self.0.flow(name)
+        }
+        fn module_route(&self, module: &str, route: &str) -> Option<ModuleRoute> {
+            self.0.module_route(module, route)
+        }
+        fn metric(&self, _name: &str) -> Option<Metric> {
+            Some(Metric { dimensions: None })
+        }
+        fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
+            self.0.field_type(collection, field)
+        }
+        fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+            self.0.collection_fields(collection)
+        }
+    }
+    let permissive = Permissive(fixture(&corpus));
+    let report = validate(&Input {
+        definition: &undeclared,
+        published: true,
+        area: Area::App,
+        catalog: &permissive,
+        limits: Limits::default(),
+        required_renderers: &["web".to_owned()],
+    });
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(metric_sources(&undeclared), ["open-tickets"]);
 }

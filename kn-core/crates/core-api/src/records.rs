@@ -756,6 +756,75 @@ fn db_error(error: DbError) -> ApiError {
     }
 }
 
+/// An `_aggregate` read, prepared: the parsed query and the limits [`Engine::aggregate`] takes.
+#[derive(Debug)]
+pub struct AggregateRead {
+    /// The query, its walks bound to the scope (kn-dev spec p2/42).
+    pub query: aggregate::AggregateQuery,
+    /// `query.aggregate.max-groups`.
+    pub max_groups: u64,
+    /// `query.aggregate.avg-scale`.
+    pub avg_scale: u32,
+}
+
+/// Step 9 of `GET /{slug}/api/{collection}/_aggregate`, after the access stage (spec p2/03,
+/// kn-dev spec p2/43): the gate's query refusal, a guest's and the field set's hidden names
+/// (spec p2/24 §7 step 3), the parse under the tenant's limits in `view`, and the hierarchy
+/// bound. `narrowing` holds more filter sets (kn-dev spec p8/09 R12: a metric's filter, a ratio
+/// side's, a query's dimension filters), each parsed on its own and ANDed to the query's, so a
+/// repeated parameter can never widen one of them. The record route and the metric routes share
+/// it: one preparation of every aggregate.
+///
+/// # Errors
+/// The refusals of the route: `403` for a hidden name, `400` for a parse error.
+pub fn aggregate_read<G: Gate>(
+    gate: &G,
+    identity: &G::Identity,
+    view: &View,
+    collection: &Collection,
+    scope: &ReadScope,
+    params: &[(String, String)],
+    narrowing: &[Vec<(String, String)>],
+) -> Result<AggregateRead, ApiError> {
+    let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
+    let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
+    let limits = aggregate::Limits {
+        in_max,
+        max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
+        max_groups,
+        // Kn-dev spec p2/43 R8.
+        auto_max_buckets: view.u64_or(aggregate::AUTO_MAX_BUCKETS, 100),
+        week_start: i8::try_from(view.u64_or(aggregate::WEEK_START, 1)).unwrap_or(1),
+    };
+    let naming = aggregate::naming_parameters();
+    for set in std::iter::once(params).chain(narrowing.iter().map(Vec::as_slice)) {
+        gate.query_refused(collection.name(), set)?;
+        if gate.is_guest(identity) {
+            let names = grammar::guest_names(set, collection, scope, &naming);
+            if let Some(refused) = ApiError::all(names.into_iter().map(ApiError::from).collect()) {
+                return Err(refused);
+            }
+        }
+        let hidden = grammar::hidden_names(set, collection, scope, &naming).map_err(ApiError::from)?;
+        if let Some(refused) = ApiError::all(hidden.into_iter().map(ApiError::from).collect()) {
+            return Err(refused);
+        }
+    }
+    let mut query = aggregate::parse(params, collection, scope, limits)?;
+    for set in narrowing {
+        query.filters.extend(grammar::filters(set, collection, in_max)?);
+    }
+    // Kn-dev spec p2/42: a walk in an aggregate's filters meets the scope at every step.
+    let depth = view.u64_or(HIERARCHY_MAX_DEPTH, core_query::hierarchy::DEFAULT_MAX_DEPTH);
+    core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
+    let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
+    Ok(AggregateRead {
+        query,
+        max_groups,
+        avg_scale,
+    })
+}
+
 /// One request, as every attempt sees it.
 struct Call<'a, G: Gate> {
     state: &'a RecordsState<G>,
@@ -1915,36 +1984,15 @@ async fn perform<G: Gate>(
             }));
         }
         Op::Aggregate => {
-            let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
-            let limits = aggregate::Limits {
-                in_max: usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX),
-                max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
+            let AggregateRead {
+                mut query,
                 max_groups,
-                // Kn-dev spec p2/43 R8.
-                auto_max_buckets: view.u64_or(aggregate::AUTO_MAX_BUCKETS, 100),
-                week_start: i8::try_from(view.u64_or(aggregate::WEEK_START, 1)).unwrap_or(1),
-            };
-            let naming = aggregate::naming_parameters();
-            state.gate.query_refused(collection.name(), params)?;
-            if state.gate.is_guest(identity) {
-                let names = grammar::guest_names(params, collection, scope, &naming);
-                if let Some(refused) = ApiError::all(names.into_iter().map(ApiError::from).collect()) {
-                    return Err(refused.into());
-                }
-            }
-            let hidden = grammar::hidden_names(params, collection, scope, &naming).map_err(ApiError::from)?;
-            if let Some(refused) = ApiError::all(hidden.into_iter().map(ApiError::from).collect()) {
-                return Err(refused.into());
-            }
-            let mut query = aggregate::parse(params, collection, scope, limits)?;
-            // Kn-dev spec p2/42: a walk in an aggregate's filters meets the scope at every step.
-            let depth = view.u64_or(HIERARCHY_MAX_DEPTH, core_query::hierarchy::DEFAULT_MAX_DEPTH);
-            core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
+                avg_scale,
+            } = aggregate_read(&*state.gate, identity, view, collection, scope, params, &[])?;
             if let Some(scoped) = scoped {
                 query.canonical.extend(scoped.consumed.iter().cloned());
                 query.canonical.sort_by(|a, b| a.0.cmp(&b.0));
             }
-            let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
             let groups = state
                 .engine
                 .aggregate(tx, collection, &query, scope, max_groups, avg_scale)

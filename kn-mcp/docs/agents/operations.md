@@ -51,6 +51,8 @@ holds at most `max-operation-tools` of them, in this order:
 | `documents` | a record's documents and their pages, the templates a record offers, `generate_document` |
 | `checks` | `create_formula_check` and `preview_document`: check a formula or a document template without saving it |
 | `me` | `get_me`, `get_my_permissions`, your settings, and your own list views, menus and setting values |
+| `files` | a record's attachments and their bytes, read only |
+| `metrics` | the tenant's named metrics: `list_metric_definitions` (find one by meaning with `filter[q]`), `get_metric_definition`, `get_metric_results` (one metric over a range, with a breakdown and a comparison) and `list_metric_drivers` (what moved it); prefer them to `aggregate_records` (kn://docs/metrics) |
 
 ## Decisions that are yours
 

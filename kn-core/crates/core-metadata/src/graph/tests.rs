@@ -366,6 +366,50 @@ fn a_view_depends_on_the_components_it_places() {
     assert!(view_edges(&node("ui-routes", "core.collections.new"), item.as_object().unwrap()).is_empty());
 }
 
+/// Kn-dev spec p8/09 R18: a view's `metric` source is an edge to its metric beside a
+/// `flow.launch`'s flow, so deleting the metric is `409 IN_USE`; other sources add none.
+#[test]
+fn a_view_depends_on_the_metrics_its_sources_name() {
+    let view = node("ui-views", "tenant.dashboard");
+    let item = json!({
+        "name": "tenant.dashboard",
+        "definition": {"schemaVersion": 1, "nodes": [],
+            "sources": {
+                "open/now": {"kind": "metric", "metric": "open-tickets", "compareTo": "previous"},
+                "rows": {"kind": "aggregate", "collection": "tickets"},
+                "bound": {"kind": "metric", "metric": {"$state": "name"}}
+            },
+            "actions": {"go": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch",
+                "input": {"flow": "escalate"}}}
+        }
+    });
+    let edges = view_edges(&view, item.as_object().unwrap());
+    let found: Vec<(String, String, String)> = edges
+        .iter()
+        .map(|e| (e.path.clone(), e.to.kind.clone(), e.to.key.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "/definition/actions/go/input/flow".to_owned(),
+                "flows".to_owned(),
+                "escalate".to_owned()
+            ),
+            (
+                "/definition/sources/open~1now/metric".to_owned(),
+                "metrics".to_owned(),
+                "open-tickets".to_owned()
+            ),
+        ]
+    );
+    assert!(
+        edges
+            .iter()
+            .all(|e| e.on_delete == OnDelete::Restrict && e.by_key && !e.required)
+    );
+}
+
 /// Spec p3/02 C11: a flow that a subflow tool names cannot be deleted, and a flow depends on its
 /// trigger type and on each tool its tasks name, at any depth of the definition.
 #[test]
@@ -460,4 +504,69 @@ fn literal_parameters_reference_what_the_tool_schema_names() {
         restricting,
         ["flows 'literal' /definition/states/T/parameters/rule/permission"]
     );
+}
+
+/// Kn-dev spec p8/09 R6: a metric's edges come from the `x-kn-ref` annotations alone: its
+/// collection, `timeField`, each dimension, the base filter's field names (`propertyNames`) and
+/// the field of each side of a ratio, with its side's filter; so deleting a field a ratio side
+/// names is refused.
+#[test]
+fn metric_edges_from_x_kn_ref() {
+    let registry = Arc::new(registry_with(&[], Vec::new()));
+    let types = ConfigTypes::new(registry);
+    let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    let mut add = |kind: &str, value: Value| rows.entry(kind.to_owned()).or_default().push(record(value));
+    add("collections", json!({"id": C1, "name": "deals", "active": true}));
+    for (n, name, kind) in [
+        (11, "amount", "DECIMAL"),
+        (12, "closedOn", "DATE"),
+        (13, "region", "STRING"),
+        (14, "stage", "STRING"),
+        (15, "paid", "BOOLEAN"),
+    ] {
+        add(
+            "fields",
+            json!({"id": id(n), "collectionId": C1, "name": name, "fieldType": kind, "active": true}),
+        );
+    }
+    add(
+        "metrics",
+        json!({"id": id(20), "name": "win-rate", "displayName": "Win rate", "collection": "deals",
+               "measure": {"kind": "ratio",
+                   "numerator": {"kind": "sum", "field": "amount", "filter": {"stage": {"eq": "won"}}},
+                   "denominator": {"kind": "count", "filter": {"paid": {"eq": true}}}},
+               "filter": {"region": {"neq": "test"}},
+               "timeField": "closedOn",
+               "dimensions": [{"field": "region"}],
+               "goodDirection": "up", "defaultRange": "30d", "active": true}),
+    );
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, rows, &HashMap::new());
+    let edges: Vec<String> = snapshot
+        .graph
+        .edges()
+        .iter()
+        .filter(|e| e.from.kind == "metrics")
+        .map(summary)
+        .collect();
+    assert_eq!(
+        edges,
+        [
+            "metrics 'win-rate' /collection (required) -> collections 'deals' restrict by key",
+            "metrics 'win-rate' /dimensions/0/field -> fields 'deals.region' restrict by key",
+            "metrics 'win-rate' /filter/region -> fields 'deals.region' restrict by key",
+            "metrics 'win-rate' /measure/denominator/filter/paid -> fields 'deals.paid' restrict by key",
+            "metrics 'win-rate' /measure/numerator/field -> fields 'deals.amount' restrict by key",
+            "metrics 'win-rate' /measure/numerator/filter/stage -> fields 'deals.stage' restrict by key",
+            "metrics 'win-rate' /timeField -> fields 'deals.closedOn' restrict by key",
+        ]
+    );
+    let graph = &snapshot.graph;
+    for field in ["deals.amount", "deals.paid", "deals.closedOn"] {
+        let restricting: Vec<String> = graph
+            .restricting(&graph.cascade_set(&node("fields", field)))
+            .iter()
+            .map(|e| e.from.to_string())
+            .collect();
+        assert_eq!(restricting, ["metrics 'win-rate'"], "{field}");
+    }
 }

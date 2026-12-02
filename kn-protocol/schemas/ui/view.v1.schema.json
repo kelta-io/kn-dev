@@ -293,7 +293,8 @@
         { "$ref": "#/$defs/querySource" },
         { "$ref": "#/$defs/recordSource" },
         { "$ref": "#/$defs/moduleRouteSource" },
-        { "$ref": "#/$defs/aggregateSource" }
+        { "$ref": "#/$defs/aggregateSource" },
+        { "$ref": "#/$defs/metricSource" }
       ]
     },
     "aggregateSource": {
@@ -316,6 +317,47 @@
         "minOf": { "$ref": "#/$defs/aggregateFields" },
         "maxOf": { "$ref": "#/$defs/aggregateFields" },
         "filter": { "$ref": "#/$defs/filter" },
+        "activation": { "$ref": "#/$defs/activation" }
+      }
+    },
+    "metricSource": {
+      "type": "object",
+      "description": "`GET /{slug}/api/metric-definitions/<metric>/results` as the signed-in caller (kn-dev spec p8/09 R9, R18), with the same activation, pending and error states as `query`. The runtime sends its own zone as `timeZone`, never one an author types, and each other member as the route's parameter of the same name; a `filter` as `filter[<dimension>][<op>]`. A bound member that resolves to null or `''` is not sent, and a `rangePreset` that resolves to a key wins over `rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s preset, from and to states can all be bound. The normalized result is the `metric-results` document (the server labels every key but a bucket's), and each group of a bucketed result gains `label.<timeField>`: the bucket's start in the runtime's zone and locale, formatted for its unit. The save and publish checks resolve against the tenant's metrics: a name with no metric, active or not, is `VIEW_SOURCE_UNRESOLVED` at `metric`, and a `groupBy` or `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID` there. A validation by a caller without `VIEW_SETUP`, and a client's check, answer every well-formed name as a metric with any dimensions. That the caller may read the metric is a run-time answer: an unreadable or inactive one is the route's `404 METRIC_NOT_FOUND`, the node's error. The literal `metric` is a config graph edge to `metrics`, so deleting the metric is `409 IN_USE`.",
+      "required": ["kind", "metric"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "metric" },
+        "metric": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 100, "description": "A metric's `name`, always a literal." },
+        "rangePreset": {
+          "oneOf": [
+            { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 32 },
+            { "$ref": "#/$defs/binding" }
+          ],
+          "description": "A key of `ui/date-range-presets.json`, resolved by the route in the runtime's zone."
+        },
+        "rangeFrom": {
+          "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "$ref": "#/$defs/binding" }],
+          "description": "The range's start: an RFC 3339 instant, or `YYYY-MM-DD` for a `DATE` time field."
+        },
+        "rangeTo": {
+          "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "$ref": "#/$defs/binding" }],
+          "description": "The range's exclusive end, as `rangeFrom`."
+        },
+        "timeBucket": {
+          "oneOf": [
+            { "enum": ["minute", "hour", "day", "week", "month", "quarter", "year", "auto"] },
+            { "$ref": "#/$defs/binding" }
+          ]
+        },
+        "groupBy": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fieldName" },
+          "description": "Dimension fields the metric declares."
+        },
+        "filter": { "$ref": "#/$defs/filter", "description": "On dimension fields the metric declares; it narrows the metric's own filter." },
+        "compareTo": { "enum": ["previous", "previous-year"] },
         "activation": { "$ref": "#/$defs/activation" }
       }
     },

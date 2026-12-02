@@ -334,6 +334,11 @@ fn direct_store_reads_are_the_checked_list() {
             // condition over the whole stored record; a run's state holds only what its actor
             // reads (C6), projected by `core_api::records::tool_projection`.
             "kn-core/src/flow_records.rs",
+            // Kn-dev spec p8/09 R7, R14: the `metrics` rows (served only as the caller's projected
+            // `metric-definitions`, never a filter), the caller's own `users.locale`, and the
+            // ui-messages and global picklist texts of labels; every record value is read through
+            // `read_decision_in` and `Engine::aggregate`/`labels`.
+            "kn-core/src/metric_definitions.rs",
             // Kn-dev spec p4/16 C8: migrate reads each tenant's views and slot assignments to
             // rewrite a retired module component; it serves no record field.
             "kn-core/src/migrate/retired_module_ui.rs",

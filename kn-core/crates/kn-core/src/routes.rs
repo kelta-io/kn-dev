@@ -271,6 +271,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     // Kn-dev spec p6/12 → Routes: generate, the record's documents, one, its file and pages.
     let routes = crate::documents::add(routes);
     let routes = crate::flow_runs::add(routes);
+    // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
+    let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);
     let routes = core_modules::api::add(routes);
     let routes = core_modules::installs::api::add(routes);

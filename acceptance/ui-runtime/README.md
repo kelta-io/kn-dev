@@ -75,6 +75,16 @@ ranges](../../specs/p2/43-chart-stat-date-range.md) (draft, 2026-11-27; not buil
 `forSlice('p2/43')`. They were written with the spec and have not run. They read the environment
 above and make their own collection and views, deleted after the describe.
 
+## Draft P8/09 cases
+
+`tests/metric-source.spec.ts` holds the browser cases of the [metric view source](../../specs/p8/09-metrics.md)
+(R18, R19): a `kn.stat` over a `{kind: "metric"}` source shows the metric's value and delta from one
+results read, and a metric the member cannot read is that node's error. The describe takes
+`forSlice('p8/09')`; the cases were written with the spec and have not run. They read the
+environment above, `MEMBER_TOKEN` and the member's sign-in included, and make their own two
+collections, metrics and views, deleted after the describe (views first: a published view holds
+its metric).
+
 ## Draft P2/22, P2/23 and P2/28 cases
 
 `tests/menus.spec.ts`, `tests/themes.spec.ts` and `tests/list-views.spec.ts` are the draft cases of
@@ -138,5 +148,6 @@ local run used its own (spec §9).
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35 |
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
+| `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
 | `tests/controls-input.spec.ts` | `shell.toggle-input`, `shell.slider-input`, `shell.tag-input`, `shell.signature-input`, `shell.image`, `shell.map`, `shell.scan-input`, `shell.wizard`, `shell.split-view`, `shell.dashboard` | @p2-45 |

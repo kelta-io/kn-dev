@@ -1,6 +1,6 @@
 # P8.09 — Metrics: named measures an agent and a view ask for by name
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** the
+> **Status:** 🟡 Built, in review (implementer, 2026-12-01: §10). Was ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** the
 > results read records through the collection's read scope and field security (the access stage of
 > p2/03's aggregates), and the slice adds a toolset to kn-protocol's `schemas/agent/toolsets.json`
 > and tags to `x-kn-agent`, which decide what kn-mcp generates (security paths, p8/05). Craig
@@ -302,3 +302,86 @@ The third review (kelta-io/kn-dev#923, third-round comment of 2026-12-01):
 ## 10. Implementation notes
 
 Written by the implementer: R1a's check of every stack (§5 Q5), and any departure from the text above.
+
+**§5 Q5, R1a's collision check (2026-12-01, before the build).** Kelta Next's one served stack is
+the homelab staging app (`kelta-next-staging`, spec ops/homelab-staging; its CNPG cluster
+`kn-staging-db`). A read-only query of its `collection` table (every tenant's user collections:
+2 tenants, 234 rows) found no collection named `metrics`, case-insensitively. The dev, test, split
+and gate stacks are built fresh from the migrations on every run and hold only seeded tenants, so
+none can hold one. The `kelta-next` namespace's `prod-clone` cluster is a copy of today's Kelta, not
+a Kelta Next stack, and was not read here; a tenant moved from it in Phase 7 meets the migrate
+step's check (R1a) before the package installs. The type keeps the name `metrics`.
+
+**Departures and choices the text left open (the build, 2026-12-01).**
+
+*The config type (R1–R6, R1a, R20).*
+- The write check is `core_authz::metrics`, not core-metadata: it needs `core_query::grammar`, which
+  core-metadata cannot depend on. p2/31 plans run no validators, so `config_plan::compute_plan` runs
+  the same check on each changed `metrics` item (`422 METRIC_INVALID`, `meta.problems`; items form
+  `/data/attributes/items/<i>/content/<member>`, files form `/data/attributes/files` with the item
+  named in the detail), and apply and approval run it again.
+- R3's default `format` is filled by the normalize hook `metric-format-default` (on create, and on an
+  update that sets it to null).
+- A missing field is one `METRIC_INVALID` at the reference's pointer; the pipeline's duplicate
+  reference error is dropped. A `format` with `style` points at `/format/style`.
+- `synonyms` is a JSON field (`metric-definition.v1#/properties/synonyms`): system collections have
+  no many-valued STRING.
+- R4's literals: any string filter value that starts with `$` is refused (a binding, `$me`, a
+  relative date). The filter is the object form `{field: {op: value}}`, so its field names carry
+  `x-kn-ref` on `propertyNames`, and the schema walker now follows `propertyNames` generically (R6).
+- R3's `eq` rule is p1/08 R14a's matrix and the grammar's queryable check: an encrypted field cannot
+  be queried, and RICH_TEXT admits only `isnull`, so neither can be a dimension; multi-picklist and
+  JSON fields can.
+- R1a: system collections have their own `collection` rows (`system_collection` true), so the check
+  reads only user rows. Serve's readiness is the startup task `system name collisions`.
+- Test names as built: `core-settings seed::tests::metrics_settings_have_bounds` (there is no
+  `catalog` module), `core-model package::tests::system_collections::metrics_has_agent_and_kind`.
+
+*The routes (R7–R15).*
+- The `_aggregate` route's preparation became `core_api::aggregate_read`, which the route and the
+  metric reads share; the metric reads add no SQL.
+- A request with no user is `401`: metric routes have no guest read.
+- The definitions list is filtered and paged in memory from the rows read in the request; it takes
+  only `filter[q]` among filters.
+- The drivers' `total` is the sum of the first dimension's groups, so a drivers request stays within
+  `2 × max-driver-dimensions` reads (R21); with no dimension it is two ungrouped reads.
+- A metric without `timeField` has no `range` in its answer.
+- The preset resolver is core-query's own (`metrics::range`, on `aggregate::buckets`), run on the
+  same p2/43 vectors as the clients'.
+- R11's "null on the other side" holds for every measure: a key new in the current range has
+  `previous: null`, so a `sum` value new this period has `delta: null` and ranks last among drivers.
+  A count's missing side is 0. Open for Craig: whether a sum's missing side should count as 0 too.
+- `min`/`max` of a DATE or DATETIME field serve the field's value (`metric-result.v1` `$defs/measured`)
+  and have `null` deltas.
+- The caller's locale is read from the caller's own `users` row through `store` with
+  `ui_messages::locale_chain`, the same chain as `caller_facts`.
+
+*The view source (R18, R19).*
+- kn-ui-core reads the time field from the result: with `timeBucket`, it is `groupBy[0]`. A bucket's
+  label is the `date`/`datetime` format by unit (minute and hour: date-time in the zone; day and
+  week: the local day's medium date; month and quarter: `monthYear`; year: `year`).
+- A `rangePreset` that resolves wins over `rangeFrom`/`rangeTo`, and a member that resolves to null
+  or `''` is not sent, so one `kn.date-range-input`'s three state entries can all be bound.
+  `timeZone` is always sent.
+- An unknown metric is a cross-reference like a flow's: a draft's warning, a publish's error. An
+  undeclared dimension is an error in a draft too. The view → metric edge applies to every view, as
+  `flow.launch`'s.
+- `kn.stat`'s `format` and `goodDirection` are not bindable, so R19's case writes them as literals
+  copied from the metric.
+
+*Contracts and kn-mcp (§7, R16, R17).*
+- The format object is `kn-protocol/schemas/ui/value-format.v1.schema.json`, which metrics `$ref`;
+  the blocks' format descriptor is TypeScript, so `scripts/metric-contract.test.mjs` checks every
+  catalog `format` prop against it instead of a `$ref`.
+- `dimension.label` is text or `{"$message": key}`. `metric-definitions` serves an absent
+  `description`, `timeField` or `defaultRange` as `null`. `metric-drivers` also carries `metric`,
+  `displayName`, `format`, `goodDirection`, `range`, `previousRange` and `timeZone`.
+- kn-mcp's version is **1.8.0**, not the next after 1.6.0: p8/08 (kelta-io/kn-dev#926) took 1.7.0
+  first. Its manifest `description` names `metrics`, worded to fit 1,000 characters.
+
+*Acceptance.* There is no Phase 8 gate list yet, so only the earlier lists' case counts moved. R1's
+`list_records` refusal, R7's delegated caller and R12's delegated meet are in `mcp-operations.spec.ts`,
+since they need kn-mcp.
+- kn-mcp's view app (p8/08) answers a `metric` source as kn-ui-core's served catalog does
+  ("exists, any dimensions"), so `show_view` admits R17's `kn.stat` and `kn.chart` over a metric; its
+  results come through `view_request` as the `getMetricResults` operation tool.

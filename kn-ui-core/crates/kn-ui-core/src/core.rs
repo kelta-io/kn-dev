@@ -879,7 +879,7 @@ impl UiCore {
             } => self.render_answered(session, generation, reply),
             HttpCont::Source { controller, serial } => {
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    controller.source_answered(&mut self.io, serial, reply);
+                    controller.source_answered(&mut self.io, serial, reply, &*self.locale);
                 }
             }
             HttpCont::LoadMore {

@@ -256,6 +256,36 @@ mod tests {
         assert!(toolsets_valid(serde_json::json!([])));
         assert!(toolsets_valid(serde_json::json!(["me", "records"])));
         assert!(!toolsets_valid(serde_json::json!(["elsewhere"])));
+        // Kn-dev spec p8/09 R16: the closed enum is kn-protocol's toolsets, `metrics` included,
+        // and `maxItems` admits every one of them; a stored value without `metrics` stays valid.
+        assert_eq!(
+            toolsets.schema["items"]["enum"],
+            serde_json::json!(*crate::operations::TOOLSET_NAMES)
+        );
+        assert!(
+            crate::operations::TOOLSET_NAMES
+                .iter()
+                .any(|t| t == "metrics")
+        );
+        assert_eq!(
+            toolsets.schema["maxItems"],
+            serde_json::json!(crate::operations::TOOLSET_NAMES.len())
+        );
+        assert_eq!(toolsets.schema["maxItems"], 9);
+        assert!(toolsets_valid(serde_json::json!(
+            *crate::operations::TOOLSET_NAMES
+        )));
+        assert!(toolsets_valid(serde_json::json!([
+            "records",
+            "config",
+            "approvals",
+            "flows",
+            "documents",
+            "checks",
+            "me",
+            "files"
+        ])));
+        assert!(toolsets_valid(serde_json::json!(["metrics"])));
         let mut none = defaults.clone();
         none.insert("operation-toolsets".to_owned(), serde_json::json!([]));
         assert!(

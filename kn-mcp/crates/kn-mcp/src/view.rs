@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use core_formula::ValueType;
 use core_views::{
-    Area, Catalog as ViewCatalogTrait, CollectionField, Descriptor, Input, ModuleRoute, Severity,
+    Area, Catalog as ViewCatalogTrait, CollectionField, Descriptor, Input, Metric, ModuleRoute,
+    Severity,
 };
 use http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
@@ -313,6 +314,13 @@ impl ViewCatalogTrait for ViewCatalog {
     }
     fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
         None
+    }
+    /// Kn-dev spec p8/09 R17, R18: a `metric` source is answered "exists, any dimensions", as
+    /// kn-ui-core's served catalog answers it; whether the caller may read it is the results
+    /// route's answer (`404 METRIC_NOT_FOUND` is the node's error), relayed by `view_request` as
+    /// the `getMetricResults` operation tool.
+    fn metric(&self, _name: &str) -> Option<Metric> {
+        Some(Metric { dimensions: None })
     }
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
         self.collections.get(collection)?.types.get(field).copied()

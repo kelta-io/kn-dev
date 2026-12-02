@@ -15,6 +15,7 @@ pub mod get;
 pub mod grammar;
 pub mod hierarchy;
 pub mod include;
+pub mod metrics;
 pub mod operator;
 pub mod pagination;
 pub mod scope;

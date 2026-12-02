@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+  "title": "Value format v1",
+  "description": "The format object of kn-dev spec p2/43 R33, `{kind, unit?, currency?, digits?}`: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction, `duration` reads `unit`, `bytes` shows decimal units and `currency` takes an ISO 4217 code. There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3) `$ref`s this file. `scripts/metric-contract.test.mjs` fails when the two drift.",
+  "type": "object",
+  "required": ["kind"],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": ["number", "integer", "percent", "duration", "bytes", "currency", "datetime", "text"],
+      "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units."
+    },
+    "unit": {
+      "type": "string",
+      "enum": ["ms", "s", "min", "h"],
+      "description": "duration only: the unit of the value."
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "currency only: an ISO 4217 code."
+    },
+    "digits": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "description": "At most this many fractional digits."
+    }
+  },
+  "examples": [
+    {"kind": "number"},
+    {"kind": "percent", "digits": 1},
+    {"kind": "duration", "unit": "s"},
+    {"kind": "currency", "currency": "EUR", "digits": 2}
+  ]
+}
