@@ -86,22 +86,45 @@ class AffectedTest(unittest.TestCase):
         # An unmapped root path still runs every job.
         self.assertIn("apple", affected.compute(["a-new-root-file.txt"]).jobs)
 
-    def test_cargo_lock_runs_apple_only_when_the_cores_packages_move(self):
-        asked = []
-
-        def same(crates):
-            asked.append(crates)
-            return False
-
-        res = affected.compute(["Cargo.lock"], lock_changed=same)
+    def test_cargo_lock_runs_only_the_crates_whose_locked_packages_moved(self):
+        # A dependency bump of kn-edge: kn-edge and its dependents, nothing else.
+        res = affected.compute(["Cargo.lock"], lock_changed=lambda crates: crates == ["kn-edge"])
+        self.assertFalse(res.everything)
+        self.assertEqual(groups(res), {"edge", "kn"})
+        self.assertNotIn("kn-core", res.rust)
+        self.assertEqual(res.pnpm, set())
+        self.assertEqual(res.jobs, {"guards"})
+        self.assertIn("kn-edge", res.images)
+        self.assertIn("kn-core", res.kept)
+        # The UI core's packages moved: its crates, the WASM job's package, and Apple.
+        res = affected.compute(["Cargo.lock"], lock_changed=lambda crates: crates == ["kn-ui-core"])
+        self.assertFalse(res.everything)
+        self.assertTrue({"kn-ui-core", "kn-ui-core-ffi", "kn-ui-core-wasm"} <= res.rust)
+        self.assertIn("apple", res.jobs)
+        # Unknown (no base, --paths, a failure): everything, Apple too.
+        res = affected.compute(["Cargo.lock"])
+        self.assertTrue(res.everything)
+        self.assertIn("apple", res.jobs)
+        # A lock change that moves no crate is unexpected: everything.
+        res = affected.compute(["Cargo.lock"], lock_changed=lambda _: False)
+        self.assertTrue(res.everything)
+        self.assertIn("apple", res.jobs)
+        # Another root input still means everything (but Apple, which it does not reach).
+        res = affected.compute(["Cargo.lock", "pnpm-lock.yaml"], lock_changed=lambda crates: crates == ["kn-edge"])
         self.assertTrue(res.everything)
         self.assertNotIn("apple", res.jobs)
-        self.assertEqual(asked, [["kn-ui-core-ffi"]])
-        self.assertIn("apple", affected.compute(["Cargo.lock"], lock_changed=lambda _: True).jobs)
-        # Unknown (no base, --paths, a failure): it runs.
-        self.assertIn("apple", affected.compute(["Cargo.lock"]).jobs)
-        # Another input that reaches it still runs it.
-        self.assertIn("apple", affected.compute(["Cargo.lock", "kn-apple/Package.swift"], lock_changed=same).jobs)
+
+    def test_git_lock_changed_compares_the_merge_base_and_head(self):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            affected.main(["--base", "HEAD", "--head", "HEAD", "--paths", "Cargo.lock", "--json"])
+        # --paths: no base to compare, everything.
+        self.assertEqual(json.loads(out.getvalue())["everything"], "true")
+        same = affected.git_lock_changed("HEAD", "HEAD")
+        self.assertIsNotNone(same)
+        self.assertFalse(same(["kn-edge"]))
+        self.assertTrue(same(["no-such-crate"]))
+        self.assertIsNone(affected.git_lock_changed("0" * 40, "HEAD"))
 
     def test_a_crate_the_core_depends_on_runs_apple(self):
         # Through the Cargo graph: core-views -> kn-ui-core -> kn-ui-core-ffi.
@@ -318,10 +341,26 @@ class MarkerTest(unittest.TestCase):
         self.assertEqual(self.keys_with(cli_src)["edge"], base["edge"])
         self.assertNotEqual(self.keys_with(cli_src)["cli"], base["cli"])
         # A root build input moves every key; a doc moves none.
-        lock = self.keys_with("Cargo.lock")
-        self.assertNotEqual(lock["edge"], base["edge"])
-        self.assertNotEqual(lock["cli"], base["cli"])
+        toolchain = self.keys_with("rust-toolchain.toml")
+        self.assertNotEqual(toolchain["edge"], base["edge"])
+        self.assertNotEqual(toolchain["cli"], base["cli"])
         self.assertEqual(self.keys_with("specs/ops/monorepo.md"), base)
+
+    def test_cargo_lock_counts_as_each_units_locked_packages(self):
+        base = self.keys_with(None)
+        # The file alone moves nothing: only what it resolves for a unit's crates does.
+        self.assertEqual(self.keys_with("Cargo.lock"), base)
+        real = affected.lock_closure
+
+        def moved_for_edge(lock, crates):
+            got = real(lock, crates)
+            return got + ["moved"] if "kn-edge" in crates else got
+
+        with mock.patch.object(affected, "lock_closure", side_effect=moved_for_edge):
+            keys = affected.input_keys(self.UNITS)
+        self.assertNotEqual(keys["edge"], base["edge"])
+        self.assertEqual(keys["cli"], base["cli"])
+        self.assertEqual(keys["apple"], base["apple"])
 
     def test_the_apple_key_moves_with_what_it_reads_only(self):
         base = self.keys_with(None)["apple"]

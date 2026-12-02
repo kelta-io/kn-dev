@@ -18,11 +18,14 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   failed or cancelled job fails it.
 - **`Changes`** runs `scripts/affected.py` (unit tests: `scripts/test_affected.py`) on the diff
   from the merge base: a PR's base, or on a push the previous main commit. A dispatch has no base,
-  so everything runs. `monorepo/affects.toml` maps every path outside a package: `[everything]`
-  (the root build inputs, `ci.yml`, `.github/actions/**`), `[scoped.<job>]` (a job that reads only
-  some of them: `Apple` runs on `Cargo.toml`, the toolchain, `.cargo/`, `ci.yml` and
-  `.github/actions/**`, and on `Cargo.lock` only when it resolves other packages for
-  `kn-ui-core-ffi`; any change that reaches `kn-ui-core-ffi` through the Cargo graph runs it),
+  so everything runs. `Cargo.lock` is the one root input read by content: it affects only the
+  crates whose locked packages (name, version, source, checksum, dependencies, transitively)
+  differ between the merge base and head, plus their dependents; when either lock cannot be read,
+  or no crate moved, everything runs. `monorepo/affects.toml` maps every path outside a package:
+  `[everything]` (the root build inputs, `ci.yml`, `.github/actions/**`), `[scoped.<job>]` (a job
+  that reads only some of them: `Apple` runs on `Cargo.toml`, the toolchain, `.cargo/`, `ci.yml`
+  and `.github/actions/**`; any change that reaches `kn-ui-core-ffi`, a moved lock included, runs
+  it),
   `[nothing]` (prose, specs, `.claude/`), `[[path]]` rules to packages, jobs or images; an
   unmatched file in an area runs that whole area. `kn-core/modules/**` (the link to kn-protocol's
   `modules/`) runs only the crates that read it: `core-modules`, `core-settings`, `core-vault`,
@@ -126,8 +129,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `packages: write`.
 - **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript`, `Browser` or `Apple` that
   passes uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the
-  key hashes the unit's inputs (`affected.py --markers`; Apple's takes the packages Cargo.lock
-  resolves for `kn-ui-core-ffi`, not the whole lock). A push to `main` skips a unit whose marker a
+  key hashes the unit's inputs (`affected.py --markers`; for `Cargo.lock`, the packages it
+  resolves for the unit's crates, `kn-ui-core-ffi` for Apple, not the whole file). A push to `main` skips a unit whose marker a
   run of this repository already uploaded; pull requests always run what they affect.
 - **No merge queue, not strict.** Two green PRs can still make `main` red; the main push runs the
   affected set against the previous commit and catches it. A red main is fixed first.

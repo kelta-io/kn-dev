@@ -304,11 +304,14 @@ unit tests (`scripts/test_affected.py`, run by `Guards`):
     `deny.toml`, `.config/**`, the root `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`,
     `biome.json`, `.node-version`, `.github/workflows/ci.yml`, `.github/actions/**`,
     `scripts/affected.py`, `monorepo/affects.toml`, `monorepo/symlinks.txt`);
+  - `Cargo.lock` is read by content, not matched: it affects the workspace crates whose locked
+    package set (name, version, source, checksum and dependencies, for the crate and everything
+    it reaches in the lock) differs between the merge base and head, plus their dependents, as a
+    source change to those crates would. When either lock cannot be read, when there is no base
+    (`--paths`, a dispatch) or when no crate moved, it is an `[everything]` path;
   - `[scoped.<job>]`: a job that reads only some root build inputs. An `[everything]` path runs it
-    only if it is in the job's `reads`; `Cargo.lock` runs it only when the lock resolves another
-    package set (name, version, source, checksum, dependencies) for the job's `cargo` crates and
-    their dependencies, compared at the merge base and at head, and always when that is unknown.
-    A change that reaches a `cargo` crate through the Cargo graph runs it too. Only `apple` is
+    only if it is in the job's `reads`; a change that reaches one of its `cargo` crates through the
+    Cargo graph runs it, a moved `Cargo.lock` included, and an unknown `Cargo.lock` always does. Only `apple` is
     scoped (`cargo = ["kn-ui-core-ffi"]`, `reads` the root `Cargo.toml`, `rust-toolchain.toml`,
     `.cargo/**`, `ci.yml`, `.github/actions/**`): the macOS runner is one machine, and a pnpm,
     nextest or map change never reaches the Swift build;
@@ -433,8 +436,8 @@ The SDK web release check runs on `sdk-web/v*` tags (`sdk-web-release-check.yml`
 already passed at the same inputs:
 
 - **Units.** Each Rust test shard, `Rust lint`, `TypeScript`, `Browser` and `Apple`. Apple's key
-  hashes the files that select its job, plus the packages `Cargo.lock` resolves for its `cargo`
-  crates in place of the lock file.
+  hashes the files that select its job. In every key `Cargo.lock` counts as the packages it
+  resolves for the unit's crates (Apple's: its `cargo` crates), not as the file.
 - **Input key.** `affected.py --markers` hashes, for each unit, every tracked file (path and blob
   id) whose change would select one of the unit's packages, so the packages, their workspace
   dependencies, the files they read through links or `[[path]]` rules and every `[everything]`
@@ -872,7 +875,7 @@ weaker proof.
 | T6 | No `vendor-*.sh`, no `SOURCE` file, no `git+ssh://…kelta-io` in any `package.json`, no `type=ssh` in any Dockerfile | `Guards` job |
 | T7 | Every D6 generate-and-diff check runs, and each removed byte-equality check is named in the PR with the test that replaces it | `protocol` job; PR body |
 | T8 | `cargo nextest run --workspace` (all shards) and `pnpm -r test` / `test:browser` are green on the cut-over commit | `ci.yml`, `nightly.yml` |
-| T9 | `affected.py` unit tests: a docs path → nothing; `kn-sdk-rust/crates/kn-db` → sdk, core, identity, edge, notify, kn; a symlinked `kn-protocol/modules/…` file → its readers; a root file → everything (Apple only on a root input it reads, `Cargo.lock` only when the core's locked packages move); script failure → everything; a passed Apple is skipped | `scripts/test_affected.py` |
+| T9 | `affected.py` unit tests: a docs path → nothing; `kn-sdk-rust/crates/kn-db` → sdk, core, identity, edge, notify, kn; a symlinked `kn-protocol/modules/…` file → its readers; a root file → everything (Apple only on a root input it reads); `Cargo.lock` → the crates whose locked packages moved, everything when unknown; script failure → everything; a passed Apple is skipped | `scripts/test_affected.py` |
 | T10 | Timing table for the four D7.2 cases, from rehearsal and the first week | spec §M step 2 note, PR |
 | T11 | Every image `:<cut-over commit>` exists, each `.source` label is kn-dev, and each `.revision` is an ancestor with no input change | `distribution.py check` on the new-form `distribution.yaml`: passed 2026-11-16. `check` reported "distribution.yaml matches kn-dev, the registries and the stacks" on the phase-5 pin (#609). |
 | T12 | **The gate passes** on the cut-over distribution, both topologies (Q5) | `gate.yml`: recorded as information, 2026-11-17. Craig closed step 7 without a passing gate. Run 44020797443 (phase 4, `bfd00863`) was compared case by case with Phase 4's last run, 43779487588. Both runs list the same 2261 cases. all-in-one: 2338 of 2386 passed (was 2234 of 2451). split: 2335 of 2388 passed (was 2231 of 2453). The 171 module conformance cases that did not run before now pass. 27 (all-in-one) and 30 (split) failures are the same as before. One new failure was caused by the move: `acceptance/authz/runtime-faults.sh` expected split images labelled with the old kn-core and kn-edge sources, so `kn-authz-runtime` wrote no results. It now expects kn-dev. Five new failures passed in the other topology, so they are not move-related: audit sign-in flood and rollup delete (all-in-one); packages-page destructive plan, isolated UI `DATABASE_BUSY` and theme save (split). |

@@ -10,6 +10,8 @@
 # and an unmatched path inside an area affects all of that area's packages (fail-safe).
 # Globs: `*` stays in one segment, `**` crosses them.
 
+# Cargo.lock is read by content (scripts/affected.py): a change affects the crates whose locked
+# packages moved, and their dependents. It is everything only when that cannot be told.
 [everything]
 paths = [
   "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/**", "deny.toml", ".config/**",
@@ -19,11 +21,10 @@ paths = [
 ]
 
 # A job that reads only some of the root build inputs (spec ops/monorepo D7.1). A change to an
-# [everything] path runs every other job, and this one only if the path is in `reads`. Cargo.lock
-# runs it only when the lock resolves another package set for the `cargo` crates (their
-# dependency closure in the lock; unknown, as with no base, means it runs). Any change that
-# affects one of the `cargo` crates through the Cargo graph runs it too. An unmapped root path
-# still runs every job.
+# [everything] path runs every other job, and this one only if the path is in `reads`. Any change
+# that affects one of the `cargo` crates through the Cargo graph runs it, a Cargo.lock that moved
+# their locked packages included; a Cargo.lock that cannot be read runs it. An unmapped root
+# path still runs every job.
 #
 # The macOS job builds kn-ui-core-ffi with the pinned toolchain (kn-apple/scripts/build-core.sh)
 # and reads no pnpm input, nextest or cargo-deny config, or the affected-set map itself.
