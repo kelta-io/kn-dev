@@ -789,6 +789,50 @@
       "toolset": "me"
     },
     {
+      "area": "core/metrics",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions",
+      "operationId": "listMetricDefinitions",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "metrics"
+    },
+    {
+      "area": "core/metrics",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}",
+      "operationId": "getMetricDefinition",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "metrics"
+    },
+    {
+      "area": "core/metrics",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/drivers",
+      "operationId": "listMetricDrivers",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "metrics"
+    },
+    {
+      "area": "core/metrics",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/results",
+      "operationId": "getMetricResults",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "metrics"
+    },
+    {
       "area": "core/module-action-calls",
       "server": "/{tenantSlug}",
       "method": "POST",
@@ -2989,6 +3033,14 @@
     },
     {
       "name": "message-templates",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "metrics",
       "kind": "config",
       "readOnly": false,
       "read": true,

@@ -21,6 +21,7 @@ mod format;
 mod io;
 mod json;
 mod models;
+mod normalize;
 mod project;
 mod query;
 mod rich_text;

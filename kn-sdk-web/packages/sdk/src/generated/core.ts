@@ -22,6 +22,7 @@
  * list-views: 8e5351193b56a12aca44ab766c4299019d18945ab199787bca2d81e8a52502e5
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
+ * metrics: 2a7be64818eef5ab2b7cac394af80db3f43c7723b422bd4d188e49aeb80eca0b
  * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
  * permissions: c10228824b1dfb267bd4a524e4f77f3f73ed9630867534e4209a5c7014ae4edb
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
@@ -4389,6 +4390,254 @@ export interface MessageTemplatesUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface MetricsAttributes {
+  /**
+   * name
+   * The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+  readonly name: string;
+  /**
+   * displayName
+   * The number's label, for people and agents.
+   * @minLength 1
+   * @maxLength 255
+   */
+  readonly displayName: string;
+  /**
+   * description
+   * What the number means, for people and agents.
+   * @maxLength 2000
+   */
+  readonly description: string | null;
+  /**
+   * synonyms
+   * Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them.
+   */
+  readonly synonyms: NonNullable<JsonValue> | null;
+  /**
+   * collection
+   * The user collection it measures, by name. It cannot be deleted while a metric names it.
+   * @maxLength 100
+   */
+  readonly collection: string;
+  /**
+   * measure
+   * What it computes per group: count; sum, avg, min or max of a field; or a ratio of two of those, each side with an optional filter of its own (kn-protocol metric-definition.v1).
+   */
+  readonly measure: NonNullable<JsonValue>;
+  /**
+   * filter
+   * The list grammar's typed filter with literal values only: no binding, no $me, no relative date. Every query of the metric is under it; a query can only narrow it. Never served to readers, and never a place for a secret.
+   */
+  readonly filter: NonNullable<JsonValue> | null;
+  /**
+   * timeField
+   * A DATE or DATETIME field of the collection: ranges and time buckets are over it. Absent: the metric measures every row under its filter and takes no range.
+   * @maxLength 100
+   */
+  readonly timeField: string | null;
+  /**
+   * dimensions
+   * The fields a query may group and filter by, distinct, each admitting eq and not a formula, at most query.metrics.max-dimensions; a label is text or a $message key.
+   * @default []
+   */
+  readonly dimensions: NonNullable<JsonValue> | null;
+  /**
+   * format
+   * How the number prints (kn-protocol value-format.v1). Absent: percent for a ratio, else number, filled at write.
+   */
+  readonly format: NonNullable<JsonValue> | null;
+  /**
+   * goodDirection
+   * Which way of change is good, as kn.stat's goodDirection.
+   * @default "up"
+   */
+  readonly goodDirection: "up" | "down" | "none" | null;
+  /**
+   * defaultRange
+   * A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField.
+   * @default "30d"
+   * @maxLength 32
+   */
+  readonly defaultRange: string | null;
+  /**
+   * active
+   * An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves.
+   * @default true
+   */
+  readonly active: boolean | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface MetricsRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type MetricsRecord = ResourceObject<"metrics", MetricsAttributes, MetricsRelationships>;
+
+export interface MetricsCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+    readonly name: string;
+  /**
+   * displayName
+   * The number's label, for people and agents.
+   * @minLength 1
+   * @maxLength 255
+   */
+    readonly displayName: string;
+  /**
+   * description
+   * What the number means, for people and agents.
+   * @maxLength 2000
+   */
+    readonly description?: string | null;
+  /**
+   * synonyms
+   * Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them.
+   */
+    readonly synonyms?: NonNullable<JsonValue> | null;
+  /**
+   * collection
+   * The user collection it measures, by name. It cannot be deleted while a metric names it.
+   * @maxLength 100
+   */
+    readonly collection: string;
+  /**
+   * measure
+   * What it computes per group: count; sum, avg, min or max of a field; or a ratio of two of those, each side with an optional filter of its own (kn-protocol metric-definition.v1).
+   */
+    readonly measure: NonNullable<JsonValue>;
+  /**
+   * filter
+   * The list grammar's typed filter with literal values only: no binding, no $me, no relative date. Every query of the metric is under it; a query can only narrow it. Never served to readers, and never a place for a secret.
+   */
+    readonly filter?: NonNullable<JsonValue> | null;
+  /**
+   * timeField
+   * A DATE or DATETIME field of the collection: ranges and time buckets are over it. Absent: the metric measures every row under its filter and takes no range.
+   * @maxLength 100
+   */
+    readonly timeField?: string | null;
+  /**
+   * dimensions
+   * The fields a query may group and filter by, distinct, each admitting eq and not a formula, at most query.metrics.max-dimensions; a label is text or a $message key.
+   * @default []
+   */
+    readonly dimensions?: NonNullable<JsonValue> | null;
+  /**
+   * format
+   * How the number prints (kn-protocol value-format.v1). Absent: percent for a ratio, else number, filled at write.
+   */
+    readonly format?: NonNullable<JsonValue> | null;
+  /**
+   * goodDirection
+   * Which way of change is good, as kn.stat's goodDirection.
+   * @default "up"
+   */
+    readonly goodDirection?: "up" | "down" | "none" | null;
+  /**
+   * defaultRange
+   * A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField.
+   * @default "30d"
+   * @maxLength 32
+   */
+    readonly defaultRange?: string | null;
+  /**
+   * active
+   * An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface MetricsUpdate {
+  readonly attributes?: {
+  /**
+   * displayName
+   * The number's label, for people and agents.
+   * @minLength 1
+   * @maxLength 255
+   */
+    readonly displayName?: string;
+  /**
+   * description
+   * What the number means, for people and agents.
+   * @maxLength 2000
+   */
+    readonly description?: string | null;
+  /**
+   * synonyms
+   * Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them.
+   */
+    readonly synonyms?: NonNullable<JsonValue> | null;
+  /**
+   * collection
+   * The user collection it measures, by name. It cannot be deleted while a metric names it.
+   * @maxLength 100
+   */
+    readonly collection?: string;
+  /**
+   * measure
+   * What it computes per group: count; sum, avg, min or max of a field; or a ratio of two of those, each side with an optional filter of its own (kn-protocol metric-definition.v1).
+   */
+    readonly measure?: NonNullable<JsonValue>;
+  /**
+   * filter
+   * The list grammar's typed filter with literal values only: no binding, no $me, no relative date. Every query of the metric is under it; a query can only narrow it. Never served to readers, and never a place for a secret.
+   */
+    readonly filter?: NonNullable<JsonValue> | null;
+  /**
+   * timeField
+   * A DATE or DATETIME field of the collection: ranges and time buckets are over it. Absent: the metric measures every row under its filter and takes no range.
+   * @maxLength 100
+   */
+    readonly timeField?: string | null;
+  /**
+   * dimensions
+   * The fields a query may group and filter by, distinct, each admitting eq and not a formula, at most query.metrics.max-dimensions; a label is text or a $message key.
+   * @default []
+   */
+    readonly dimensions?: NonNullable<JsonValue> | null;
+  /**
+   * format
+   * How the number prints (kn-protocol value-format.v1). Absent: percent for a ratio, else number, filled at write.
+   */
+    readonly format?: NonNullable<JsonValue> | null;
+  /**
+   * goodDirection
+   * Which way of change is good, as kn.stat's goodDirection.
+   * @default "up"
+   */
+    readonly goodDirection?: "up" | "down" | "none" | null;
+  /**
+   * defaultRange
+   * A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField.
+   * @default "30d"
+   * @maxLength 32
+   */
+    readonly defaultRange?: string | null;
+  /**
+   * active
+   * An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
 export interface OidcProvidersAttributes {
   /**
    * name
@@ -6922,6 +7171,7 @@ declare module '@kn/sdk' {
     "list-views": { record: ListViewsRecord; create: ListViewsCreate; update: ListViewsUpdate };
     "member-quotas": { record: MemberQuotasRecord; create: MemberQuotasCreate; update: MemberQuotasUpdate };
     "message-templates": { record: MessageTemplatesRecord; create: MessageTemplatesCreate; update: MessageTemplatesUpdate };
+    "metrics": { record: MetricsRecord; create: MetricsCreate; update: MetricsUpdate };
     "oidc-providers": { record: OidcProvidersRecord; create: OidcProvidersCreate; update: OidcProvidersUpdate };
     "permissions": { record: PermissionsRecord; create: PermissionsCreate; update: PermissionsUpdate };
     "profile-field-permissions": { record: ProfileFieldPermissionsRecord; create: ProfileFieldPermissionsCreate; update: ProfileFieldPermissionsUpdate };
@@ -6943,4 +7193,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

@@ -234,11 +234,15 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         check_aggregate(name, members, &at, walk);
         return;
     }
+    if kind == Some("metric") {
+        check_metric(name, members, &at, walk);
+        return;
+    }
     if !matches!(kind, Some("query" | "record")) {
         walk.report.error(
             CODE,
             child(&at, "kind"),
-            "A source reads records, aggregates or a module route: kind query, record, aggregate or module-route",
+            "A source reads records, aggregates, a metric or a module route: kind query, record, aggregate, metric or module-route",
         );
         return;
     }
@@ -486,6 +490,154 @@ fn check_aggregate(name: &str, members: &Map<String, Value>, at: &str, walk: &mu
             None => {}
         }
     }
+}
+
+/// A metric's name (kn-dev spec p8/09 R1): `^[a-z][a-z0-9_-]*$`, at most 100.
+fn metric_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && text.len() <= 100
+}
+
+/// Kn-dev spec p8/09 R18: a `metric` source reads `GET /api/metric-definitions/<metric>/results`
+/// as the caller. Its shape is an error on its own. A name the tenant has no metric for is a
+/// reference (`VIEW_SOURCE_UNRESOLVED`: a draft's warning, a publish's error); a `groupBy` or
+/// `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID`. Whether the
+/// caller may read the metric stays a run-time answer.
+fn check_metric(name: &str, members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    const ALLOWED: [&str; 10] = [
+        "kind",
+        "metric",
+        "rangePreset",
+        "rangeFrom",
+        "rangeTo",
+        "timeBucket",
+        "groupBy",
+        "filter",
+        "compareTo",
+        "activation",
+    ];
+    for member in members.keys() {
+        if !ALLOWED.contains(&member.as_str()) {
+            walk.report
+                .error(CODE, child(at, member), "This member is not part of a metric source");
+        }
+    }
+    let metric = members
+        .get("metric")
+        .and_then(Value::as_str)
+        .filter(|text| metric_name(text));
+    if metric.is_none() {
+        walk.report
+            .error(CODE, child(at, "metric"), "A metric source names a metric");
+    }
+    if members
+        .get("activation")
+        .is_some_and(|value| !matches!(value.as_str(), Some("consumer" | "control")))
+    {
+        walk.report
+            .error(CODE, child(at, "activation"), "Activation is consumer or control");
+    }
+    // `rangePreset`, `rangeFrom` and `rangeTo`: a non-empty literal string or a binding.
+    for member in ["rangePreset", "rangeFrom", "rangeTo"] {
+        match members.get(member) {
+            None => {}
+            Some(value) if is_binding(value) => {
+                binding::check(value, &child(at, member), Position::Source(name), walk);
+            }
+            Some(Value::String(text)) if !text.is_empty() && text.len() <= 64 => {}
+            Some(_) => walk
+                .report
+                .error(CODE, child(at, member), "A range member is a literal or a binding"),
+        }
+    }
+    match members.get("timeBucket") {
+        None => {}
+        Some(value) if is_binding(value) => {
+            binding::check(value, &child(at, "timeBucket"), Position::Source(name), walk);
+        }
+        Some(Value::String(unit)) if TIME_BUCKETS.contains(&unit.as_str()) => {}
+        Some(_) => walk.report.error(
+            CODE,
+            child(at, "timeBucket"),
+            "timeBucket is a calendar unit, auto, or a binding",
+        ),
+    }
+    if members
+        .get("compareTo")
+        .is_some_and(|value| !matches!(value.as_str(), Some("previous" | "previous-year")))
+    {
+        walk.report
+            .error(CODE, child(at, "compareTo"), "compareTo is previous or previous-year");
+    }
+    // The fields named, with their pointers: each must be one of the metric's dimensions.
+    let mut fields: Vec<(String, &str)> = Vec::new();
+    if let Some(group) = members.get("groupBy") {
+        let names: Option<Vec<&str>> = group
+            .as_array()
+            .filter(|items| items.len() <= 5)
+            .and_then(|items| items.iter().map(Value::as_str).collect());
+        let distinct = names
+            .as_ref()
+            .is_some_and(|names| names.iter().collect::<BTreeSet<_>>().len() == names.len());
+        match names.filter(|names| distinct && names.iter().all(|n| !n.is_empty() && !forbidden(n))) {
+            Some(names) => {
+                for (index, field) in names.into_iter().enumerate() {
+                    fields.push((child(&child(at, "groupBy"), &index.to_string()), field));
+                }
+            }
+            None => walk
+                .report
+                .error(CODE, child(at, "groupBy"), "groupBy is up to five distinct field names"),
+        }
+    }
+    if let Some(filter) = members.get("filter") {
+        check_filter(name, filter, &child(at, "filter"), walk);
+        if let Some(map) = filter.as_object() {
+            for field in map.keys().filter(|field| !forbidden(field)) {
+                fields.push((child(&child(at, "filter"), field), field.as_str()));
+            }
+        }
+    }
+    let Some(metric) = metric else {
+        return;
+    };
+    match walk.input.catalog.metric(metric) {
+        None => walk.reference(
+            "VIEW_SOURCE_UNRESOLVED",
+            &child(at, "metric"),
+            "The tenant has no such metric",
+        ),
+        Some(found) => {
+            let Some(dimensions) = found.dimensions else {
+                return;
+            };
+            for (pointer, field) in fields {
+                if !dimensions.iter().any(|dimension| dimension == field) {
+                    walk.report
+                        .error(CODE, pointer, "The metric does not declare this field as a dimension");
+                }
+            }
+        }
+    }
+}
+
+/// The metrics `definition`'s `metric` sources name, each once and sorted: what a caller's
+/// catalog is asked about (kn-dev spec p8/09 R18).
+pub fn metric_sources(definition: &Value) -> Vec<&str> {
+    let Some(sources) = definition.get("sources").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut found: Vec<&str> = sources
+        .values()
+        .filter(|source| source.get("kind").and_then(Value::as_str) == Some("metric"))
+        .filter_map(|source| source.get("metric")?.as_str())
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// The id grammar of a module and of a route key (kn-protocol `module-routes.v1`).

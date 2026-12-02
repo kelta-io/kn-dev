@@ -81,6 +81,7 @@ fn built_from_embedded_package_without_db() {
             "bulk-job-results",
             "document-templates",
             "document-assets",
+            "metrics",
         ]
     );
     assert_eq!(registry.package().key(), "core");

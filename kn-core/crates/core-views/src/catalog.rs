@@ -123,6 +123,14 @@ impl ModuleRoute {
     }
 }
 
+/// A metric as a `metric` source needs it (kn-dev spec p8/09 R18).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Metric {
+    /// The dimension fields it declares, which a source may group and filter by. `None` when the
+    /// caller may not learn them, so any field passes.
+    pub dimensions: Option<Vec<String>>,
+}
+
 /// The tenant facts a definition refers to, read by the caller under its fences.
 pub trait Catalog {
     /// The descriptor of `key`.
@@ -140,6 +148,9 @@ pub trait Catalog {
     /// The route `route` of the module `module` the tenant serves now: an active install's, or a
     /// platform module's (kn-dev spec p4/16 G1). `None`: not served.
     fn module_route(&self, module: &str, route: &str) -> Option<ModuleRoute>;
+    /// The metric `name` (kn-dev spec p8/09 R18): any `metrics` row, active or not. `None`: no such
+    /// metric. A caller who may not learn metrics is answered "exists, any dimensions".
+    fn metric(&self, name: &str) -> Option<Metric>;
     /// The formula type of `collection.field`, when the caller knows it.
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
     /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such

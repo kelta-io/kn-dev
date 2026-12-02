@@ -439,6 +439,60 @@
       "exposure": "platform"
     },
     {
+      "key": "query.metrics.max-dimensions",
+      "label": "Most metric dimensions",
+      "description": "The most dimensions one metric may declare (kn-dev spec p8/09 R3); a metric write past it is 422 METRIC_INVALID.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.metrics.max-driver-dimensions",
+      "label": "Most metric driver dimensions",
+      "description": "The most of a metric's dimensions, in declared order, that its drivers read (kn-dev spec p8/09 R15): each is two aggregates in one snapshot.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.metrics.drivers-top",
+      "label": "Metric drivers per dimension",
+      "description": "The values per dimension a metric's drivers keep, ranked by the absolute change (kn-dev spec p8/09 R15).",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "calendar.week-start",
       "label": "First day of the week",
       "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",

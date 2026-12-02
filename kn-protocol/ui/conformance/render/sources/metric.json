@@ -1,0 +1,549 @@
+{
+  "catalog": [],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A metric source (kn-dev spec p8/09 R9, R18) reads GET /api/metric-definitions/<metric>/results with the runtime's zone as timeZone and its members as the route's parameters, a filter as filter[<dimension>][<op>]; a preset that resolves wins over rangeFrom and rangeTo, which are not sent. The normalized result is the metric-results document, and each group of a bucketed result gains label.<timeField>, the bucket's start formatted for its unit in the runtime's zone and locale; the server's dimension labels stay.",
+  "manifest": {},
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open: a watch first"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack: the render read goes after it"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/metric-definitions/open-tickets/results",
+            "query": [
+              [
+                "compareTo",
+                "previous"
+              ],
+              [
+                "filter[status][ne]",
+                "closed"
+              ],
+              [
+                "groupBy",
+                "team"
+              ],
+              [
+                "rangePreset",
+                "this-month"
+              ],
+              [
+                "timeBucket",
+                "day"
+              ],
+              [
+                "timeZone",
+                "Europe/Berlin"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "id": "total",
+                        "kind": "text",
+                        "status": "pending",
+                        "testId": "view-node-total",
+                        "text": ""
+                      },
+                      {
+                        "id": "previous",
+                        "kind": "text",
+                        "status": "pending",
+                        "testId": "view-node-previous",
+                        "text": ""
+                      },
+                      {
+                        "id": "day",
+                        "kind": "text",
+                        "status": "pending",
+                        "testId": "view-node-day",
+                        "text": ""
+                      },
+                      {
+                        "id": "team",
+                        "kind": "text",
+                        "status": "pending",
+                        "testId": "view-node-team",
+                        "text": ""
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "5b0c1f1fd0a3e1d1b9c62dcbd4b3a7f0e9d2c8a6b1f4e3d2c1b0a9f8e7d6c5b4",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "5b0c1f1fd0a3e1d1b9c62dcbd4b3a7f0e9d2c8a6b1f4e3d2c1b0a9f8e7d6c5b4",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "id": "total",
+                      "kind": "text",
+                      "value": {
+                        "$source": "openTickets",
+                        "path": [
+                          "data",
+                          "attributes",
+                          "total",
+                          "value"
+                        ]
+                      }
+                    },
+                    {
+                      "id": "previous",
+                      "kind": "text",
+                      "value": {
+                        "$source": "openTickets",
+                        "path": [
+                          "data",
+                          "attributes",
+                          "total",
+                          "previous"
+                        ]
+                      }
+                    },
+                    {
+                      "id": "day",
+                      "kind": "text",
+                      "value": {
+                        "$source": "openTickets",
+                        "path": [
+                          "data",
+                          "attributes",
+                          "groups",
+                          0,
+                          "label",
+                          "openedAt"
+                        ]
+                      }
+                    },
+                    {
+                      "id": "team",
+                      "kind": "text",
+                      "value": {
+                        "$source": "openTickets",
+                        "path": [
+                          "data",
+                          "attributes",
+                          "groups",
+                          0,
+                          "label",
+                          "team"
+                        ]
+                      }
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "openTickets": {
+                      "compareTo": "previous",
+                      "filter": {
+                        "status": {
+                          "ne": "closed"
+                        }
+                      },
+                      "groupBy": [
+                        "team"
+                      ],
+                      "kind": "metric",
+                      "metric": "open-tickets",
+                      "rangeFrom": {
+                        "$state": "from"
+                      },
+                      "rangePreset": {
+                        "$state": "preset"
+                      },
+                      "rangeTo": {
+                        "$state": "to"
+                      },
+                      "timeBucket": "day"
+                    }
+                  },
+                  "state": {
+                    "from": {
+                      "default": "2026-03-01T00:00:00+01:00",
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "preset": {
+                      "default": "this-month",
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "to": {
+                      "default": "2026-04-01T00:00:00+02:00",
+                      "schema": {
+                        "maxLength": 40,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render: the preset wins over the bound from and to"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "total",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "id": "total",
+                "op": "replace",
+                "path": "/text",
+                "value": "42"
+              },
+              {
+                "id": "previous",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "id": "previous",
+                "op": "replace",
+                "path": "/text",
+                "value": "40"
+              },
+              {
+                "id": "day",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "id": "day",
+                "op": "replace",
+                "path": "/text",
+                "value": "⟦date:2026-03-01⟧"
+              },
+              {
+                "id": "team",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "id": "team",
+                "op": "replace",
+                "path": "/text",
+                "value": "Platform"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "id": "total",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-total",
+                  "text": "42"
+                },
+                {
+                  "id": "previous",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-previous",
+                  "text": "40"
+                },
+                {
+                  "id": "day",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-day",
+                  "text": "⟦date:2026-03-01⟧"
+                },
+                {
+                  "id": "team",
+                  "kind": "text",
+                  "status": "ready",
+                  "testId": "view-node-team",
+                  "text": "Platform"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "5b0c1f1fd0a3e1d1b9c62dcbd4b3a7f0e9d2c8a6b1f4e3d2c1b0a9f8e7d6c5b4",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Open tickets",
+                "format": {
+                  "kind": "integer"
+                },
+                "goodDirection": "down",
+                "groupBy": [
+                  "openedAt",
+                  "team"
+                ],
+                "groups": [
+                  {
+                    "delta": "1",
+                    "deltaRatio": "0.5",
+                    "key": {
+                      "openedAt": "2026-03-01T00:00:00+01:00",
+                      "team": "t1"
+                    },
+                    "label": {
+                      "team": "Platform"
+                    },
+                    "previous": "2",
+                    "value": "3"
+                  }
+                ],
+                "metric": "open-tickets",
+                "previousRange": {
+                  "from": "2026-02-01T00:00:00+01:00",
+                  "to": "2026-03-01T00:00:00+01:00"
+                },
+                "range": {
+                  "from": "2026-03-01T00:00:00+01:00",
+                  "preset": "this-month",
+                  "to": "2026-04-01T00:00:00+02:00"
+                },
+                "timeBucket": "day",
+                "timeZone": "Europe/Berlin",
+                "total": {
+                  "delta": "2",
+                  "deltaRatio": "0.05",
+                  "previous": "40",
+                  "value": "42"
+                }
+              },
+              "id": "0123456789abcdef0123456789abcdef",
+              "links": {
+                "self": "/acme/api/metric-definitions/open-tickets/results?compareTo=previous"
+              },
+              "type": "metric-results"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the metric answers"
+    }
+  ]
+}

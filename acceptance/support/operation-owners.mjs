@@ -36,6 +36,7 @@ const OWNERS = [
   [/^\/api\/(me|admin\/users\/\{userId\})\/tokens(?:\/|$)/, "p2/01"],
   [/^\/api\/formula-checks$/, "p2/16"],
   [/^\/api\/(_search|admin\/search-indexes|admin\/search-reindexes)(?:\/|$)/, "p2/32"],
+  [/^\/api\/metric-definitions(?:\/|$)/, "p8/09"],
   [/^\/api\/me\/list-views(?:\/|$)/, "p2/28"],
   [/^\/api\/me\/setting-values(?:\/|$)/, "p2/23"],
   [/^\/api\/me\/ui-menus(?:\/|$)/, "p2/22"],

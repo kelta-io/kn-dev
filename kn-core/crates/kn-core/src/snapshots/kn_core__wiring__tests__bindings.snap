@@ -151,6 +151,10 @@ member-quotas delete-guard reference-guard
 message-templates validator message-template
 message-templates validator reference-guard
 message-templates delete-guard reference-guard
+metrics normalize metric-format-default
+metrics validator metric-rules
+metrics validator reference-guard
+metrics delete-guard reference-guard
 oidc-providers normalize oidc-provider-rules
 oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard
