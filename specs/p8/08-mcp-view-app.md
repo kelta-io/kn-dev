@@ -1,6 +1,6 @@
 # P8.08 — kn-mcp view app: Kelta views drawn inside the agent's client (MCP Apps)
 
-> **Status:** 🔵 R6a spike (implementer, 2026-12-01: the probe is built, the host records are pending, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
+> **Status:** 🔵 Building (implementer, 2026-12-01: R6a passed on Claude Desktop, claude.ai not yet run, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
 > three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** kn-mcp's crates are
 > a security path whole (spec p5/14 C24), the new `@kn/mcp-view` package decides which effect of
 > the UI core reaches which capability of a third-party host, and R15 adds a call to kn-sdk-rust's
@@ -348,9 +348,51 @@ What is measured is the host's policy, which does not depend on which server sen
 | the extension's default CSP | refused (`'unsafe-eval'` is not an allowed source of script) | refused | refused (`font-src` falls back to `default-src 'none'`) | refused |
 | the default plus `'wasm-unsafe-eval'` | ok | ok | refused | refused |
 
-**Hosts** (to be filled from the reports):
+**Hosts:**
 
 | Host | CSP the View gets | iframe `sandbox` / `allow` | `WebAssembly.compile` | `data:` fonts |
 |---|---|---|---|---|
-| Claude Desktop (local server) | pending | pending | pending | pending |
-| claude.ai (remote HTTPS) | pending | pending | pending | pending |
+| Claude Desktop (local stdio server; Claude 18.19841.0, Electron 45.4.1, Chrome 156; 2026-12-01) | see below: wider than the extension's default | not read from the element; inferred: `allow-scripts` and `allow-same-origin` (the View's origin is not opaque, `localStorage` works, `top` is cross-origin); the permissions policy allows no camera, microphone, geolocation, clipboard or payment feature | **ok**: the 1 KiB module and `kn-ui-core` (3,145,503 bytes) compile and instantiate; decode 116 ms, `new UiCore` succeeds | allowed by the CSP (`font-src 'self' data:`) |
+| claude.ai (remote HTTPS) | not run (Craig, 2026-12-01: Desktop only for now) | not run | not run | not run |
+
+**R6a's gate passes on Claude Desktop**, so the build continues (R6a: at least one host). claude.ai
+is recorded when it is run; until then it is a host where R6a's error state is the fallback.
+
+The Claude Desktop record, from `spike_report` (the View's own `securitypolicyviolation` events; no
+`<meta>` policy; the sandbox subdomain is shown as `<hash>`):
+
+```text
+default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: https://assets.claude.ai;
+style-src 'self' 'unsafe-inline' https://assets.claude.ai; img-src 'self' data: blob: https://assets.claude.ai;
+connect-src 'self' https://<hash>.claudemcpcontent.com blob: data:; font-src 'self' data: https://assets.claude.ai;
+media-src 'self' blob: data: https://assets.claude.ai; worker-src 'self' blob: https://assets.claude.ai;
+frame-src blob: data:; base-uri 'self'; object-src 'none';
+frame-ancestors https://claude.ai https://preview.claude.ai app://localhost; form-action 'self';
+webrtc 'block'; upgrade-insecure-requests; block-all-mixed-content
+```
+
+- The View is served from `https://<hash>.claudemcpcontent.com/mcp_apps?stable-origin=true&…`, in a
+  proxy frame of the same origin, under `https://claude.ai` (`ancestorOrigins`). Desktop draws
+  claude.ai's web client, and its `initialize` names the client `claude-ai`, protocol
+  `2025-11-25`, with the extension `io.modelcontextprotocol/ui` (`text/html;profile=mcp-app`).
+- `ui/initialize` answers protocol `2026-01-26`, host `Claude 1.0.0`, and `hostCapabilities`
+  `openLinks`, `downloadFile`, `updateModelContext`, `message`, `serverTools`, `serverResources`,
+  `logging` and `sandbox.csp` (our three domain lists, empty; `baseUriDomains` is not echoed). The
+  host context carries `theme`, `locale`, `timeZone`, `platform`, `deviceCapabilities`,
+  `availableDisplayModes` and `styles`.
+- A `fetch` to an outside host and a remote image are refused (`connect-src`, `img-src`); `eval`,
+  `new Function` and a `blob:` worker run.
+
+**Departures this record makes from the text above** (the rules stand; their reasons are
+corrected):
+
+1. R6's Why says the host default has `connect-src 'none'`. Claude Desktop's `connect-src` admits
+   the View's own sandbox origin, `blob:` and `data:`. No Kelta origin and no third party is
+   admitted, so C2 holds as stated: the View reaches Kelta only through the host's `tools/call`.
+2. R7 keeps the system font stack although Desktop admits `data:` fonts: the extension's default
+   refuses them, and one build serves every host.
+3. The View's origin is stable and not opaque, so its storage outlives one View. The view app
+   writes no `localStorage`, `sessionStorage`, IndexedDB or cookie (`build.test.ts` checks the
+   bundle names none), so nothing one View sees is left for another.
+4. R23's recorded host policy is the policy above with the sandbox `allow-scripts allow-same-origin`
+   and the sandbox subdomain replaced by the test page's own origin.
