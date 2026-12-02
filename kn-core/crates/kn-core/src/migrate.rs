@@ -547,6 +547,7 @@ mod tests {
             report.steps,
             [
                 PROVISION_STREAMS,
+                crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
@@ -842,6 +843,7 @@ mod tests {
             report.steps,
             [
                 PROVISION_STREAMS,
+                crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
