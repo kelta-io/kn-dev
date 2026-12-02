@@ -543,12 +543,11 @@ impl Controller {
         None
     }
 
-    pub(crate) fn top_nodes(&self) -> Vec<Value> {
+    pub(crate) fn top_nodes(&self) -> &[Value] {
         self.definition
             .get("nodes")
             .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
+            .map_or(&[], Vec::as_slice)
     }
 
     // ---- lifecycle ----

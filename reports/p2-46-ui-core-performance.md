@@ -22,6 +22,7 @@ A case over its limit fails the run. `KN_BENCH_REPORT=<file>` appends the timing
 | `list_load_more` | on a 1,000-row table, the `loadMore` event to its patch, and the 50-row page's answer to its patch; the larger of the two (R58) | 8 ms |
 | `refilter` | the answer of a 1,000-row source read, to its patch (R58: what a state write that re-filters costs once its read answers) | 8 ms |
 | `tree_expand` | ArrowRight on a tree showing 2,000 rows (ten root pages of 200), with its children's page and their counts answered (R58) | 8 ms |
+| `wide_record_answer` | every `http` answer while a record page loads, once the record is in: `kn.record-detail` with 109 `kn.record-field`s in 11 sections and 15 `kn.related-list`s, fields with labels, help text and 30-value picklists (`wide_server`); the slowest single answer (R58) | 8 ms |
 
 The tree is served by a fake server in the bench (`tree_server`): the tree's page size is capped at
 200, so ten `#more` pages give the 2,000 visible rows, and a scaled fixture answer could not.
@@ -53,6 +54,27 @@ brought them to the numbers above:
 table (about 5 ms here); the event and its page answer together take 10.6 ms. `kn.tree` draws a
 window of its rows and does not have this cost. A row window for the data table's model is the
 change that would bring the chain under 8 ms.
+
+## The record page's answers (2026-12-02)
+
+A tenant's record page on staging (an assigned view: `kn.record-detail` with 109
+`kn.record-field`s, 11 sections and 19 related lists) took 5.5 s to load. Timing the page's
+`UiCore.handle` showed each `http` answer costing 101–120 ms of WASM, about 40 of them one after
+another, while patching the store and React took 2 ms in all: every related list's rows waited
+behind the answers before it. Three copies made the cost grow with the schema's size times the
+field count:
+
+- each `kn.record-field` model cloned the detail's props, the collection's schema (three times)
+  and the record, and copied the record's document to label its references. The projection now
+  borrows them (`record_detail::schema_ref`, `record_ref`; `references_of` reads the record's own
+  document) and finds its one field without listing every readable field (`fields::readable_field`);
+- `diff_node` copied every old child subtree at each level of the tree; it now borrows them;
+- `Controller::top_nodes` copied the whole definition for every projection; it returns a slice.
+
+`wide_record_answer`, developer machine (release): 114.9 ms before, 3.5 ms after. The same page
+in the WASM on Node (V8, `opt-level = "z"`): the slowest answer 238.6 ms before, 9.9 ms after;
+all the answers after the record 6.6 s before, 0.22 s after. The diff fix also took
+`list_load_more` from 5.8 to 3.9 ms here.
 
 ## Not measured here
 

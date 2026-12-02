@@ -89,10 +89,14 @@ in the settle loop until quiet.
 - `tests/fuzz_handle.rs` (R62): every fixture replayed with seeded mutations of one input; the
   core must not panic. 40 rounds per push; nightly runs the `#[ignore]`d 2,000
   (`KN_FUZZ_ROUNDS`). A failure names the fixture and the seed.
-- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms): six cases at
+- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms): seven cases at
   the spec's sizes, thresholds enforced, nightly
-  (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`. Every projection of a
-  table draws all its rows, so keep the per-row work (cells, row actions) cheap.
+  (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`.
+  `cargo bench -p kn-ui-core --bench core -- <text>` runs the cases whose name contains the text.
+  Every projection of a table draws all its rows, so keep the per-row work (cells, row actions)
+  cheap. Every `handle` projects and diffs the whole tree, so a model drawn once per node (a
+  `kn.record-field`, a section) borrows what it reads: never clone a schema, a record or a
+  definition per node (`record_detail::schema_ref`, `record_ref`; `wide_record_answer` holds it).
 - `scripts/ui_core_deps.py` (kn-dev root, R2): `cargo tree -e normal` of `kn-ui-core` and
   `kn-ui-core-wasm` names no `tokio`, `mio`, `socket2`, `hyper`, `reqwest`, `ring`, `openssl*`,
   `rustls`, `getrandom` or `uuid`.

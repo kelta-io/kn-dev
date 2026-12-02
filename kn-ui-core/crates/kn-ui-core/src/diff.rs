@@ -69,12 +69,13 @@ fn diff_members(
         .filter(|name| !skip.contains(&name.as_str()))
         .collect();
     for name in names {
-        let at = format!("{path}{}", pointer(name));
+        let at = || format!("{path}{}", pointer(name));
         match (before.get(name), after.get(name)) {
-            (Some(_), None) => ops.push(op("remove", id, &at, None)),
-            (None, Some(value)) => ops.push(op("add", id, &at, Some(value.clone()))),
-            (Some(old), Some(new)) => diff_value(id, &at, old, new, ops),
-            (None, None) => {}
+            (Some(_), None) => ops.push(op("remove", id, &at(), None)),
+            (None, Some(value)) => ops.push(op("add", id, &at(), Some(value.clone()))),
+            // Most members are unchanged: compare before building the member's path.
+            (Some(old), Some(new)) if !same_json(old, new) => diff_value(id, &at(), old, new, ops),
+            _ => {}
         }
     }
 }
@@ -123,10 +124,12 @@ pub(crate) fn diff_node(before: &Value, after: &Value, ops: &mut Vec<Value>) {
             .and_then(Value::as_array)
             .unwrap_or(&none);
         let kept: BTreeSet<&str> = next.iter().map(id_of).collect();
-        let mut current: Vec<Value> = Vec::new();
+        // The old children still there, in their current order: borrowed, never copied (a copy
+        // per level made each diff cost the tree's size times its depth).
+        let mut current: Vec<&Value> = Vec::new();
         for child in old {
             if kept.contains(id_of(child)) {
-                current.push(child.clone());
+                current.push(child);
             } else {
                 ops.push(object([
                     ("op", Value::from("remove")),
@@ -137,10 +140,10 @@ pub(crate) fn diff_node(before: &Value, after: &Value, ops: &mut Vec<Value>) {
         for (index, child) in next.iter().enumerate() {
             let at = current.iter().position(|node| id_of(node) == id_of(child));
             match at {
-                Some(at) if at == index => diff_node(&current[index].clone(), child, ops),
+                Some(at) if at == index => diff_node(current[index], child, ops),
                 Some(at) => {
                     let moved = current.remove(at);
-                    current.insert(index, moved.clone());
+                    current.insert(index, moved);
                     ops.push(object([
                         ("op", Value::from("move")),
                         ("id", Value::from(id_of(child))),
@@ -148,10 +151,10 @@ pub(crate) fn diff_node(before: &Value, after: &Value, ops: &mut Vec<Value>) {
                         ("slot", Value::from(slot.as_str())),
                         ("index", Value::from(index)),
                     ]));
-                    diff_node(&moved, child, ops);
+                    diff_node(moved, child, ops);
                 }
                 None => {
-                    current.insert(index.min(current.len()), child.clone());
+                    current.insert(index.min(current.len()), child);
                     ops.push(object([
                         ("op", Value::from("insert")),
                         ("parent", Value::from(id)),

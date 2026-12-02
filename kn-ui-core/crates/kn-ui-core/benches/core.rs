@@ -2,6 +2,7 @@
 //! are given at once). Each case scales a render fixture to the spec's size, replays it to the
 //! measured step, and times that step's `handle` (the best of `RUNS` replays, so a cold cache or
 //! a scheduler hiccup does not fail it). A case over its threshold fails the run.
+//! `cargo bench -p kn-ui-core --bench core -- <text>` runs only the cases whose name has the text.
 //!
 //! `cargo bench -p kn-ui-core` (nightly; release). `KN_BENCH_REPORT=<file>` appends the timings
 //! as Markdown rows for `reports/p2-46-ui-core-performance.md`.
@@ -307,10 +308,195 @@ fn map_points() -> Duration {
     time(&fixture, &inputs, 3..5)
 }
 
+const WIDE_FIELDS: usize = 109;
+const WIDE_SECTIONS: usize = 11;
+const WIDE_LISTS: usize = 15;
+
+/// The wide record's server: `items` with `WIDE_FIELDS` fields, one record, and `WIDE_LISTS`
+/// child collections of three rows each.
+fn wide_server(effect: &Value) -> Option<Value> {
+    let path = effect["path"].as_str()?;
+    let types = ["string", "number", "datetime", "string", "number"];
+    let body = if path == "/api/field-types" {
+        let rows: Vec<Value> = ["string", "number", "datetime", "reference"]
+            .iter()
+            .map(|key| {
+                json!({"type": "field-types", "id": key,
+                              "attributes": {"key": key, "renderer": key, "companions": []}})
+            })
+            .collect();
+        json!({"data": rows, "jsonapi": {"version": "1.1"}})
+    } else if path == "/api/collection-definitions/items" {
+        // As a real tenant's: each field with its label, help text and a picklist's values, so
+        // a copy of the schema per field (what made it slow) costs what it does there.
+        let choices: Vec<Value> = (0..30)
+            .map(|v| json!({"value": format!("v{v}"), "label": format!("Choice {v}")}))
+            .collect();
+        let mut fields: Vec<Value> = (0..WIDE_FIELDS)
+            .map(|n| json!({"name": format!("f{n}"), "type": types[n % types.len()],
+                            "displayName": format!("Field {n}"), "description": "Help text. ".repeat(30),
+                            "picklist": {"values": choices}}))
+            .collect();
+        fields
+            .push(json!({"name": "owner", "type": "reference", "reference": {"target": "users"}}));
+        json!({"data": {"type": "collection-definitions", "id": "items",
+                        "attributes": {"name": "items", "displayName": "Items", "displayField": "f0",
+                                       "readOnly": false, "fields": fields}},
+               "jsonapi": {"version": "1.1"}})
+    } else if path == "/api/collection-definitions/users" {
+        json!({"data": {"type": "collection-definitions", "id": "users",
+                        "attributes": {"name": "users", "displayName": "Users", "displayField": "name",
+                                       "readOnly": false, "fields": [{"name": "name", "type": "string"}]}},
+               "jsonapi": {"version": "1.1"}})
+    } else if let Some(child) = path.strip_prefix("/api/collection-definitions/") {
+        json!({"data": {"type": "collection-definitions", "id": child,
+                        "attributes": {"name": child, "displayName": child, "displayField": "title",
+                                       "readOnly": false, "fields": [
+                                           {"name": "title", "type": "string"},
+                                           {"name": "amount", "type": "number"},
+                                           {"name": "item", "type": "reference", "reference": {"target": "items"}}]}},
+               "jsonapi": {"version": "1.1"}})
+    } else if path == "/api/items/r1" {
+        let mut attributes = serde_json::Map::new();
+        for n in 0..WIDE_FIELDS {
+            let value = match types[n % types.len()] {
+                "number" => json!(n * 7),
+                "datetime" => json!("2026-11-01T09:30:00Z"),
+                _ => json!(format!("Value {n}")),
+            };
+            attributes.insert(format!("f{n}"), value);
+        }
+        json!({"data": {"type": "items", "id": "r1", "attributes": attributes,
+                        "relationships": {"owner": {"data": {"type": "users", "id": "u7"}}}},
+               "included": [{"type": "users", "id": "u7", "attributes": {"name": "Uma"}}],
+               "jsonapi": {"version": "1.1"}})
+    } else {
+        let child = path.strip_prefix("/api/")?;
+        let rows: Vec<Value> = (0..3)
+            .map(|n| {
+                json!({"type": child, "id": format!("{child}-{n}"),
+                            "attributes": {"title": format!("Row {n}"), "amount": n},
+                            "relationships": {"item": {"data": {"type": "items", "id": "r1"}}}})
+            })
+            .collect();
+        json!({"data": rows, "jsonapi": {"version": "1.1"},
+               "meta": {"page": {"number": 1, "size": 5, "total": 3, "totalPages": 1}}})
+    };
+    Some(
+        json!({"kind": "answer", "id": effect["id"], "result": {"status": 200,
+                "headers": {"Content-Type": "application/vnd.api+json", "ETag": "W/\"1\""}, "body": body}}),
+    )
+}
+
+/// The wide record page's view: `kn.record-detail` with a header, `WIDE_SECTIONS` sections in its
+/// tabs holding `WIDE_FIELDS` `kn.record-field`s, and `WIDE_LISTS` `kn.related-list`s.
+fn wide_view(detail: &Value) -> Value {
+    let component = |id: String, kind: &str, props: Value, children: Vec<Value>| {
+        let slots = if children.is_empty() {
+            json!({})
+        } else {
+            json!({"children": children})
+        };
+        json!({"kind": "component", "id": id, "type": kind, "componentVersion": "1.0.0",
+               "props": props, "slots": slots, "events": {}})
+    };
+    let per = WIDE_FIELDS.div_ceil(WIDE_SECTIONS);
+    let sections: Vec<Value> = (0..WIDE_SECTIONS)
+        .map(|s| {
+            let fields = (s * per..WIDE_FIELDS.min((s + 1) * per))
+                .map(|n| {
+                    component(
+                        format!("f{n}"),
+                        "kn.record-field",
+                        json!({"field": format!("f{n}")}),
+                        vec![],
+                    )
+                })
+                .collect();
+            component(
+                format!("s{s}"),
+                "kn.record-section",
+                json!({"title": format!("Section {s}")}),
+                fields,
+            )
+        })
+        .collect();
+    let lists: Vec<Value> = (0..WIDE_LISTS)
+        .map(|l| {
+            component(format!("l{l}"), "kn.related-list",
+                      json!({"collection": format!("children{l}"), "field": "item", "columns": ["title", "amount"]}),
+                      vec![])
+        })
+        .collect();
+    let mut node = detail.clone();
+    node["slots"] = json!({
+        "header": [component("head".to_owned(), "kn.record-header", json!({"titleFields": ["f0"]}), vec![])],
+        "body": [component("related".to_owned(), "kn.record-section", json!({"title": "Related"}), lists)],
+        "tabs": sections,
+    });
+    node
+}
+
+/// Each answer while a wide record page loads (staging's 2026-12-02 record page: 109
+/// `kn.record-field`s and 15 related lists cost ~110 ms of WASM per answer): the slowest single
+/// `handle` of an `http` answer once the record is in, so no answer holds the main thread for a
+/// frame.
+fn wide_record_answer() -> Duration {
+    let fixture = fixture("models/kn.record-detail.slots.json");
+    let mut inputs = inputs(&fixture);
+    let view = definition(&mut inputs);
+    let detail = view["nodes"][0].clone();
+    view["nodes"] = json!([wide_view(&detail)]);
+    let mut best = Duration::MAX;
+    for _ in 0..RUNS {
+        let mut core = UiCore::new(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+        );
+        core.handle(&inputs[0], None);
+        core.handle(&inputs[1], None);
+        let mut queue: std::collections::VecDeque<Value> =
+            std::collections::VecDeque::from([inputs[2].clone()]);
+        let mut slowest = Duration::ZERO;
+        let mut record_in = false;
+        let mut answers = 0;
+        while let Some(input) = queue.pop_front() {
+            let start = Instant::now();
+            let output = std::hint::black_box(core.handle(&input, None));
+            let took = start.elapsed();
+            if record_in {
+                slowest = slowest.max(took);
+                answers += 1;
+            }
+            let effects: Vec<Value> = output
+                .effects
+                .iter()
+                .filter(|e| e["kind"] == "http")
+                .cloned()
+                .collect();
+            for effect in &effects {
+                if effect["path"] == "/api/items/r1" {
+                    record_in = true;
+                }
+            }
+            queue.extend(effects.iter().filter_map(wide_server));
+        }
+        let tree = core.tree("s1").map(Value::to_string).unwrap_or_default();
+        assert!(answers >= WIDE_LISTS, "{answers} answers after the record");
+        assert!(
+            tree.contains("Value 108") && tree.contains("children14-2"),
+            "the page drew {tree:.300}"
+        );
+        best = best.min(slowest);
+    }
+    best
+}
+
 type Case = (&'static str, fn() -> Duration, u64);
 
 fn main() {
-    let cases: [Case; 6] = [
+    let cases: [Case; 7] = [
         ("open: 200 nodes to the first tree (R57)", open, 10),
         (
             "form_change: a change on a 60-field form (R58)",
@@ -333,10 +519,23 @@ fn main() {
             map_points,
             16,
         ),
+        (
+            "wide_record_answer: one answer on a 109-field record page with 15 related lists",
+            wide_record_answer,
+            8,
+        ),
     ];
     let mut report = String::new();
     let mut over = Vec::new();
+    // `cargo bench -p kn-ui-core -- <text>` runs the cases whose name contains the text.
+    let only: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|arg| !arg.starts_with('-'))
+        .collect();
     for (name, case, limit) in cases {
+        if !only.is_empty() && !only.iter().any(|text| name.contains(text.as_str())) {
+            continue;
+        }
         let took = case();
         let ms = took.as_secs_f64() * 1000.0;
         println!("{name}: {ms:.3} ms (limit {limit} ms)");
