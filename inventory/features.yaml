@@ -5392,6 +5392,23 @@
     built: slice p8/05 (spec specs/p8/05-mcp-operation-tools.md): kn-protocol `generated/agent-tools.json` (scripts/agent-tools.mjs, written by agent-surface.mjs), `schemas/agent/toolsets.json`, `gate` / `toolset` / `destructive` on `x-kn-agent` (jsonapi-lint › agent); kn-mcp `operations.rs` (the generated set, gates, arguments, request, results) and `schema_deref.rs`, the settings `operation-toolsets` and `max-operation-tools`, manifest 1.5.0 with `GENERATE_DOCUMENTS`; the toolsets records, config, approvals, flows, documents, checks and me.
     planned: slice p8/05
     deferred: the `files` toolset, kn-files attachment reads through a delegated module route (C9) — slice p8/06 (specs/p8/05-mcp-operation-tools.md §10 N1)
+- id: mcp.view-app
+  name: "MCP view app: Kelta views drawn inside the agent's client (MCP Apps)"
+  area: mcp
+  decision: change
+  decisionSource: draft
+  why: "Kelta Next only: users work with Kelta from Claude Desktop next to their other sources, and today's tools answer in JSON the agent turns into markdown. kn-mcp's `show_view` returns a checked `view.v1` definition linked to the MCP Apps resource `ui://kn-mcp/view`, which runs kn-ui-core in the host's sandbox and reads its data through the app-only relay `view_request`, no wider than the caller's own tools"
+  target: { repo: kn-mcp, phase: 8 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests: []
+  notes: |
+    Black-box cases to come with the build: `acceptance/platform-modules/tests/mcp-view.spec.ts` (`forSlice('p8/08')`).
+    spec: specs/p8/08-mcp-view-app.md (draft, waits for Craig's review; security slice). Definitions only; saved views by name wait for a delegated `renderUiView` (§5 Q1); a WASM spike in Claude Desktop and claude.ai comes first (§5 Q2).
+    planned: slice p8/08
+
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
   area: mcp
