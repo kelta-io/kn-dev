@@ -349,14 +349,26 @@ jobs:
           # the database contract that `migrate` checks. Docker's default 64 MB /dev/shm is shared
           # by every connection's dynamic shared memory (32 MB segments): a parallel test run ends
           # in "could not resize shared memory segment ... No space left on device".
-          docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
-            --shm-size=1g \
-            -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
-            -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
-            --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
-            -s INT -k 60 7200 docker-entrypoint.sh postgres \
-            -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
-            > /dev/null
+          start_pg() {
+            docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
+              --shm-size=1g \
+              -p "$host::5432" -e POSTGRES_PASSWORD="$password" \
+              -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
+              --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
+              -s INT -k 60 7200 docker-entrypoint.sh postgres \
+              -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+              > /dev/null
+          }
+          host=$gateway
+          start_pg
+          # A daemon that cannot bind the gateway on its host (Docker Desktop, whose networks live
+          # in a VM: scripts/test-db.sh on a Mac) publishes nothing: publish on loopback instead.
+          if [ -z "$(docker port "$id-pg" 5432/tcp 2>/dev/null)" ]; then
+            docker rm -f "$id-pg" > /dev/null
+            while docker inspect "$id-pg" > /dev/null 2>&1; do sleep 0.1; done
+            host=127.0.0.1
+            start_pg
+          fi
           # The image restarts the server once after initdb: wait for the final server.
           ready=0
           for _ in $(seq 1 120); do
@@ -395,7 +407,7 @@ jobs:
           ignore_startup_parameters = extra_float_digits
           INI
           printf '"postgres" "%s"\n' "$password" > "$conf/userlist.txt"
-          docker create --name "$id-pgb" --network "$id" -p "$gateway::6432" \
+          docker create --name "$id-pgb" --network "$id" -p "$host::6432" \
             --entrypoint pgbouncer "$PGBOUNCER_IMAGE" /etc/pgbouncer/pgbouncer.ini > /dev/null
           # No bind mounts: the daemon cannot see this pod's files.
           docker cp "$conf/pgbouncer.ini" "$id-pgb:/etc/pgbouncer/pgbouncer.ini"
@@ -415,15 +427,15 @@ jobs:
           pgb_port=$(docker port "$id-pgb" 6432/tcp | head -1 | sed 's/.*://')
           # Both must be reachable from this pod, not only from the node.
           for port in "$pg_port" "$pgb_port"; do
-            timeout 5 bash -c "exec 3<> /dev/tcp/$gateway/$port" \
-              || { echo "::error::$gateway:$port is not reachable from the runner"; exit 1; }
+            timeout 5 bash -c "exec 3<> /dev/tcp/$host/$port" \
+              || { echo "::error::$host:$port is not reachable from the runner"; exit 1; }
           done
           {
-            echo "DATABASE_URL=postgres://postgres:$password@$gateway:$pg_port/kn_test"
-            echo "PGBOUNCER_URL=postgres://$gateway:$pgb_port"
+            echo "DATABASE_URL=postgres://postgres:$password@$host:$pg_port/kn_test"
+            echo "PGBOUNCER_URL=postgres://$host:$pgb_port"
             echo "SQLX_OFFLINE=true"
           } >> "$GITHUB_ENV"
-          echo "PostgreSQL on $gateway:$pg_port, PgBouncer on $gateway:$pgb_port"
+          echo "PostgreSQL on $host:$pg_port, PgBouncer on $host:$pgb_port"
       - id: nats
         name: Start NATS
         if: inputs.nats
