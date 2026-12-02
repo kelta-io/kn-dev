@@ -1,7 +1,7 @@
 # P8.08 — kn-mcp view app: Kelta views drawn inside the agent's client (MCP Apps)
 
 > **Status:** ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
-> three reviews on kelta-io/kn-dev#923, answered in §9); §5 waits for Craig. **Security slice:** kn-mcp's crates are
+> three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** kn-mcp's crates are
 > a security path whole (spec p5/14 C24), the new `@kn/mcp-view` package decides which effect of
 > the UI core reaches which capability of a third-party host, and R15 adds a call to kn-sdk-rust's
 > `kn-module` platform client. Craig reviews this spec, and its code PRs never auto-merge
@@ -197,25 +197,25 @@ The jobs a user does today with an agent connected to kn-mcp, which this slice m
 | An A2UI wire format | MCP Apps is the standard the agents' clients implement, and `view.v1` is already a declarative catalog format; an A2UI adapter has no client to serve | MCP Apps 2026-01-26 host list (Claude, Claude Desktop, VS Code, Goose, …) |
 | The legacy flat key `_meta["ui/resourceUri"]` | deprecated by the extension, to be removed before GA | MCP Apps → tool linkage |
 
-## 5. Open questions
+## 5. Open questions (answered)
 
-For Craig. Each with the extractor's recommendation.
+Craig answered on 2026-12-01: each question as recommended (Q1–Q4).
 
-- **Q1. Saved views by name?** Today a delegated token cannot render a saved view (p5/01 C11): the
+- **Q1. Saved views by name?** **Answer (Craig, 2026-12-01): as recommended.** Today a delegated token cannot render a saved view (p5/01 C11): the
   admission proves on the caller's own profile. "Show me the pipeline dashboard" needs it.
   *Recommendation:* a follow-up security slice that lets `renderUiView` admit a delegated token,
   proving the admission on the meet (the caller's profile ∩ the install's consent), as p8/06 did for
   kn-identity's admin reads. `show_view` then takes `{view}` as a second input shape.
-- **Q2. What if R6a fails?** If neither Claude Desktop nor claude.ai compiles WASM in a View, then
+- **Q2. What if R6a fails?** **Answer (Craig, 2026-12-01): as recommended.** If neither Claude Desktop nor claude.ai compiles WASM in a View, then
   either: (a) kn-mcp runs `kn-ui-core` natively per call, and the view app becomes a pure renderer
   of a render tree it receives in `structuredContent` (no WASM, no relay, no interaction beyond what
   a new `show_view` call gives); or (b) the slice waits until hosts allow `'wasm-unsafe-eval'`.
   *Recommendation:* (a), specified as a revision of this spec at that point. Static Views still
   replace walls of markdown, which is most of the job.
-- **Q3. Module and tenant catalog blocks?** The view app draws first-party runtime blocks only (R9).
+- **Q3. Module and tenant catalog blocks?** **Answer (Craig, 2026-12-01): as recommended.** The view app draws first-party runtime blocks only (R9).
   *Recommendation:* not now. Module blocks are declarative views over the same catalog (p4/16), so
   most already reduce to first-party blocks.
-- **Q4. Writes from a View?** *Recommendation:* not in this slice (C6). A later slice adds them:
+- **Q4. Writes from a View?** **Answer (Craig, 2026-12-01): as recommended.** *Recommendation:* not in this slice (C6). A later slice adds them:
   `view_request` gains `POST`/`PATCH`/`DELETE` for `write`-tier operations with `If-Match` and
   `Idempotency-Key` forwarding, `destructiveHint: true`, and a View-owned confirm whose text kn-mcp
   fixes (the operation's title, the collection and the record's display value), never text from

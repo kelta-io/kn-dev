@@ -1,6 +1,6 @@
 # P8.09 — Metrics: named measures an agent and a view ask for by name
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 waits for Craig. **Security slice:** the
+> **Status:** ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** the
 > results read records through the collection's read scope and field security (the access stage of
 > p2/03's aggregates), and the slice adds a toolset to kn-protocol's `schemas/agent/toolsets.json`
 > and tags to `x-kn-agent`, which decide what kn-mcp generates (security paths, p8/05). Craig
@@ -173,27 +173,27 @@ Out of scope:
 | Superset embedding and analytics capture | not planned | `analytics.superset`, `analytics.capture` (`drop`) |
 | Per-widget ad-hoc definitions of the same number | the bug this slice removes: two dashboards disagreeing | `DashboardDataService.java` (each component carries its own aggregate) |
 
-## 5. Open questions
+## 5. Open questions (answered)
 
-For Craig. Each with the extractor's recommendation.
+Craig answered on 2026-12-01: each question as recommended (Q1–Q5).
 
-- **Q1. Does this reopen analytics?** On 2026-11-17 you dropped `kn-analytics`. This slice adds
+- **Q1. Does this reopen analytics?** **Answer (Craig, 2026-12-01): as recommended.** On 2026-11-17 you dropped `kn-analytics`. This slice adds
   none of its module, reports or exports. It adds one config type and four read routes over
   `_aggregate`, in core. *Recommendation:* record it as a new core row (`core.query.metrics`) and
   leave the `analytics.*` rows `drop`.
-- **Q2. Dimensions only, or any field?** As specified, a query groups and filters only by the
+- **Q2. Dimensions only, or any field?** **Answer (Craig, 2026-12-01): as recommended.** As specified, a query groups and filters only by the
   metric's declared dimensions (R3, R9). *Recommendation:* dimensions only. A governed breakdown is
   the point of a metric, and `aggregate_records` stays for ad-hoc questions. The alternative lets
   any `eq`-able field group a metric, which is more flexible, but then two "by region" answers can
   use two different fields.
-- **Q3. Cross-collection metrics?** For example, revenue per active account (a sum over `invoices`
+- **Q3. Cross-collection metrics?** **Answer (Craig, 2026-12-01): as recommended.** For example, revenue per active account (a sum over `invoices`
   ÷ a count over `accounts`). *Recommendation:* not now. Allowing a ratio's two sides to name
   different collections is a small extension of R2 (two aggregates, no join), but it needs a rule
   for pairing groups across collections. Wait for a tenant that needs it.
-- **Q4. Alerts on a metric?** "Tell me when open tickets rise 20 % week over week."
+- **Q4. Alerts on a metric?** **Answer (Craig, 2026-12-01): as recommended.** "Tell me when open tickets rise 20 % week over week."
   *Recommendation:* a later slice: a p6/01 watch whose target is a metric result. It is not needed
   for the agent and view jobs here.
-- **Q5. The type's name.** R1a protects tenants, but a tenant that already has a user collection
+- **Q5. The type's name.** **Answer (Craig, 2026-12-01): as recommended.** R1a protects tenants, but a tenant that already has a user collection
   named `metrics` blocks this slice's migration until it is renamed. *Recommendation:* keep `metrics`,
   the name every admin and agent will look for. Before the build, the implementer runs R1a's check
   against each stack the platform serves and records the result in §10. If any tenant has the name,
