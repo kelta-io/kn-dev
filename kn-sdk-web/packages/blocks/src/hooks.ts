@@ -54,8 +54,8 @@ function known(field: CollectionSchemaField, key: string | null | undefined): Re
  * A field's renderer key from the `field-types` catalog (spec p1/03, X6). An unknown key, or a
  * type the catalog does not list, falls back to `text` with a console warning.
  */
-export function useRenderers(): Renderers {
-  const fieldTypes = useFieldTypes();
+export function useRenderers(options: { readonly enabled?: boolean } = {}): Renderers {
+  const fieldTypes = useFieldTypes(options);
   const types = fieldTypes.data;
   const rendererOf = useCallback(
     (field: CollectionSchemaField): Renderer =>

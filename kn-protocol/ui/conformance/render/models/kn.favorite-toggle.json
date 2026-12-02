@@ -42,7 +42,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.favorite-toggle ready (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's ui-menus row itself (the list, then the row with its ETag); with no row the first toggle creates it, the next one PATCHes with If-Match. After a write the row is read again and the node's change runs; a toggle before the read or while a write runs is dropped. A node with no route shows nothing and reads nothing. A `409` reads the row again and applies the toggle once more to it; a second `409` sets `failed`.",
+  "description": "kn.favorite-toggle ready (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's ui-menus list itself and shows the row from it (one read); the list has no ETag, so a toggle of an existing row first reads the row for it; with no row the first toggle creates it, the next one PATCHes with If-Match. After a write the row is read again and the node's change runs; a toggle before the read or while a write runs is dropped. A node with no route shows nothing and reads nothing. A `409` reads the row again and applies the toggle once more to it; a second `409` sets `failed`.",
   "manifest": {},
   "runners": [
     "core"
@@ -760,50 +760,6 @@
     },
     {
       "expect": {
-        "effects": [
-          {
-            "headers": {},
-            "id": "e10",
-            "kind": "http",
-            "method": "GET",
-            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
-            "query": [],
-            "timeoutMs": 30000
-          },
-          {
-            "afterMs": 30000,
-            "id": "e11",
-            "kind": "timer"
-          }
-        ],
-        "patches": []
-      },
-      "input": {
-        "id": "e8",
-        "kind": "answer",
-        "result": {
-          "body": {
-            "data": [
-              {
-                "attributes": {},
-                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
-                "type": "ui-menus"
-              }
-            ],
-            "jsonapi": {
-              "version": "1.1"
-            }
-          },
-          "headers": {
-            "Content-Type": "application/vnd.api+json"
-          },
-          "status": 200
-        }
-      },
-      "note": "the list names the row: it is read with its ETag"
-    },
-    {
-      "expect": {
         "effects": [],
         "patches": [
           {
@@ -824,82 +780,116 @@
             ],
             "session": "s1"
           }
-        ],
-        "tree": {
-          "contractVersion": 1,
-          "generation": "2",
-          "root": {
-            "id": "$root",
-            "kind": "root",
-            "model": {
-              "controlErrors": []
-            },
-            "slots": {
-              "children": [
-                {
-                  "a11y": {
-                    "role": "button",
-                    "traits": []
-                  },
-                  "busy": false,
-                  "events": [
-                    "change"
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayName": "Favorites",
+                  "items": [
+                    {
+                      "key": "favorite-1",
+                      "params": {
+                        "id": "7"
+                      },
+                      "route": "orders.detail"
+                    }
                   ],
-                  "id": "star",
-                  "key": "kn.favorite-toggle",
-                  "kind": "component",
-                  "model": {
-                    "active": true,
-                    "failed": false,
-                    "pending": false,
-                    "shown": true,
-                    "status": "ready"
-                  },
-                  "props": {
-                    "params": {
-                      "id": "7"
-                    },
-                    "route": "orders.detail"
-                  },
-                  "slots": {},
-                  "status": "ready",
-                  "testId": "view-node-star",
-                  "version": "1.0.0"
+                  "name": "favorites"
                 },
-                {
-                  "a11y": {
-                    "role": "button",
-                    "traits": []
-                  },
-                  "busy": false,
-                  "events": [],
-                  "id": "bare",
-                  "key": "kn.favorite-toggle",
-                  "kind": "component",
-                  "model": {
-                    "active": false,
-                    "failed": false,
-                    "pending": false,
-                    "shown": false,
-                    "status": "none"
-                  },
-                  "props": {},
-                  "slots": {},
-                  "status": "ready",
-                  "testId": "view-node-bare",
-                  "version": "1.0.0"
-                }
-              ]
-            },
-            "status": "ready",
-            "testId": "view-runtime"
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
           },
-          "session": "s1",
-          "view": {
-            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
-            "name": "acme.page"
-          }
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
         }
+      },
+      "note": "the list names the row and its items: active, shown from the list alone"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/pending",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "star",
+        "session": "s1"
+      },
+      "note": "toggle: the list has no ETag, so the row is read for it first (still pending)"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "items": []
+                },
+                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+                "type": "ui-menus"
+              }
+            },
+            "headers": {
+              "If-Match": "\"v2\""
+            },
+            "id": "e12",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
       },
       "input": {
         "id": "e10",
@@ -934,60 +924,7 @@
           "status": 200
         }
       },
-      "note": "the row holds the link: active"
-    },
-    {
-      "expect": {
-        "effects": [
-          {
-            "body": {
-              "data": {
-                "attributes": {
-                  "items": []
-                },
-                "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
-                "type": "ui-menus"
-              }
-            },
-            "headers": {
-              "If-Match": "\"v2\""
-            },
-            "id": "e12",
-            "kind": "http",
-            "method": "PATCH",
-            "path": "/api/me/ui-menus/019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
-            "query": [],
-            "timeoutMs": 30000
-          },
-          {
-            "afterMs": 30000,
-            "id": "e13",
-            "kind": "timer"
-          }
-        ],
-        "patches": [
-          {
-            "generation": "2",
-            "ops": [
-              {
-                "id": "star",
-                "op": "replace",
-                "path": "/model/pending",
-                "value": true
-              }
-            ],
-            "session": "s1"
-          }
-        ]
-      },
-      "input": {
-        "generation": "2",
-        "kind": "event",
-        "name": "toggle",
-        "node": "star",
-        "session": "s1"
-      },
-      "note": "toggle again: a PATCH with If-Match that removes it"
+      "note": "the row with its ETag: the PATCH with If-Match that removes it"
     },
     {
       "expect": {
@@ -1011,82 +948,7 @@
             ],
             "session": "s1"
           }
-        ],
-        "tree": {
-          "contractVersion": 1,
-          "generation": "2",
-          "root": {
-            "id": "$root",
-            "kind": "root",
-            "model": {
-              "controlErrors": []
-            },
-            "slots": {
-              "children": [
-                {
-                  "a11y": {
-                    "role": "button",
-                    "traits": []
-                  },
-                  "busy": false,
-                  "events": [
-                    "change"
-                  ],
-                  "id": "star",
-                  "key": "kn.favorite-toggle",
-                  "kind": "component",
-                  "model": {
-                    "active": true,
-                    "failed": true,
-                    "pending": false,
-                    "shown": true,
-                    "status": "ready"
-                  },
-                  "props": {
-                    "params": {
-                      "id": "7"
-                    },
-                    "route": "orders.detail"
-                  },
-                  "slots": {},
-                  "status": "ready",
-                  "testId": "view-node-star",
-                  "version": "1.0.0"
-                },
-                {
-                  "a11y": {
-                    "role": "button",
-                    "traits": []
-                  },
-                  "busy": false,
-                  "events": [],
-                  "id": "bare",
-                  "key": "kn.favorite-toggle",
-                  "kind": "component",
-                  "model": {
-                    "active": false,
-                    "failed": false,
-                    "pending": false,
-                    "shown": false,
-                    "status": "none"
-                  },
-                  "props": {},
-                  "slots": {},
-                  "status": "ready",
-                  "testId": "view-node-bare",
-                  "version": "1.0.0"
-                }
-              ]
-            },
-            "status": "ready",
-            "testId": "view-runtime"
-          },
-          "session": "s1",
-          "view": {
-            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
-            "name": "acme.page"
-          }
-        }
+        ]
       },
       "input": {
         "id": "e12",
@@ -1238,7 +1100,20 @@
             "kind": "timer"
           }
         ],
-        "patches": []
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "star",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
       },
       "input": {
         "id": "e16",
@@ -1247,7 +1122,23 @@
           "body": {
             "data": [
               {
-                "attributes": {},
+                "attributes": {
+                  "displayName": "Favorites",
+                  "items": [
+                    {
+                      "key": "favorite-1",
+                      "params": {
+                        "id": "7"
+                      },
+                      "route": "orders.detail"
+                    },
+                    {
+                      "key": "favorite-2",
+                      "route": "home"
+                    }
+                  ],
+                  "name": "favorites"
+                },
                 "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0302",
                 "type": "ui-menus"
               }
@@ -1262,7 +1153,7 @@
           "status": 200
         }
       },
-      "note": "the list names the row"
+      "note": "the list names the row as the other tab left it: the row is read for its new ETag"
     },
     {
       "expect": {
@@ -1298,20 +1189,7 @@
             "kind": "timer"
           }
         ],
-        "patches": [
-          {
-            "generation": "2",
-            "ops": [
-              {
-                "id": "star",
-                "op": "replace",
-                "path": "/model/status",
-                "value": "ready"
-              }
-            ],
-            "session": "s1"
-          }
-        ]
+        "patches": []
       },
       "input": {
         "id": "e18",
@@ -1350,7 +1228,7 @@
           "status": 200
         }
       },
-      "note": "the row as the other tab left it: the toggle is applied to it once more, with its new ETag"
+      "note": "the row with its new ETag: the toggle is applied to it once more"
     },
     {
       "expect": {

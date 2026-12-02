@@ -77,10 +77,14 @@ describe('kn.favorite-toggle', () => {
     const toggle = await screen.findByTestId('favorite-toggle');
     await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
     expect(toggle).toHaveAccessibleName('Remove from favorites');
+    // Showing the favorites is the list alone; the row (its ETag) is read only to write.
+    const menus = () => harness.server.requests.filter((request) => request.path.startsWith('/api/me/ui-menus'));
+    expect(menus().map((request) => `${request.method} ${request.path}`)).toEqual(['GET /api/me/ui-menus']);
     await user.click(toggle);
     await harness.settle();
     const patch = harness.server.requests.find((request) => request.method === 'PATCH');
     expect(patch?.headers.get('If-Match')).toBe('"2"');
+    expect(menus().map((request) => request.method)).toEqual(['GET', 'GET', 'PATCH', 'GET']);
     expect(patch?.body).toMatchObject({ data: { id: ROW.id, attributes: { items: [] } } });
   });
 

@@ -768,6 +768,25 @@ pub(crate) fn start_default_related(
     } else {
         default_related(schema)
     };
+    // Every related list's definition, in one read when there are several.
+    let mut collections: Vec<String> = defaults
+        .iter()
+        .filter(|related| readable(env, related))
+        .map(|related| related.collection.clone())
+        .collect();
+    for block in controller.block_nodes() {
+        let is_related = controller
+            .node(&block)
+            .and_then(|definition| str_of(definition, "type"))
+            == Some(RELATED_KEY);
+        if is_related && detail_of(controller, &block).as_deref() == Some(node) {
+            let props = controller.block_props(&block).cloned().unwrap_or_default();
+            if let Some(related) = related_of(&props).filter(|related| readable(env, related)) {
+                collections.push(related.collection);
+            }
+        }
+    }
+    controller.collection_schemas(io, collections.iter().map(String::as_str));
     for (index, related) in defaults.iter().enumerate() {
         related_read(
             controller,

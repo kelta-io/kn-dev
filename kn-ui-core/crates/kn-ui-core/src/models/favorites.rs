@@ -1,7 +1,8 @@
 //! `kn.favorite-toggle` (kn-dev spec p2/22 → Favorites, p2/46 R25): whether the caller's personal
 //! menu holds a link to this route and params, and the toggle that adds or removes it. The port of
-//! `favorites.ts`: the menu is one `ui-menus` row at `/api/me/ui-menus`, read with its `ETag` and
-//! written with `If-Match`; the first favorite creates it. A favorite stores route and params
+//! `favorites.ts`: the menu is one `ui-menus` row at `/api/me/ui-menus`, shown from the list alone
+//! and written with `If-Match` (a write reads the row for its `ETag` first); the first favorite
+//! creates it. A favorite stores route and params
 //! only, never a record's title.
 
 use serde_json::{Map, Value};
@@ -115,15 +116,23 @@ pub(crate) fn answered(
             let Some(list) = body.get("data").and_then(Value::as_array) else {
                 return failed(controller, io);
             };
-            let Some(id) = list.first().and_then(|first| str_of(first, "id")) else {
-                controller.set_local(io, node, "row", Value::Null);
-                controller.set_local(io, node, "status", Value::from("ready"));
-                return write_again(controller, io, node);
+            let row = match list.first() {
+                None => Value::Null,
+                Some(first) => {
+                    let Some(id) = str_of(first, "id") else {
+                        return failed(controller, io);
+                    };
+                    // The list carries no `ETag`: a write reads the row for it.
+                    object([
+                        ("id", Value::from(id)),
+                        ("etag", Value::Null),
+                        ("items", items_of(first)),
+                    ])
+                }
             };
-            let one = Request::get(format!("{PATH}/{id}"), Vec::new(), REQUEST_TIMEOUT_MS);
-            if !controller.block_http(io, node, "one", one) {
-                failed(controller, io);
-            }
+            controller.set_local(io, node, "row", row);
+            controller.set_local(io, node, "status", Value::from("ready"));
+            write_again(controller, io, node);
         }
         "one" => {
             let (Some(body), Reply::Answer { headers, .. }) = (reply.ok_body(), reply) else {
@@ -138,13 +147,11 @@ pub(crate) fn answered(
                 .find(|(name, _)| name.eq_ignore_ascii_case("etag"))
                 .and_then(|(_, value)| value.as_str())
                 .map_or(Value::Null, Value::from);
-            let items = data
-                .get("attributes")
-                .and_then(|attributes| attributes.get("items"))
-                .filter(|items| items.is_array())
-                .cloned()
-                .unwrap_or_else(|| Value::Array(Vec::new()));
-            let row = object([("id", Value::from(id)), ("etag", etag), ("items", items)]);
+            let row = object([
+                ("id", Value::from(id)),
+                ("etag", etag),
+                ("items", items_of(data)),
+            ]);
             controller.set_local(io, node, "row", row);
             controller.set_local(io, node, "status", Value::from("ready"));
             write_again(controller, io, node);
@@ -193,7 +200,17 @@ pub(crate) fn answered(
     }
 }
 
-/// After a stale write's re-read: the toggle applied to the row as it is now.
+fn items_of(resource: &Value) -> Value {
+    resource
+        .get("attributes")
+        .and_then(|attributes| attributes.get("items"))
+        .filter(|items| items.is_array())
+        .cloned()
+        .unwrap_or_else(|| Value::Array(Vec::new()))
+}
+
+/// After a stale write's re-read, or the row's read for its `ETag`: the toggle applied to the row
+/// as it is now.
 fn write_again(controller: &mut Controller, io: &mut Io, node: &str) {
     if controller.local(node, "again") != Some(&Value::Bool(true)) {
         return;
@@ -301,6 +318,16 @@ fn write(controller: &mut Controller, io: &mut Io, node: &str, props: &Map<Strin
             )]),
             REQUEST_TIMEOUT_MS,
         )
+    } else if row["etag"].is_null() {
+        // The list's row has no `ETag`: read the row, then write (`write_again`).
+        let id = str_of(&row, "id").unwrap_or_default();
+        controller.set_local(io, node, "again", Value::Bool(true));
+        let one = Request::get(format!("{PATH}/{id}"), Vec::new(), REQUEST_TIMEOUT_MS);
+        if !controller.block_http(io, node, "one", one) {
+            controller.set_local(io, node, "again", Value::Null);
+            controller.set_local(io, node, "failed", Value::Bool(true));
+        }
+        return;
     } else {
         let id = str_of(&row, "id").unwrap_or_default();
         let items = row["items"].as_array().map_or(&[][..], Vec::as_slice);

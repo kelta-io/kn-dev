@@ -64,8 +64,15 @@ async function moduleAnswer(client: ApiClient, effect: HttpEffect, signal: Abort
   return answer as AnswerResult;
 }
 
-/** The `http` member of a web `Host`, over the workspace's client. */
-export function clientHttp(client: ApiClient): Host['http'] {
+/** What a host learns from each read the core made: a `2xx` `GET`'s path, query and body. */
+export type CoreRead = (path: string, query: ReadonlyArray<readonly [string, string]>, body: unknown) => void;
+
+/**
+ * The `http` member of a web `Host`, over the workspace's client. `onRead` sees every `2xx` `GET`
+ * answer before the core does, so the page's React blocks can take what the core already read
+ * (`primeCollectionSchemas`) instead of reading it again.
+ */
+export function clientHttp(client: ApiClient, onRead?: CoreRead): Host['http'] {
   return async (effect, signal) => {
     if (effect.path.startsWith('/modules/')) return moduleAnswer(client, effect, signal);
     const path = effect.path as ApiPath;
@@ -74,8 +81,17 @@ export function clientHttp(client: ApiClient): Host['http'] {
     const write = { query, signal, ...(ifMatch === undefined ? {} : { ifMatch }) };
     try {
       switch (effect.method) {
-        case 'GET':
-          return apiAnswer(await client.get(path, { query, signal }));
+        case 'GET': {
+          const response = await client.get(path, { query, signal });
+          if (onRead !== undefined && response.status >= 200 && response.status < 300) {
+            try {
+              onRead(effect.path, query, response.data);
+            } catch {
+              // A host's cache is a convenience: the core's answer goes on regardless.
+            }
+          }
+          return apiAnswer(response);
+        }
         case 'POST':
           return apiAnswer(await client.post(path, effect.body, write));
         case 'PATCH':

@@ -136,6 +136,8 @@ impl Env<'_> {
 pub(crate) const JSON_API: &str = "application/vnd.api+json";
 /// Completed reads kept for this mounted view: one read per canonical input.
 const MAX_KEPT_READS: usize = 64;
+/// The most collection definitions one batched read names (`filter[name][in]`).
+const SCHEMA_BATCH: usize = 100;
 /// The first segments of first-party keys: never a module's operation.
 const FIRST_PARTY: [&str; 3] = ["kn", "shell", "core"];
 const FILTER_OPERATORS: [&str; 19] = [
@@ -271,6 +273,10 @@ pub(crate) struct Controller {
     collection_holds: BTreeMap<String, BTreeSet<String>>,
     /// The catalogs the record blocks share, by key (`collection:<name>`, `field-types`).
     catalogs: BTreeMap<String, CatalogRead>,
+    /// The definition reads in flight that name several collections at once, by their catalog
+    /// key (`collections:<n>`): the names each one asked for.
+    schema_batches: BTreeMap<String, Vec<String>>,
+    next_batch: u64,
     /// The session's area (`app`, `setup`): a record's route prefers one of it.
     pub(crate) area: &'static str,
     /// The session's query (`open`'s `target.query`): a views-mode list's URL state.
@@ -436,6 +442,8 @@ impl Controller {
             trees: BTreeMap::new(),
             collection_holds: BTreeMap::new(),
             catalogs: BTreeMap::new(),
+            schema_batches: BTreeMap::new(),
+            next_batch: 0,
             parents,
             query: Map::new(),
             view: String::new(),
@@ -1827,6 +1835,102 @@ impl Controller {
         self.catalog(io, node, &key, path, Vec::new())
     }
 
+    /// The definitions of `names` that this controller has not asked for yet, in one read when
+    /// there are two or more: `GET /api/collection-definitions?filter[name][in]=…` serves each
+    /// one as `GET …/{name}` would. Each block then asks `collection_schema` for its name as
+    /// before and waits on the shared read; a lone name stays its own `GET …/{name}`.
+    pub(crate) fn collection_schemas<'a>(
+        &mut self,
+        io: &mut Io,
+        names: impl IntoIterator<Item = &'a str>,
+    ) {
+        let missing: BTreeSet<&str> = names
+            .into_iter()
+            .filter(|name| !name.is_empty())
+            .filter(|name| !self.catalogs.contains_key(&format!("collection:{name}")))
+            .collect();
+        if missing.len() < 2 {
+            return;
+        }
+        let missing: Vec<&str> = missing.into_iter().collect();
+        for chunk in missing.chunks(SCHEMA_BATCH) {
+            self.next_batch += 1;
+            let key = format!("collections:{}", self.next_batch);
+            let query = vec![
+                ("filter[name][in]".to_owned(), chunk.join(",")),
+                ("page[size]".to_owned(), chunk.len().to_string()),
+            ];
+            if !self.catalog_read(io, &key, "/api/collection-definitions".to_owned(), query) {
+                // Not sent: each block's own `GET …/{name}` asks again.
+                continue;
+            }
+            for name in chunk {
+                let read = CatalogRead {
+                    status: Catalog::Pending,
+                    waiting: BTreeSet::new(),
+                    rows: Vec::new(),
+                    pages: 0,
+                    path: format!("/api/collection-definitions/{}", encode_component(name)),
+                    query: Vec::new(),
+                };
+                self.catalogs.insert(format!("collection:{name}"), read);
+            }
+            self.schema_batches
+                .insert(key, chunk.iter().map(|name| (*name).to_owned()).collect());
+        }
+    }
+
+    /// A batched definitions read answered: each name gets its resource, a name the page does not
+    /// hold is `404` (as its own `GET` would answer), a failed read fails every name.
+    fn schemas_answered(&mut self, io: &mut Io, env: &Env<'_>, names: Vec<String>, reply: &Reply) {
+        let mut served: BTreeMap<String, Value> = BTreeMap::new();
+        let failed = match reply.ok_body() {
+            Some(document) => {
+                for resource in document["data"].as_array().into_iter().flatten() {
+                    if let Some(name) = str_of(&resource["attributes"], "name") {
+                        served.insert(name.to_owned(), resource.clone());
+                    }
+                }
+                None
+            }
+            None => Some(reply.error_status()),
+        };
+        let mut waiting = BTreeSet::new();
+        for name in names {
+            let status = match (&failed, served.get(&name)) {
+                (Some(status), _) => Catalog::Error(*status),
+                (None, Some(resource)) => {
+                    let id = str_of(&resource["relationships"]["collection"]["data"], "id");
+                    if let Some(id) = id {
+                        self.collection_ids.insert(name.clone(), id.to_owned());
+                    }
+                    Catalog::Ready(resource["attributes"].clone())
+                }
+                (None, None) => Catalog::Error(Some(404)),
+            };
+            if let Some(read) = self.catalogs.get_mut(&format!("collection:{name}")) {
+                read.status = status;
+                waiting.append(&mut read.waiting);
+            }
+        }
+        self.resume_waiting(io, env, waiting);
+    }
+
+    fn resume_waiting(&mut self, io: &mut Io, env: &Env<'_>, waiting: BTreeSet<String>) {
+        for node in waiting {
+            if !self.blocks.contains_key(&node) {
+                continue;
+            }
+            let block = self
+                .node(&node)
+                .and_then(|definition| str_of(definition, "type"))
+                .unwrap_or_default()
+                .to_owned();
+            crate::models::blocks::resume(self, io, env, &node, &block);
+        }
+        self.changed(io);
+    }
+
     /// The `field-types` catalog for `node`. A failed read is not fatal: every field is text.
     pub(crate) fn field_types(
         &mut self,
@@ -1904,6 +2008,10 @@ impl Controller {
         key: &str,
         reply: &Reply,
     ) {
+        if let Some(names) = self.schema_batches.remove(key) {
+            self.schemas_answered(io, env, names, reply);
+            return;
+        }
         let Some(read) = self.catalogs.get_mut(key) else {
             return;
         };
@@ -1947,18 +2055,7 @@ impl Controller {
             .get_mut(key)
             .map(|read| std::mem::take(&mut read.waiting))
             .unwrap_or_default();
-        for node in waiting {
-            if !self.blocks.contains_key(&node) {
-                continue;
-            }
-            let block = self
-                .node(&node)
-                .and_then(|definition| str_of(definition, "type"))
-                .unwrap_or_default()
-                .to_owned();
-            crate::models::blocks::resume(self, io, env, &node, &block);
-        }
-        self.changed(io);
+        self.resume_waiting(io, env, waiting);
     }
 
     /// A catalog's state as last read, without asking for it.

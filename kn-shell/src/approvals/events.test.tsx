@@ -67,6 +67,12 @@ const elapse = (ms: number) =>
   });
 
 describe('approval events on the record page (kn-dev spec p3/12 C4)', () => {
+  it('following adds no read: the page loads the record once', async () => {
+    const { reads } = await renderRecord(PENDING);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(reads()).toBe(1);
+  });
+
   it('a frame naming the pending request or assignment reloads the record', async () => {
     const { reads, frame } = await renderRecord(PENDING);
     const first = reads();
