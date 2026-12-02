@@ -2,7 +2,8 @@
 
 > **Status:** 🔵 Building (deployed before review, at Craig's request, 2026-11-02). Craig reviews
 > this spec after the fact; every design call is listed in §5. Since 2026-12-02 staging runs on
-> the cluster's shared Postgres, Mailpit and Garage (Craig's call); NATS stays its own (C8).
+> the cluster's shared Postgres and Mailpit (Craig's call); NATS (C8) and kn-files' store (C10)
+> stay its own.
 > **Repos:** kn-dev (this spec, `.github/workflows/staging-mirror.yml`); homelab-argo (the
 > `kelta-next-staging/` app: manifests, sealed secrets, hostnames, the pin script).
 > **Reference:** no behavior is ported. The shape is the split stack's (`compose.split.yaml`,
@@ -36,9 +37,9 @@ live only in homelab-argo (rule 0).
 | S10 | Images | The GHCR packages are private and the cluster has no GHCR credential. `staging-mirror.yml` (kn-dev) copies every service image `distribution.yaml` pins into the homelab registry's private `kn` project with `crane copy`, which keeps the digest; it runs on each push to `main` that changes `distribution.yaml`, and on demand. Its job token reads GHCR (`packages: read`); a push robot writes. The cluster pulls with a separate pull robot. The manifests pin the same digests as `distribution.yaml`. |
 | S11 | Upgrades | A new pin reaches staging in three steps: the kn-dev pin PR merges, `staging-mirror` copies the images, then homelab-argo's pin script writes the digests from that `distribution.yaml` into the app's kustomization (`images:`), in a homelab-argo PR. Argo's sync then runs S4's Jobs and rolls the Deployments. |
 | S12 | Observability | Every service exports traces and metrics over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT`, kn-telemetry) to the cluster's collector, with `OTEL_SERVICE_NAME` set per service; logs go to stdout, which the node agents already ship. |
-| S13 | Network policy | Ingress to every pod only from the namespace; the edge also from the ingress controller's namespace. No database runs in the namespace. Egress stays open (DNS, the API server, the shared database and Garage, the registry, the collector), except kn-notify's: DNS, kn-core, NATS, the shared database, the shared Mailpit's SMTP port and the collector, so no mail leaves the cluster. |
+| S13 | Network policy | Ingress to every pod only from the namespace; the edge also from the ingress controller's namespace. No database runs in the namespace. The files store also from the ingress controller's namespace (S15). Egress stays open (DNS, the API server, the shared database, the registry, the collector), except kn-notify's: DNS, kn-core, NATS, the shared database, the shared Mailpit's SMTP port and the collector, so no mail leaves the cluster. |
 | S14 | Mail | kn-notify sends to the cluster's shared Mailpit (settings `notify.smtp.host` and port), a sink: nothing is delivered outside. |
-| S15 | Files store | kn-files' store is the cluster's shared Garage (S3-compatible): a bucket and key of staging's own, region `garage`, path-style addressing, the key held only in the vault credential that `files.store.credential` names. Presigned links use a LAN-only route to Garage (S7's allow-list), the `files.store.public-endpoint` setting, with a CORS rule on the bucket for the app origin. |
+| S15 | Files store | Staging's own MinIO, not the cluster's Garage (C10): a Deployment on a PVC in the namespace, a Sync hook Job that creates the bucket `kn-files` and a key scoped to it, region `us-east-1`, path-style addressing; the key held only in the vault credential that `files.store.credential` names. Presigned links use a LAN-only route to it (S7's allow-list), the `files.store.public-endpoint` setting. It passes all five checks of kn-files' store self-test. |
 
 **Phase 5: the CLI (spec p5/19).** The `kn-cli` Deployment runs the pinned kn-cli image
 (unprivileged nginx on 8080, read-only root, `/tmp` emptyDir) with `KELTA_AUTH_ISSUER_URI` and an
@@ -53,7 +54,7 @@ Phase 5 pin reaches staging.
 | # | Choice | Why |
 |---|---|---|
 | C1 | Its own namespace and Argo app, not the `kelta-next` namespace | The Phase 0 `prod-clone` cluster holds a full copy of production, and its NetworkPolicy admits every pod of its namespace. Staging pods there could open a connection to it. A separate namespace keeps them out without touching `prod-clone`, and a separate app means a staging sync can never prune or disturb it. |
-| C2 | The cluster's shared Postgres, Mailpit and Garage, not staging's own | One database cluster to run, upgrade and back up instead of two: staging gets the shared cluster's three instances and its backups for free. Isolation is a database and roles of staging's own, not a cluster. Staging still holds no real data; a rebuild is `kn migrate` + `kn bootstrap`. |
+| C2 | The cluster's shared Postgres and Mailpit, not staging's own | One database cluster to run, upgrade and back up instead of two: staging gets the shared cluster's three instances and its backups for free. Isolation is a database and roles of staging's own, not a cluster. Staging still holds no real data; a rebuild is `kn migrate` + `kn bootstrap`. |
 | C3 | No PgBouncer | The split stack has none; kn-db works direct and through transaction-mode PgBouncer alike. Add it when connection counts call for it. |
 | C4 | HTTP ingress, PROXY off | `KN_EDGE_PROXY_PROTOCOL=required` refuses every connection until the runtime setting `edge.proxy-protocol.trusted-senders` lists the ingress, and only a platform admin can set it: a chicken-and-egg on a fresh install. The ingress terminates TLS and forwards HTTP; the edge sees the ingress pod as the client until `edge.trusted-proxies` lists the pod network (§5 Q4). |
 | C5 | LAN-only by an allow-list, not by DNS | The homelab's wildcard DNS sends every name to the public address, and the ingress already sees real client addresses. An allow-list on the route is one resource and fails closed. |
@@ -61,6 +62,7 @@ Phase 5 pin reaches staging.
 | C7 | Images mirrored, not pulled from GHCR | A GHCR pull credential needs a personal token with `read:packages`; the mirror needs none, and the homelab registry keeps working if GHCR is unreachable. |
 | C8 | Staging's own NATS, not the cluster's (Craig, 2026-12-02) | The shared NATS (2.10, no auth, one account) holds today's Kelta production streams `KELTA_RECORDS` and `KELTA_EVENTS`, names `kn-core migrate` also creates: on the shared server staging would write into production's streams. Moving to it needs an account of staging's own there and 2.11 (`distribution.yaml`'s) first. |
 | C9 | PostgreSQL 18 here, 15 in the gate | The shared cluster runs 18; the gate and `distribution.yaml`'s infrastructure major are 15. Every migrate Job passed on 18. Staging is therefore no evidence for 15, and the gate none for 18, until the two majors agree. |
+| C10 | Staging's own MinIO as kn-files' store, not the cluster's Garage (2026-12-02) | Garage ignores `If-None-Match: *` on PutObject: a second conditional PUT is accepted (seen on v1.0.1, v1.3.1 and v2.6.0). kn-files' store self-test refuses such a store (`kn-files/crates/kn-files/src/store/selftest.rs`, `Unsafe::IgnoresCondition`) with `FILES_STORE_UNSAFE`, and every files route answers `424`. Garage cannot be kn-files' store until it honours conditional PUT. |
 
 ## 4. Not done
 
