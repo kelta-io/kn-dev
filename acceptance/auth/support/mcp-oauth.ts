@@ -19,9 +19,9 @@
  * `urlAuthorize` drives the code flow as a browser without JavaScript: the authorization request
  * with `resource` (RFC 8707) and PKCE, the sign-in form, the consent page and its decision. A `400`
  * page on the auth host ends it (`errorPage`): for a URL client every error before the consent
- * decision is that page and never a redirect (C11). The edge counts a URL client's authorization
- * requests per client address (`edge.rate-limit.ip-path-budgets`' `urlClient` rule, 30 a minute,
- * C8): a `429` is waited out after its `Retry-After`, within a bounded window, and asked again.
+ * decision is that page and never a redirect (C11). No URL-client budget is seeded (C8, amendment
+ * 2026-12-02), but an operator may add `edge.rate-limit.ip-path-budgets`' `urlClient` rule: a `429`
+ * is waited out after its `Retry-After`, within a bounded window, and asked again.
  *
  * Every token, code and verifier is registered with the run's secret inventory (support/issuer.ts
  * `secret`). A client redirect carries a code, so a case never prints one (acceptance.md).

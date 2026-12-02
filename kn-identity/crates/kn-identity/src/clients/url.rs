@@ -252,14 +252,17 @@ pub fn document(client_id: &str, host: &str, body: &[u8]) -> Result<Document, &'
         Some(Value::String(method)) if method == "none" => {}
         Some(_) => return Err("token_endpoint_auth_method must be none"),
     }
+    // C9 (amendment 2026-12-02): only `authorization_code` is required; every other grant listed
+    // (`refresh_token`, `jwt-bearer`, one never heard of) is ignored, because `client_of` gives a
+    // URL client the code and refresh grants and nothing else, whatever the document lists.
     if let Some(grants) = object.get("grant_types") {
         let grants = grants.as_array().ok_or("grant_types is not an array")?;
         let mut code = false;
         for grant in grants {
             match grant.as_str() {
                 Some("authorization_code") => code = true,
-                Some("refresh_token") => {}
-                _ => return Err("grant_types holds a grant other than authorization_code and refresh_token"),
+                Some(_) => {}
+                None => return Err("grant_types holds a value that is not a string"),
             }
         }
         if !code {
@@ -835,7 +838,9 @@ mod tests {
             json!({"token_endpoint_auth_method": "private_key_jwt"}),
             json!({"token_endpoint_auth_method": "client_secret_basic"}),
             json!({"grant_types": ["refresh_token"]}),
-            json!({"grant_types": ["authorization_code", "client_credentials"]}),
+            json!({"grant_types": []}),
+            json!({"grant_types": "authorization_code"}),
+            json!({"grant_types": ["authorization_code", 7]}),
             json!({"response_types": ["token"]}),
         ] {
             assert!(document(ID, HOST, &body(bad.clone())).is_err(), "{bad}");
@@ -860,6 +865,44 @@ mod tests {
         )
         .unwrap();
         assert_eq!(doc, document(ID, HOST, &body(json!({}))).unwrap());
+    }
+
+    /// C9 (amendment 2026-12-02): a grant kn-identity does not offer is ignored, never refused.
+    /// Claude's client document lists `jwt-bearer`; the client is still built with the code and
+    /// refresh grants only. A list without `authorization_code` is still refused.
+    #[test]
+    fn unsupported_grant_types_ignored() {
+        let claude = json!({"grant_types": [
+            "authorization_code",
+            "refresh_token",
+            "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        ]});
+        let doc = document(ID, HOST, &body(claude)).unwrap();
+        assert_eq!(doc, document(ID, HOST, &body(json!({}))).unwrap());
+        let extra = document(
+            ID,
+            HOST,
+            &body(json!({"grant_types": ["authorization_code", "client_credentials", "x-never-heard-of"]})),
+        )
+        .unwrap();
+        assert_eq!(extra, doc);
+        let client = client_of(&doc, HOST, 600);
+        assert_eq!(client.client_type, ClientType::Public);
+        assert!(
+            client.token_endpoint_auth_methods.is_empty(),
+            "no client_credentials or jwt-bearer"
+        );
+        assert!(client.refresh_tokens && !client.device_grant && !client.api_access);
+        for bad in [
+            json!({"grant_types": ["refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"]}),
+            json!({"grant_types": ["urn:ietf:params:oauth:grant-type:jwt-bearer"]}),
+        ] {
+            assert_eq!(
+                document(ID, HOST, &body(bad.clone())).unwrap_err(),
+                "grant_types lacks authorization_code",
+                "{bad}"
+            );
+        }
     }
 
     /// C9: `client_uri` is kept only on the client's own site.

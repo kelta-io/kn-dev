@@ -3,10 +3,10 @@
 > **Status:** 🟡 Built, in review (drafted 2026-12-01; Craig, 2026-12-01: "Accept your
 > recommendations on Q1–Q5"; Q6 and Q7 decided as recommended, Craig, 2026-12-01). The reviewer
 > bot's review (kelta-io/kn-dev#907) is answered in §9. Built in one PR in the C22 order; where the
-> build departs from the text above, §10 says so and wins. **Amended 2026-12-02**, waiting for
-> Craig's review, not built yet (§10 → Amendment 2026-12-02): Claude's connector, the first real
-> client, failed on staging twice, so C8's URL-client budget is no longer seeded finite and C9
-> ignores grant types kn-identity does not offer instead of refusing the client.
+> build departs from the text above, §10 says so and wins. **Amended 2026-12-02**, built in one PR
+> (§10 → Amendment 2026-12-02): Claude's connector, the first real client, failed on staging twice,
+> so C8's URL-client budget is no longer seeded finite and C9 ignores grant types kn-identity does
+> not offer instead of refusing the client.
 > **Security slice**: its code PR touches security paths and waits for Craig's review (CLAUDE.md
 > rule 10): all of `kn-identity/` (URL clients, the document fetch, `resource` at authorize and
 > token, the consent additions, the grant and consent columns, the delegation source rule in
@@ -418,9 +418,11 @@ rule now.
 
 ### Amendment 2026-12-02
 
-Found when Claude Desktop's connector, the first real URL client, signed in to staging. Not built
-yet; the build is one kn-dev PR (kn-sdk-rust `kn_rate`'s default, kn-identity `clients::url`, the
-two acceptance cases, the runbook), a security PR.
+Found when Claude Desktop's connector, the first real URL client, signed in to staging. Built in
+one kn-dev PR, a security PR: the default lives in kn-protocol's kn-edge package
+(`modules/kn-edge/package/platform/setting-definitions.json`, kn-edge 1.12.0), which `kn_rate`'s
+`ip_path_budgets_default_is_empty` reads in place; kn-identity `clients::url`; the two acceptance
+cases; the runbook.
 
 1. **No seeded URL-client budget** (C8, C17). Staging runs no rate admission authority (no clock
    provider, `edge.rate-limit.authority-installed: false`). The seeded finite rule made the edge

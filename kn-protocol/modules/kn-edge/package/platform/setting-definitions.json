@@ -960,7 +960,7 @@
     {
       "key": "edge.rate-limit.ip-path-budgets",
       "label": "Address budgets by path",
-      "description": "Per-address budgets on path prefixes (kn-dev spec p2/18). The longest matching prefix of the surface wins; a rule whose methods exclude the request does not match, and a urlClient rule matches only a URL client's authorize request (kn-dev spec p8/07 C8). An IPv6 address counts by its /64. Empty is no limit. The seeded rule bounds the client metadata document fetches an anonymous caller can cause (identity.authorize-url-client).",
+      "description": "Per-address budgets on path prefixes (kn-dev spec p2/18). The longest matching prefix of the surface wins; a rule whose methods exclude the request does not match, and a urlClient rule matches only a URL client's authorize request (kn-dev spec p8/07 C8). An IPv6 address counts by its /64. Empty is no limit, the default. An operator who has installed a rate admission authority may add a urlClient rule on /oauth2/authorize to bound the client metadata document fetches an anonymous caller can cause (kn-core docs/runbooks/rate-admission.md).",
       "category": "edge",
       "schema": {
         "type": "array",
@@ -1022,15 +1022,7 @@
         },
         "x-kn-check": "rate-limit-rules"
       },
-      "default": [
-        {
-          "surface": "issuer",
-          "pathPrefix": "/oauth2/authorize",
-          "urlClient": true,
-          "requestsPerMinute": 30,
-          "burst": 30
-        }
-      ],
+      "default": [],
       "allowedScopes": [
         "platform"
       ],

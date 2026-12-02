@@ -468,15 +468,17 @@ authorize rule (below), and an unlimited path never calls core.
   traffic from taking a tenant's other route calls on each core replica. A `klt_` token on a
   module path spends `pat-ip` like on any route that authenticates one.
 
-- **URL clients' authorization requests** (kn-dev spec p8/07 C8, C17). The one seeded rule of
-  `edge.rate-limit.ip-path-budgets` is
+- **URL clients' authorization requests** (kn-dev spec p8/07 C8, C17). Optional: no rule is
+  seeded (amendment 2026-12-02), so a URL client's authorize is unlimited until an operator who
+  has installed rate admission (below) adds the rule to `edge.rate-limit.ip-path-budgets`; the
+  recommended one is
   `{"surface": "issuer", "pathPrefix": "/oauth2/authorize", "urlClient": true, "requestsPerMinute": 30, "burst": 30}`
-  (the budget `identity.authorize-url-client`): keyed by client address, it matches only a `GET`
+  (kn-core `docs/runbooks/rate-admission.md`). Keyed by client address, it matches only a `GET`
   or `HEAD` whose decoded `client_id` starts with `https://`, and every `POST` (the edge reads no
   body; `kn_rate::url_client_request`). The preauth body says so (`urlClient`), so core
-  recomputes the same key. A registered client's authorize and the sign-in page spend nothing. It
-  is the one finite default: a URL client's authorize answers `503 RATE_LIMIT_UNAVAILABLE` until
-  rate admission is installed (below), and an operator who wants none sets the list to `[]`.
+  recomputes the same key. A registered client's authorize and the sign-in page spend nothing.
+  Without the authority the rule makes every URL client's authorize answer
+  `503 RATE_LIMIT_UNAVAILABLE`, so never add it first.
 
 - A finite policy needs the clock provider and `kn rate-admission install`; until then that path
   answers `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`. Readiness and unlimited paths are not

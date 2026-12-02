@@ -317,17 +317,9 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
       expect(v.value, k).toBeNull();
       expect(v.source.scope, k).toBe("default");
     }
-    // The one seeded path rule is kn-dev spec p8/07 C8's budget `identity.authorize-url-client`:
-    // it counts only a URL client's authorize requests, so every other path stays unlimited.
-    expect((await adminRead(r, op, P)).value).toEqual([
-      {
-        surface: "issuer",
-        pathPrefix: "/oauth2/authorize",
-        urlClient: true,
-        requestsPerMinute: 30,
-        burst: 30,
-      },
-    ]);
+    // No path rule is seeded, a URL client's authorize included (kn-dev spec p8/07 amendment
+    // 2026-12-02).
+    expect((await adminRead(r, op, P)).value).toEqual([]);
     const quota = await tenantSetting(r, op, tenantIds.get(other().base)!, Q);
     expect(quota.value).toBeNull();
     expect(quota.source.scope).toBe("default");
