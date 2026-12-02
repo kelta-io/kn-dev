@@ -114,6 +114,21 @@
     },
     "platformAdmin": {
       "type": "boolean"
+    },
+    "readOnlySystemPermissions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Kn-dev spec p8/06 R5(a): only on an answer to `?via=`. The permissions the delegated request holds for reads only (a `GET` or `HEAD`, or a compute-only `POST`): the caller holds each and the install's delegation profile holds it as a read-only grant whose catalog entry is still `delegationReadable`. Never in `systemPermissions`; a write check never passes on one."
+    },
+    "via": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "Kn-dev spec p8/06 R5(a): the install's service principal of a `?via=` answer; absent or null otherwise."
     }
   },
   "examples": [

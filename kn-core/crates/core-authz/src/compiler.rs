@@ -46,6 +46,11 @@ pub struct ProfileInput {
     /// else. Never part of `permissions`, so no route, setting or data-action check sees it.
     /// Empty on every other profile.
     pub direct_actions: BTreeSet<String>,
+    /// Kn-dev spec p8/06 R3, R4: on a delegation profile, its `readOnlySystem` names still flagged
+    /// `delegationReadable` and not `platformOnly`. They pass the delegation side of a read
+    /// permission only ([`crate::delegated::holds_for_read`]); never part of `permissions`, so no
+    /// write check, route, setting or data-action check sees them. Empty on every other profile.
+    pub read_only: BTreeSet<String>,
 }
 
 /// One `field` row, as the field compile reads it.
@@ -433,7 +438,11 @@ pub(crate) fn grants_action(
         } else {
             &collection.access.write_permission
         };
-        list.as_ref().is_none_or(|names| names.iter().any(|name| holds(name)))
+        // Kn-dev spec p8/06 R4: a delegation profile's read-only grant passes a read permission
+        // only, never a write permission.
+        let read_only = |name: &str| action == Action::Read && profile.read_only.contains(name);
+        list.as_ref()
+            .is_none_or(|names| names.iter().any(|name| holds(name) || read_only(name)))
     } else {
         catalog
             .iter()
@@ -1292,6 +1301,8 @@ mod tests {
             system_permissions: BTreeMap::new(),
             platform_admin: false,
             delegation: None,
+            read_only_system: std::collections::BTreeSet::new(),
+            read_intent: false,
         }
     }
 
@@ -1373,6 +1384,7 @@ mod tests {
                         read_only_fields: BTreeSet::new(),
                         user_collections: Crud::default(),
                         direct_actions: BTreeSet::new(),
+                        read_only: std::collections::BTreeSet::new(),
                     },
                 );
             }
@@ -1413,6 +1425,7 @@ mod tests {
                         .map(|c| (c.access.name.clone(), profile.objects[&c.id]))
                         .collect(),
                     fields: BTreeMap::new(),
+                    read_only: BTreeSet::new(),
                 };
                 for c in &input.collections {
                     for action in Action::ALL {

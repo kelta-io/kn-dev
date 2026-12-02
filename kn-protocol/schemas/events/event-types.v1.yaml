@@ -1113,6 +1113,111 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["template", "collection", "record", "reason"], "properties": {"template": {"type": "string", "minLength": 1, "maxLength": 127}, "collection": {"type": "string", "minLength": 1, "maxLength": 63}, "record": {"type": "string", "format": "uuid"}, "reason": {"type": "string", "enum": ["caller", "record-deleted", "collection-deleted", "retention"]}}}
     since: p6/12
     examples: [examples/audit.document.deleted.json]
+  - eventType: operation-plan.created
+    displayName: "Operation plan drafted"
+    description: "An operation plan was drafted: one plan-tier operation waiting for its person (kn-dev spec p8/06 R9, R14). The actor is the requester, with the module it came through; details never carry the body."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.created.json]
+  - eventType: operation-plan.withdrawn
+    displayName: "Operation plan withdrawn"
+    description: "The requester withdrew a pending operation plan (kn-dev spec p8/06 R10, R14)."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.withdrawn
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.withdrawn.json]
+  - eventType: operation-plan.expired
+    displayName: "Operation plan expired"
+    description: "A pending operation plan passed its expiresAt unused (kn-dev spec p8/06 R9, R14). The actor is system."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.expired
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.expired.json]
+  - eventType: operation-plan.reserved
+    displayName: "Operation plan reserved"
+    description: "The person's request carrying the plan matched it, and the owning service reserved it before its effect (kn-dev spec p8/06 R12, R14). The actor is the person."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.reserved
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.reserved.json]
+  - eventType: operation-plan.applied
+    displayName: "Operation plan carried out"
+    description: "The request that carried the plan out succeeded (kn-dev spec p8/06 R12, R14). The actor is the person; details hold the status."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.applied
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest", "status", "errorCodes"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}, "status": {"type": "integer", "minimum": 100, "maximum": 599}, "errorCodes": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 64}}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.applied.json]
+  - eventType: operation-plan.failed
+    displayName: "Operation plan failed"
+    description: "The request that carried the plan out was refused or failed; the plan is not pending again (kn-dev spec p8/06 R12, R14). Details hold the status and up to 20 error codes."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest", "status", "errorCodes"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}, "status": {"type": "integer", "minimum": 100, "maximum": 599}, "errorCodes": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 64}}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.failed.json]
+  - eventType: operation-plan.unknown
+    displayName: "Operation plan outcome unknown"
+    description: "A reserved operation plan had no outcome within operations.plans.reservation-seconds (kn-dev spec p8/06 R12, R14). The actor is system."
+    category: config
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.operation-plan.unknown
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["planId", "operation", "requestDigest", "basisDigest"], "properties": {"planId": {"type": "string", "format": "uuid"}, "operation": {"type": "string", "minLength": 1, "maxLength": 128}, "requestDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "basisDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest of the config or module plan the operation applies; null without a basis."}}}
+    since: p8/06
+    examples: [examples/audit.operation-plan.unknown.json]
   - eventType: tenant.created
     displayName: "Tenant created"
     description: "A tenant was provisioned."

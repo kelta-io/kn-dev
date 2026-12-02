@@ -38,6 +38,11 @@ pub(crate) const PREVIOUS_KEY: [u8; 32] = [8; 32];
 
 type SubjectPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 
+/// A via-keyed read's answer: the meet and the read-only meet.
+type ViaGrants = (Vec<String>, Vec<String>);
+/// An outcome core was told: `(plan, tenant, status, codes)`.
+pub(crate) type PlanOutcome = (Uuid, Uuid, u16, Vec<String>);
+
 /// A core that answers from memory.
 #[derive(Default)]
 pub(crate) struct StubCore {
@@ -89,6 +94,17 @@ pub(crate) struct StubCore {
     resources_failing: std::sync::atomic::AtomicBool,
     /// Every resource read, as `(tenant, resource, caller)`.
     pub(crate) resource_reads: Mutex<Vec<(Uuid, String, Option<Uuid>)>>,
+    /// The via-keyed principal reads core answers (kn-dev spec p8/06 R5(a)), by `(tenant, user,
+    /// via)`: the meet and the read-only meet.
+    via: Mutex<HashMap<(Uuid, Uuid, Uuid), ViaGrants>>,
+    /// Every via-keyed read, in order.
+    via_reads: Mutex<Vec<(Uuid, Uuid, Uuid)>>,
+    /// What a reservation answers (`Err`: core unavailable); unset: `Reserved`.
+    pub(crate) reservation_answer: Mutex<Option<Result<crate::core_client::plans::Reserved, String>>>,
+    /// Every reservation, as `(plan, body)`.
+    pub(crate) reservations: Mutex<Vec<(Uuid, crate::core_client::plans::Reservation)>>,
+    /// Every outcome, as `(plan, tenant, status, codes)`.
+    pub(crate) outcomes: Mutex<Vec<PlanOutcome>>,
 }
 
 /// The stub's signup create: the tenant and the address, to core's answer.
@@ -547,6 +563,21 @@ impl StubCore {
     }
 
     /// The principal core answers for `user`.
+    /// Core's via-keyed read of `user` through the install principal `via`: the meet holds
+    /// `system`, the read-only meet `read_only` (kn-dev spec p8/06 R5(a)).
+    pub(crate) fn put_via(&self, tenant: Uuid, user: Uuid, via: Uuid, system: &[&str], read_only: &[&str]) {
+        let owned = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        self.via
+            .lock()
+            .unwrap()
+            .insert((tenant, user, via), (owned(system), owned(read_only)));
+    }
+
+    /// Every via-keyed read, as `(tenant, user, via)`.
+    pub(crate) fn via_reads(&self) -> Vec<(Uuid, Uuid, Uuid)> {
+        self.via_reads.lock().unwrap().clone()
+    }
+
     pub(crate) fn principal_of(&self, tenant: Uuid, user: Uuid) -> Principal {
         self.principals.lock().unwrap()[&(tenant, user)].clone()
     }
@@ -1041,6 +1072,75 @@ impl CoreApi for StubCore {
             };
             value["tenantId"] = serde_json::json!(tenant);
             serde_json::from_value(value).map_err(|e| SignInDataError::Unavailable(e.to_string()))
+        })
+    }
+
+    fn principal_via(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        via: Uuid,
+    ) -> BoxFuture<'_, Result<crate::core_client::plans::ViaPrincipal, CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            self.via_reads.lock().unwrap().push((tenant, user, via));
+            let (system, read_only) = self
+                .via
+                .lock()
+                .unwrap()
+                .get(&(tenant, user, via))
+                .cloned()
+                .ok_or(CoreError::NotFound)?;
+            let mut principal = self
+                .principals
+                .lock()
+                .unwrap()
+                .get(&(tenant, user))
+                .cloned()
+                .ok_or(CoreError::NotFound)?;
+            // The meet: what the caller holds and the install grants.
+            principal.system_permissions.retain(|p| system.contains(p));
+            principal.platform_admin = false;
+            let own = principal.system_permissions.clone();
+            let read_only = read_only.into_iter().filter(|p| !own.contains(p)).collect();
+            Ok(crate::core_client::plans::ViaPrincipal {
+                principal,
+                read_only_system_permissions: read_only,
+                via,
+            })
+        })
+    }
+
+    fn reserve_plan<'a>(
+        &'a self,
+        plan: Uuid,
+        reservation: &'a crate::core_client::plans::Reservation,
+    ) -> BoxFuture<'a, Result<crate::core_client::plans::Reserved, CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            self.reservations.lock().unwrap().push((plan, reservation.clone()));
+            self.reservation_answer
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(Ok(crate::core_client::plans::Reserved::Reserved))
+                .map_err(CoreError::Unavailable)
+        })
+    }
+
+    fn plan_outcome<'a>(
+        &'a self,
+        plan: Uuid,
+        tenant: Uuid,
+        status: u16,
+        codes: &'a [String],
+    ) -> BoxFuture<'a, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.outcomes
+                .lock()
+                .unwrap()
+                .push((plan, tenant, status, codes.to_vec()));
+            Ok(())
         })
     }
 

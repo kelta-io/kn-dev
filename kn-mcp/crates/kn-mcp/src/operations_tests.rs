@@ -1,4 +1,4 @@
-//! The operation tools' tests (kn-dev spec p8/05 → Test map C1–C8).
+//! The operation tools' tests (kn-dev spec p8/05 → Test map C1–C8; p8/06 → Test map R17).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -53,13 +53,22 @@ fn catalog_with(permissions: Value) -> Catalog {
 }
 
 /// Every system permission a gate names: a caller who holds every gate.
-const EVERY_GATE: [&str; 6] = [
+const EVERY_GATE: [&str; 15] = [
     "VIEW_SETUP",
     "CUSTOMIZE_APPLICATION",
     MANAGE_WORKFLOWS,
     "GENERATE_DOCUMENTS",
     "KN_FILES__USE",
     "MANAGE_APPROVALS",
+    "VIEW_CREDENTIALS",
+    "MANAGE_CREDENTIALS",
+    "MANAGE_MODULES",
+    "MANAGE_SANDBOXES",
+    "MANAGE_USERS",
+    "MANAGE_CONNECTED_APPS",
+    "VIEW_EMAIL_LOG",
+    "SEND_EMAIL",
+    "KN_OBSERVABILITY__READ",
 ];
 
 fn listed(catalog: &Catalog, limits: &Limits) -> Vec<&'static str> {
@@ -107,33 +116,51 @@ fn entry(tag: Value, path: &str, method: &str, parameters: Value, body: Option<V
 
 // --- C1, C2 ---------------------------------------------------------------------------------------
 
-/// C1: only `/{tenantSlug}` operations under `/api/` are generated; the kn-identity issuer base and
-/// module routes never are.
+/// C1 (with p8/06 R18): only `/{tenantSlug}` operations under `/api/` and kn-identity's issuer
+/// base below `/{slug}/` are generated; a module route and `/{slug}/modules/` never are. The issuer
+/// base's `slug` is never an argument: the caller's tenant fills it.
 #[test]
 fn other_servers_are_never_generated() {
-    let issuer: Vec<&Operation> = all()
-        .into_iter()
-        .filter(|op| op.server == "{issuer}")
-        .collect();
-    assert!(
-        !issuer.is_empty(),
-        "the issuer base has tagged operations (p8/06 R5)"
-    );
     for op in all() {
-        if op.server != TENANT_SERVER {
+        if op.server != TENANT_SERVER && op.server != ISSUER_SERVER {
             assert_ne!(op.exclusion(), None, "{} on {}", op.operation_id, op.server);
+            assert!(!op.drafted(), "{}", op.operation_id);
         }
     }
-    for op in GENERATED.iter() {
-        assert_eq!(op.server, TENANT_SERVER);
-        assert!(op.path.starts_with("/api/"), "{}", op.path);
+    for op in GENERATED.iter().chain(DRAFTS.iter()) {
+        match op.server.as_str() {
+            TENANT_SERVER => assert!(op.path.starts_with("/api/"), "{}", op.path),
+            ISSUER_SERVER => {
+                assert!(op.path.starts_with("/{slug}/"), "{}", op.path);
+                assert!(!op.path.starts_with("/{slug}/modules/"), "{}", op.path);
+                assert!(
+                    op.input()["properties"].get("slug").is_none(),
+                    "{}",
+                    op.name
+                );
+            }
+            other => panic!("{}: {other}", op.name),
+        }
     }
+    let grants = generated("list_connected_app_grants").expect("an issuer read is generated");
+    let request = request_of(grants, &json!({"filter": {"active": true}})).unwrap();
+    assert_eq!(
+        (request.base, request.segments.clone()),
+        (Base::Tenant, vec!["connected-app-grants".to_owned()])
+    );
     let components = Map::new();
     let tag = json!({"expose": "tool", "tier": "read", "gate": "none", "toolset": "me"});
-    let mut issuer = entry(tag.clone(), "/{slug}/widgets", "GET", json!([]), None);
+    let slug =
+        json!([{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}]);
+    let mut issuer = entry(tag.clone(), "/{slug}/widgets", "GET", slug.clone(), None);
     issuer["server"] = json!("{issuer}");
+    let issuer = Operation::of(&issuer, &components).unwrap();
+    assert_eq!(issuer.exclusion(), None);
+    assert!(issuer.input()["properties"].get("slug").is_none());
+    let mut modules = entry(tag.clone(), "/{slug}/modules/kn-files/x", "GET", slug, None);
+    modules["server"] = json!("{issuer}");
     assert_eq!(
-        Operation::of(&issuer, &components).unwrap().exclusion(),
+        Operation::of(&modules, &components).unwrap().exclusion(),
         Some(Exclusion::Server)
     );
     let mut module = entry(tag, "/widgets", "GET", json!([]), None);
@@ -239,9 +266,14 @@ fn annotations_follow_tier_method_and_destructive() {
 /// whose required members are its properties.
 #[test]
 fn schemas_have_no_ref() {
-    for op in GENERATED.iter() {
+    for op in GENERATED.iter().chain(DRAFTS.iter()) {
         let input = op.input();
         assert!(!schema_deref::has_ref(input), "{}", op.name);
+        assert!(
+            input["properties"].get("note").is_none(),
+            "{}: note is the draft's",
+            op.name
+        );
         for keyword in crate::config_schema::TOP_LEVEL_COMBINATORS {
             assert!(input.get(keyword).is_none(), "{}: {keyword}", op.name);
         }
@@ -585,10 +617,34 @@ fn collection_template_gate_is_an_enum() {
     );
 }
 
-/// C4 (with p8/06 R4): a `read` operation's system gate also passes on the read-only set; a write's
-/// never does.
+/// C4 (with p8/06 R4, R17): a `read` operation's system gate also passes on the read-only set; a
+/// write's never does; a draft's passes on either (R9's union).
 #[test]
-fn read_gate_counts_the_read_only_set() {
+fn gate_passes_on_read_only_for_reads() {
+    let admin = catalog_with(json!({
+        "systemPermissions": {},
+        "readOnlySystemPermissions": {"MANAGE_SANDBOXES": true, "MANAGE_CONNECTED_APPS": true},
+        "objectPermissions": {}
+    }));
+    let names = listed(&admin, &Limits::default());
+    for tool in [
+        "list_sandboxes",
+        "get_sandbox",
+        "list_connected_app_grants",
+        "draft_refresh_sandbox",
+        "draft_revoke_connected_app_grant",
+    ] {
+        assert!(names.contains(&tool), "{tool}");
+    }
+    assert!(
+        !names.contains(&"list_credentials"),
+        "VIEW_CREDENTIALS is not held"
+    );
+    let none = catalog_with(json!({"systemPermissions": {}, "objectPermissions": {}}));
+    let names = listed(&none, &Limits::default());
+    assert!(!names.contains(&"list_sandboxes"));
+    assert!(!names.contains(&"draft_refresh_sandbox"));
+    assert!(names.contains(&"list_operation_plans"), "gate none");
     let read_only = catalog_with(json!({
         "systemPermissions": {},
         "readOnlySystemPermissions": {"MANAGE_WORKFLOWS": true},
@@ -782,7 +838,7 @@ async fn arguments_are_checked_and_results_bounded() {
 #[test]
 fn every_tagged_operation_has_one_tool() {
     for op in all() {
-        if op.toolset.is_none() || op.tier == Tier::Plan || op.server != TENANT_SERVER {
+        if op.toolset.is_none() || op.tier == Tier::Plan || !op.served() {
             continue;
         }
         let is_generated = generated(&op.name).is_some();
@@ -845,10 +901,10 @@ fn only_toolset_operations_are_generated() {
     assert_eq!(none.exclusion(), Some(Exclusion::NoToolset));
 }
 
-/// C7: none of p8/06's rows (admin reads, kn-identity, kn-notify, kn-observability, the plan-tier
-/// writes) is generated before p8/06 gives it a toolset.
+/// C7 (with p8/06 §1): p8/06's reads are generated in toolset `admin`; kn-observability's module
+/// routes are not (R7 is deferred), and an operation p8/06 leaves untagged stays out.
 #[test]
-fn no_p8_06_operation_is_generated() {
+fn p8_06_reads_are_admin_tools() {
     let p8_06 = [
         "listSandboxes",
         "getSandbox",
@@ -887,8 +943,31 @@ fn no_p8_06_operation_is_generated() {
     ];
     for id in p8_06 {
         let found = op(id);
-        assert!(generated(&found.name).is_none(), "{id}");
-        assert!(found.toolset.is_none(), "{id} has a toolset before p8/06");
+        match found.toolset.as_deref() {
+            Some("admin") => assert!(generated(&found.name).is_some(), "{id}"),
+            None => assert!(generated(&found.name).is_none(), "{id}"),
+            Some(other) => panic!("{id} is in {other}"),
+        }
+    }
+    for id in ["listLogs", "listRequests", "getRequest"] {
+        assert!(
+            generated(&op(id).name).is_none(),
+            "{id}: a module route (R7 deferred)"
+        );
+    }
+    for id in [
+        "listSandboxes",
+        "listCredentials",
+        "listEmailMessages",
+        "listConnectedAppGrants",
+        "getUserDeliveryWork",
+        "listOperationPlans",
+        "getOperationPlan",
+        "withdrawOperationPlan",
+    ] {
+        let found = op(id);
+        assert_eq!(found.toolset.as_deref(), Some("admin"), "{id}");
+        assert!(generated(&found.name).is_some(), "{id}");
     }
 }
 
@@ -913,14 +992,24 @@ fn toolsets_setting_filters() {
 /// C7: past `max-operation-tools` the catalog keeps tools in toolset order, then by name.
 #[test]
 fn max_operation_tools_cuts_in_order() {
-    let full = Operations::of(&catalog(&EVERY_GATE), &Limits::default());
+    let wide = Limits {
+        max_operation_tools: 200,
+        ..Limits::default()
+    };
+    let full = Operations::of(&catalog(&EVERY_GATE), &wide);
     assert!(!full.truncated());
     let mut order: Vec<(usize, &str)> = full
         .names()
         .iter()
         .map(|name| {
             (
-                toolset_rank(generated(name).unwrap().toolset.as_deref()),
+                toolset_rank(
+                    generated(name)
+                        .or_else(|| draft(name))
+                        .unwrap()
+                        .toolset
+                        .as_deref(),
+                ),
                 *name,
             )
         })
@@ -949,7 +1038,21 @@ fn max_operation_tools_cuts_in_order() {
         }
         .may_cut()
     );
-    assert!(!Limits::default().may_cut());
+    assert!(!wide.may_cut());
+    // Spec p8/06 R17: with `admin` kept, the default bound may cut an admin's list (the
+    // instructions say so); without it, it does not.
+    assert!(Limits::default().may_cut());
+    assert!(
+        !Limits {
+            toolsets: TOOLSET_NAMES
+                .iter()
+                .filter(|t| t.as_str() != "admin")
+                .cloned()
+                .collect(),
+            ..Limits::default()
+        }
+        .may_cut()
+    );
 }
 
 /// C7: `max-operation-tools` 0 or `operation-toolsets` `[]` lists no operation tool.
@@ -983,7 +1086,18 @@ fn admin_catalog_fits_the_budget() {
         &actions,
         crate::automation::Limits::default(),
     );
-    let operations = Operations::of(&catalog, &Limits::default());
+    // Spec p8/06 R17: the budget holds for p8/05's toolsets; `admin` (the reads and drafts of
+    // security administration) is cut by `max-operation-tools`, and an install drops it with
+    // `operation-toolsets`.
+    let without_admin = Limits {
+        toolsets: TOOLSET_NAMES
+            .iter()
+            .filter(|t| t.as_str() != "admin")
+            .cloned()
+            .collect(),
+        ..Limits::default()
+    };
+    let operations = Operations::of(&catalog, &without_admin);
     let total = catalog.tools().len() + automation.tools().len() + operations.tools().len();
     assert!(
         total <= 140,
@@ -994,20 +1108,91 @@ fn admin_catalog_fits_the_budget() {
         "{}",
         operations.tools().len()
     );
+    let every = Operations::of(&catalog, &Limits::default());
+    assert!(
+        every.tools().len() <= DEFAULT_MAX_OPERATION_TOOLS,
+        "the default bound holds with admin kept"
+    );
+    assert!(
+        every.tools().len() > operations.tools().len(),
+        "admin adds tools for a caller who holds its gates"
+    );
 }
 
 // --- C8 -------------------------------------------------------------------------------------------
 
-/// C8: a `plan`-tier operation gets no tool, and is never called directly even when one is built.
+/// C8 as p8/06 R17 amends it: a `plan`-tier operation gets no direct tool, only its draft tool,
+/// whose call is `POST /api/operation-plans` and never the operation; it is never called directly
+/// even when one is built.
 #[test]
-fn plan_tier_is_never_called() {
+fn plan_tier_generates_only_a_draft_tool() {
     let plans: Vec<&Operation> = all()
         .into_iter()
         .filter(|op| op.tier == Tier::Plan)
         .collect();
     assert!(!plans.is_empty());
+    let plans_call = ApiCall::new(Method::POST, &["operation-plans"], Vec::new(), None);
     for op in &plans {
         assert_eq!(op.exclusion(), Some(Exclusion::Plan), "{}", op.operation_id);
+        assert!(generated(&op.name).is_none(), "{}", op.operation_id);
+        assert_eq!(
+            op.drafted(),
+            op.toolset.is_some() && op.served(),
+            "{}",
+            op.operation_id
+        );
+        if !op.drafted() {
+            continue;
+        }
+        assert_eq!(
+            draft(&op.draft_name).map(|d| &d.operation_id),
+            Some(&op.operation_id)
+        );
+        let arguments = sample(op.input());
+        let Ok(call) = plan_request(op, &arguments) else {
+            continue;
+        };
+        assert_eq!(
+            (call.method.clone(), call.base, call.segments.clone()),
+            (
+                plans_call.method.clone(),
+                plans_call.base,
+                plans_call.segments.clone()
+            ),
+            "{}: a draft only stores a plan",
+            op.operation_id
+        );
+        assert!(call.query.is_empty());
+        let body = call.body.unwrap();
+        assert_eq!(body["data"]["type"], "operation-plans");
+        assert_eq!(
+            body["data"]["attributes"]["operation"],
+            json!(op.operation_id)
+        );
+        assert!(
+            body["data"]["attributes"]["parameters"]
+                .get("slug")
+                .is_none()
+        );
+    }
+    for name in [
+        "draft_start_search_reindex",
+        "draft_refresh_sandbox",
+        "draft_request_user_invitation",
+        "draft_revoke_connected_app_grant",
+        "draft_send_email_message",
+        "draft_apply_config_tree",
+        "draft_delete_credential",
+    ] {
+        assert!(draft(name).is_some(), "{name}");
+    }
+    assert!(
+        draft("draft_mint_claim_link").is_none(),
+        "never secret (R16)"
+    );
+    for op in DRAFTS.iter() {
+        assert!(generated(&op.draft_name).is_none());
+        assert!(!CLAIMS.iter().any(|(tool, _)| *tool == op.draft_name));
     }
     let tag = json!({"expose": "tool", "tier": "plan", "gate": "none", "toolset": "me"});
     let plan = Operation::of(
@@ -1018,6 +1203,158 @@ fn plan_tier_is_never_called() {
     assert_eq!(plan.exclusion(), Some(Exclusion::Plan));
     let refused = request_of(&plan, &json!({})).unwrap_err();
     assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
+}
+
+/// Arguments for `schema`'s required members: a string is a UUID, an object `{}`, a number `1`.
+fn sample(schema: &Value) -> Value {
+    let mut out = Map::new();
+    for name in schema["required"].as_array().into_iter().flatten() {
+        let name = name.as_str().unwrap();
+        let property = &schema["properties"][name];
+        let value = match property["type"].as_str() {
+            Some("object") => json!({}),
+            Some("integer" | "number") => json!(1),
+            Some("boolean") => json!(true),
+            _ => json!(UUID),
+        };
+        out.insert(name.to_owned(), value);
+    }
+    Value::Object(out)
+}
+
+/// Spec p8/06 R17: a draft tool is never read-only, destructive or idempotent, and its description
+/// says it changes nothing until the person approves; its input is the operation's plus `note`.
+#[test]
+fn draft_tool_annotations() {
+    let operations = Operations::of(&catalog(&EVERY_GATE), &Limits::default());
+    let drafts: Vec<Value> = operations
+        .tools()
+        .into_iter()
+        .filter(|t| t["name"].as_str().unwrap().starts_with(DRAFT_PREFIX))
+        .collect();
+    assert!(drafts.len() >= 10, "{}", drafts.len());
+    for tool in &drafts {
+        assert_eq!(
+            tool["annotations"],
+            json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}),
+            "{}",
+            tool["name"]
+        );
+        let description = tool["description"].as_str().unwrap();
+        assert!(description.starts_with(DRAFT_LEAD), "{description}");
+        assert!(description.starts_with("Drafts a change for your person to approve; it changes nothing until they run kelta approve"));
+        assert_eq!(tool["inputSchema"]["properties"]["note"]["maxLength"], 2000);
+        assert!(
+            !tool["inputSchema"]["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|r| r == "note")
+        );
+        let op = draft(tool["name"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            op.toolset.as_deref(),
+            Some("admin"),
+            "the draft tools are in admin"
+        );
+    }
+    // The install drops them with `operation-toolsets`.
+    let without_admin = Limits {
+        toolsets: TOOLSET_NAMES
+            .iter()
+            .filter(|t| *t != "admin")
+            .cloned()
+            .collect(),
+        max_operation_tools: 200,
+    };
+    assert!(
+        !listed(&catalog(&EVERY_GATE), &without_admin)
+            .iter()
+            .any(|n| n.starts_with(DRAFT_PREFIX))
+    );
+}
+
+/// Spec p8/06 R9, R11, R17: a draft's call stores the operation, its parameters (never `slug`),
+/// its body as the operation's request document, the basis of an apply and the note; its result
+/// is the plan plus `approval: {command}`.
+#[tokio::test]
+async fn a_draft_stores_a_plan() {
+    let plan = json!({"data": {"type": "operation-plans", "id": "p-1", "attributes": {
+        "state": "pending", "approveCommand": "kelta approve p-1"}}});
+    let fake = Fake::new(vec![Ok(plan.clone())]);
+    let result = call_as_admin(
+        &fake,
+        "draft_revoke_connected_app_grant",
+        json!({"id": UUID, "note": "An old integration."}),
+    )
+    .await;
+    assert!(!result.is_error, "{:?}", result.structured);
+    assert_eq!(
+        result.structured["approval"],
+        json!({"command": "kelta approve p-1"})
+    );
+    assert_eq!(result.structured["data"], plan["data"]);
+    let sent = fake.requests.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        (
+            sent[0].method.clone(),
+            sent[0].base,
+            sent[0].segments.clone()
+        ),
+        (Method::POST, Base::Api, vec!["operation-plans".to_owned()])
+    );
+    assert_eq!(
+        sent[0].body,
+        Some(json!({"data": {"type": "operation-plans", "attributes": {
+            "operation": "revokeConnectedAppGrant",
+            "parameters": {"id": UUID},
+            "body": null,
+            "note": "An old integration."
+        }}}))
+    );
+    // An apply's basis is its body's digest member; without it nothing is sent.
+    let apply = op("applyTenantModulePlan");
+    let digest = "a".repeat(64);
+    let attributes = json!({"planDigest": digest});
+    if let Ok(call) = plan_request(apply, &json!({"attributes": attributes})) {
+        let body = call.body.unwrap();
+        assert_eq!(
+            body["data"]["attributes"]["basis"],
+            json!({"kind": "tenant-module", "digest": digest})
+        );
+    }
+    let refused = plan_request(apply, &json!({"attributes": {}})).unwrap_err();
+    assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
+}
+
+/// Spec p8/06 R8, R17: a call refused `403 OPERATION_NEEDS_APPROVAL` names in its tool error the
+/// draft tool of `meta.operation`.
+#[tokio::test]
+async fn needs_approval_names_the_draft_tool() {
+    let fake = Fake::new(vec![Err(ApiError::Api {
+        status: StatusCode::FORBIDDEN,
+        errors: vec![json!({"status": "403", "code": OPERATION_NEEDS_APPROVAL,
+            "detail": "An agent drafts this as an operation plan.",
+            "meta": {"operation": "startSearchReindex"}})],
+    })]);
+    let result = call_as_admin(&fake, "get_me", json!({})).await;
+    assert!(result.is_error);
+    let error = &result.structured["errors"][0];
+    assert_eq!(error["meta"]["draftTool"], "draft_start_search_reindex");
+    assert!(
+        error["detail"]
+            .as_str()
+            .unwrap()
+            .contains("draft_start_search_reindex"),
+        "{error}"
+    );
+    // A refusal naming a records operation, which has no draft tool, is left as it was.
+    let mut errors = vec![
+        json!({"code": OPERATION_NEEDS_APPROVAL, "meta": {"operation": "patchRecord", "collection": "profiles"}}),
+    ];
+    name_draft_tools(&mut errors);
+    assert!(errors[0]["meta"].get("draftTool").is_none());
 }
 
 /// C8: an operation in a security area is never a direct-call tool unless it is tier `read`,

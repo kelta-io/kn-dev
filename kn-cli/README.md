@@ -131,6 +131,30 @@ then records the approval and prints when it expires. A plan whose digest is not
 refused (`PLAN_CHANGED`, exit 5): the tenant moved since, so plan again. It needs a signed-in
 session: a personal access token is refused by the server (exit 1).
 
+### Carry out an agent's operation plan
+
+```bash
+kelta approve --list                # your pending operation plans
+kelta approve <plan-id>             # show one, then carry it out as you
+kelta approve <plan-id> --reject    # withdraw it
+```
+
+An agent never performs a plan-tier operation (an invitation, a password reset, a sandbox
+refresh, a config or module apply, …): it drafts an operation plan, and its answer names the
+`kelta approve <plan-id>` to run. `approve <plan-id>` runs only on a signed-in session profile (a
+personal access token profile exits 1 with `PLAN_NEEDS_SESSION`) and only at a terminal (else
+`CONFIRMATION_REQUIRED`, exit 2; there is no `--yes`). It reads the plan and builds the request
+from its own copy of the platform's operation contract, never from a URL, path or method in the
+plan; an operation it does not know is `PLAN_UNKNOWN_OPERATION` (exit 5: update kelta). The
+request's digest must equal the plan's (`PLAN_CHANGED`, exit 5). It prints the operation, the
+tenant, the method and path, the body, the records the body names (read as you), and the agent's
+note, marked as the agent's text. A config or module apply is planned again as you and refused
+when its digest moved (`PLAN_CHANGED`); a sandbox refresh is planned as you and printed. You type
+the plan id's first 8 characters (anything else exits 1, `NOT_CONFIRMED`, with nothing sent); the
+request then goes out on your session with `Kn-Operation-Plan: <plan-id>`, and the status or the
+server's error is printed. The platform decides it as any request of yours: your own permissions
+apply.
+
 A whole configuration tree (export, plan, apply, bundles) is `kn config` (docs/config-repo.md).
 
 ## Records
@@ -307,11 +331,12 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 | 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
 | 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
 | 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`, `SANDBOX_NOT_FOUND`) |
-| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`), a plan whose digest is not the one approved (`PLAN_CHANGED`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
+| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`), a plan whose digest is not the one approved (`PLAN_CHANGED`), an operation plan this kelta does not know (`PLAN_UNKNOWN_OPERATION`) or that is not pending (`PLAN_NOT_PENDING`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
 
 Exit 1 also covers a run that failed or was cancelled (`FLOW_RUN_FAILED`, `FLOW_RUN_CANCELLED`), a
 sandbox that did not become active (`SANDBOX_FAILED`), a refresh plan that changed after it was
-shown (`REFRESH_PLAN_STALE`), a
+shown (`REFRESH_PLAN_STALE`), an operation plan on a profile that is not a signed-in session
+(`PLAN_NEEDS_SESSION`) or whose typed confirmation did not match (`NOT_CONFIRMED`), a
 wait that timed out or was interrupted (`WAIT_TIMEOUT`, `WAIT_INTERRUPTED`), a next link off the
 tenant's API (`NEXT_LINK_REFUSED`), the server's `403`, an MCP client's file that is not a JSON
 object or is a symlink (`CLIENT_CONFIG_INVALID`), a client command that is not installed or failed

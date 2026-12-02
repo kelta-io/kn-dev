@@ -7312,6 +7312,74 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "operations.plans.ttl-seconds",
+      "label": "Operation plan lifetime",
+      "description": "How long an operation plan an agent drafted stays pending before it expires (kn-dev spec p8/06 R9).",
+      "category": "operations",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "operations.plans.max-pending",
+      "label": "Pending operation plans per caller",
+      "description": "The most pending operation plans one caller may have; another is 429 TOO_MANY_PENDING_PLANS (kn-dev spec p8/06 R9).",
+      "category": "operations",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "operations.plans.max-body-bytes",
+      "label": "Operation plan body size",
+      "description": "The largest request body an operation plan may hold, in bytes of its JSON (kn-dev spec p8/06 R9).",
+      "category": "operations",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 262144
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "operations.plans.reservation-seconds",
+      "label": "Operation plan reservation window",
+      "description": "How long a reserved operation plan waits for its outcome before it becomes unknown (kn-dev spec p8/06 R12).",
+      "category": "operations",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 600
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

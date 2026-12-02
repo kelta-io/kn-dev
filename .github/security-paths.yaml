@@ -282,6 +282,30 @@ paths:
   - path: /kn-protocol/generated/agent-tools.json
     spec: p8/05
     reason: "the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3)."
+  - path: /kn-protocol/generated/agent-surface.json
+    spec: p8/06
+    reason: "each system collection's agent tags and read permission, generated: kn-mcp's delegated grant is generated from it (kn-dev spec p8/06 R2)."
+  - path: /kn-protocol/scripts/agent-surface.mjs
+    spec: p8/06
+    reason: "generates agent-tools.json and agent-surface.json: which operations an agent gets, their tier and gate, and the inputs of kn-mcp's grant (kn-dev spec p8/06 R2, R17)."
+  - path: /kn-protocol/scripts/agent-grant.mjs
+    spec: p8/06
+    reason: "writes kn-mcp's delegated grant (objects, system, readOnlySystem) into its manifest: a mistake widens what an agent may read for every caller (kn-dev spec p8/06 R2)."
+  - path: /kn-protocol/openapi/core/operation-plans.yaml
+    spec: p8/06
+    reason: "the operation plans: what an agent may draft and how a person's request is bound to the plan it carries out (kn-dev spec p8/06 R9, R10, R12)."
+  - path: /kn-protocol/openapi/internal/operation-plans.yaml
+    spec: p8/06
+    reason: "the reservation and outcome of a plan carried out in kn-identity or kn-notify: a mistake lets one plan run twice or under another caller (kn-dev spec p8/06 R12)."
+  - path: /kn-sdk-rust/crates/kn-service/src/operation_plan.rs
+    spec: p8/06
+    reason: "the request digest every service and the CLI compute: it binds a person's request to the plan an agent drafted (kn-dev spec p8/06 R9, R12)."
+  - path: /kn-core/crates/kn-core/src/operation_plans.rs
+    spec: p8/06
+    reason: "the operation plans: drafting, the plan-tier refusal, reservation, the outcome and expiry (kn-dev spec p8/06 R8-R12, R14)."
+  - path: /kn-core/crates/kn-core/src/operation_plans/
+    spec: p8/06
+    reason: "the operation plans' parts: the catalog of plannable operations, the route layer, the store (kn-dev spec p8/06 R8-R12, R14)."
   - path: /kn-notify/crates/kn-notify/src/unsubscribe/
     spec: p5/13
     reason: "the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list"
@@ -393,6 +417,18 @@ paths:
   - path: /kn-cli/src/commands/mcp/
     spec: p5/22
     reason: "kelta mcp serve sends the profile's session to kn-mcp from a long-running process; mcp install writes a command line into another program's configuration; the catalog symlink decides which templates they use"
+  - path: /kn-cli/src/commands/approve.ts
+    spec: p8/06
+    reason: "kelta approve: the person's session carries out what an agent drafted (kn-dev spec p8/06 R13)."
+  - path: /kn-cli/src/commands/approvePlan.ts
+    spec: p8/06
+    reason: "kelta approve <plan-id>: builds the request from the bundled contract, never the plan row, and sends it with the person's session (kn-dev spec p8/06 R13)."
+  - path: /kn-cli/src/commands/operationPlan.ts
+    spec: p8/06
+    reason: "the request a plan stands for and its digest, from the bundled agent-tools.json: a mistake sends the person's session where a plan points (kn-dev spec p8/06 R13)."
+  - path: /kn-cli/src/commands/agent-tools.json
+    spec: p8/06
+    reason: "the link to the contract kelta approve builds a plan's request from (kn-dev spec p8/06 R13)."
   - path: /kn-protocol/cli/mcp-clients.json
     spec: p5/22
     reason: "the MCP client catalog: what a client runs and where a token is written"

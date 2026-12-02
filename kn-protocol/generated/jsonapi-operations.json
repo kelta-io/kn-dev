@@ -115,7 +115,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -906,7 +907,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -926,7 +928,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -946,7 +949,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -966,7 +970,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -986,7 +991,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1007,7 +1013,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1050,7 +1057,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1070,7 +1078,8 @@
         "tier": "read",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1090,7 +1099,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1110,7 +1120,8 @@
         "tier": "read",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1135,7 +1146,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1155,7 +1167,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1175,7 +1188,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1195,7 +1209,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1215,7 +1230,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1242,7 +1258,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -1271,7 +1288,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2047,7 +2065,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2068,7 +2087,8 @@
         "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1).",
         "gate": {
           "system": "MANAGE_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2092,7 +2112,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2124,7 +2145,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2148,7 +2170,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2181,7 +2204,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2223,7 +2247,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -2261,7 +2286,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3407,7 +3433,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3427,7 +3454,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3451,7 +3479,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3471,7 +3500,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3510,7 +3540,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_EMAIL_LOG"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3530,7 +3561,8 @@
         "tier": "plan",
         "gate": {
           "system": "SEND_EMAIL"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3554,7 +3586,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_EMAIL_LOG"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3669,7 +3702,92 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/operation-plans",
+      "operationId": "listOperationPlans",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[state]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/operation-plans.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/operation-plans",
+      "operationId": "createOperationPlan",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/operation-plans.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": "none",
+        "detail": "Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/operation-plans/{id}",
+      "operationId": "getOperationPlan",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/operation-plans.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/operation-plans/{id}",
+      "operationId": "withdrawOperationPlan",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/operation-plans.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": "none",
+        "toolset": "admin",
+        "destructive": false
       }
     },
     {
@@ -3719,7 +3837,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3739,7 +3858,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3763,7 +3883,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3784,7 +3905,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3816,7 +3938,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3840,7 +3963,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3860,7 +3984,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3904,7 +4029,8 @@
         "detail": "Computes the install plan and its digest; stores nothing.",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3937,7 +4063,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3961,7 +4088,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -3981,7 +4109,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4473,7 +4602,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4493,7 +4623,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4610,11 +4741,9 @@
       "file": "openapi/identity/admin.yaml",
       "noLocation": "The link is shown once and has no read URL (spec p2/40 A23).",
       "agent": {
-        "expose": "tool",
-        "tier": "plan",
-        "gate": {
-          "system": "MANAGE_USERS"
-        }
+        "expose": "never",
+        "reason": "secret",
+        "detail": "Its answer is a bearer link (kn-dev spec p8/06 R16); an agent drafts an invitation instead."
       }
     },
     {
@@ -4644,7 +4773,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_CONNECTED_APPS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4664,7 +4794,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_CONNECTED_APPS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4684,7 +4815,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_CONNECTED_APPS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4860,7 +4992,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -4995,7 +5128,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {
@@ -5015,7 +5149,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       }
     },
     {

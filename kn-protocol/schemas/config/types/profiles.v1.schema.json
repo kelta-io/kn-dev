@@ -12,6 +12,13 @@
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
     },
+    "delegatedReadOnlySystem": {
+      "description": "On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.",
+      "readOnly": true,
+      "title": "delegatedReadOnlySystem",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 7
+    },
     "delegatedUserCollections": {
       "description": "On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it.",
       "readOnly": true,

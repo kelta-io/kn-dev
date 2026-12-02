@@ -27,7 +27,11 @@
 //                   core's or a module's catalog, or a collection action; spec p8/05 C4), a
 //                   `toolset` is one of schemas/agent/toolsets.json (C7), and `destructive` is
 //                   only on tier `write`. The rule also covers every openapi/modules/*.yaml
-//                   operation, which the other rules do not lint.
+//                   operation, which the other rules do not lint. A `plan` operation (kn-dev spec
+//                   p8/06 R16) has no request or success-response member that is `writeOnly`,
+//                   `x-kn-secret` or named in schemas/agent/secret-members.json, and every
+//                   `id`/`…Id` uuid attribute of its request (outside a resource linkage) has
+//                   `x-kn-ref`, so `kelta approve` can show the person what it targets.
 //
 // Then it writes generated/jsonapi-operations.json, the conformance suite's list of operations
 // (kn-dev `acceptance/api/conformance/operations.json` vendors it), and
@@ -51,6 +55,7 @@ export const AGENT_OUT = join(root, 'generated/agent-operations.json')
 export const AGENT_SCHEMA = 'schemas/agent/agent-exposure.v1.schema.json'
 export const SECURITY_AREAS = 'schemas/agent/security-areas.json'
 export const TOOLSETS = 'schemas/agent/toolsets.json'
+export const SECRET_MEMBERS = 'schemas/agent/secret-members.json'
 const CORE_PACKAGE = 'schemas/metadata/package.v1.schema.json'
 
 const MEDIA_TYPE = 'application/vnd.api+json'
@@ -180,6 +185,60 @@ export function agentProblems({ file, method, path, op, areas = securityAreas(),
   return problems
 }
 
+/** The secret member names (spec p8/06 R16): `names` everywhere, `byFile` in one file only. */
+export const secretMembers = () => JSON.parse(readFileSync(join(root, SECRET_MEMBERS), 'utf8'))
+
+/**
+ * Spec p8/06 R16 for one plan-tier operation: walks its request body and its success responses
+ * through `deref` (`(from, node) => {file, node}`), and reports each secret member and each record
+ * id without `x-kn-ref`.
+ */
+export function planSecretProblems({ file, op, deref, members = secretMembers() }) {
+  const problems = []
+  const names = new Set([...(members.names ?? []), ...(members.byFile?.[file] ?? [])])
+  const visit = (from, raw, where, request, seen) => {
+    if (!raw || typeof raw !== 'object') return
+    let current = { file: from, node: raw }
+    const ID_BASE = 'https://schemas.kelta.io/kn-protocol/'
+    if (typeof raw.$ref === 'string' && raw.$ref.startsWith(ID_BASE)) {
+      // A schema's absolute `$id` reference: the file at that path in kn-protocol.
+      raw = { $ref: relative(dirname(join(root, from)), join(root, raw.$ref.slice(ID_BASE.length))) }
+    }
+    if (typeof raw.$ref === 'string') {
+      const key = `${from}#${raw.$ref}`
+      if (seen.has(key)) return
+      seen = new Set(seen).add(key)
+      current = deref(from, raw)
+    }
+    const { file: f, node } = current
+    if (!node || typeof node !== 'object') return
+    for (const k of ['allOf', 'anyOf', 'oneOf']) for (const part of node[k] ?? []) visit(f, part, where, request, seen)
+    if (node.items) visit(f, node.items, `${where}/items`, request, seen)
+    const props = node.properties ?? {}
+    const linkage = Boolean(props.type && props.id)
+    for (const [name, child] of Object.entries(props)) {
+      const at = `${where}/${name}`
+      const target = child && typeof child.$ref === 'string' && !child.$ref.startsWith('https://') ? deref(f, child).node : child
+      if (names.has(name)) problems.push(`x-kn-agent tier plan: ${at} is a secret member (${SECRET_MEMBERS}); a secret never reaches an agent`)
+      else if (target && (target.writeOnly === true || target['x-kn-secret'] !== undefined)) problems.push(`x-kn-agent tier plan: ${at} is writeOnly or x-kn-secret; a secret never reaches an agent`)
+      if (request && !linkage && name !== 'tenantId' && (name === 'id' || /Id$/.test(name)) && target?.format === 'uuid' && target['x-kn-ref'] === undefined) {
+        problems.push(`x-kn-agent tier plan: ${at} names a record without x-kn-ref, so kelta approve cannot show what it targets`)
+      }
+      visit(f, child, at, request, seen)
+    }
+  }
+  if (op.requestBody) {
+    const { file: rf, node: rb } = deref(file, op.requestBody)
+    for (const media of Object.values(rb?.content ?? {})) visit(rf, media.schema, 'request', true, new Set())
+  }
+  for (const [status, raw] of Object.entries(op.responses ?? {})) {
+    if (!/^2/.test(status)) continue
+    const { file: rf, node: response } = deref(file, raw)
+    for (const media of Object.values(response?.content ?? {})) visit(rf, media.schema, `response ${status}`, false, new Set())
+  }
+  return [...new Set(problems)]
+}
+
 /** The agent-operations.json entry of one operation. */
 const agentEntry = ({ server, method, path, operationId, caller, file, agent }) => ({ server, method, path, operationId, caller, file, agent })
 
@@ -239,6 +298,7 @@ export function lintDocument({ file, doc }) {
   const areas = securityAreas()
   const sets = toolsets()
   const permissions = permissionNames()
+  const members = secretMembers()
   for (const [path, rawItem] of Object.entries(doc.paths ?? {})) {
     const { file: itemFile, node: item } = deref(file, rawItem)
     for (const method of ALL_METHODS) {
@@ -250,6 +310,7 @@ export function lintDocument({ file, doc }) {
         // A module's own routes (kn-dev spec p4/06): not JSON:API-linted, but every one states its
         // agent path (spec p8/04 R1).
         for (const problem of agentProblems({ file, method, path, op, areas, sets, permissions })) fail('agent', problem)
+        if (op['x-kn-agent']?.tier === 'plan') for (const problem of planSecretProblems({ file, op, deref, members })) fail('agent', problem)
         agentOperations.push(
           agentEntry({ server, method: method.toUpperCase(), path, operationId: op.operationId, caller: op['x-kn-caller'], file, agent: op['x-kn-agent'] }),
         )
@@ -339,6 +400,7 @@ export function lintDocument({ file, doc }) {
       }
       if (op['x-kn-no-location'] !== undefined) entry.noLocation = op['x-kn-no-location']
       for (const problem of agentProblems({ file, method, path, op, areas, sets, permissions })) fail('agent', problem)
+      if (op['x-kn-agent']?.tier === 'plan') for (const problem of planSecretProblems({ file, op, deref, members })) fail('agent', problem)
       entry.agent = op['x-kn-agent']
       operations.push(entry)
       agentOperations.push(agentEntry(entry))

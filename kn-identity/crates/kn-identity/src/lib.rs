@@ -7,6 +7,7 @@
 //! [`cli`]) and by the all-in-one `kn` binary in kn-dev.
 
 pub mod audit;
+pub mod authority;
 pub mod bot_challenge;
 pub mod claim;
 pub mod cli;
@@ -29,6 +30,7 @@ pub mod metrics;
 pub mod mfa;
 pub mod migrate;
 pub mod oidc;
+pub mod operation_plans;
 pub mod pages;
 pub mod password;
 pub mod preflight;
@@ -48,6 +50,8 @@ pub mod wiring;
 
 #[cfg(test)]
 mod it;
+#[cfg(test)]
+mod scans;
 #[cfg(test)]
 mod testing;
 

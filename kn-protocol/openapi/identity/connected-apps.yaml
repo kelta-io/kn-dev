@@ -224,7 +224,7 @@ paths:
   /{slug}/connected-app-grants:
     get:
       operationId: listConnectedAppGrants
-      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: 'The app''s grants, newest first (`sort=-createdAt`, the only sort): one per machine token, one per
@@ -297,7 +297,7 @@ paths:
   /{slug}/connected-app-grants/{id}:
     get:
       operationId: getConnectedAppGrant
-      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
       parameters:
@@ -333,7 +333,7 @@ paths:
           description: The database is unavailable.
     delete:
       operationId: revokeConnectedAppGrant
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_CONNECTED_APPS}}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin
       description: Revokes the grant by the revoke procedure (`admin-revoke`); the edge refuses its access tokens

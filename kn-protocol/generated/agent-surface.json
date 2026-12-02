@@ -354,7 +354,8 @@
       "tier": "plan",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/config-plans",
@@ -415,7 +416,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -428,7 +430,8 @@
       "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1).",
       "gate": {
         "system": "MANAGE_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -440,7 +443,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -452,7 +456,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -464,7 +469,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -476,7 +482,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -498,7 +505,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/credentials",
@@ -520,7 +528,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_CREDENTIALS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/documents",
@@ -837,7 +846,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_MODULES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-events",
@@ -849,7 +859,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-events",
@@ -861,7 +872,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-events",
@@ -873,7 +885,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_MODULES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-quota-consumptions",
@@ -988,7 +1001,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-versions",
@@ -1000,7 +1014,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_MODULES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-versions",
@@ -1012,7 +1027,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/module-versions",
@@ -1024,7 +1040,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_MODULES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/oidc-provider-discoveries",
@@ -1036,7 +1053,52 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_USERS"
-      }
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "core/operation-plans",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/operation-plans",
+      "operationId": "listOperationPlans",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "admin"
+    },
+    {
+      "area": "core/operation-plans",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/operation-plans",
+      "operationId": "createOperationPlan",
+      "expose": "tool",
+      "tier": "write",
+      "detail": "Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17).",
+      "gate": "none"
+    },
+    {
+      "area": "core/operation-plans",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/operation-plans/{id}",
+      "operationId": "getOperationPlan",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "admin"
+    },
+    {
+      "area": "core/operation-plans",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/operation-plans/{id}",
+      "operationId": "withdrawOperationPlan",
+      "expose": "tool",
+      "tier": "write",
+      "gate": "none",
+      "toolset": "admin"
     },
     {
       "area": "core/platform-admin",
@@ -1395,7 +1457,8 @@
       "tier": "read",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/sandboxes",
@@ -1407,7 +1470,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/sandboxes",
@@ -1419,7 +1483,8 @@
       "tier": "read",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/sandboxes",
@@ -1431,7 +1496,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/sandboxes",
@@ -1443,7 +1509,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/sandboxes",
@@ -1455,7 +1522,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/sandboxes",
@@ -1480,7 +1548,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_SANDBOXES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/search",
@@ -1502,7 +1571,8 @@
       "tier": "read",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/search",
@@ -1514,7 +1584,8 @@
       "tier": "plan",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/search",
@@ -1526,7 +1597,8 @@
       "tier": "read",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1538,7 +1610,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1550,7 +1623,8 @@
       "tier": "plan",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1562,7 +1636,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1574,7 +1649,8 @@
       "tier": "plan",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1586,7 +1662,8 @@
       "tier": "plan",
       "gate": {
         "system": "CUSTOMIZE_APPLICATION"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1598,7 +1675,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1610,7 +1688,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/settings",
@@ -1699,7 +1778,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-modules",
@@ -1711,7 +1791,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_MODULES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-modules",
@@ -1723,7 +1804,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-modules",
@@ -1736,7 +1818,8 @@
       "detail": "Computes the install plan and its digest; stores nothing.",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-modules",
@@ -1748,7 +1831,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-modules",
@@ -1760,7 +1844,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_SETUP"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-modules",
@@ -1772,7 +1857,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_MODULES"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "core/tenant-settings",
@@ -2163,7 +2249,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_USERS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/admin",
@@ -2175,7 +2262,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_USERS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/admin",
@@ -2183,11 +2271,9 @@
       "method": "POST",
       "path": "/{slug}/claim-links",
       "operationId": "mintClaimLink",
-      "expose": "tool",
-      "tier": "plan",
-      "gate": {
-        "system": "MANAGE_USERS"
-      }
+      "expose": "never",
+      "reason": "secret",
+      "detail": "Its answer is a bearer link (kn-dev spec p8/06 R16); an agent drafts an invitation instead."
     },
     {
       "area": "identity/admin",
@@ -2199,7 +2285,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_USERS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/admin",
@@ -2211,7 +2298,8 @@
       "tier": "read",
       "gate": {
         "system": "MANAGE_USERS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/admin",
@@ -2223,7 +2311,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_USERS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/app-consents",
@@ -2262,7 +2351,8 @@
       "tier": "read",
       "gate": {
         "system": "MANAGE_CONNECTED_APPS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/connected-apps",
@@ -2274,7 +2364,8 @@
       "tier": "read",
       "gate": {
         "system": "MANAGE_CONNECTED_APPS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/connected-apps",
@@ -2286,7 +2377,8 @@
       "tier": "plan",
       "gate": {
         "system": "MANAGE_CONNECTED_APPS"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "identity/connected-apps",
@@ -2620,7 +2712,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_EMAIL_LOG"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "notify/email-messages",
@@ -2632,7 +2725,8 @@
       "tier": "plan",
       "gate": {
         "system": "SEND_EMAIL"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "notify/email-messages",
@@ -2644,7 +2738,8 @@
       "tier": "read",
       "gate": {
         "system": "VIEW_EMAIL_LOG"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "notify/push",

@@ -481,3 +481,20 @@ that it answers Generate's codes for the same step (`422 DOCUMENT_TEMPLATE_UNAVA
 unknown saved key, the C10 read refusals, the size and render failures), `503
 DOCUMENT_RENDER_BUSY` when a newer preview of the same user replaces it, and `504
 DOCUMENT_GENERATION_TIMEOUT` past the deadline. A preview stores nothing and spends no rate.
+
+## Operation plans (kn-dev spec p8/06, `crates/kn-core/src/operation_plans.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| 403 | `OPERATION_NEEDS_APPROVAL` | A delegated request to a plan-tier route (`meta.operation`), or a delegated create, update or delete of a collection tagged `agent.write: plan` (`meta.collection`, and `meta.operation` when the write is plannable). Answered before the handler; the `expose: config` routes keep p5/15's rules (R8) |
+| 422 | `OPERATION_NOT_PLANNABLE` | `POST /{slug}/api/operation-plans` names an operation that is not plan-tier in kn-protocol's `agent-tools.json`, or a records write of a collection that is not a plan collection (R9) |
+| 422 | `CROSS_TENANT_PLAN` | A draft names another tenant: a tenant parameter (`slug`) at `/data/attributes/parameters/<name>`, or a body `tenantId` (R9) |
+| 400 | `INVALID_PAYLOAD` | A draft's member, parameter or body against the operation's schema (pointer under `/data/attributes/…`; the body over `operations.plans.max-body-bytes` with `meta.limit`); a missing or extra `basis` (`/data/attributes/basis`) |
+| 429 | `TOO_MANY_PENDING_PLANS` | The caller already has `operations.plans.max-pending` pending plans (`meta.limit`) |
+| 409 | `PLAN_MISMATCH` | A request carrying `Kn-Operation-Plan` that the plan does not match; nothing runs. `meta.reason`: `state` (unknown id, or not `pending`), `session` (not an `oidc` session), `actor` (another person), `operation` (another route), `digest` (another request) (R12) |
+| 409 | `CONFLICT` | A withdraw of a plan that is not `pending` (`meta.state`); an outcome for a plan that is not `reserved` |
+| 404 | `NOT_FOUND` | A plan outside the caller's visibility: a delegated caller or a session without `VIEW_SETUP` sees only its own user's plans (R10) |
+
+A failed operation leaves its plan `failed` with the status and up to 20 error codes; core
+reserves the plan before the handler and records the outcome after it (D10).
+

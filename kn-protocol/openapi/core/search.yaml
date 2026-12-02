@@ -65,7 +65,7 @@ paths:
   /api/admin/search-indexes:
     get:
       operationId: listSearchIndexes
-      x-kn-agent: {expose: tool, tier: read, gate: {system: CUSTOMIZE_APPLICATION}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
       summary: The index status of every active user collection.
       description: |
@@ -86,7 +86,7 @@ paths:
   /api/admin/search-reindexes:
     post:
       operationId: startSearchReindex
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
       summary: Start a reindex of one user collection, or of all.
       description: |
@@ -126,7 +126,7 @@ paths:
         description: The job's id (anything else is `404`).
     get:
       operationId: getSearchReindex
-      x-kn-agent: {expose: tool, tier: read, gate: {system: CUSTOMIZE_APPLICATION}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
       summary: One reindex job; the setup page polls it.
       responses:

@@ -26,6 +26,8 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases); and `› OAuth` ([p8/07](../../specs/p8/07-mcp-oauth-discovery.md) §6, `forSlice('p8/07')`): the endpoint's challenge, its protected-resource metadata and a URL client's resource token calling tools (6 cases) |
 | `tests/mcp-automation.spec.ts` | [p5/16](../../specs/p5/16-mcp-automation-tools.md) §6: kn-mcp's flow, approval, search and module-action tools as the caller, and the direct action call's refusals (20 cases) |
 | `tests/mcp-operations.spec.ts` | [p8/05](../../specs/p8/05-mcp-operation-tools.md) §6: kn-mcp's generated operation tools as the caller: the catalog by toolset and gate, record history, revert and aggregate, approval decisions, flow cancel and signals, documents and checks, the member's own rows, and the toolsets setting (14 cases; C9's kn-files cases are deferred, spec §10 N1) |
+| `tests/mcp-admin.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: kn-mcp's admin reads through read-only delegated permissions (system collections, kn-identity's grant and delivery-work reads), the delegated refusals, plan-tier drafts and the consent (13 cases, two of them R7's kn-observability cases, skipped with p8/05 C9, spec p8/05 §10 N1) |
+| `tests/cli-approve.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: a person carries out an operation plan with `Kn-Operation-Plan` on their session: module and config bases, the sandbox refresh, every `PLAN_MISMATCH` reason, kn-identity's reported outcome, the audit, and the person's own authority (11 cases) |
 | `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, tenant isolation, export, seed records and the configuration docs (22 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
@@ -148,6 +150,7 @@ cd acceptance/platform-modules && npm ci && KN_PHASE=5 KN_SLICES=p5/17 npx playw
 KN_PHASE=5 KN_SLICES=p5/14 npx playwright test tests/mcp.spec.ts
 KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
 KN_PHASE=8 KN_SLICES=p8/05 npx playwright test tests/mcp-operations.spec.ts
+KN_PHASE=8 KN_SLICES=p8/05,p8/06 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/mcp-admin.spec.ts tests/cli-approve.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
@@ -155,6 +158,17 @@ KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playw
 KN_PHASE=6 KN_SLICES=p6/04 npx playwright test tests/files.spec.ts --workers=1
 npm run typecheck
 ```
+
+The kn-mcp admin and plan cases (spec p8/06, `tests/mcp-admin.spec.ts`, `tests/cli-approve.spec.ts`) read
+`API_TOKEN` (a session: a plan is carried out only on `amr: oidc`), `MEMBER_TOKEN` (a Standard User's session;
+the actor and own-authority cases skip without it) and `OIDC_ISSUER_BASE` (kn-identity's routes on tenant A's
+issuer, [`support/plans.ts`](support/plans.ts)). A raw delegated token, where kn-mcp makes no call a case needs, comes
+from a fixture module installed in tenant A ([`support/delegated.ts`](support/delegated.ts), acceptance/modules'
+module fixture: `MODULE_FIXTURE_*`, the fixture's test-only CA trusted and `module-fixture:8443` in
+`net.egress.allowed-hosts`, as `../gate/fixtures.sh` sets from `KN_PHASE=4`). The cases make and remove their own
+users, connected app, scratch collection, profile, fixture modules and sandbox; one grants Standard User
+`MANAGE_USERS` for the length of the case and removes it. `kelta approve` itself needs a terminal (spec R13), so the
+cases send what it sends after its confirmation; its own steps are kn-cli's unit tests.
 
 The kn-files cases (spec p6/04) run against a Phase 6 test stack (`compose.p6.test.yaml` or
 `compose.split.p6.test.yaml`, [`stacks.md`](../../.claude/docs/stacks.md)) whose store is MinIO
@@ -207,6 +221,8 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources`, `mcp.oauth-discovery` |
 | `tests/mcp-automation.spec.ts` | `mcp.user-automation-tools`, `mcp.user-search-tools` |
 | `tests/mcp-operations.spec.ts` | `mcp.operation-tools` |
+| `tests/mcp-admin.spec.ts` | `mcp.admin-read`, `identity.delegated-read`, `mcp.operation-plans`, `mcp.agent-parity` |
+| `tests/cli-approve.spec.ts` | `mcp.operation-plans` |
 | `tests/mcp-config.spec.ts` | `mcp.admin-schema-tools`, `mcp.admin-ui-tools`, `mcp.admin-flow-tools`, `mcp.admin-package-tools` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |

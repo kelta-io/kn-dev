@@ -36,6 +36,7 @@ pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
 pub mod oauth_resources;
+pub mod operation_plans;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
@@ -57,6 +58,8 @@ mod authz_it;
 mod internal_it;
 #[cfg(test)]
 mod modules_it;
+#[cfg(test)]
+mod plans_it;
 #[cfg(test)]
 mod records_it;
 #[cfg(test)]
@@ -265,6 +268,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
     let vault_emitter = emitter.clone();
     let documents_emitter = emitter.clone();
+    let plans_emitter = emitter.clone();
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     // Kn-dev spec p4/11: the one sandbox of the process and the module-binding runtime on it.
     // Its code is read from slice 01's store; it reads records through the record entry, bound
@@ -688,6 +692,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     module_actions.set(Arc::new(core_modules::actions::ActionCalls::new(modules_state.clone())));
     let module_notices =
         core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
+    // Kn-dev spec p8/06 R8–R14: the plan routes, the plan gate and the sweep.
+    let operation_plans = operation_plans::OperationPlans::new(
+        auth.clone(),
+        db.clone(),
+        settings.clone(),
+        plans_emitter,
+        tenants.clone(),
+        internal_token.clone(),
+    );
     let job_workers = core_jobs::engine::workers_with(
         db.clone(),
         tenants.clone(),
@@ -713,6 +726,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                         records.settings().clone(),
                         documents_emitter.clone(),
                     ),
+                ),
+                // Kn-dev spec p8/06 R14: lapsed plans, per tenant.
+                (
+                    operation_plans::SWEEP_TYPE,
+                    operation_plans::sweep::Sweep::new(operation_plans.clone()),
                 ),
             ],
             handlers: vec![
@@ -839,6 +857,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         federation,
         bulk_jobs_state,
         documents_state,
+        operation_plans,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

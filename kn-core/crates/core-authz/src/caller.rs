@@ -205,12 +205,25 @@ impl Authenticator {
             }
         }
         match read {
-            Some(principal) if principal.status == ACTIVE => Ok(Caller {
-                tenant,
-                principal,
-                amr: assertion.amr,
-                client: audit_client(assertion.client_ip, request_head),
-            }),
+            Some(mut principal) if principal.status == ACTIVE => {
+                // Kn-dev spec p8/06 R4: a read-only grant passes only a read, decided here from
+                // the verified method and path, once.
+                if principal.delegation.is_some() {
+                    let path = request_head.uri.path();
+                    let after_slug = path
+                        .trim_start_matches('/')
+                        .split_once('/')
+                        .map_or("", |(_, rest)| rest);
+                    principal.read_intent =
+                        crate::delegated::read_intent(&request_head.method, &format!("/{after_slug}"));
+                }
+                Ok(Caller {
+                    tenant,
+                    principal,
+                    amr: assertion.amr,
+                    client: audit_client(assertion.client_ip, request_head),
+                })
+            }
             _ => Err(Refusal::Unauthorized),
         }
     }

@@ -1,6 +1,10 @@
-//! The operation tools (kn-dev spec p8/05 C1–C8): one MCP tool for each operation of
-//! kn-protocol's `generated/agent-tools.json` that is tagged with a toolset, is tier `read` or
-//! `write`, is served under `/{tenantSlug}/api/`, and that no hand-written tool claims ([`CLAIMS`]).
+//! The operation tools (kn-dev spec p8/05 C1–C8, as p8/06 R17 amends them): one MCP tool for each
+//! operation of kn-protocol's `generated/agent-tools.json` that is tagged with a toolset, is tier
+//! `read` or `write`, is served under `/{tenantSlug}/api/` or below the slug of kn-identity's issuer
+//! base (never `/{slug}/modules/`), and that no hand-written tool claims ([`CLAIMS`]); and one draft
+//! tool, `draft_<name>`, for each `plan`-tier operation in a toolset, whose call is always
+//! `POST /api/operation-plans` (p8/06 R9): it stores a plan the person carries out with
+//! `kelta approve`, and changes nothing else.
 //!
 //! The file is embedded through the link `crates/kn-mcp/agent` (kn-protocol `generated/`) and
 //! parsed once per process: each tool's name is the snake_case `operationId`, its input schema is
@@ -11,7 +15,7 @@
 //! A call is one request as the caller; the platform decides it, and its answer is the result.
 //!
 //! Two checks are compiled in and hold whatever the tags say (C8): a `plan`-tier operation is never
-//! called directly, and an operation in a security area (kn-protocol
+//! called directly (its draft tool sends only the plan), and an operation in a security area (kn-protocol
 //! `schemas/agent/security-areas.json`, through the link `crates/kn-mcp/agent-schemas`) is never a
 //! direct-call tool unless it is tier `read`.
 
@@ -23,7 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
 use crate::metrics::Metrics;
-use crate::platform::{Api, ApiCall};
+use crate::platform::{Api, ApiCall, Base};
 use crate::schema_deref::{self, Components, Options};
 use crate::tools::{ToolResult, filter_pairs, invalid, platform_error, problems, sized};
 
@@ -38,8 +42,24 @@ pub const TOOLSETS: &str = include_str!("../agent-schemas/toolsets.json");
 pub const DEFAULT_MAX_OPERATION_TOOLS: usize = 100;
 /// The most characters of a tool's title (C2).
 pub const MAX_TITLE_CHARS: usize = 200;
-/// The only server this build generates operations of (C1): the tenant's `/api/**`.
+/// The tenant's server (C1): operations under its `/api/**` are generated.
 pub const TENANT_SERVER: &str = "/{tenantSlug}";
+/// kn-identity's issuer base (spec p8/06 R18): operations below its `/{slug}/` are generated,
+/// never one under `/{slug}/modules/`.
+pub const ISSUER_SERVER: &str = "{issuer}";
+/// The prefix of a draft tool's name (spec p8/06 R17).
+pub const DRAFT_PREFIX: &str = "draft_";
+/// How every draft tool's description starts (spec p8/06 R17).
+pub const DRAFT_LEAD: &str =
+    "Drafts a change for your person to approve; it changes nothing until they run kelta approve";
+/// The error code of a plan-tier operation refused to an agent (spec p8/06 R8).
+pub const OPERATION_NEEDS_APPROVAL: &str = "OPERATION_NEEDS_APPROVAL";
+/// The two operations whose plan carries the digest of an existing plan, its `basis` (spec p8/06
+/// R11): the operation, the basis kind and the body member that holds the digest.
+pub const BASES: &[(&str, &str, &str)] = &[
+    ("applyConfigTree", "config", "planDigest"),
+    ("applyTenantModulePlan", "tenant-module", "planDigest"),
+];
 /// The JSON:API media type.
 pub const JSON_API: &str = "application/vnd.api+json";
 
@@ -99,7 +119,8 @@ pub enum Tier {
     Read,
     /// Changes data, done directly as the caller.
     Write,
-    /// Drafted by the agent and applied by a person's approval (never called directly, C8).
+    /// Drafted by the agent and applied by a person's approval (never called directly, C8; its
+    /// draft tool stores an operation plan, spec p8/06 R17).
     Plan,
 }
 
@@ -257,6 +278,8 @@ struct Parameter {
 pub struct Operation {
     /// The tool's name: the snake_case `operationId` (C2).
     pub name: String,
+    /// The draft tool's name, `draft_<name>` (spec p8/06 R17).
+    pub draft_name: String,
     /// The `operationId`.
     pub operation_id: String,
     /// The tag's `toolset` (C7).
@@ -281,6 +304,10 @@ pub struct Operation {
     pub title: String,
     /// `description`.
     pub description: String,
+    /// The summary and the description, without the tier line (a draft tool's text).
+    about: String,
+    /// Where the path's segments start: `/api/` or, on the issuer base, the slug.
+    base: Base,
     parameters: Vec<Parameter>,
     families: Families,
     body: Option<Body>,
@@ -293,9 +320,10 @@ pub struct Operation {
 pub enum Exclusion {
     /// It has no toolset (C7).
     NoToolset,
-    /// Its tier is `plan` (C8; p8/06 R17 adds its draft tool).
+    /// Its tier is `plan` (C8): no direct tool, only its draft tool (p8/06 R17).
     Plan,
-    /// Its server is not the tenant's `/api/**` (C1).
+    /// Its server is neither the tenant's `/api/**` nor below the issuer base's slug (C1, p8/06
+    /// R18), or it is a module route.
     Server,
     /// A hand-written tool serves it (C6).
     Claimed,
@@ -312,7 +340,7 @@ impl Operation {
         if self.security_area.is_some() && self.tier != Tier::Read {
             return Some(Exclusion::SecurityArea);
         }
-        if self.server != TENANT_SERVER || !self.path.starts_with("/api/") {
+        if !self.served() {
             return Some(Exclusion::Server);
         }
         if claimed(&self.operation_id) {
@@ -322,6 +350,43 @@ impl Operation {
             return Some(Exclusion::NoToolset);
         }
         None
+    }
+
+    /// Whether its server and path are ones this build calls (C1, spec p8/06 R18): the tenant's
+    /// `/api/**`, or kn-identity's issuer base below `/{slug}/` but never `/{slug}/modules/`.
+    pub fn served(&self) -> bool {
+        match self.server.as_str() {
+            TENANT_SERVER => self.path.starts_with("/api/"),
+            ISSUER_SERVER => {
+                self.path.starts_with("/{slug}/") && !self.path.starts_with("/{slug}/modules/")
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether it gets a draft tool (spec p8/06 R17): a `plan`-tier operation in a toolset, served
+    /// by this build. A claim or a security area never keeps the draft out: a draft performs
+    /// nothing.
+    pub fn drafted(&self) -> bool {
+        self.tier == Tier::Plan && self.toolset.is_some() && self.served()
+    }
+
+    /// The draft tool's annotations (spec p8/06 R17): it stores a plan and changes nothing else.
+    pub fn draft_annotations() -> Value {
+        json!({
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+        })
+    }
+
+    /// The draft tool's description: [`DRAFT_LEAD`], then what the operation does.
+    pub fn draft_description(&self) -> String {
+        format!(
+            "{DRAFT_LEAD} <id> at their own terminal. It stores an operation plan of this request, which you show your person with its approval command; read it back with get_operation_plan. The change it drafts:\n\n{}",
+            self.about
+        )
     }
 
     /// The tool's annotations (C2).
@@ -414,6 +479,8 @@ impl Operation {
                 members.insert("description".into(), json!(description.trim()));
             }
             match (location, parameter.get("family").and_then(Value::as_str)) {
+                // The issuer base's slug is the caller's tenant, never an argument (R18).
+                ("path", _) if name == "slug" && text("server") == ISSUER_SERVER => {}
                 ("path", _) => {
                     let mut property = json!({"type": "string", "minLength": 1, "maxLength": 512});
                     if let Some(description) = parameter.get("description").and_then(Value::as_str)
@@ -504,17 +571,24 @@ impl Operation {
             Tier::Read => "Reads only.",
             Tier::Write | Tier::Plan => "Changes data as you.",
         };
-        let mut description = summary.to_owned();
+        let mut about = summary.to_owned();
         let detail = text("description").trim();
         if !detail.is_empty() {
-            description.push_str("\n\n");
-            description.push_str(detail);
+            about.push_str("\n\n");
+            about.push_str(detail);
         }
-        description.push_str("\n\n");
-        description.push_str(tier_line);
+        let description = format!("{about}\n\n{tier_line}");
+        let base = if text("server") == ISSUER_SERVER {
+            Base::Tenant
+        } else {
+            Base::Api
+        };
         let security_area = security_area_of(&file, &path);
         Ok(Self {
             name: text("name").to_owned(),
+            draft_name: format!("{DRAFT_PREFIX}{}", text("name")),
+            about,
+            base,
             toolset: tag
                 .get("toolset")
                 .and_then(Value::as_str)
@@ -524,7 +598,12 @@ impl Operation {
             destructive: tag.get("destructive").and_then(Value::as_bool),
             server: text("server").to_owned(),
             method,
-            title: summary.chars().take(MAX_TITLE_CHARS).collect(),
+            // An operation without a summary is titled by its operationId.
+            title: if summary.is_empty() {
+                operation_id.chars().take(MAX_TITLE_CHARS).collect()
+            } else {
+                summary.chars().take(MAX_TITLE_CHARS).collect()
+            },
             description,
             parameters,
             families,
@@ -1004,6 +1083,80 @@ pub fn generated(name: &str) -> Option<&'static Operation> {
     GENERATED.iter().copied().find(|op| op.name == name)
 }
 
+/// The drafted operations (spec p8/06 R17), in toolset order, then by name.
+pub static DRAFTS: LazyLock<Vec<&'static Operation>> = LazyLock::new(|| {
+    let mut drafts: Vec<&'static Operation> = ALL
+        .iter()
+        .filter_map(|op| op.as_ref().ok())
+        .filter(|op| op.drafted())
+        .collect();
+    drafts.sort_by_key(|op| (toolset_rank(op.toolset.as_deref()), op.draft_name.clone()));
+    drafts
+});
+
+/// The draft tool `name` (`draft_<snake operationId>`), its operation.
+pub fn draft(name: &str) -> Option<&'static Operation> {
+    DRAFTS.iter().copied().find(|op| op.draft_name == name)
+}
+
+/// The draft tool of `operation_id`, when it has one.
+pub fn draft_of(operation_id: &str) -> Option<&'static Operation> {
+    DRAFTS
+        .iter()
+        .copied()
+        .find(|op| op.operation_id == operation_id)
+}
+
+/// Every tool candidate, direct and draft, in toolset order, then by tool name (C7).
+static CANDIDATES: LazyLock<Vec<(&'static Operation, bool)>> = LazyLock::new(|| {
+    let mut all: Vec<(&'static Operation, bool)> = GENERATED
+        .iter()
+        .map(|op| (*op, false))
+        .chain(DRAFTS.iter().map(|op| (*op, true)))
+        .collect();
+    all.sort_by_key(|(op, draft)| {
+        (
+            toolset_rank(op.toolset.as_deref()),
+            if *draft {
+                op.draft_name.clone()
+            } else {
+                op.name.clone()
+            },
+        )
+    });
+    all
+});
+
+/// A plan-tier refusal's tool error names the draft tool (spec p8/06 R17): each error object of
+/// code [`OPERATION_NEEDS_APPROVAL`] whose `meta.operation` has a draft tool gains
+/// `meta.draftTool` and a sentence saying to use it.
+pub fn name_draft_tools(errors: &mut [Value]) {
+    for error in errors {
+        if error.get("code").and_then(Value::as_str) != Some(OPERATION_NEEDS_APPROVAL) {
+            continue;
+        }
+        let Some(op) = error
+            .pointer("/meta/operation")
+            .and_then(Value::as_str)
+            .and_then(draft_of)
+        else {
+            continue;
+        };
+        let advice = format!(
+            "Draft it with {} instead: your person carries it out with kelta approve.",
+            op.draft_name
+        );
+        let detail = match error.get("detail").and_then(Value::as_str) {
+            Some(detail) if !detail.is_empty() => format!("{detail} {advice}"),
+            _ => advice,
+        };
+        error["detail"] = json!(detail);
+        if let Some(meta) = error.get_mut("meta").and_then(Value::as_object_mut) {
+            meta.insert("draftTool".into(), json!(op.draft_name));
+        }
+    }
+}
+
 /// The install's operation-tool settings (C7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -1026,9 +1179,9 @@ impl Limits {
     /// Whether the generated tools of the enabled toolsets are more than `max-operation-tools`,
     /// so some caller's list may be cut (the instructions say so, C7).
     pub fn may_cut(&self) -> bool {
-        GENERATED
+        CANDIDATES
             .iter()
-            .filter(|op| {
+            .filter(|(op, _)| {
                 op.toolset
                     .as_ref()
                     .is_some_and(|t| self.toolsets.contains(t))
@@ -1043,6 +1196,18 @@ impl Limits {
 struct Listed {
     op: &'static Operation,
     input: Value,
+    /// The draft tool of a plan-tier operation (spec p8/06 R17).
+    draft: bool,
+}
+
+impl Listed {
+    fn name(&self) -> &'static str {
+        if self.draft {
+            self.op.draft_name.as_str()
+        } else {
+            self.op.name.as_str()
+        }
+    }
 }
 
 /// The caller's operation tools.
@@ -1052,9 +1217,9 @@ pub struct Operations {
     truncated: bool,
 }
 
-/// Whether the meet holds system permission `name`; for a `read` operation the read-only set
-/// counts too (spec p8/06 R4, R17).
-fn holds_system(permissions: &Value, name: &str, tier: Tier) -> bool {
+/// Whether the meet holds system permission `name`; with `read_only_counts` (a `read` operation,
+/// or a draft, spec p8/06 R4, R9, R17) the read-only set counts too.
+fn holds_system(permissions: &Value, name: &str, read_only_counts: bool) -> bool {
     let held = |member: &str| {
         permissions
             .get(member)
@@ -1062,7 +1227,16 @@ fn holds_system(permissions: &Value, name: &str, tier: Tier) -> bool {
             .and_then(Value::as_bool)
             == Some(true)
     };
-    held("systemPermissions") || (tier == Tier::Read && held("readOnlySystemPermissions"))
+    held("systemPermissions") || (read_only_counts && held("readOnlySystemPermissions"))
+}
+
+/// The `note` argument of a draft tool (spec p8/06 R9).
+fn note() -> Value {
+    json!({
+        "type": "string",
+        "maxLength": 2000,
+        "description": "Your explanation of the change, shown to your person as your words."
+    })
 }
 
 /// Whether the meet holds `action` on collection `name`; a missing entry reads as allowed (spec
@@ -1082,7 +1256,7 @@ impl Operations {
     pub fn of(catalog: &Catalog, limits: &Limits) -> Self {
         let permissions = catalog.permissions();
         let mut listed = Vec::new();
-        for op in GENERATED.iter().copied() {
+        for (op, draft) in CANDIDATES.iter().copied() {
             if !op
                 .toolset
                 .as_ref()
@@ -1091,7 +1265,7 @@ impl Operations {
                 continue;
             }
             if let Some(system) = &op.gate.system
-                && !holds_system(permissions, system, op.tier)
+                && !holds_system(permissions, system, draft || op.tier == Tier::Read)
             {
                 continue;
             }
@@ -1119,7 +1293,10 @@ impl Operations {
                     }
                 }
             }
-            listed.push(Listed { op, input });
+            if draft && let Some(properties) = input["properties"].as_object_mut() {
+                properties.insert("note".into(), note());
+            }
+            listed.push(Listed { op, input, draft });
         }
         let truncated = listed.len() > limits.max_operation_tools;
         listed.truncate(limits.max_operation_tools);
@@ -1133,7 +1310,7 @@ impl Operations {
 
     /// The listed tool names, in order.
     pub fn names(&self) -> Vec<&'static str> {
-        self.listed.iter().map(|l| l.op.name.as_str()).collect()
+        self.listed.iter().map(Listed::name).collect()
     }
 
     /// `tools/list`'s operation tools, in toolset order, then by name.
@@ -1143,15 +1320,28 @@ impl Operations {
 
     /// The listed operation tool `name`.
     pub fn tool(&self, name: &str) -> Option<Value> {
-        self.listed.iter().find(|l| l.op.name == name).map(tool)
+        self.listed.iter().find(|l| l.name() == name).map(tool)
     }
 
     fn listed(&self, name: &str) -> Option<&Listed> {
-        self.listed.iter().find(|l| l.op.name == name)
+        self.listed.iter().find(|l| l.name() == name)
     }
 }
 
 fn tool(listed: &Listed) -> Value {
+    if listed.draft {
+        let title: String = format!("Draft: {}", listed.op.title)
+            .chars()
+            .take(MAX_TITLE_CHARS)
+            .collect();
+        return json!({
+            "name": listed.op.draft_name,
+            "title": title,
+            "description": listed.op.draft_description(),
+            "inputSchema": listed.input,
+            "annotations": Operation::draft_annotations(),
+        });
+    }
     json!({
         "name": listed.op.name,
         "title": listed.op.title,
@@ -1173,9 +1363,20 @@ pub fn request_of(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResu
             "a plan-tier operation is never called directly",
         ));
     }
+    build(op, arguments)
+}
+
+/// The request `arguments` name for `op`, whatever its tier: a direct call sends it
+/// ([`request_of`]), a draft stores its parameters and body in a plan ([`plan_request`]).
+fn build(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResult> {
     let value = |name: &str| arguments.get(name);
+    let rest = match op.base {
+        Base::Api => op.path.strip_prefix("/api/"),
+        Base::Tenant => op.path.strip_prefix("/{slug}/"),
+    }
+    .unwrap_or(&op.path);
     let mut segments = Vec::new();
-    for segment in op.path.trim_start_matches("/api/").split('/') {
+    for segment in rest.split('/') {
         match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
             Some(name) => segments.push(scalar(value(name)).unwrap_or_default()),
             None => segments.push(segment.to_owned()),
@@ -1232,10 +1433,65 @@ pub fn request_of(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResu
     };
     Ok(ApiCall {
         method: op.method.clone(),
+        base: op.base,
         segments,
         query,
         body,
     })
+}
+
+/// The request of a draft of `op` (spec p8/06 R9, R17): always `POST /api/operation-plans`, never
+/// the operation. Its attributes are the operation, its path and query parameters by name (never
+/// `slug`), its request document as [`request_of`] would build it (checked the same way; `null`
+/// without a body), the `basis` of an apply that carries out an existing plan ([`BASES`]: the
+/// body's digest member) and the agent's `note`.
+///
+/// # Errors
+/// The tool error of an argument the request build refuses, or an apply without its digest.
+pub fn plan_request(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResult> {
+    let mut given = arguments.clone();
+    let note = given
+        .as_object_mut()
+        .and_then(|members| members.remove("note"));
+    let call = build(op, &given)?;
+    let mut parameters = Map::new();
+    for parameter in op.parameters.iter().filter(|p| p.path) {
+        if let Some(text) = scalar(given.get(&parameter.name)) {
+            parameters.insert(parameter.name.clone(), json!(text));
+        }
+    }
+    for (name, text) in &call.query {
+        parameters.insert(name.clone(), json!(text));
+    }
+    let body = call.body.unwrap_or(Value::Null);
+    let mut attributes = Map::new();
+    attributes.insert("operation".into(), json!(op.operation_id));
+    attributes.insert("parameters".into(), Value::Object(parameters));
+    if let Some((_, kind, member)) = BASES.iter().find(|(id, _, _)| *id == op.operation_id) {
+        let Some(digest) = body
+            .pointer(&format!("/data/attributes/{member}"))
+            .and_then(Value::as_str)
+        else {
+            return Err(invalid(
+                &format!("/attributes/{member}"),
+                format!(
+                    "{}: the digest of the plan this apply carries out is required",
+                    op.draft_name
+                ),
+            ));
+        };
+        attributes.insert("basis".into(), json!({"kind": kind, "digest": digest}));
+    }
+    attributes.insert("body".into(), body);
+    if let Some(note) = note {
+        attributes.insert("note".into(), note);
+    }
+    Ok(ApiCall::new(
+        Method::POST,
+        &["operation-plans"],
+        Vec::new(),
+        Some(json!({"data": {"type": "operation-plans", "attributes": attributes}})),
+    ))
 }
 
 /// A JSON:API body: `{data: {type, id?, attributes?, relationships?}}`, checked against the
@@ -1349,6 +1605,9 @@ async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize
     if let Some((pointer, detail)) = problems(&listed.input, arguments).into_iter().next() {
         return invalid(&pointer, detail);
     }
+    if listed.draft {
+        return run_draft(op, api, arguments, max_bytes).await;
+    }
     let request = match request_of(op, arguments) {
         Ok(request) => request,
         Err(result) => return result,
@@ -1364,6 +1623,39 @@ async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize
             ToolResult::ok(json!({"done": done}))
         }
         Ok(document) => sized(ToolResult::ok(document), max_bytes, HINT),
+        Err(error) => platform_error(error, max_bytes, HINT),
+    }
+}
+
+/// A draft's call (spec p8/06 R17): the created plan, plus `approval: {command}`, the command the
+/// person runs (the plan's `approveCommand`).
+async fn run_draft(
+    op: &Operation,
+    api: &dyn Api,
+    arguments: &Value,
+    max_bytes: usize,
+) -> ToolResult {
+    let request = match plan_request(op, arguments) {
+        Ok(request) => request,
+        Err(result) => return result,
+    };
+    match api.send(request).await {
+        Ok(mut document) => {
+            let command = document
+                .pointer("/data/attributes/approveCommand")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| {
+                    document
+                        .pointer("/data/id")
+                        .and_then(Value::as_str)
+                        .map(|id| format!("kelta approve {id}"))
+                });
+            if let (Some(members), Some(command)) = (document.as_object_mut(), command) {
+                members.insert("approval".into(), json!({"command": command}));
+            }
+            sized(ToolResult::ok(document), max_bytes, HINT)
+        }
         Err(error) => platform_error(error, max_bytes, HINT),
     }
 }

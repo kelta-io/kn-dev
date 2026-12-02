@@ -4,7 +4,7 @@
 //! Shapes: kn-protocol `schemas/core/me-identity.v1.schema.json` and
 //! `me-permissions.v1.schema.json` (external contract).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kn_db::TenantId;
 use serde_json::{Map, Value, json};
@@ -51,6 +51,15 @@ pub struct Principal {
     /// `platform_admin` is `false`; every object and field decision also asks the delegation
     /// profile.
     pub delegation: Option<Delegation>,
+    /// A delegated request's read-only system permissions (kn-dev spec p8/06 R3, R4): the
+    /// delegation profile's `readOnlySystem`, filtered by the catalog's `delegationReadable`, met
+    /// with the caller's own grants. Empty on every other request. [`Principal::has`] passes one
+    /// only when [`Principal::read_intent`] is set; [`Principal::has_write`] never does, and
+    /// [`Principal::granted`] never lists one.
+    pub read_only_system: BTreeSet<String>,
+    /// Whether the request is a read (kn-dev spec p8/06 R4): a `GET` or `HEAD`, or a `POST` on
+    /// core-authz's `delegated::COMPUTE_ONLY` list. Set by core-authz's admission only.
+    pub read_intent: bool,
 }
 
 /// The second side of a delegated request (kn-dev spec p5/01 C6, C11): the install's service
@@ -69,8 +78,15 @@ impl Principal {
         self.delegation.map(|delegation| delegation.principal_id)
     }
 
-    /// Whether the profile grants `permission` ([`MANAGE_TENANTS`] is the grant's).
+    /// Whether the profile grants `permission` ([`MANAGE_TENANTS`] is the grant's). For a
+    /// delegated read (kn-dev spec p8/06 R4) a read-only grant passes too.
     pub fn has(&self, permission: &str) -> bool {
+        self.has_write(permission) || (self.read_intent && self.read_only_system.contains(permission))
+    }
+
+    /// Whether the profile grants `permission` for a write: the full grants only, never a
+    /// read-only one (kn-dev spec p8/06 R4). A write-permission check calls this one.
+    pub fn has_write(&self, permission: &str) -> bool {
         if permission == MANAGE_TENANTS {
             return self.platform_admin;
         }
@@ -131,14 +147,24 @@ pub fn permissions(
     let mut system: Map<String, Value> = grantable
         .iter()
         .filter(|name| **name != MANAGE_TENANTS)
-        .map(|name| ((*name).to_owned(), Value::Bool(principal.has(name))))
+        .map(|name| ((*name).to_owned(), Value::Bool(principal.has_write(name))))
         .collect();
     system.insert(MANAGE_TENANTS.to_owned(), Value::Bool(principal.platform_admin));
-    json!({
+    let mut document = json!({
         "systemPermissions": system,
         "objectPermissions": objects,
         "fieldPermissions": fields,
-    })
+    });
+    // Kn-dev spec p8/06 R3: a delegated caller's read-only grants, apart from the full ones.
+    if principal.delegation.is_some() {
+        let read_only: Map<String, Value> = grantable
+            .iter()
+            .filter(|name| principal.read_only_system.contains(**name))
+            .map(|name| ((*name).to_owned(), Value::Bool(true)))
+            .collect();
+        document["readOnlySystemPermissions"] = Value::Object(read_only);
+    }
+    document
 }
 
 #[cfg(test)]
@@ -163,6 +189,8 @@ mod tests {
             system_permissions: rows.iter().map(|(n, g)| ((*n).to_owned(), *g)).collect(),
             platform_admin,
             delegation: None,
+            read_only_system: BTreeSet::new(),
+            read_intent: false,
         }
     }
 

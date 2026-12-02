@@ -492,6 +492,11 @@ mod tests {
         ("bulk.xlsx.max-entries", r#"10000"#, "P", "platform", false),
         ("bulk.retention.max-age-days", r#"90"#, "P T N", "admin", false),
         ("bulk.retention.dry-run", r#"true"#, "P N", "admin", false),
+        // Kn-dev spec p8/06 R9, R12: operation plans.
+        ("operations.plans.ttl-seconds", r#"3600"#, "P N", "admin", false),
+        ("operations.plans.max-pending", r#"50"#, "P N", "admin", false),
+        ("operations.plans.max-body-bytes", r#"65536"#, "P N", "admin", false),
+        ("operations.plans.reservation-seconds", r#"120"#, "P N", "admin", false),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),

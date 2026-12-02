@@ -35,11 +35,15 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 }
 
 const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
+/// One [`PROFILES`] row: id, service principal, delegation, delegated user collections, delegated
+/// direct actions and (kn-dev spec p8/06 R3) the delegated read-only names.
+type ProfileRow = (Uuid, bool, bool, Option<Value>, bool, Option<Value>);
+
 /// The profile read of a bundle build; a test waits for it by its text in `pg_stat_activity`.
-pub const PROFILES: &str = "SELECT id, service_principal, delegation, delegated_user_collections, delegated_direct_actions FROM profile WHERE tenant_id = $1 ORDER BY id";
+pub const PROFILES: &str = "SELECT id, service_principal, delegation, delegated_user_collections, delegated_direct_actions, delegated_read_only_system FROM profile WHERE tenant_id = $1 ORDER BY id";
 const GUEST: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = 'Guest' AND is_system IS TRUE";
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
-const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb), service_grantable, delegation_grantable FROM permission WHERE tenant_id = $1 ORDER BY name";
+const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb), service_grantable, delegation_grantable, delegation_readable FROM permission WHERE tenant_id = $1 ORDER BY name";
 const COLLECTIONS: &str = "SELECT id, name, coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND coalesce(active, true) ORDER BY id";
 const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can_read, g.can_edit, g.can_delete \
     FROM profile_object_permission g JOIN collection c ON c.tenant_id = g.tenant_id AND c.id = g.collection_id \
@@ -157,7 +161,7 @@ where
         .map_err(refused)?;
     let status = status.parse().map_err(refused)?;
     after_revision().await;
-    let profile_rows: Vec<(Uuid, bool, bool, Option<Value>, bool)> = sqlx::query_as(PROFILES)
+    let profile_rows: Vec<ProfileRow> = sqlx::query_as(PROFILES)
         .bind(id)
         .fetch_all(tx.conn())
         .await
@@ -165,7 +169,7 @@ where
     // Kn-dev spec p5/14 C5: a delegation profile's actions on every user collection. Only a
     // delegation profile's count; an unknown word fails closed, as an unknown data action does.
     let mut user_collections: BTreeMap<Uuid, Crud> = BTreeMap::new();
-    for (profile, _, delegation, actions, _) in &profile_rows {
+    for (profile, _, delegation, actions, _, _) in &profile_rows {
         let Some(actions) = actions.as_ref().filter(|_| *delegation) else {
             continue;
         };
@@ -174,12 +178,22 @@ where
     // Kn-dev spec p5/16 C6: the delegation profiles with `delegatedDirectActions`.
     let direct_actions: BTreeSet<Uuid> = profile_rows
         .iter()
-        .filter(|(_, _, delegation, _, direct)| *delegation && *direct)
+        .filter(|(_, _, delegation, _, direct, _)| *delegation && *direct)
         .map(|(id, ..)| *id)
+        .collect();
+    // Kn-dev spec p8/06 R3: a delegation profile's read-only system names, filtered by the catalog
+    // below (`delegationReadable`, not `platformOnly`).
+    let read_only_named: BTreeMap<Uuid, BTreeSet<String>> = profile_rows
+        .iter()
+        .filter(|(_, _, delegation, ..)| *delegation)
+        .filter_map(|(id, _, _, _, _, names)| {
+            let names = names.as_ref()?.as_array()?;
+            Some((*id, names.iter().filter_map(Value::as_str).map(str::to_owned).collect()))
+        })
         .collect();
     let profile_rows: Vec<(Uuid, bool, bool)> = profile_rows
         .into_iter()
-        .map(|(id, service, delegation, _, _)| (id, service, delegation))
+        .map(|(id, service, delegation, _, _, _)| (id, service, delegation))
         .collect();
     // Kn-dev spec p5/01 C2, C6: a delegation profile is a service profile whose grants follow
     // `delegationGrantable`, not the service rule.
@@ -208,7 +222,7 @@ where
             (id, profile)
         })
         .collect();
-    let catalog_rows: Vec<(String, bool, Value, Value, bool, bool)> = sqlx::query_as(CATALOG)
+    let catalog_rows: Vec<(String, bool, Value, Value, bool, bool, bool)> = sqlx::query_as(CATALOG)
         .bind(id)
         .fetch_all(tx.conn())
         .await
@@ -216,7 +230,13 @@ where
     let mut catalog = Vec::new();
     let mut flagged = BTreeSet::new();
     let mut not_delegable = BTreeSet::new();
-    for (name, platform_only, actions, copies, service_grantable, delegation_grantable) in catalog_rows {
+    let mut readable = BTreeSet::new();
+    for (name, platform_only, actions, copies, service_grantable, delegation_grantable, delegation_readable) in
+        catalog_rows
+    {
+        if delegation_readable && !platform_only {
+            readable.insert(name.clone());
+        }
         if !service_grantable {
             flagged.insert(name.clone());
         }
@@ -415,6 +435,11 @@ where
     for profile in &direct_actions {
         if let Some(input) = profiles.get_mut(profile) {
             input.direct_actions.clone_from(&grantable_names);
+        }
+    }
+    for (profile, names) in &read_only_named {
+        if let Some(input) = profiles.get_mut(profile) {
+            input.read_only = names.intersection(&readable).cloned().collect();
         }
     }
     service_grants::count(withheld);

@@ -18,7 +18,7 @@ use crate::platform::{Api, ApiCall, ApiError};
 pub const INDEX: &str = include_str!("../../../docs/agents/index.json");
 
 /// Each doc file of [`INDEX`], embedded, by file name.
-pub const FILES: [(&str, &str); 11] = [
+pub const FILES: [(&str, &str); 12] = [
     ("api.md", include_str!("../../../docs/agents/api.md")),
     (
         "records.md",
@@ -50,6 +50,10 @@ pub const FILES: [(&str, &str); 11] = [
     (
         "operations.md",
         include_str!("../../../docs/agents/operations.md"),
+    ),
+    (
+        "administration.md",
+        include_str!("../../../docs/agents/administration.md"),
     ),
 ];
 
@@ -265,10 +269,11 @@ mod tests {
                 "flows",
                 "packages",
                 "automation",
-                "operations"
+                "operations",
+                "administration"
             ]
         );
-        assert_eq!(docs().len(), 11);
+        assert_eq!(docs().len(), 12);
         // Spec p5/15 C15: each configuration doc names the config types it covers and points to
         // describe_config_type for the schema.
         for topic in [
@@ -287,6 +292,41 @@ mod tests {
         for (_, text) in FILES {
             assert!(text.len() > 100);
         }
+    }
+
+    /// Kn-dev spec p8/06 R20: the `administration` topic is listed and served, and says what a
+    /// draft does, how the person approves it, that no secret comes back, and that a plan protects
+    /// nothing with the person's own CLI profile.
+    #[test]
+    fn administration_doc_is_listed() {
+        let doc = docs()
+            .into_iter()
+            .find(|doc| doc.topic == "administration")
+            .expect("the administration topic");
+        assert_eq!(doc.file, "administration.md");
+        assert!(
+            list()
+                .iter()
+                .any(|r| r["uri"] == "kn://docs/administration")
+        );
+        let text = text_of(&doc.file).unwrap();
+        for needed in [
+            "read-only grants",
+            "MANAGE_USERS",
+            "MANAGE_CONNECTED_APPS",
+            "MANAGE_SANDBOXES",
+            "A draft changes nothing",
+            "kelta approve",
+            "get_operation_plan",
+            "No secret comes back",
+            "own CLI profile",
+            "protects nothing",
+        ] {
+            assert!(text.contains(needed), "{needed}");
+        }
+        let instructions = include_str!("../../../instructions.md");
+        assert!(instructions.contains("kn://docs/administration"));
+        assert!(instructions.contains("draft_*"));
     }
 
     #[test]
@@ -309,7 +349,8 @@ mod tests {
                 "kn://docs/flows",
                 "kn://docs/packages",
                 "kn://docs/automation",
-                "kn://docs/operations"
+                "kn://docs/operations",
+                "kn://docs/administration"
             ]
         );
         assert_eq!(templates()[0]["uriTemplate"], COLLECTION_TEMPLATE);

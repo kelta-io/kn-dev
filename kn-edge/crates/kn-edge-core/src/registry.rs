@@ -438,6 +438,44 @@ mod tests {
         assert!(address(&missing, Service::Core).is_some());
     }
 
+    /// kn-dev spec p8/06 R5(d): kn-identity's package splits the grant row, so a delegated read of
+    /// a grant (`GET`) carries no `session-only` tag while its revoke (`DELETE`) keeps it, and the
+    /// grants list (`GET` only) drops it. Read from kn-identity's package in place.
+    #[test]
+    fn connected_app_grant_get_and_delete_are_split() {
+        let package: Value = serde_json::from_str(include_str!(
+            "../../../../kn-protocol/modules/kn-identity/package/routes.json"
+        ))
+        .unwrap();
+        let mut feed = testing::route_feed(9);
+        let routes = feed["routes"].as_array_mut().unwrap();
+        routes.retain(|r| r["owner"] != "kn-identity");
+        for route in package["routes"].as_array().unwrap() {
+            let mut route = route.clone();
+            route["owner"] = package["owner"].clone();
+            routes.push(route);
+        }
+        let table = CompiledTable::compile(&feed, &upstreams()).unwrap();
+        let tags = |rest: &[&str], method: Method| match table.find(Base::Issuer, true, false, rest, method) {
+            Found::Route(route) => (route.route.id.clone(), route.route.tags.clone()),
+            _ => panic!("{rest:?} {method:?} matched no route"),
+        };
+        let session_only = |tags: &[String]| tags.iter().any(|t| t == "session-only");
+        let id = "019a7a10-0000-7000-8000-000000000001";
+        let (get, get_tags) = tags(&["connected-app-grants", id], Method::Get);
+        let (delete, delete_tags) = tags(&["connected-app-grants", id], Method::Delete);
+        let (list, list_tags) = tags(&["connected-app-grants"], Method::Get);
+        assert_ne!(get, delete, "GET and DELETE are two rows");
+        assert!(!session_only(&get_tags), "{get}: {get_tags:?}");
+        assert!(session_only(&delete_tags), "{delete}: {delete_tags:?}");
+        assert!(!session_only(&list_tags), "{list}: {list_tags:?}");
+        // The secrets stay session-only on every method.
+        for method in [Method::Get, Method::Delete] {
+            let (secret, secret_tags) = tags(&["connected-app-secrets", id], method);
+            assert!(session_only(&secret_tags), "{secret}: {secret_tags:?}");
+        }
+    }
+
     #[test]
     fn conflict_is_refused() {
         let refused = refused(with(json!({

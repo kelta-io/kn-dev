@@ -336,19 +336,39 @@ kelta config <type> delete <keys> [options]
 
 ### kelta approve
 
-Approve a plan's digest, so a personal access token may apply its destructive steps.
+Carry out an agent's operation plan as you, or approve a config plan's digest for a personal access token.
 
 ```text
-kelta approve [options]
+kelta approve [plan-id] [options]
 ```
 
 It needs a session; may ask for consent (`--yes`).
 
 | Option | Description |
 |---|---|
+| `--reject` | withdraw the operation plan <plan-id> instead |
+| `--list` | list your pending operation plans |
 | `--digest <digest>` | the plan digest to approve (the hint of DESTRUCTIVE_NEEDS_SESSION) |
 | `-f, --file <file>` | the plan request (JSON attributes of a config plan); - is stdin |
-| `--yes` | do not ask first |
+| `--yes` | do not ask first (the --digest form only: a plan id is confirmed at a terminal) |
+
+- show an agent's operation plan, and carry it out as you after you type its id's first 8 characters:
+
+  ```bash
+  kelta approve <plan-id>
+  ```
+
+- withdraw the operation plan:
+
+  ```bash
+  kelta approve <plan-id> --reject
+  ```
+
+- your pending operation plans:
+
+  ```bash
+  kelta approve --list
+  ```
 
 - print the plan and approve its digest for a personal access token:
 

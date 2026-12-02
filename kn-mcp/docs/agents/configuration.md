@@ -21,8 +21,11 @@ What this server's consent opens for writing, at most (each also needs the perso
 | `MANAGE_WORKFLOWS` | change automation | `flows`, `flow-tools`, `scheduled-jobs` (saved inactive: kn://docs/flows); `apis` is never writable through this server |
 | `VIEW_SETUP` | read setup | `setting-values` is never writable through this server |
 
-Users, grants, sign-in methods, identity providers, connected apps and credentials are neither
-readable nor writable here, whatever the person holds.
+Users, grants, sign-in methods, identity providers, connected apps, sandboxes and credentials are
+never writable here, whatever the person holds. Since kn-mcp 1.6.0 (kn-dev spec p8/06) the consent
+also reads them: `VIEW_CREDENTIALS` (credentials, never a secret) and `VIEW_EMAIL_LOG`, and the
+read-only grants `MANAGE_USERS`, `MANAGE_CONNECTED_APPS` and `MANAGE_SANDBOXES`, which open their
+reads and nothing else. A change to them is a draft the person approves (kn://docs/administration).
 
 ## Items and natural keys
 

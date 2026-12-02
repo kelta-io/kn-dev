@@ -19,7 +19,7 @@ auto-merges.
 | `startup` | `register(service, &edge, &nats)`: startup tasks 1–8, the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
 | `bootstrap` | `EdgeConfig` (`NAMES`, `VARS`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
 | `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
-| `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers, the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
+| `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers (every `Kn-*` but `END_TO_END`'s `Kn-Operation-Plan`, kn-dev p8/06 R12), the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
 | `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check); a tenant's module routes are matched from its document (kn-dev p4/06, below) | Route registry contract; Tenant resolution |
 | `cors`, `limits` | steps 8–9 (`cors: public` for the protected-resource metadata, kn-dev spec p8/07 C3); the upstream timeouts and the retry rule | CORS; Limits |
 | `resource` | OAuth protected resources (kn-dev spec p8/07 C2–C5): a resource route's URI, its RFC 9728 metadata URL, what a metadata path names (below) | kn-dev p8/07 |

@@ -330,3 +330,8 @@ spec's rules, or a deferral; none is a product decision.
   them anyway: both handlers now refuse a delegated caller before the admission, a render as the
   admission's `404 VIEW_NOT_FOUND` and a validation as `403 FORBIDDEN`
   (`kn_core::authz_it::delegated::{a_delegated_view_render_is_denied, a_delegated_view_validation_is_denied}`).
+- **Amended by p8/06 R17** (built with p8/06): C4's gate check also passes on
+  `readOnlySystemPermissions[<p>]` for an operation whose method p8/06 R4 calls a read. C8's
+  plan-tier operations are no longer left out: each gets one `draft_<snake operationId>` tool that
+  calls `POST /api/operation-plans` and never the operation (`plan_tier_generates_only_a_draft_tool`
+  replaces `plan_tier_is_never_generated`).

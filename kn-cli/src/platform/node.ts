@@ -138,6 +138,17 @@ function io(): Io {
       const text = await readAll();
       return text.split(/\r?\n/)[0] ?? '';
     },
+    async readLine(prompt) {
+      process.stderr.write(prompt);
+      const answer = await new Promise<string>((resolve) => {
+        process.stdin.resume();
+        process.stdin.once('data', (chunk: Buffer) => {
+          process.stdin.pause();
+          resolve(chunk.toString('utf-8'));
+        });
+      });
+      return answer.split(/\r?\n/)[0] ?? '';
+    },
     async confirm(question) {
       process.stderr.write(`${question} [y/N] `);
       const answer = await new Promise<string>((resolve) => {

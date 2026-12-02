@@ -1855,6 +1855,39 @@ codes:
     source: pointer
     since: p6/12
     description: "A generation whose `idempotencyKey` this generator already used for a document of another template or record (kn-dev spec p6/12 C16, Generate step 5). Pointer `/data/attributes/idempotencyKey`. Nothing is written."
+  - code: OPERATION_NEEDS_APPROVAL
+    status: 403
+    title: Forbidden
+    detail: "This operation needs a person's approval: draft it as an operation plan"
+    since: p8/06
+    description: "A delegated request to an operation tagged `x-kn-agent.tier: plan`, or a create, update or delete of a system collection whose `agent.write` is `plan` (kn-dev spec p8/06 R8). Refused before the handler; nothing runs. `meta.operation` names the `operationId` (and `meta.collection` the collection on a records write). The agent drafts it with `POST /api/operation-plans` and its person carries it out with `kelta approve <id>`."
+  - code: OPERATION_NOT_PLANNABLE
+    status: 422
+    title: Unprocessable Entity
+    detail: "This operation cannot be drafted as an operation plan"
+    source: pointer
+    since: p8/06
+    description: "An operation plan whose `operation` is not a plan-tier operation of `generated/agent-tools.json`, nor a records write of a collection whose `agent.write` is `plan` (kn-dev spec p8/06 R9). A `never` operation is not plannable. Pointer `/data/attributes/operation`. Nothing is written."
+  - code: CROSS_TENANT_PLAN
+    status: 422
+    title: Unprocessable Entity
+    detail: "An operation plan acts on its own tenant only"
+    source: pointer
+    since: p8/06
+    description: "An operation plan with a parameter or body attribute `tenantId` other than the URL's tenant, or a `slug` parameter (kn-dev spec p8/06 R9). The pointer names the member. Nothing is written."
+  - code: TOO_MANY_PENDING_PLANS
+    status: 429
+    title: Too Many Requests
+    detail: "Too many operation plans are waiting for you"
+    since: p8/06
+    description: "The caller already has `operations.plans.max-pending` operation plans `pending` (kn-dev spec p8/06 R9). `meta.limit`. Withdraw or carry out one first. No `Retry-After`: the count falls only when a plan leaves `pending`."
+  - code: PLAN_MISMATCH
+    status: 409
+    title: Conflict
+    detail: "The request does not match its operation plan"
+    source: header
+    since: p8/06
+    description: "A request with `Kn-Operation-Plan` that does not carry out that plan exactly (kn-dev spec p8/06 R12): `meta.reason` is `state` (not `pending`, expired, or another tenant's or unknown), `session` (the caller's `amr` is not `oidc`), `actor` (the caller is not the plan's `requestedBy`), `operation` (the matched route's `operationId` differs) or `digest` (the request digest differs). Header `Kn-Operation-Plan`. Nothing runs, and the plan is unchanged."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -2342,7 +2375,7 @@ meta:
     description: "The module id of the install that already writes the tenant's `user-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
   - key: reason
     since: p4/01
-    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17; `CONTENT_LENGTH`, kn-dev spec p4/16). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`, retired by kn-dev spec p4/16 C17. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`)."
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`, `NOT_DEPLOYED`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17; `CONTENT_LENGTH`, kn-dev spec p4/16). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`, retired by kn-dev spec p4/16 C17. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`. (kn-dev spec p5/18 C22) Why kn-observability's metrics store refused a route (`TELEMETRY_QUERY_FAILED`): `metric-missing`. (kn-dev spec p5/16 C4, C5) Why a direct action call could not reach its module (`MODULE_UNAVAILABLE`: `degraded`, `unreachable`, `module-status`, `not-deployed`) or its answer was refused (`MODULE_RESPONSE_INVALID`: `accepted`, `shape`, `output`, `error-name`, `too-large`). (kn-dev spec p5/16 C8) Why a delegated request may not write a flow run (`FORBIDDEN`): `delegatedTestRun` (a `test: true` launch), `delegatedRetry` (a `retryOf`). (kn-dev spec p8/06 R12) Why a request does not carry out its operation plan (`PLAN_MISMATCH`): `state`, `session`, `actor`, `operation`, `digest`. (kn-dev spec p8/06 R3) `delegated-read` on `PERMISSION_NOT_GRANTABLE`: a `readOnlySystem` name whose catalog entry is not `delegationReadable`, or that is also in `delegated.system`."
   - key: status
     since: p4/01
     description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12)."
@@ -2376,6 +2409,12 @@ meta:
   - key: op
     since: p4/07
     description: "The operation a port call names that the provider does not offer (`PORT_OPERATION_UNKNOWN`, kn-dev spec p4/07 C10)."
+  - key: operation
+    since: p8/06
+    description: "The `operationId` a delegated request may not perform without a person's approval (`OPERATION_NEEDS_APPROVAL`, kn-dev spec p8/06 R8)."
+  - key: collection
+    since: p8/06
+    description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8)."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

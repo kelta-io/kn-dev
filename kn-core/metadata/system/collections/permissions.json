@@ -97,6 +97,12 @@
       "type": "BOOLEAN",
       "default": true,
       "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row."
+    },
+    {
+      "name": "delegationReadable",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write (kn-dev spec p8/06 R3). True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision."
     }
   ]
 }

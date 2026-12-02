@@ -67,6 +67,8 @@ export interface Io {
   stdinChunks(): AsyncIterable<Uint8Array>;
   /** One line from standard input; on a terminal, without echo. */
   readSecretLine(prompt: string): Promise<string>;
+  /** One line typed on the terminal, echoed, after `prompt` on stderr (`kelta approve <plan-id>`). */
+  readLine(prompt: string): Promise<string>;
   /** A yes/no question on the terminal (stdin and stderr are terminals). */
   confirm(question: string): Promise<boolean>;
 }

@@ -149,6 +149,8 @@ pub async fn catalog(
                 platform_only: platform_only == Some(true),
                 service_grantable: service != Some(false),
                 delegation_grantable: delegation != Some(false),
+                // A connected app has no delegated read-only grants (kn-dev spec p8/06 R3).
+                delegation_readable: false,
             },
         );
     }

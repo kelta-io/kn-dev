@@ -132,9 +132,12 @@ mod tests {
         // kn-dev spec p8/07 C18: the endpoint is an OAuth protected resource.
         assert!(routes.routes[0].oauth_resource);
         assert_eq!(crate::package::file("module-routes.json"), ROUTES);
-        // Spec p5/15 C1, p5/16 C8 and p8/05 C10: the delegated grants the tools need, each with its
-        // reason in the spec; nothing else is added. p5/15's MANAGE_WORKFLOWS also covers p5/16's
-        // flow tools; GENERATE_DOCUMENTS is p8/05's documents toolset.
+        // Spec p5/15 C1, p5/16 C8 and p8/05 C10: the delegated grants the hand-written tools
+        // need, each with its reason in the spec. p5/15's MANAGE_WORKFLOWS also covers p5/16's
+        // flow tools; GENERATE_DOCUMENTS is p8/05's documents toolset. Spec p8/06 R2: the rest is
+        // generated from the agent surface by kn-protocol `scripts/agent-grant.mjs` (its
+        // `--check` and tests keep it current): the admin toolset's grantable reads and drafts,
+        // and the read-only grants, which are never also in `system`.
         let delegated = &registered["permissions"]["delegated"];
         assert_eq!(
             delegated["system"],
@@ -142,8 +145,15 @@ mod tests {
                 "VIEW_SETUP",
                 "CUSTOMIZE_APPLICATION",
                 "MANAGE_WORKFLOWS",
-                "GENERATE_DOCUMENTS"
+                "GENERATE_DOCUMENTS",
+                "VIEW_CREDENTIALS",
+                "VIEW_EMAIL_LOG",
+                "SEND_EMAIL"
             ])
+        );
+        assert_eq!(
+            delegated["readOnlySystem"],
+            serde_json::json!(["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES"])
         );
         assert_eq!(delegated["directActions"], serde_json::json!(true));
         let mut members: Vec<&str> = delegated
@@ -155,7 +165,13 @@ mod tests {
         members.sort_unstable();
         assert_eq!(
             members,
-            ["directActions", "objects", "system", "userCollections"]
+            [
+                "directActions",
+                "objects",
+                "readOnlySystem",
+                "system",
+                "userCollections"
+            ]
         );
         assert_eq!(registered["version"], env!("CARGO_PKG_VERSION"));
     }

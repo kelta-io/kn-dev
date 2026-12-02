@@ -136,6 +136,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `delegation` | `BOOLEAN` | `delegation` | system-maintained, default `false` | Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it. |
 | `delegatedUserCollections` | `JSON` | `delegated_user_collections` | system-maintained | On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it. |
 | `delegatedDirectActions` | `BOOLEAN` | `delegated_direct_actions` | system-maintained, default `false` | On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it. |
+| `delegatedReadOnlySystem` | `JSON` | `delegated_read_only_system` | system-maintained | On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it. |
 
 ## `collections`
 
@@ -431,6 +432,7 @@ Immutable: `name`.
 | `copies` | `JSON` | `copies` | default `[]` | Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission. |
 | `serviceGrantable` | `BOOLEAN` | `service_grantable` | default `true` | False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row. |
 | `delegationGrantable` | `BOOLEAN` | `delegation_grantable` | default `true` | False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row. |
+| `delegationReadable` | `BOOLEAN` | `delegation_readable` | default `false` | True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write (kn-dev spec p8/06 R3). True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision. |
 
 ## `profile-system-permissions`
 

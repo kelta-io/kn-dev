@@ -9,12 +9,16 @@
  * plans again. With no terminal and no `--yes` it is `CONFIRMATION_REQUIRED` before any request. A
  * PAT is refused by the server (the edge's `credential-issuance` tag and core), printed as its
  * error.
+ *
+ * `kelta approve <plan-id>` (kn-dev spec p8/06 R13), `kelta approve <plan-id> --reject` and
+ * `kelta approve --list` carry out, withdraw and list operation plans: `approvePlan.ts`.
  */
 import { readFileSync, statSync } from 'node:fs';
 
 import { type CommandDefinition, type Context, confirm, stringOption } from '../command.ts';
 import { resolveConnection } from '../config/resolve.ts';
 import { CliError } from '../errors.ts';
+import { approvePlan, listPlans, rejectPlan } from './approvePlan.ts';
 import { MAX_FILE_BYTES } from './config/apply.ts';
 import { planText, shownPlan } from './config/output.ts';
 import { PLANS, planOf, post } from './config/plan.ts';
@@ -62,16 +66,30 @@ function attributesOf(document: unknown): Record<string, unknown> | null {
 export const approve: CommandDefinition = {
   group: null,
   name: 'approve',
-  summary: "Approve a plan's digest, so a personal access token may apply its destructive steps",
-  arguments: [],
+  summary: "Carry out an agent's operation plan as you, or approve a config plan's digest for a personal access token",
+  arguments: [
+    {
+      name: 'plan-id',
+      description: 'an operation plan to carry out at this terminal (the approveCommand an agent shows)',
+      required: false,
+    },
+  ],
   options: [
+    { flags: '--reject', description: 'withdraw the operation plan <plan-id> instead' },
+    { flags: '--list', description: 'list your pending operation plans' },
     { flags: '--digest <digest>', description: 'the plan digest to approve (the hint of DESTRUCTIVE_NEEDS_SESSION)' },
     { flags: '-f, --file <file>', description: 'the plan request (JSON attributes of a config plan); - is stdin' },
-    { flags: '--yes', description: 'do not ask first' },
+    { flags: '--yes', description: 'do not ask first (the --digest form only: a plan id is confirmed at a terminal)' },
   ],
   dangerous: true,
   requiresSession: true,
   examples: [
+    {
+      command: 'kelta approve <plan-id>',
+      description: "show an agent's operation plan, and carry it out as you after you type its id's first 8 characters",
+    },
+    { command: 'kelta approve <plan-id> --reject', description: 'withdraw the operation plan' },
+    { command: 'kelta approve --list', description: 'your pending operation plans' },
     {
       command: 'kelta approve --digest <digest> -f <file> --yes',
       description: 'print the plan and approve its digest for a personal access token',
@@ -81,8 +99,24 @@ export const approve: CommandDefinition = {
       description: 'the plan request from standard input',
     },
   ],
-  asks: (_args, options) => options.yes !== true,
-  async run(ctx, _args, options) {
+  // A plan id is confirmed by typing at a terminal, never by --yes: no example of it carries --yes.
+  asks: (args, options) => args.length === 0 && options.list !== true && options.yes !== true,
+  async run(ctx, args, options) {
+    const [id] = args;
+    if (options.list === true) {
+      if (id !== undefined || options.reject === true) throw refuse('--list takes no plan id and no --reject');
+      return listPlans(ctx);
+    }
+    if (id !== undefined) {
+      if (options.yes === true) {
+        throw refuse('--yes is refused for a plan id: you confirm an operation plan by typing at a terminal');
+      }
+      if (stringOption(options, 'digest') !== undefined || stringOption(options, 'file') !== undefined) {
+        throw refuse('a plan id takes no --digest and no -f');
+      }
+      return options.reject === true ? rejectPlan(ctx, id) : approvePlan(ctx, id);
+    }
+    if (options.reject === true) throw refuse('--reject withdraws a plan: kelta approve <plan-id> --reject');
     const digest = stringOption(options, 'digest');
     const file = stringOption(options, 'file');
     if (digest === undefined || !DIGEST.test(digest)) {

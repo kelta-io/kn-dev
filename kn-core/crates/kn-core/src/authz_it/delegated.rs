@@ -1034,3 +1034,87 @@ async fn a_delegated_view_validation_is_denied(pool: PgPoolOptions, connect: PgC
     let (status, report) = h.call(Method::POST, &path, &h.b, Some(admin), Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "a session's validation: {report}");
 }
+
+/// Kn-dev spec p8/06 R8's module: `VIEW_SETUP` in full, `MANAGE_SANDBOXES` and
+/// `MANAGE_CONNECTED_APPS` read-only, so only the plan tier stands between it and a write.
+fn planner() -> Version<'static> {
+    acting(json!({
+        "system": ["VIEW_SETUP"],
+        "objects": [],
+        "readOnlySystem": ["MANAGE_SANDBOXES", "MANAGE_CONNECTED_APPS"],
+    }))
+}
+
+/// Kn-dev spec p8/06 R8: a delegated request to a plan-tier route is `403
+/// OPERATION_NEEDS_APPROVAL` before the handler, `meta.operation` naming it.
+#[sqlx::test(migrations = false)]
+async fn a_plan_tier_route_is_operation_needs_approval(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&planner()).await;
+    let path = format!("/{}/api/admin/sandboxes/{}/archives", f.h.b.slug, Uuid::now_v7());
+    let body = json!({"data": {"type": "sandbox-archives"}});
+    let (status, answer) = f.delegated(f.h.b.admin, via, Method::POST, &path, Some(body)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(
+        code(&answer),
+        core_authz::agent_tier::OPERATION_NEEDS_APPROVAL,
+        "{answer}"
+    );
+    assert_eq!(answer["errors"][0]["meta"]["operation"], "archiveSandbox", "{answer}");
+    let reindex = format!("/{}/api/admin/search-reindexes", f.h.b.slug);
+    let (status, answer) = f
+        .delegated(
+            f.h.b.admin,
+            via,
+            Method::POST,
+            &reindex,
+            Some(json!({"data": {"type": "search-reindexes"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(
+        answer["errors"][0]["meta"]["operation"], "startSearchReindex",
+        "{answer}"
+    );
+}
+
+/// Kn-dev spec p8/06 R8: a delegated write of a collection tagged `agent.write: plan` gets the
+/// same refusal with `meta.collection`.
+#[sqlx::test(migrations = false)]
+async fn a_plan_collection_write_is_operation_needs_approval(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&planner()).await;
+    let apps = api_path(&f.h.b, "connected-apps");
+    let app = json!({"data": {"type": "connected-apps", "attributes": {"name": "planned-app"}}});
+    let (status, answer) = f.delegated(f.h.b.admin, via, Method::POST, &apps, Some(app)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(
+        code(&answer),
+        core_authz::agent_tier::OPERATION_NEEDS_APPROVAL,
+        "{answer}"
+    );
+    assert_eq!(answer["errors"][0]["meta"]["collection"], "connected-apps", "{answer}");
+}
+
+/// Kn-dev spec p8/06 R8's exception: the `expose: config` routes keep p5/15's rules: a delegated
+/// config apply or collection definition is decided by the config engine, never refused as plan
+/// tier.
+#[sqlx::test(migrations = false)]
+async fn config_routes_keep_p5_15(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&planner()).await;
+    let applies = format!("/{}/api/admin/config/applies", f.h.b.slug);
+    let apply = json!({"data": {"type": "config-applies", "attributes": {
+        "planDigest": "0".repeat(64), "items": []
+    }}});
+    let definitions = api_path(&f.h.b, "collection-definitions");
+    let definition = json!({"data": {"type": "collection-definitions", "attributes": {"name": "planned"}}});
+    for (path, body) in [(applies, apply), (definitions, definition)] {
+        let (_, answer) = f.delegated(f.h.b.admin, via, Method::POST, &path, Some(body)).await;
+        assert_ne!(
+            answer["errors"][0]["code"],
+            core_authz::agent_tier::OPERATION_NEEDS_APPROVAL,
+            "{path}: {answer}"
+        );
+    }
+}

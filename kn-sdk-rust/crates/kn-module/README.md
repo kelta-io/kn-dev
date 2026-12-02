@@ -164,7 +164,14 @@ a resource's tag: its `meta.etag`, else the record API's `ETag` rule over `attri
 kn-dev spec p6/02 C21), `read_credential` / `read_credential_as` (the secret) and `read_credential_full` (its `properties` too, kn-dev spec p6/05 C20),
 `publish_event`, `port_call`, `consume_quota` (one of the version's declared `quotas[]`; a
 `409 QUOTA_EXCEEDED` consumed nothing, and `QuotaRefusal::of` gives its `limit` and `used`, kn-dev
-spec p6/08 C16), and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
+spec p6/08 C16), and for a task `complete_task`, `fail_task`, `heartbeat_task`. `request`
+(`method` of `/{slug}/api/{segments…}`, each segment percent-encoded) and `request_path` (`method`
+of `/{slug}{path}` for a percent-encoded `path` such as `/connected-app-grants`: the whole tenant
+base, kn-identity's issuer routes too, kn-dev spec p8/06 R18) send one request, no paging. The
+token goes only to `KN_MODULE_API_BASE`'s origin and no redirect is followed; `request_path`
+refuses before any request a path that is not absolute, has an empty, `.` or `..` segment (also
+`%2e`), an encoded `/` or `\` (`%2F`, `%5C`), a `\`, `?`, `#` or control character, or begins with
+`/modules/` (no module route is open to delegated use). The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
 call carries one. The client's deadline is the least of `KN_MODULE_API_TIMEOUT_MS` and the call's.

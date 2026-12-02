@@ -35,6 +35,28 @@ use crate::access::CatalogEntry;
 use crate::compiler::{Decision, Input};
 use crate::field_access::{FieldTable, ProfileFields};
 
+/// The `POST` routes that compute and change nothing (kn-dev spec p8/06 R4), by path after the
+/// tenant slug: a delegated request to one of them has read intent, so a read-only grant passes
+/// its permission check. A code constant, as `REFUSED_TYPES` is: adding a route here is a
+/// security review, never data.
+pub const COMPUTE_ONLY: &[&str] = &[
+    "/api/tenant-module-plans",
+    "/api/admin/config/plans",
+    "/api/admin/config/exports",
+    "/api/formula-checks",
+    "/api/document-previews",
+    "/api/tenant-module-health-checks",
+];
+
+/// Whether a request is a read (kn-dev spec p8/06 R4): `GET` or `HEAD`, or a `POST` to a
+/// [`COMPUTE_ONLY`] path. `path` is the request path after the tenant slug.
+pub fn read_intent(method: &axum::http::Method, path: &str) -> bool {
+    use axum::http::Method;
+    *method == Method::GET
+        || *method == Method::HEAD
+        || (*method == Method::POST && COMPUTE_ONLY.contains(&path.trim_end_matches('/')))
+}
+
 /// The system permission the delegation side always holds (C11).
 pub const API_ACCESS: &str = "API_ACCESS";
 
@@ -69,6 +91,7 @@ pub fn side(principal: &Principal) -> Option<Principal> {
     side.profile_id = Some(delegation.profile_id);
     side.platform_admin = false;
     side.delegation = None;
+    side.read_only_system.clear();
     Some(side)
 }
 
@@ -111,6 +134,29 @@ pub fn holds(input: &Input, principal: &Principal, permission: &str) -> bool {
         return principal.platform_admin && principal.delegation.is_none();
     }
     held(input, principal).contains(permission)
+}
+
+/// Whether `principal` holds `permission` for a read by the bundle's `input` (kn-dev spec p8/06
+/// R4): [`holds`], or, on a delegated request, the caller's own profile holds it and the
+/// delegation profile reads it (`readOnlySystem`). The one bundle reader of
+/// [`crate::compiler::ProfileInput::read_only`] outside the compiler; a write check calls
+/// [`holds`].
+pub fn holds_for_read(input: &Input, principal: &Principal, permission: &str) -> bool {
+    if holds(input, principal, permission) {
+        return true;
+    }
+    let (Some(delegation), Some(own)) = (principal.delegation, principal.profile_id) else {
+        return false;
+    };
+    permission != MANAGE_TENANTS
+        && input
+            .profiles
+            .get(&own)
+            .is_some_and(|profile| profile.permissions.contains(permission))
+        && input
+            .profiles
+            .get(&delegation.profile_id)
+            .is_some_and(|profile| profile.read_only.contains(permission))
 }
 
 /// Kn-dev spec p5/16 C6: whether `principal` may call a direct module action that needs

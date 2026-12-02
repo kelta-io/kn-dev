@@ -1,11 +1,12 @@
 # P8.06 — kn-mcp admin read and plan: security administration an agent reads, and changes a person approves
 
-> **Status:** ⚪ Draft, §5 answered (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
-> kelta-io/kn-dev#909, §9). **Security slice:** it changes kn-mcp's delegated grant, core-authz's
-> two-sided decision, kn-identity's and kn-notify's admission of a delegated token (spec p5/01 C11,
-> C12), core's internal principal read, kn-sdk-rust's `PlatformClient` reach and kn-cli's approve
-> command. The reviewer bot read the first draft (kelta-io/kn-dev#909), and its findings are answered in §9. Craig
-> reviews this spec (CLAUDE.md rule 10). Every code PR waits for Craig.
+> **Status:** 🟡 Built (implementer, 2026-12-01): one code PR, which waits for Craig (rule 10). §5
+> answered (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
+> kelta-io/kn-dev#909, §9). §10 lists where the build differs from this text and why. **Security
+> slice:** it changes kn-mcp's delegated grant, core-authz's two-sided decision, kn-identity's and
+> kn-notify's admission of a delegated token (spec p5/01 C11, C12), core's internal principal read,
+> kn-sdk-rust's `PlatformClient` reach and kn-cli's approve command. Craig reviews this spec
+> (CLAUDE.md rule 10). Every code PR waits for Craig.
 > **Depends on:** [p8/04](04-agent-parity-guard.md) (the tags; on main) and
 > [p8/05](05-mcp-operation-tools.md) (the generated tools, `agent-tools.json`, `gate`,
 > `delegatedCallers`; on main). This slice amends both where §3 says so, and lands those amendments
@@ -189,7 +190,7 @@ and `acceptance/platform-modules/tests/cli-approve.spec.ts`. No earlier gate sui
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
 | R17 | **The catalog** (amends p8/05 C4, C8).<br>• p8/05 C4's gate check also passes on `readOnlySystemPermissions[<p>]` for an operation whose method R4 calls a read. So the reads in scope are listed for a caller who holds them.<br>• p8/05 C8 changes: a `plan`-tier operation in `agent-tools.json` gets one generated tool, `draft_<snake operationId>`. Its input schema is the operation's, built as p8/05 C5 builds it, plus `note`. Its call is `POST /api/operation-plans`, never the operation. It is listed when the meet holds the operation's gate under R9's union.<br>• Its annotations are `readOnlyHint: false`, `destructiveHint: false` and `idempotentHint: false`. Its description starts "Drafts a change for your person to approve; it changes nothing until they run kelta approve".<br>• Its result is the created plan plus `approval: {command}`.<br>• The test `plan_tier_is_never_generated` becomes `plan_tier_generates_only_a_draft_tool`, which fails if a plan-tier tool's call path is anything but `POST /api/operation-plans`.<br>• The plan routes themselves (R10) are generated tools (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`).<br>• A call refused with R8's `OPERATION_NEEDS_APPROVAL` names in its tool error the draft tool to use.<br>• The budget test `admin_catalog_fits_the_budget` (p8/05 C7) is rerun. The draft tools join a new toolset, `admin`, which the install can drop (`operation-toolsets`). | yes | p8/05 D2's condition holds: the platform is the gate (R12), so kn-mcp may list draft tools. Answers B1's A1 and A3 points |
-| R18 | **Where kn-mcp sends the token** (kn-sdk-rust `kn-module` `PlatformClient`; amends p5/14 design call 8 and p8/05 C9). `PlatformClient::request` takes a path under `/{slug}/`, not only `/{slug}/api/`. It sends the delegated token only to `KN_MODULE_API_BASE`'s origin, never follows a redirect (p4/10 C24), and refuses a path that is not absolute, has a `..` segment, or begins with `/{slug}/modules/` for a module whose route `agent-tools.json` does not list. kn-mcp passes only paths built from `agent-tools.json`'s `server` and `path` (p8/05 C5). Tests: `kn_module::platform::tests::token_only_to_the_api_base_origin`, `::no_dot_segments`, `::issuer_paths_reach_the_slug`. | no | kn-identity's reads live on the issuer base (`/{slug}/connected-app-grants`). Where a delegated token may go is an SDK security rule. Answers B1's A4 point |
+| R18 | **Where kn-mcp sends the token** (kn-sdk-rust `kn-module` `PlatformClient`; amends p5/14 design call 8 and p8/05 C9). `PlatformClient::request` takes a path under `/{slug}/`, not only `/{slug}/api/`. It sends the delegated token only to `KN_MODULE_API_BASE`'s origin, never follows a redirect (p4/10 C24), and refuses a path that is not absolute, has a `..` segment, or begins with `/{slug}/modules/` for a module whose route `agent-tools.json` does not list. kn-mcp passes only paths built from `agent-tools.json`'s `server` and `path` (p8/05 C5). Tests: `kn_module::client::tests::token_only_to_the_api_base_origin`, `::no_dot_segments`, `::issuer_paths_reach_the_slug`. | no | kn-identity's reads live on the issuer base (`/{slug}/connected-app-grants`). Where a delegated token may go is an SDK security rule. Answers B1's A4 point |
 | R19 | **The files that now decide what an agent may do are security paths** (`.github/security-paths.yaml`, in the build PR that adds each): `kn-protocol/modules/kn-mcp/` (the generated grant and its consent), `kn-protocol/schemas/agent/` (the security areas, the secret members), `kn-protocol/generated/agent-*.json`, `kn-protocol/scripts/agent-grant.mjs`, `kn-protocol/scripts/agent-surface.mjs`, kn-core's `core-plans`, and `kn-cli/src/commands/approve.ts`. The tags in `openapi/**` and `agent.read` in `kn-core/metadata/system/collections/` are not listed: R4 takes the read intent from code, and a tag or collection change that widens the grant changes the generated manifest, which is listed. | no | A widening of what an agent may do cannot merge without Craig. Answers B6 |
 | R20 | **Docs and instructions.** A new agent doc topic, `administration` (`kn://docs/administration`), explains these points:<br>• the read-only grants;<br>• that a draft changes nothing;<br>• that the agent shows the person the plan and the command, then reads the plan's state;<br>• that no secret comes back to it.<br>It also says plainly that a plan protects nothing when the agent runs on the person's machine with the person's own CLI profile, because the agent is then the person (§5 Q3). The packaged `instructions.md` adds two sentences. | yes | p5/14 C15: docs are package data. Answers B7's residual-risk point |
 | R21 | **Version.** kn-mcp's next minor version after p8/05's 1.5.0 and p8/07's, whichever lands last. The manifest and `Cargo.toml` move together, and the route table is unchanged (it only grows). An install upgrades by its admin's plan and apply, and `consent.widened` lists the new `objects`, `system`, `readOnlySystem` and `moduleRoutes` entries (K8). | yes (consent) | p4/03 C25: nothing upgrades on its own |
@@ -243,24 +244,24 @@ Craig answered all five on 2026-12-01: "Accept all (Recommended)".
 | K1–K9 | The p5/01, p5/14, p5/15, p2/01, p6/03 and p8/05 suites stay green (p8/05's `plan_tier_is_never_generated` becomes R17's test) | existing |
 | R1 | `kn_core::routes::tests::agent_tier_matches_the_contract`; `kn_identity::routes::tests::agent_tier_matches_the_contract`; `kn_notify::routes::tests::agent_tier_matches_the_contract` | kn-core, kn-identity, kn-notify unit |
 | R2 | `agent-grant › writes objects, system, readOnlySystem and moduleRoutes from the surface`; `› an any-of list with a delegable member adds nothing new`; `› an unreachable collection is reported, not granted` (bulk-jobs); `--check` on a stale manifest fails | `kn-protocol/scripts/agent-grant.test.mjs`; CI Protocol job |
-| R3 | `core_modules::plan::tests::read_only_system_needs_delegation_readable`, `::read_only_system_is_consented_and_widens`; `kn_core::authz_it::delegated::{consent_exceeds_caller_on_a_read_only_grant, read_only_grant_drops_when_delegation_readable_turns_false}` | kn-core |
+| R3 | `core_modules::plan::tests::read_only_system_needs_delegation_readable`, `::read_only_system_is_consented_and_widens`; `kn_core::authz_it::read_only::{read_only_grants_are_consented_and_stored, a_read_only_grant_passes_reads_only, read_only_grant_drops_when_delegation_readable_turns_false}` (the consent bound `CONSENT_EXCEEDS_CALLER` is `read_only_system_is_consented_and_widens`: every seeded admin holds the four names) | kn-core |
 | R4 | `core_authz::delegated::tests::{read_only_passes_a_get, read_only_never_passes_a_write_check, read_only_never_passes_a_post_outside_the_compute_only_list, read_permission_of_a_record_list_is_read}`; `core_authz::delegated::tests::no_reader_merges_the_sets` (source scan; R9's gate is its one allowed union) | kn-core unit |
 | R4 | `mcp-admin.spec.ts › as tenant A's admin › list_records of connected-apps, sandboxes and egress-hosts returns rows`; `› update_record of profiles is OPERATION_NEEDS_APPROVAL` | acceptance |
-| R5 | `kn_core::authz_it::internal::principal_with_via_is_two_sided`, `::an_unknown_via_is_404`; `kn_identity::routes::tests::only_listed_reads_admit_delegated`; `kn_identity::scans::delegated_reads_use_via`; `kn_notify::scans::delegated_reads_use_via`; `kn_edge_core::registry::tests::connected_app_grant_get_and_delete_are_split` | kn-core, kn-identity, kn-notify, kn-edge |
+| R5 | `kn_core::authz_it::read_only::principal_with_via_is_two_sided`, `::an_unknown_via_is_404`; `kn_identity::routes::tests::only_listed_reads_admit_delegated`; `kn_identity::scans::delegated_reads_use_via`; `kn_notify::scans::delegated_reads_use_via`; `kn_edge_core::registry::tests::connected_app_grant_get_and_delete_are_split` | kn-core, kn-identity, kn-notify, kn-edge |
 | R5 | `mcp-admin.spec.ts › lists a connected app's grants and reads delivery work`; `› a delegated read without the install's read-only grant is 403`; `› a delegated DELETE connected-app-grants/{id} is refused at the edge and in kn-identity`; `› a delegated POST user-invitations is refused`; `› a delegated read with another tenantId is 403` | acceptance |
 | R6 | `kn_mcp::catalog::tests::{system_collections_in_read_enums_only, list_collections_marks_agent_read}` | kn-mcp unit |
 | R7 | `mcp-admin.spec.ts › reads the request log and a request's spans through kn-observability`; `› an install without the moduleRoutes consent is 403 on kn-observability`; p8/05 C9's tests, run with kn-observability's routes | acceptance; kn-core, kn-edge |
-| R8 | `kn_core::authz_it::delegated::{a_plan_tier_route_is_operation_needs_approval, a_plan_collection_write_is_operation_needs_approval, config_routes_keep_p5_15, a_security_config_step_is_unwritable_permission}`; `kn_notify::api::tests::a_delegated_post_email_messages_is_operation_needs_approval`; `mcp-admin.spec.ts › a direct reindex is refused with the draft tool named` | kn-core, kn-notify; acceptance |
+| R8 | `kn_core::authz_it::delegated::{a_plan_tier_route_is_operation_needs_approval, a_plan_collection_write_is_operation_needs_approval, config_routes_keep_p5_15}` (the unwritable security step is p5/15's `authz_it::config_items::item_not_writable_meta_has_reasons`); `kn_notify::api::tests::a_delegated_post_email_messages_is_operation_needs_approval`; `mcp-admin.spec.ts › a direct reindex is refused with the draft tool named` | kn-core, kn-notify; acceptance |
 | R9 | `kn_core::plans_it::{create_stores_and_changes_nothing, not_plannable_operation_is_422, never_operation_is_not_plannable, a_body_against_the_schema, cross_tenant_plan_is_422, too_many_pending_is_429, gate_counts_read_only_for_drafting, digest_is_canonical}`; `mcp-admin.spec.ts › an invitation draft changes nothing until carried out` | kn-core; acceptance |
 | R10 | `kn_core::plans_it::{a_delegated_caller_reads_only_its_plans, view_setup_session_reads_all, withdraw_only_pending, states_move_forward_only}` | kn-core |
 | R11 | `kn_core::plans_it::basis_required_for_config_and_module_applies`; `cli-approve.spec.ts › a module plan whose digest moved is PLAN_CHANGED`; `› a config plan of profiles applies as the person`; `› a sandbox refresh is planned as the person and carried out`; `kn_core::authz_it::sandboxes::a_delegated_refresh_plan_stays_refused` | kn-core; acceptance |
-| R12 | `kn_core::plans_it::{consumed_in_the_operations_transaction, rollback_leaves_pending, mismatch_reasons}`; `kn_core::plans_it::reservation::{one_wins_a_race, unknown_after_reservation_seconds}`; `cli-approve.spec.ts › a PAT with the plan header is PLAN_MISMATCH session`; `› another user's session is PLAN_MISMATCH actor`; `› an edited body is PLAN_MISMATCH digest`; `› a second request with the header is PLAN_MISMATCH state`; `› kn-identity reports the outcome of an approved invitation` | kn-core; acceptance |
+| R12 | `kn_core::plans_it::{a_success_is_applied_with_its_outcome, a_failure_is_failed_never_pending, mismatch_reasons}`; `kn_core::plans_it::reservation::{one_wins_a_race, unknown_after_reservation_seconds}`; `cli-approve.spec.ts › a PAT with the plan header is PLAN_MISMATCH session`; `› another user's session is PLAN_MISMATCH actor`; `› an edited body is PLAN_MISMATCH digest`; `› a second request with the header is PLAN_MISMATCH state`; `› kn-identity reports the outcome of an approved invitation` | kn-core; acceptance |
 | R13 | `kn-cli approve.test.ts › builds the request from the bundled contract, never the row`; `› refuses a digest it computes differently`; `› an unknown operation is PLAN_UNKNOWN_OPERATION`; `› no terminal is CONFIRMATION_REQUIRED`; `› --yes is refused for a plan id`; `› a wrong confirmation sends nothing`; `› prints the note as the agent's text and the target tenant`; `› --reject and --list` | kn-cli unit |
 | R14 | `kn_core::audit_writer::it::operation_plan_events_carry_via_and_no_body`; `cli-approve.spec.ts › the carried-out invitation is audited with the person as actor and the plan id`; `› a forged plan header is refused and not recorded`; `kn_core::plans_it::expiry_runs_per_tenant` | kn-core; acceptance |
 | R15 | `cli-approve.spec.ts › a person without MANAGE_USERS carries out an invitation draft and gets 403` | acceptance |
 | R16 | `jsonapi-lint › agent › a plan operation with a secret member fails`; `› a plan operation without x-kn-ref on a record id fails`; `› mintClaimLink is never secret`; `kn_core::plans_it::a_claim_link_draft_is_not_plannable` | kn-protocol; kn-core |
 | R17 | `kn_mcp::operations::tests::{plan_tier_generates_only_a_draft_tool, draft_tool_annotations, gate_passes_on_read_only_for_reads, needs_approval_names_the_draft_tool}`; p8/05's `admin_catalog_fits_the_budget`; `mcp-admin.spec.ts › get_operation_plan shows applied after kelta approve` | kn-mcp; acceptance |
-| R18 | `kn_module::platform::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_reach_the_slug, unlisted_module_path_refused}` | kn-sdk-rust |
+| R18 | `kn_module::client::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_reach_the_slug, unlisted_module_path_refused}` | kn-sdk-rust |
 | R19 | `scripts/codeowners.py --check` (the generated CODEOWNERS holds the new paths); review | CI; PR |
 | R20 | `kn_mcp::resources::tests::administration_doc_is_listed`; review | kn-mcp; PR |
 | R21 | `kn_mcp::tests::version_files`, `route_table_only_grows`; `mcp-admin.spec.ts › the upgrade's consent lists the read-only grants and kn-observability's routes` | kn-mcp; acceptance |
@@ -314,3 +315,81 @@ checked against the code or spec it cites, at `8456197f`, before being accepted 
 | N7. kn-notify is not "tags only" | True: `caller_with` reads the raw principal and checks no `amr` | **Accepted.** R1, R5(e), R8 and R12 cover kn-notify, and the repos line lists it. Whether a delegated token reaches kn-notify today and is decided on the raw profile is a possible existing gap. The build checks this first, and fixes it in its first PR if it is real |
 | N8. Wrong reason named | True: p5/15 C8's `permission` is the reason | **Accepted.** R8 names `permission` |
 | N9. An admin's agent reads every user's plans | True under the first draft | **Accepted.** R10: a delegated caller reads only its own plans |
+
+## 10. Build notes
+
+The build follows §3 except where this section says. Each item is a design call made in the build,
+and Craig decides on it at the code PR's review.
+
+- **D1. Read-only grants are a profile attribute, not flagged grant rows (R3).** The delegation
+  profile's `delegatedReadOnlySystem` holds them, like `delegatedUserCollections` (migration
+  `0118`, written only by `MODULE_HOST`). A flagged `profile_system_permission` row would be read as
+  a full grant by every existing reader of that table, so one missed reader would turn a read into a
+  write. Each decision still filters the names by the catalog's `delegation_readable` (and not
+  `platform_only`) when it reads them: the admission read (`principal::delegate`) and the bundle
+  build (`loader`). So N4 holds: a catalog change withholds the grant at the next decision.
+- **D2. Where the read-only set is read (R4).** `Principal.read_only_system` and
+  `Principal.read_intent` are set once in `Authenticator::signed_in`. `Principal::has` passes a
+  read-only name only under read intent; `Principal::has_write` and `Principal::granted` never do.
+  The bundle's `ProfileInput.read_only` is read only on `Action::Read` of a system collection's
+  `readPermission`; `access::Grants.read_only` does the same for `/api/me/permissions`.
+  `core_authz::delegated::COMPUTE_ONLY` lists paths, not operation ids: the tenant module plans,
+  the config plans and exports, formula checks, document previews and module health checks. The
+  scan test `no_reader_merges_the_sets` names every file that reads the set.
+- **D3. Drafting can still miss some plans (R9).** Drafting needs the operation's `gate` on the
+  meet under R4's union. `MANAGE_MODULES` and `MANAGE_CREDENTIALS` are neither
+  `delegationGrantable` nor `delegationReadable`, so an agent cannot draft a module or credential
+  operation. A person's session can. R3's lists are kept as written. Opening them is a product
+  call for a later slice.
+- **D4. R7 is deferred** with p8/05 C9 (p8/05 §10 N1): kn-observability through
+  `delegatedCallers` is the same design call for Craig. Until then the `PlatformClient` refuses the
+  `/modules` prefix (R18), and the two kn-observability acceptance cases are `test.skip`.
+- **D5. R16's lint.** `planSecretProblems` walks a plan-tier operation's request and 2xx responses.
+  It treats a member named in `schemas/agent/secret-members.json` as a secret. A record id needs
+  `x-kn-ref`, a linkage (`type` and `id`) counts as a reference, and `tenantId` is exempt.
+  kn-identity's delivery and unlock `userId` members gained `x-kn-ref`. `mintClaimLink` is
+  `never` with reason `secret` (amends p8/04).
+- **D6. Toolsets.** Every §1 read and plan operation is tagged `toolset: admin`, `applyConfigTree`
+  included. The draft tools take their operation's toolset.
+- **D7. Test names.** R18's tests are `kn_module::client::tests::…`: the method is
+  `PlatformClient::request_path` in `client.rs`. R3's and R5 (a)'s DB tests are in
+  `kn_core::authz_it::read_only`.
+
+- **D8. The generated grant (R2).** `kn-protocol/scripts/agent-grant.mjs` writes kn-mcp's
+  `delegated` from the collection tags: `system` is p5/15's four grants plus `VIEW_CREDENTIALS`,
+  `VIEW_EMAIL_LOG` and `SEND_EMAIL`; `readOnlySystem` is `MANAGE_USERS`, `MANAGE_CONNECTED_APPS` and
+  `MANAGE_SANDBOXES`; `objects` is `read` on every system collection an agent may read whose gate
+  is reachable. `bulk-jobs` and `bulk-job-results` (`BULK_RECORD_JOBS`) are reported as unreachable,
+  never granted. `SEND_EMAIL` is reached as the gate of the plan-tier send. A delegated direct send
+  is still refused by R8, so it only lets the agent draft. `--check` runs in kn-protocol's `check`.
+- **D9. The tool budget (R17).** For a caller who holds every gate, the `admin` toolset adds 56
+  operation tools. With it on, the default `max-operation-tools` (100) cuts the list, so the default
+  instructions carry the may-be-cut line. `admin_catalog_fits_the_budget` checks the 140 budget
+  without `admin`, and the default bound with it. `admin` is last in `toolsets.json`, so the cut
+  drops admin tools before p8/05's. `admin` stays on by default, as R17 says ("which the install
+  can drop"). The other choice is to turn it off by default, so the admin reads and draft tools
+  become an opt-in per install.
+- **D10. Core's plan gate is one route layer (R8, R12).** Core keeps the plan tier only:
+  `core_authz::agent_tier::PLAN_ROUTES`, checked against `agent-tools.json`. One layer covers every
+  plan-tier route, so the 23 handlers stay unchanged. Core reserves the plan before the handler and
+  records the outcome after it, by the answer's status, as kn-identity and kn-notify do. So a failed
+  operation leaves the plan `failed`, never `pending`, and a plan runs at most once. This differs
+  from R12's "in the operation's transaction": a crash between the handler's commit and the outcome
+  leaves the plan `reserved`, and the expiry sweep turns it `unknown`. The tests are
+  `plans_it::{a_success_is_applied_with_its_outcome, a_failure_is_failed_never_pending}`. R8 lets
+  the four `expose: config` operations (`applyConfigTree`, `createConfigItemReset`,
+  `createCollectionDefinition`, `createConfigGitPush`) through to p5/15's rules. A plan's audit
+  events have no target, and the operation's own audit event does not name the plan.
+- **D11. The edge forwards `Kn-Operation-Plan` (R12).** The edge strips every `kn-` request
+  header, so R12 could never fire. `kn_edge_core::strip::END_TO_END` exempts `kn-operation-plan`
+  alone. A `Connection` nomination still removes it, and `Kn-Assertion` and every other `kn-`
+  header are still stripped (`strip::tests::the_operation_plan_header_is_forwarded_end_to_end`).
+- **D12. kn-identity and kn-notify decide delegated requests themselves (N7).** Their routes are
+  owned by the service, not by module routes, so the edge's module-route refusal never applies to
+  them, and a delegated token reached them on the raw profile. Each now has a tier table
+  (`agent_tier_matches_the_contract`). A delegated request reaches only a read-tier route, decided
+  on the `?via=` meet (`scans::delegated_reads_use_via`), and a plan-tier route without a plan
+  header answers `OPERATION_NEEDS_APPROVAL`. So the `SEND_EMAIL` grant (D8) lets an agent draft a
+  send, never send. The plan gate is copied in each service. It could move to kn-service later.
+  The admission request of a delegated read keeps `credentialKind: OIDC`, the only value
+  `identity-security.v1` allows; the delegated check runs first.

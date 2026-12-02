@@ -584,6 +584,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/module_fanout.rs",
             // Spec p4/02 C3, C4: the key list and the rotation lock; neither serves a record field.
             "kn-core/src/module_signing.rs",
+            // Kn-dev spec p8/06 R9–R12: the `operation_plan` table, which is no system collection
+            // and serves no record field; its routes render the plan resource themselves.
+            "kn-core/src/operation_plans/store.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the

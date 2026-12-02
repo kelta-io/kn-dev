@@ -93,6 +93,7 @@ fn world() -> World {
             read_only_fields: BTreeSet::new(),
             user_collections: Crud::default(),
             direct_actions: std::collections::BTreeSet::new(),
+            read_only: std::collections::BTreeSet::new(),
         },
     )]);
     World {
@@ -293,6 +294,8 @@ fn field_access_agrees_with_cedar() {
         system_permissions: BTreeMap::new(),
         platform_admin: false,
         delegation: None,
+        read_only_system: std::collections::BTreeSet::new(),
+        read_intent: false,
     };
     for (name, id) in &world.ids {
         let visibility = access.visibility(name);

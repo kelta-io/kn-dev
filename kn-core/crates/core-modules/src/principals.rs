@@ -40,6 +40,8 @@ const FIELD_GRANTS: &str = "profile-field-permissions";
 const DELEGATED_USER_COLLECTIONS: &str = "delegatedUserCollections";
 /// Kn-dev spec p5/16 C6: the delegation profile's `delegatedDirectActions`.
 const DELEGATED_DIRECT_ACTIONS: &str = "delegatedDirectActions";
+/// Kn-dev spec p8/06 R3: the delegation profile's `delegatedReadOnlySystem`.
+const DELEGATED_READ_ONLY_SYSTEM: &str = "delegatedReadOnlySystem";
 
 /// A record action a grant allows on a collection (spec p2/04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -135,6 +137,9 @@ pub struct Grants {
     /// Kn-dev spec p5/16 C6: `permissions.delegated.directActions`. Only a delegation profile
     /// holds it (its `delegatedDirectActions`); `false` everywhere else.
     pub direct_actions: bool,
+    /// Kn-dev spec p8/06 R3: `permissions.delegated.readOnlySystem`, in the manifest's order. Only a
+    /// delegation profile holds any (its `delegatedReadOnlySystem`); empty everywhere else.
+    pub read_only_system: Vec<String>,
 }
 
 impl Grants {
@@ -163,6 +168,9 @@ impl Grants {
         }
         if self.direct_actions {
             names.insert("directActions".to_owned());
+        }
+        for name in &self.read_only_system {
+            names.insert(format!("readOnlySystem:{name}"));
         }
         names
     }
@@ -493,6 +501,13 @@ impl Principals {
         // compiles into the delegation side; null when the version declares none.
         let words = grants.user_collection_words();
         let user_collections = if words.is_empty() { Value::Null } else { json!(words) };
+        // Kn-dev spec p8/06 R3: the read-only system names, sorted; null when none.
+        let read_only: BTreeSet<&str> = grants.read_only_system.iter().map(String::as_str).collect();
+        let read_only = if read_only.is_empty() {
+            Value::Null
+        } else {
+            json!(read_only)
+        };
         let profile_id = match profile {
             Some(id) => {
                 let profiles = self.collection(PROFILES)?;
@@ -507,10 +522,16 @@ impl Principals {
                     .and_then(|row| row.get(DELEGATED_DIRECT_ACTIONS))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                if held != user_collections || held_direct != grants.direct_actions {
+                let held_read_only = stored
+                    .as_ref()
+                    .and_then(|row| row.get(DELEGATED_READ_ONLY_SYSTEM))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                if held != user_collections || held_direct != grants.direct_actions || held_read_only != read_only {
                     let body = record(json!({
                         DELEGATED_USER_COLLECTIONS: user_collections,
                         DELEGATED_DIRECT_ACTIONS: grants.direct_actions,
+                        DELEGATED_READ_ONLY_SYSTEM: read_only,
                     }));
                     let written = self
                         .pipeline
@@ -531,6 +552,7 @@ impl Principals {
                     "delegation": true,
                     DELEGATED_USER_COLLECTIONS: user_collections,
                     DELEGATED_DIRECT_ACTIONS: grants.direct_actions,
+                    DELEGATED_READ_ONLY_SYSTEM: read_only,
                 }));
                 let written = self
                     .pipeline

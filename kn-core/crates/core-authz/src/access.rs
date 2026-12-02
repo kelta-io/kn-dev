@@ -191,6 +191,9 @@ pub struct Grants {
     pub objects: BTreeMap<String, Crud>,
     /// The profile's field grants, by collection name, then field name.
     pub fields: BTreeMap<String, BTreeMap<String, Visibility>>,
+    /// A delegated caller's read-only system permissions (kn-dev spec p8/06 R3, R4): they pass a
+    /// system collection's `readPermission` only, never a write permission or a data action.
+    pub read_only: BTreeSet<String>,
 }
 
 /// `allowed(caller, collection, action)`.
@@ -213,7 +216,11 @@ pub fn allowed(grants: &Grants, catalog: &[CatalogEntry], collection: &Collectio
             Action::Read => collection.read_permission.as_deref(),
             _ => collection.write_permission.as_deref(),
         };
-        list.is_none_or(|names| names.iter().any(|name| grants.held.contains(name)))
+        list.is_none_or(|names| {
+            names
+                .iter()
+                .any(|name| grants.held.contains(name) || (action == Action::Read && grants.read_only.contains(name)))
+        })
     } else {
         // 4.
         catalog
@@ -353,6 +360,7 @@ pub async fn load(
     }));
     let mut grants = Grants {
         held: principal.granted().map(str::to_owned).collect(),
+        read_only: principal.read_only_system.clone(),
         ..Grants::default()
     };
     if principal.platform_admin {

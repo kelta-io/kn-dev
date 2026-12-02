@@ -144,6 +144,15 @@ jobs = ["protocol", "apple"]
 glob = ["scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]
 jobs = ["tooling"]
 
+# The generated agent tiers and tools (kn-dev spec p8/05, p8/06 R1): the services that gate a
+# plan-tier route and kn-mcp read them in place, and their tests check the route tables against
+# them; kn-cli reads agent-tools.json through a link.
+[[path]]
+glob = ["kn-protocol/generated/agent-operations.json", "kn-protocol/generated/agent-tools.json"]
+rust = ["core-authz", "kn-core", "kn-identity", "kn-notify", "kn-mcp"]
+pnpm = ["kn-cli"]
+jobs = ["protocol"]
+
 [[path]]
 glob = ["kn-protocol/**"]
 jobs = ["protocol"]

@@ -173,7 +173,10 @@ route CORS is the edge's own, and an upstream's `Access-Control-Allow-Origin` is
 
 The edge removes every `Kn-*` header (any case) from every upstream response, on every route:
 `Kn-` is the edge's namespace in both directions, and a request's `Kn-*` headers are stripped
-too (step 3).
+too (step 3), with one end-to-end exception (`strip::END_TO_END`): a request's
+`Kn-Operation-Plan` passes to the upstream unchanged (kn-dev spec p8/06 R12; the upstream reserves
+the named plan with core, so the header grants nothing on its own). A `Connection` nomination still
+removes it.
 
 ## Readiness
 

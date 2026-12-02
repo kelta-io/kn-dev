@@ -5,6 +5,8 @@
 //! path and method overrides other stacks act on, every name holding `_` (the CGI family maps
 //! `X_User_Id` to `X-User-Id`), the hop-by-hop headers and every header `Connection` nominates.
 //! `X-Forwarded-For` and `X-Forwarded-Proto` are read first, for the client address only.
+//! [`END_TO_END`] names the one `Kn-` header a client sends end to end: `Kn-Operation-Plan`
+//! (kn-dev spec p8/06 R15), a claim the owning service checks with core and never trusts.
 //! `Authorization` and `Cookie` stay until the credential step; the plan removes them unless the
 //! route has `forwardCredentials`.
 
@@ -13,6 +15,12 @@ use http::header::{CONNECTION, HeaderName};
 
 /// Prefixes of removed names (lowercase).
 pub const PREFIXES: [&str; 5] = ["kn-", "x-user-", "x-tenant-", "x-kelta-", "x-geo-"];
+
+/// The client headers of the `kn-` namespace the edge forwards end to end (lowercase): the
+/// operation plan a person's request carries out (kn-dev spec p8/06 R12, R15). It grants nothing:
+/// the service that owns the route reserves the plan with core and refuses a mismatch. A
+/// `Connection` header that nominates it still removes it.
+pub const END_TO_END: [&str; 1] = ["kn-operation-plan"];
 
 /// Removed names (lowercase), besides the prefixes and the hop-by-hop headers.
 pub const LISTED: [&str; 24] = [
@@ -84,7 +92,7 @@ pub struct NominatesEdgeHeader(pub String);
 pub fn is_stripped_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.contains('_')
-        || PREFIXES.iter().any(|p| name.starts_with(p))
+        || (PREFIXES.iter().any(|p| name.starts_with(p)) && !END_TO_END.contains(&name.as_str()))
         || LISTED.contains(&name.as_str())
         || HOP_BY_HOP.contains(&name.as_str())
 }
@@ -185,6 +193,23 @@ mod tests {
         let mut map = headers(&[("Kn-Assertion", "forged"), ("KN-Anything", "x"), ("kn-", "x")]);
         strip(&mut map).unwrap();
         assert!(map.is_empty());
+    }
+
+    /// kn-dev spec p8/06 R15: `Kn-Operation-Plan` passes end to end, and only it; a `Connection`
+    /// header that nominates it removes it as any nominated header.
+    #[test]
+    fn the_operation_plan_header_is_forwarded_end_to_end() {
+        let mut map = headers(&[
+            ("Kn-Operation-Plan", "019a7a10-0000-7000-8000-000000000001"),
+            ("Kn-Operation-Plans", "x"),
+            ("Kn-Assertion", "forged"),
+        ]);
+        strip(&mut map).unwrap();
+        assert_eq!(kept(&map), ["kn-operation-plan"]);
+        assert!(!is_stripped_name("KN-OPERATION-PLAN"));
+        let mut map = headers(&[("Connection", "kn-operation-plan"), ("Kn-Operation-Plan", "x")]);
+        strip(&mut map).unwrap();
+        assert!(map.is_empty(), "{:?}", kept(&map));
     }
 
     #[test]

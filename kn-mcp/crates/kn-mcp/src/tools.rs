@@ -98,7 +98,9 @@ const RECORD_HINT: &str = "Ask for fewer fields, a smaller page.size or fewer in
 /// The result of a platform error (C13); `hint` is what a result too large asks for.
 pub(crate) fn platform_error(error: ApiError, max_bytes: usize, hint: &str) -> ToolResult {
     match error {
-        ApiError::Api { status, errors } => {
+        ApiError::Api { status, mut errors } => {
+            // A plan-tier refusal names the draft tool to use (kn-dev spec p8/06 R17).
+            crate::operations::name_draft_tools(&mut errors);
             let errors = if errors.is_empty() {
                 vec![json!({
                     "status": status.as_u16().to_string(),

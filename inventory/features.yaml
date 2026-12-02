@@ -5404,10 +5404,61 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "kn-dev:reports/agent-parity.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
   notes: |
     built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags.
     p8/05 adds `gate`, `toolset` and `destructive` to the tag, the toolset list `schemas/agent/toolsets.json` and `generated/agent-tools.json`; the report gains a Toolset column (row `mcp.operation-tools`).
+    p8/06 serves the "→ p8/06" rows: the security-administration reads are generated read tools, every plan-tier operation a `draft_` tool, and `mintClaimLink` is `never` (`secret`); the lint's R16 rule refuses a secret member in a plan-tier operation.
+- id: mcp.admin-read
+  name: "MCP admin reads: an agent reads security administration as its caller"
+  area: mcp
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: an agent reads users, connected apps, sandboxes, egress hosts and kn-identity's admin lists as the signed-in caller, through read-only delegated grants (`delegationReadable`, `readOnlySystem`) that pass a read and never a write; kn-mcp's grant is generated from the collection tags"
+  target: { repo: kn-mcp, phase: 8 }
+  status: partial
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-mcp/docs/agents/operations.md"
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
+  notes: |
+    built: slice p8/06 (spec specs/p8/06-mcp-admin-read-plan.md): the catalog flag `delegationReadable` and manifest `permissions.delegated.readOnlySystem` (core-modules `installs::grants`, consent and widening), core-authz's read intent (`delegated::{COMPUTE_ONLY, read_intent, holds_for_read}`, `Principal::has_write`), `/api/me/permissions` `readOnlySystemPermissions`, the via-keyed internal principal read, kn-sdk-rust `PlatformClient::request_path`, kn-protocol `scripts/agent-grant.mjs`.
+    deferred: kn-observability's request log and spans through `delegatedCallers` — Phase 8 (specs/p8/06-mcp-admin-read-plan.md §10 D4, with p8/05 C9)
+- id: mcp.operation-plans
+  name: "Operation plans: an agent drafts a security change, the person carries it out"
+  area: mcp
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: a delegated token never performs a plan-tier operation (`403 OPERATION_NEEDS_APPROVAL`); an agent drafts an operation plan, and the person runs `kelta approve <id>`, which builds the request from the bundled contract and sends it with their own session and `Kn-Operation-Plan`; the owning service binds the request to the plan by its digest and records the outcome once"
+  target: { repo: kn-core, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-cli/README.md"
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/cli-approve.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
+  notes: |
+    built: slice p8/06 (spec specs/p8/06-mcp-admin-read-plan.md): kn-core `operation_plans` (migration `0118`, the routes, the plan-tier refusal, reservation and outcome, expiry, audit `operation-plan.*`), the internal reservation routes for kn-identity and kn-notify, `kn_service::operation_plan` (the request digest), kn-mcp's `draft_` tools, kn-cli `kelta approve <plan-id>`.
+- id: identity.delegated-read
+  name: "kn-identity admin reads for a delegated token, decided two-sided"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: kn-identity's admin lists (connected-app grants, delivery work) admit a delegated token on their listed reads only, decided on the caller's and the install's meet through core's via-keyed principal read; every write stays session-only or a plan"
+  target: { repo: kn-identity, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
+  notes: |
+    built: slice p8/06 (spec specs/p8/06-mcp-admin-read-plan.md R5): core `GET /internal/principals/{tenantId}/{userId}?via=`, kn-identity's delegated admission of its listed reads, the plan-tier refusal and the plan reservation.
 
 - id: observability.request-log
   name: "Request log and request detail"

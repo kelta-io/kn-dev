@@ -58,6 +58,7 @@ fn input(collections: Vec<CollectionInput>, profiles: BTreeMap<Uuid, ProfileInpu
             ("API_ACCESS", BTreeSet::new()),
             ("VIEW_SETUP", BTreeSet::new()),
             ("MANAGE_WORKFLOWS", BTreeSet::new()),
+            ("MANAGE_USERS", BTreeSet::new()),
         ]
         .into_iter()
         .map(|(name, data_actions)| CatalogEntry {
@@ -94,6 +95,8 @@ fn caller(tenant: TenantId, profile: Uuid, delegation: Option<Uuid>) -> Principa
             principal_id: Uuid::now_v7(),
             profile_id,
         }),
+        read_only_system: std::collections::BTreeSet::new(),
+        read_intent: false,
     }
 }
 
@@ -810,4 +813,201 @@ fn direct_actions_never_enter_permissions() {
     assert_eq!(held(&input, &acting), BTreeSet::from(["API_ACCESS".to_owned()]));
     assert!(!holds(&input, &acting, "VIEW_SETUP"));
     assert!(Compiled::compile(&input).is_ok());
+}
+
+/// A system collection read by `MANAGE_USERS` and written by it too.
+fn admin_collection(id: Uuid) -> CollectionInput {
+    let mut collection = system_collection(id, "users");
+    collection.access.read_permission = Some(vec!["MANAGE_USERS".into()]);
+    collection.access.write_permission = Some(vec!["MANAGE_USERS".into()]);
+    collection
+}
+
+fn read_only(names: &[&str]) -> ProfileInput {
+    ProfileInput {
+        read_only: names.iter().map(|name| (*name).to_owned()).collect(),
+        ..ProfileInput::default()
+    }
+}
+
+/// The principal admission builds for a caller holding `MANAGE_USERS` through a delegation profile
+/// that reads it only, with the request's intent.
+fn read_only_caller(tenant: TenantId, own: Uuid, delegated: Uuid, read_intent: bool) -> Principal {
+    let mut principal = caller(tenant, own, Some(delegated));
+    principal.read_only_system = BTreeSet::from(["MANAGE_USERS".to_owned()]);
+    principal.read_intent = read_intent;
+    principal
+}
+
+/// Kn-dev spec p8/06 R4: a read-only grant passes a `GET`: the principal's check, the bundle's read
+/// permission and the system collection's read all pass.
+#[test]
+fn read_only_passes_a_get() {
+    let users = Uuid::now_v7();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        vec![admin_collection(users)],
+        BTreeMap::from([
+            (own, profile(&["MANAGE_USERS"], &[])),
+            (delegated, read_only(&["MANAGE_USERS"])),
+        ]),
+    );
+    let acting = read_only_caller(
+        input.tenant,
+        own,
+        delegated,
+        read_intent(&axum::http::Method::GET, "/api/users"),
+    );
+    assert!(acting.read_intent);
+    assert!(acting.has("MANAGE_USERS"), "a read passes the principal's check");
+    assert!(holds_for_read(&input, &acting, "MANAGE_USERS"));
+    let compiled = Compiled::compile(&input).unwrap();
+    assert!(
+        compiled
+            .decide(Subject::User(&acting), users, Action::Read)
+            .unwrap()
+            .allows()
+    );
+    let head = read_only_caller(
+        input.tenant,
+        own,
+        delegated,
+        read_intent(&axum::http::Method::HEAD, "/api/users"),
+    );
+    assert!(head.has("MANAGE_USERS"), "HEAD is a read");
+}
+
+/// Kn-dev spec p8/06 R4: a write check never passes on a read-only grant, whatever the method.
+#[test]
+fn read_only_never_passes_a_write_check() {
+    let users = Uuid::now_v7();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        vec![admin_collection(users)],
+        BTreeMap::from([
+            (own, profile(&["MANAGE_USERS"], &[])),
+            (delegated, read_only(&["MANAGE_USERS"])),
+        ]),
+    );
+    let acting = read_only_caller(input.tenant, own, delegated, true);
+    assert!(!acting.has_write("MANAGE_USERS"), "even with read intent");
+    assert!(!holds(&input, &acting, "MANAGE_USERS"), "the bundle's write check");
+    assert!(
+        acting.granted().all(|name| name != "MANAGE_USERS"),
+        "never listed as held"
+    );
+    let compiled = Compiled::compile(&input).unwrap();
+    for action in [Action::Create, Action::Edit, Action::Delete] {
+        assert!(
+            !compiled.decide(Subject::User(&acting), users, action).unwrap().allows(),
+            "{action:?} needs the write permission in full"
+        );
+    }
+    // The caller's own side holds nothing read-only: without the caller's grant there is no read.
+    let mut narrow = input.clone();
+    narrow.profiles.insert(own, profile(&[], &[]));
+    assert!(
+        !holds_for_read(&narrow, &acting, "MANAGE_USERS"),
+        "never beyond the caller"
+    );
+    let compiled = Compiled::compile(&narrow).unwrap();
+    assert!(
+        !compiled
+            .decide(Subject::User(&acting), users, Action::Read)
+            .unwrap()
+            .allows()
+    );
+}
+
+/// Kn-dev spec p8/06 R4: a `POST` has read intent only on the `COMPUTE_ONLY` list; every other
+/// method or path is a write.
+#[test]
+fn read_only_never_passes_a_post_outside_the_compute_only_list() {
+    use axum::http::Method;
+    for path in COMPUTE_ONLY {
+        assert!(read_intent(&Method::POST, path), "{path}");
+    }
+    for (method, path) in [
+        (Method::POST, "/api/users"),
+        (Method::POST, "/api/user-invitations"),
+        (Method::POST, "/api/admin/sandboxes/0193/refresh-plans"),
+        (Method::POST, "/api/tenant-module-applies"),
+        (Method::POST, "/api/admin/config/applies"),
+        (Method::PATCH, "/api/users/0193"),
+        (Method::PUT, "/api/users/0193"),
+        (Method::DELETE, "/api/users/0193"),
+        (Method::PATCH, "/api/admin/config/plans"),
+    ] {
+        assert!(!read_intent(&method, path), "{method} {path}");
+        let mut principal = read_only_caller(TenantId::generate(), Uuid::now_v7(), Uuid::now_v7(), false);
+        principal.read_intent = read_intent(&method, path);
+        assert!(!principal.has("MANAGE_USERS"), "{method} {path} needs the full grant");
+    }
+}
+
+/// Kn-dev spec p8/06 R4: a record list's `readPermission` is a read: the read-only grant opens the
+/// list of a system collection and no other action on it.
+#[test]
+fn read_permission_of_a_record_list_is_read() {
+    let users = Uuid::now_v7();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut collection = admin_collection(users);
+    collection.access.write_permission = Some(vec!["MANAGE_WORKFLOWS".into()]);
+    let input = input(
+        vec![collection],
+        BTreeMap::from([
+            (own, profile(&["MANAGE_USERS", "MANAGE_WORKFLOWS"], &[])),
+            (delegated, read_only(&["MANAGE_USERS", "MANAGE_WORKFLOWS"])),
+        ]),
+    );
+    let acting = read_only_caller(input.tenant, own, delegated, true);
+    let compiled = Compiled::compile(&input).unwrap();
+    let decide = |action| compiled.decide(Subject::User(&acting), users, action).unwrap().allows();
+    assert!(decide(Action::Read));
+    assert!(
+        !decide(Action::Edit),
+        "a read-only name on the write list opens no write"
+    );
+}
+
+/// Kn-dev spec p8/06 R4: the read-only set is read only by the sanctioned sources, so no reader
+/// merges it into the full grants.
+#[test]
+fn no_reader_merges_the_sets() {
+    let sanctioned = [
+        // The admission's read and the internal principal document.
+        "core-authz/src/principal.rs",
+        // `read_intent`, set once in `signed_in`.
+        "core-authz/src/caller.rs",
+        // `holds_for_read` and `side`, which clears it.
+        "core-authz/src/delegated.rs",
+        // The bundle: the loader fills `ProfileInput::read_only`, the compiler reads it on a read.
+        "core-authz/src/loader.rs",
+        "core-authz/src/compiler.rs",
+        // `/api/me/permissions`' `readOnlySystemPermissions`.
+        "core-authz/src/access.rs",
+        // The `Principal` type itself.
+        "core-identity-data/src/me.rs",
+        // R9's plan-creation gate: the one sanctioned union (drafting performs nothing).
+        "kn-core/src/operation_plans/gate.rs",
+        // The manifest's declared grant: its check, bound, consent and widening, and the stored
+        // attribute. They write `delegatedReadOnlySystem`; no access decision reads them.
+        "core-modules/src/installs/grants.rs",
+        "core-modules/src/plan.rs",
+        "core-modules/src/principals.rs",
+    ];
+    let found = crate::field_access::scans::users_of(&[
+        "read_only_system",
+        "profile.read_only.",
+        "input.read_only",
+        "grants.read_only",
+    ]);
+    let unsanctioned: Vec<&String> = found
+        .iter()
+        .filter(|path| !sanctioned.contains(&path.as_str()))
+        .collect();
+    assert!(
+        unsanctioned.is_empty(),
+        "a new reader of the read-only grants needs review: {unsanctioned:?}"
+    );
 }

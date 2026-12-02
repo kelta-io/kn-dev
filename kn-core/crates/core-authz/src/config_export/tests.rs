@@ -59,6 +59,7 @@ fn inputs(fields: BTreeMap<String, BTreeMap<String, Visibility>>, read: bool) ->
             held: BTreeSet::new(),
             objects: BTreeMap::from([("profiles".to_owned(), crud)]),
             fields,
+            read_only: BTreeSet::new(),
         },
     }
 }

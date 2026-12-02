@@ -187,6 +187,22 @@
 /kn-protocol/generated/agent-operations.json @cklinker
 # spec p8/05: the operations kn-mcp embeds and calls as the caller: method, path, parameters and body schemas (kn-dev spec p8/05 C1, C3).
 /kn-protocol/generated/agent-tools.json @cklinker
+# spec p8/06: each system collection's agent tags and read permission, generated: kn-mcp's delegated grant is generated from it (kn-dev spec p8/06 R2).
+/kn-protocol/generated/agent-surface.json @cklinker
+# spec p8/06: generates agent-tools.json and agent-surface.json: which operations an agent gets, their tier and gate, and the inputs of kn-mcp's grant (kn-dev spec p8/06 R2, R17).
+/kn-protocol/scripts/agent-surface.mjs @cklinker
+# spec p8/06: writes kn-mcp's delegated grant (objects, system, readOnlySystem) into its manifest: a mistake widens what an agent may read for every caller (kn-dev spec p8/06 R2).
+/kn-protocol/scripts/agent-grant.mjs @cklinker
+# spec p8/06: the operation plans: what an agent may draft and how a person's request is bound to the plan it carries out (kn-dev spec p8/06 R9, R10, R12).
+/kn-protocol/openapi/core/operation-plans.yaml @cklinker
+# spec p8/06: the reservation and outcome of a plan carried out in kn-identity or kn-notify: a mistake lets one plan run twice or under another caller (kn-dev spec p8/06 R12).
+/kn-protocol/openapi/internal/operation-plans.yaml @cklinker
+# spec p8/06: the request digest every service and the CLI compute: it binds a person's request to the plan an agent drafted (kn-dev spec p8/06 R9, R12).
+/kn-sdk-rust/crates/kn-service/src/operation_plan.rs @cklinker
+# spec p8/06: the operation plans: drafting, the plan-tier refusal, reservation, the outcome and expiry (kn-dev spec p8/06 R8-R12, R14).
+/kn-core/crates/kn-core/src/operation_plans.rs @cklinker
+# spec p8/06: the operation plans' parts: the catalog of plannable operations, the route layer, the store (kn-dev spec p8/06 R8-R12, R14).
+/kn-core/crates/kn-core/src/operation_plans/ @cklinker
 # spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list
 /kn-notify/crates/kn-notify/src/unsubscribe/ @cklinker
 # spec p5/13: the SNS feedback route, which uses kn-sns: the only authenticator of a public route that writes a tenant's suppression list
@@ -261,6 +277,14 @@
 /kn-cli/package.json @cklinker
 # spec p5/22: kelta mcp serve sends the profile's session to kn-mcp from a long-running process; mcp install writes a command line into another program's configuration; the catalog symlink decides which templates they use
 /kn-cli/src/commands/mcp/ @cklinker
+# spec p8/06: kelta approve: the person's session carries out what an agent drafted (kn-dev spec p8/06 R13).
+/kn-cli/src/commands/approve.ts @cklinker
+# spec p8/06: kelta approve <plan-id>: builds the request from the bundled contract, never the plan row, and sends it with the person's session (kn-dev spec p8/06 R13).
+/kn-cli/src/commands/approvePlan.ts @cklinker
+# spec p8/06: the request a plan stands for and its digest, from the bundled agent-tools.json: a mistake sends the person's session where a plan points (kn-dev spec p8/06 R13).
+/kn-cli/src/commands/operationPlan.ts @cklinker
+# spec p8/06: the link to the contract kelta approve builds a plan's request from (kn-dev spec p8/06 R13).
+/kn-cli/src/commands/agent-tools.json @cklinker
 # spec p5/22: the MCP client catalog: what a client runs and where a token is written
 /kn-protocol/cli/mcp-clients.json @cklinker
 # spec p5/22: confines the catalog's templates: placeholders as whole values, the URL always {url}

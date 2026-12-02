@@ -360,6 +360,17 @@ impl Gate for RecordGate {
             // the caller's own profile, so a delegated request never takes them. Their grants
             // (`CUSTOMIZE_APPLICATION` with a view's ceilings, `MANAGE_USERS`) are refused, never
             // decided one-sided.
+            // Kn-dev spec p8/06 R8: an agent writes a plan collection only through an operation
+            // plan its person carries out; the refusal names what to draft.
+            if identity.is_delegated() && crate::agent_tier::plan_collection(collection) {
+                let planned = match operation {
+                    core_api::records::Operation::Create => Some("createRecord"),
+                    core_api::records::Operation::Update => Some("patchRecord"),
+                    core_api::records::Operation::Delete => Some("deleteRecord"),
+                    core_api::records::Operation::Read => None,
+                };
+                return Err(crate::agent_tier::collection_needs_approval(collection, planned));
+            }
             if identity.is_delegated() && (prepares(collection) || crate::delegated::record_route_refuses(collection)) {
                 return Err(ApiError::forbidden(operation.action(), collection));
             }

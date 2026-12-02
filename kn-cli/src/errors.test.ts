@@ -29,6 +29,13 @@ describe('errors (spec p5/19 C20, R12)', () => {
     expect(describeFailure(new CliError('PLAN_CHANGED', 'plan again')).exitCode).toBe(5);
   });
 
+  it("kelta approve <plan-id>'s codes and their exits (kn-dev spec p8/06 R13)", () => {
+    expect(CLI_ERRORS.PLAN_UNKNOWN_OPERATION.exit).toBe(5);
+    expect(CLI_ERRORS.PLAN_NOT_PENDING.exit).toBe(5);
+    expect(CLI_ERRORS.PLAN_NEEDS_SESSION.exit).toBe(1);
+    expect(CLI_ERRORS.NOT_CONFIRMED.exit).toBe(1);
+  });
+
   it('status to exit code', () => {
     expect([200, 204, 401, 403, 404, 409, 429, 400, 422, 500, 503].map(exitForStatus)).toEqual([
       0, 0, 3, 1, 4, 5, 5, 1, 1, 1, 1,

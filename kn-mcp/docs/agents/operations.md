@@ -51,6 +51,7 @@ holds at most `max-operation-tools` of them, in this order:
 | `documents` | a record's documents and their pages, the templates a record offers, `generate_document` |
 | `checks` | `create_formula_check` and `preview_document`: check a formula or a document template without saving it |
 | `me` | `get_me`, `get_my_permissions`, your settings, and your own list views, menus and setting values |
+| `admin` | security administration: its reads (credentials, admin settings, search indexes, tenant modules, sandboxes, the email log, connected-app grants, delivery work), one `draft_<operation>` tool per change a person must approve, and your plans (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`): kn://docs/administration |
 
 ## Decisions that are yours
 

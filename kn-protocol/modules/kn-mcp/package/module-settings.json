@@ -84,7 +84,7 @@
     {
       "key": "operation-toolsets",
       "displayName": "Operation toolsets",
-      "description": "The toolsets whose tools named after API operations the catalog lists (kn-dev spec p8/05 C7); [] lists none. The kn://docs/operations resource names each toolset.",
+      "description": "The toolsets whose tools named after API operations the catalog lists (kn-dev spec p8/05 C7; admin, the security reads and draft tools, p8/06 R17); [] lists none. The kn://docs/operations resource names each toolset.",
       "schema": {
         "type": "array",
         "items": {
@@ -96,11 +96,12 @@
             "documents",
             "checks",
             "me",
-            "files"
+            "files",
+            "admin"
           ]
         },
         "uniqueItems": true,
-        "maxItems": 8
+        "maxItems": 9
       },
       "default": [
         "records",
@@ -110,7 +111,8 @@
         "documents",
         "checks",
         "me",
-        "files"
+        "files",
+        "admin"
       ]
     },
     {

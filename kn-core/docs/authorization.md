@@ -486,6 +486,35 @@ service profile with `delegation`, held by no user) must both permit it.
   read is `403` and the run fails. An approval answered with a delegated token writes its outcome
   with `via`.
 
+### Read-only delegated grants (kn-dev spec p8/06 R3, R4)
+
+A module may use some permissions for a caller's reads only. The catalog flags each such
+permission `delegationReadable` (seeded on `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`,
+`MANAGE_SANDBOXES` and `MANAGE_EGRESS`). The manifest lists the names in
+`permissions.delegated.readOnlySystem` (core-modules `installs::grants`: `PERMISSION_NOT_GRANTABLE`
+with `meta.reason: delegated-read` otherwise, the consent's `readOnlySystem` entry, the widening, the
+consenting admin's bound). The module host stores them as the delegation profile's
+`delegatedReadOnlySystem`. Each decision keeps only the names the catalog still flags and that are
+not `platformOnly`.
+
+- **Admission** (`principal::delegate`). `Principal.read_only_system` is the stored names the caller
+  holds in full, less the names both sides hold in full. `Authenticator::signed_in` sets
+  `Principal.read_intent` from the verified method and path: `GET`, `HEAD`, or a `POST` to a path in
+  `delegated::COMPUTE_ONLY` (`delegated::read_intent`).
+- **Principal checks.** `Principal::has` passes a read-only name only under read intent.
+  `Principal::has_write` and `Principal::granted` never do. A write-permission check calls
+  `has_write` (`config_plan`'s writability of a type).
+- **Bundle.** `ProfileInput.read_only` (the loader, filtered by the same catalog) passes the
+  delegation side of a system collection's `readPermission` only, never a write permission or a
+  data action. `delegated::holds_for_read` is the bundle's read check.
+- **`/api/me/permissions`** reports `readOnlySystemPermissions` for a delegated caller, apart from
+  `systemPermissions` (`access::Grants.read_only` opens the reads in `objectPermissions`).
+- **Internal principal read.** `GET /internal/principals/{tenantId}/{userId}?via=<act.sub>` answers
+  the two-sided principal, with `readOnlySystemPermissions` and `via`, for kn-identity and
+  kn-notify. A `via` that is no enabled install's active principal is `404`.
+- The scan `delegated::tests::no_reader_merges_the_sets` lists every source that reads the set; a
+  new reader fails it until it is reviewed.
+
 ### Config reads, plans and applies of a delegated caller (kn-dev spec p5/15 C6–C11)
 
 kn-mcp's config tools reach the config read API and the config engine with a delegated token, so

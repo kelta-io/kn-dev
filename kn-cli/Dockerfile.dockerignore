@@ -14,6 +14,8 @@
 !kn-protocol/generated/type-names.json
 # the MCP client catalog (kn-dev spec p5/22 C11), read through a symlink
 !kn-protocol/cli/mcp-clients.json
+# the agent operations contract kelta approve <plan-id> builds from (kn-dev spec p8/06 R13), a symlink
+!kn-protocol/generated/agent-tools.json
 **/node_modules
 **/dist
 **/coverage

@@ -45,7 +45,7 @@ const COLUMNS: Column[] = [
   attribute('createdAt'),
 ];
 
-function sandboxPath(id: string, action?: string): string {
+export function sandboxPath(id: string, action?: string): string {
   const base = `${SANDBOXES}/${segment(id, 'sandbox id')}`;
   return action === undefined ? base : `${base}/${action}`;
 }
@@ -260,7 +260,7 @@ function refreshResult(outcome: 'applied' | 'unchanged' | 'planned', plan: Plan,
   return { data: result.data, text: extras === '' ? result.text : `${result.text}\n${extras}` };
 }
 
-async function planRefresh(ctx: Context, connection: Connection, id: string): Promise<Plan> {
+export async function planRefresh(ctx: Context, connection: Connection, id: string): Promise<Plan> {
   const doc = await call(ctx, connection, {
     method: 'POST',
     path: sandboxPath(id, 'refresh-plans'),

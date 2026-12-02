@@ -10,6 +10,7 @@
       "kind": "config",
       "name": "activity-sources",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/activity-sources.json"
     },
     {
@@ -21,6 +22,11 @@
       "kind": "config",
       "name": "apis",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_WORKFLOWS",
+        "MANAGE_CREDENTIALS"
+      ],
       "source": "collections/apis.json"
     },
     {
@@ -32,6 +38,7 @@
       "kind": "log",
       "name": "approval-assignments",
       "readOnly": false,
+      "readPermission": null,
       "source": "collections/approval-assignments.json"
     },
     {
@@ -43,6 +50,11 @@
       "kind": "config",
       "name": "approval-processes",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_APPROVALS",
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ],
       "source": "collections/approval-processes.json"
     },
     {
@@ -54,6 +66,7 @@
       "kind": "log",
       "name": "approval-requests",
       "readOnly": false,
+      "readPermission": null,
       "source": "collections/approval-requests.json"
     },
     {
@@ -66,6 +79,9 @@
       "kind": "log",
       "name": "audit-events",
       "readOnly": true,
+      "readPermission": [
+        "MANAGE_USERS"
+      ],
       "source": "collections/audit-events.json"
     },
     {
@@ -77,6 +93,10 @@
       "kind": "config",
       "name": "auth-methods",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_USERS"
+      ],
       "source": "collections/auth-methods.json"
     },
     {
@@ -89,6 +109,9 @@
       "kind": "log",
       "name": "bulk-job-results",
       "readOnly": true,
+      "readPermission": [
+        "BULK_RECORD_JOBS"
+      ],
       "source": "collections/bulk-job-results.json"
     },
     {
@@ -100,6 +123,9 @@
       "kind": "log",
       "name": "bulk-jobs",
       "readOnly": false,
+      "readPermission": [
+        "BULK_RECORD_JOBS"
+      ],
       "source": "collections/bulk-jobs.json"
     },
     {
@@ -111,6 +137,7 @@
       "kind": "config",
       "name": "collections",
       "readOnly": false,
+      "readPermission": null,
       "source": "kernel"
     },
     {
@@ -123,6 +150,7 @@
       "kind": "config",
       "name": "components",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/components.json"
     },
     {
@@ -135,6 +163,9 @@
       "kind": "log",
       "name": "config-applies",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/config-applies.json"
     },
     {
@@ -147,6 +178,9 @@
       "kind": "log",
       "name": "config-git-pushes",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/config-git-pushes.json"
     },
     {
@@ -158,6 +192,9 @@
       "kind": "config",
       "name": "connected-apps",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_CONNECTED_APPS"
+      ],
       "source": "collections/connected-apps.json"
     },
     {
@@ -170,6 +207,10 @@
       "kind": "log",
       "name": "credential-tests",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_CREDENTIALS",
+        "MANAGE_CREDENTIALS"
+      ],
       "source": "collections/credential-tests.json"
     },
     {
@@ -182,6 +223,7 @@
       "kind": "config",
       "name": "credential-types",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/credential-types.json"
     },
     {
@@ -194,6 +236,10 @@
       "kind": "config",
       "name": "credentials",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_CREDENTIALS",
+        "MANAGE_CREDENTIALS"
+      ],
       "source": "collections/credentials.json"
     },
     {
@@ -205,6 +251,9 @@
       "kind": "config",
       "name": "document-assets",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/document-assets.json"
     },
     {
@@ -216,6 +265,9 @@
       "kind": "config",
       "name": "document-templates",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/document-templates.json"
     },
     {
@@ -227,6 +279,10 @@
       "kind": "config",
       "name": "egress-hosts",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_EGRESS"
+      ],
       "source": "collections/egress-hosts.json"
     },
     {
@@ -238,6 +294,9 @@
       "kind": "data",
       "name": "email-suppressions",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/email-suppressions.json"
     },
     {
@@ -250,6 +309,7 @@
       "kind": "config",
       "name": "event-types",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/event-types.json"
     },
     {
@@ -261,6 +321,7 @@
       "kind": "config",
       "name": "field-types",
       "readOnly": false,
+      "readPermission": null,
       "source": "kernel"
     },
     {
@@ -272,6 +333,7 @@
       "kind": "config",
       "name": "fields",
       "readOnly": false,
+      "readPermission": null,
       "source": "kernel"
     },
     {
@@ -284,6 +346,9 @@
       "kind": "log",
       "name": "flow-run-steps",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
       "source": "collections/flow-run-steps.json"
     },
     {
@@ -295,6 +360,9 @@
       "kind": "log",
       "name": "flow-runs",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
       "source": "collections/flow-runs.json"
     },
     {
@@ -306,6 +374,9 @@
       "kind": "log",
       "name": "flow-signals",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
       "source": "collections/flow-signals.json"
     },
     {
@@ -317,6 +388,9 @@
       "kind": "config",
       "name": "flow-tools",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
       "source": "collections/flow-tools.json"
     },
     {
@@ -328,6 +402,9 @@
       "kind": "config",
       "name": "flows",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
       "source": "collections/flows.json"
     },
     {
@@ -339,6 +416,9 @@
       "kind": "config",
       "name": "global-picklists",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/global-picklists.json"
     },
     {
@@ -351,6 +431,9 @@
       "kind": "log",
       "name": "job-runs",
       "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
       "source": "collections/job-runs.json"
     },
     {
@@ -363,6 +446,7 @@
       "kind": "config",
       "name": "job-types",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/job-types.json"
     },
     {
@@ -374,6 +458,7 @@
       "kind": "config",
       "name": "list-views",
       "readOnly": false,
+      "readPermission": null,
       "source": "collections/list-views.json"
     },
     {
@@ -385,6 +470,9 @@
       "kind": "config",
       "name": "member-quotas",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/member-quotas.json"
     },
     {
@@ -396,6 +484,9 @@
       "kind": "config",
       "name": "message-templates",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/message-templates.json"
     },
     {
@@ -408,6 +499,9 @@
       "kind": "log",
       "name": "module-tasks",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/module-tasks.json"
     },
     {
@@ -419,6 +513,11 @@
       "kind": "config",
       "name": "oidc-providers",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_USERS",
+        "MANAGE_CREDENTIALS"
+      ],
       "source": "collections/oidc-providers.json"
     },
     {
@@ -431,6 +530,7 @@
       "kind": "config",
       "name": "permissions",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/permissions.json"
     },
     {
@@ -442,6 +542,11 @@
       "kind": "config",
       "name": "profile-field-permissions",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
       "source": "collections/profile-field-permissions.json"
     },
     {
@@ -453,6 +558,11 @@
       "kind": "config",
       "name": "profile-object-permissions",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
       "source": "collections/profile-object-permissions.json"
     },
     {
@@ -464,6 +574,11 @@
       "kind": "config",
       "name": "profile-system-permissions",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
       "source": "collections/profile-system-permissions.json"
     },
     {
@@ -475,6 +590,7 @@
       "kind": "config",
       "name": "profiles",
       "readOnly": false,
+      "readPermission": null,
       "source": "kernel"
     },
     {
@@ -486,6 +602,9 @@
       "kind": "log",
       "name": "sandboxes",
       "readOnly": true,
+      "readPermission": [
+        "MANAGE_SANDBOXES"
+      ],
       "source": "collections/sandboxes.json"
     },
     {
@@ -497,6 +616,9 @@
       "kind": "config",
       "name": "scheduled-jobs",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/scheduled-jobs.json"
     },
     {
@@ -508,6 +630,9 @@
       "kind": "config",
       "name": "setting-values",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/setting-values.json"
     },
     {
@@ -520,6 +645,9 @@
       "kind": "log",
       "name": "tenant-module-applies",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/tenant-module-applies.json"
     },
     {
@@ -531,6 +659,9 @@
       "kind": "log",
       "name": "tenant-module-dead-letters",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/tenant-module-dead-letters.json"
     },
     {
@@ -542,6 +673,9 @@
       "kind": "log",
       "name": "tenant-modules",
       "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/tenant-modules.json"
     },
     {
@@ -554,6 +688,7 @@
       "kind": "config",
       "name": "tenants",
       "readOnly": true,
+      "readPermission": null,
       "source": "kernel"
     },
     {
@@ -566,6 +701,7 @@
       "kind": "config",
       "name": "trigger-types",
       "readOnly": true,
+      "readPermission": null,
       "source": "collections/trigger-types.json"
     },
     {
@@ -577,6 +713,7 @@
       "kind": "config",
       "name": "ui-hierarchies",
       "readOnly": false,
+      "readPermission": null,
       "source": "collections/ui-hierarchies.json"
     },
     {
@@ -588,6 +725,10 @@
       "kind": "config",
       "name": "ui-menus",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION"
+      ],
       "source": "collections/ui-menus.json"
     },
     {
@@ -599,6 +740,9 @@
       "kind": "config",
       "name": "ui-messages",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/ui-messages.json"
     },
     {
@@ -610,6 +754,9 @@
       "kind": "config",
       "name": "ui-routes",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/ui-routes.json"
     },
     {
@@ -621,6 +768,7 @@
       "kind": "config",
       "name": "ui-setup-categories",
       "readOnly": false,
+      "readPermission": null,
       "source": "collections/ui-setup-categories.json"
     },
     {
@@ -632,6 +780,9 @@
       "kind": "config",
       "name": "ui-slot-assignments",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/ui-slot-assignments.json"
     },
     {
@@ -643,6 +794,10 @@
       "kind": "config",
       "name": "ui-themes",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION"
+      ],
       "source": "collections/ui-themes.json"
     },
     {
@@ -654,6 +809,9 @@
       "kind": "config",
       "name": "ui-views",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/ui-views.json"
     },
     {
@@ -666,6 +824,7 @@
       "kind": "data",
       "name": "user-entitlements",
       "readOnly": false,
+      "readPermission": null,
       "source": "collections/user-entitlements.json"
     },
     {
@@ -677,6 +836,11 @@
       "kind": "data",
       "name": "users",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
       "source": "kernel"
     },
     {
@@ -688,8 +852,11 @@
       "kind": "config",
       "name": "validation-rules",
       "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
       "source": "collections/validation-rules.json"
     }
   ],
-  "description": "Every system collection of core's package and kernel with its agent tag (kn-dev spec p8/04 R7). Generated by core-model's test `package::tests::system_collection_agents_are_generated` (KN_UPDATE_DOCS=1 cargo nextest run -p core-model); do not edit."
+  "description": "Every system collection of core's package and kernel with its agent tag (kn-dev spec p8/04 R7) and its `readPermission` (an any-of list; null is no permission beyond `API_ACCESS`; kn-dev spec p8/06 R2). Generated by core-model's test `package::tests::system_collection_agents_are_generated` (KN_UPDATE_DOCS=1 cargo nextest run -p core-model); do not edit."
 }

@@ -85,7 +85,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
     post:
       operationId: applyConfigTree
-      x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}}
+      x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
       summary: Apply one reviewed plan, all or nothing.
       description: |
