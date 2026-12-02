@@ -33,6 +33,11 @@ pub const API_ACCESS_DISCLOSURE: &str =
 pub const ACTS_FOR_DISCLOSURE: &str = "This route acts for each signed-in caller: the module uses the caller's own \
      access, limited to the delegated grants above. It never gets more than the caller has.";
 
+/// What an acting route that is an OAuth protected resource adds to its disclosure (kn-dev spec
+/// p8/07 C1).
+pub const OAUTH_RESOURCE_DISCLOSURE: &str = "People can connect agents to this route by signing in with OAuth, \
+     without a token. Anyone can see that this workspace offers it.";
+
 /// The permission every API caller holds.
 const API_ACCESS: &str = "API_ACCESS";
 
@@ -60,6 +65,14 @@ pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
         Access::Public => Some(PUBLIC_DISCLOSURE),
         Access::Required { permission } if permission == API_ACCESS => Some(API_ACCESS_DISCLOSURE),
         Access::Required { .. } => None,
+    };
+    // Kn-dev spec p8/07 C1: a resource route says so, and its disclosure adds what that opens.
+    let disclosure = match disclosure {
+        Some(disclosure) if route.oauth_resource => {
+            entry["oauthResource"] = json!(true);
+            Some(format!("{disclosure} {OAUTH_RESOURCE_DISCLOSURE}"))
+        }
+        other => other.map(str::to_owned),
     };
     if let Some(disclosure) = disclosure {
         entry["disclosure"] = json!(disclosure);
@@ -249,6 +262,30 @@ mod tests {
         assert_eq!(meta["problem"], "ROUTES");
         assert!(meta["pointer"].as_str().unwrap().starts_with("/routes/0"), "{meta}");
         assert!(found.capabilities.is_empty());
+    }
+
+    /// Kn-dev spec p8/07 C1: a resource route's capability says `oauthResource: true` and its
+    /// disclosure adds the OAuth text; an acting route without the flag has neither.
+    #[test]
+    fn a_resource_route_discloses_oauth() {
+        let route = |flag: bool| {
+            let mut entry = json!({"key": "mcp", "path": "/", "methods": ["POST"], "auth": "required",
+                "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller"});
+            if flag {
+                entry["oauthResource"] = json!(true);
+            }
+            let file = kn_routes::module::check_value(&json!({"formatVersion": 1, "routes": [entry]})).unwrap();
+            capability("kn-mcp", &file.routes[0])
+        };
+        let flagged = route(true);
+        assert_eq!(flagged["oauthResource"], true);
+        assert_eq!(
+            flagged["disclosure"],
+            format!("{ACTS_FOR_DISCLOSURE} {OAUTH_RESOURCE_DISCLOSURE}")
+        );
+        let plain = route(false);
+        assert!(plain.get("oauthResource").is_none());
+        assert_eq!(plain["disclosure"], ACTS_FOR_DISCLOSURE);
     }
 
     /// Kn-dev spec p5/01 C3: an acting route's capability says `actsFor: "caller"` and carries the

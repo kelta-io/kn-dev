@@ -39,6 +39,34 @@ describe('shell.app-consents', () => {
     expect(listAppConsents).toHaveBeenNthCalledWith(2, '1.c1');
   });
 
+  // kn-dev spec p8/07 C12: a URL client's publisher is the host of its client_id, never its name.
+  it("shows a URL client's publisher", async () => {
+    const urlClient = {
+      type: 'app-consents',
+      id: 'c3',
+      attributes: {
+        clientId: 'https://agent.example.test/oauth/client.json',
+        appName: 'Example Agent',
+        clientName: 'Example Agent',
+        scopes: [],
+        resources: ['https://app.example.test/acme/modules/kn-mcp'],
+        grantedAt: '2026-11-01T10:00:00Z',
+        updatedAt: '2026-11-02T10:00:00Z',
+      },
+      relationships: { connectedApp: { data: null } },
+    };
+    renderWithShell(<AppConsents />, {
+      issuer: {
+        listAppConsents: vi.fn(async () => page([urlClient, consent('c1', 'Acme Reports', ['openid'])])),
+      },
+    });
+    expect(await screen.findByTestId('app-consent-publisher-c3')).toHaveTextContent('Published by agent.example.test');
+    expect(screen.getByTestId('app-consent-row-c3')).toHaveTextContent(
+      'Act for you at https://app.example.test/acme/modules/kn-mcp',
+    );
+    expect(screen.queryByTestId('app-consent-publisher-c1')).toBeNull();
+  });
+
   it('withdraws only after the confirm', async () => {
     let rows = [consent('c1', 'Acme Reports', ['openid'])];
     const withdrawAppConsent = vi.fn(async () => {

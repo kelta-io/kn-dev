@@ -21,7 +21,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::header::{
     ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST,
-    HeaderName, ORIGIN, USER_AGENT,
+    HeaderName, ORIGIN, PRAGMA, USER_AGENT,
 };
 use http::{HeaderMap, HeaderValue, StatusCode, Version};
 use jiff::Timestamp;
@@ -43,16 +43,19 @@ use crate::client_ip::{self, Cidr};
 use crate::clients::{CallError, CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
 use crate::credential::Offered;
-use crate::errors::{EdgeError, answers_json_api, is_api_target, render};
+use crate::errors::{self, EdgeError, answers_json_api, is_api_target, render};
 use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
 use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
-use crate::metrics::{DELEGATED_ACTOR_INACTIVE, DELEGATED_SUBJECT_INACTIVE, MODULE_ROUTE_LABEL, metrics};
+use crate::metrics::{
+    DELEGATED_ACTOR_INACTIVE, DELEGATED_SUBJECT_INACTIVE, MODULE_ROUTE_LABEL, PRM_NOT_FOUND, PRM_OK, metrics,
+};
 use crate::pat::{self, Pats};
 use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
 use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
+use crate::resource;
 use crate::revocation::Revocations;
 use crate::routing::{self, Scope};
 use crate::settings::{
@@ -550,6 +553,9 @@ struct Answer {
     cors: Option<(HeaderMap, HeaderMap)>,
     draining: bool,
     stamp: Stamp,
+    /// The metadata URL of the resource route the request's path and method match (kn-dev spec
+    /// p8/07 C4): every `401` names it.
+    challenge: Option<String>,
 }
 
 fn header(value: &str) -> HeaderValue {
@@ -566,6 +572,9 @@ struct Verified {
     /// `act.sub` of a delegated token (kn-dev spec p5/01 C14).
     actor: Option<Uuid>,
     held: Held,
+    /// The resource URI a resource token was admitted for on this route (kn-dev spec p8/07 C5):
+    /// the assertion's `rsrc`.
+    resource: Option<String>,
 }
 
 /// The credential a request carried, as the assertion names it.
@@ -982,10 +991,11 @@ impl Edge {
     }
 
     fn refuse(&self, answer: &Answer, error: &EdgeError) -> Decision {
-        self.finish(
-            answer,
-            render(error, &answer.request_id, &answer.meta_path, answer.json_api),
-        )
+        let mut reply = render(error, &answer.request_id, &answer.meta_path, answer.json_api);
+        if let Some(url) = &answer.challenge {
+            errors::name_resource_metadata(&mut reply, error, url);
+        }
+        self.finish(answer, reply)
     }
 
     /// The answer to a request Pingora refused before any filter ran: the envelope with the
@@ -1047,6 +1057,7 @@ impl Edge {
             cors: None,
             draining: false,
             stamp: Stamp::default(),
+            challenge: None,
         };
         let mut reply = render(&error, &answer.request_id, &answer.meta_path, answer.json_api);
         reply.close = true;
@@ -1064,6 +1075,7 @@ impl Edge {
             cors: None,
             draining: phase == Phase::Draining,
             stamp: Stamp::default(),
+            challenge: None,
         };
         let connection = client_ip::connection_address(head.peer, head.proxy_source);
 
@@ -1195,15 +1207,24 @@ impl Edge {
         let rest: Vec<&str> = location.rest.iter().map(String::as_str).collect();
         let compiled = match table.find(base, tenant.is_some(), with_root, &rest, method) {
             Found::Route(route) => route,
-            Found::MethodNotAllowed(allow) => {
-                return self.refuse(
-                    &answer,
-                    &EdgeError::MethodNotAllowed {
-                        method: head.method.clone(),
-                        allow,
-                    },
-                );
-            }
+            Found::MethodNotAllowed(allow) => match table.find(base, tenant.is_some(), with_root, &rest, Method::Get) {
+                // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
+                // p8/07 C3): step 8 answers it.
+                Found::Route(route)
+                    if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
+                {
+                    route
+                }
+                _ => {
+                    return self.refuse(
+                        &answer,
+                        &EdgeError::MethodNotAllowed {
+                            method: head.method.clone(),
+                            allow,
+                        },
+                    );
+                }
+            },
             Found::NotFound => return self.refuse(&answer, &not_found),
         };
         // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
@@ -1217,6 +1238,9 @@ impl Edge {
                 // The route validator requires `tenant: true`.
                 return self.refuse(&answer, &not_found);
             };
+            // Kn-dev spec p8/07 C4: a `401` on a resource route names its metadata, the anonymous
+            // `401` of the match included.
+            answer.challenge = self.module_challenge(tenant, &rest, method, &platform);
             let caller = Caller {
                 method: &head.method,
                 client,
@@ -1245,6 +1269,10 @@ impl Edge {
         };
         let module_route = derived.is_some();
         let route = derived.as_ref().unwrap_or(&compiled.route);
+        if let (Some(derived), Some((slug, _))) = (&derived, &tenant) {
+            let base = platform.get::<String>(settings::PUBLIC_BASE_URL);
+            answer.challenge = resource::of_route(&base, slug, derived).and_then(|uri| resource::metadata_url(&uri));
+        }
         answer.stamp.route = Some(route.id.clone());
         answer.profile.clone_from(&route.response_headers);
         if module_route {
@@ -1303,6 +1331,20 @@ impl Edge {
                 }
             },
             Cors::Upstream => upstream_preflight = cors::is_preflight(&head.method, &headers),
+            // Kn-dev spec p8/07 C3: public metadata, so no origin is refused.
+            Cors::Public => {
+                if cors::is_preflight(&head.method, &headers) {
+                    let reply = Reply {
+                        status: StatusCode::NO_CONTENT,
+                        headers: cors::public_preflight_headers(&headers, &parsed.cors),
+                        body: Bytes::new(),
+                        close: false,
+                        stamp: Box::default(),
+                    };
+                    return self.finish(&answer, reply);
+                }
+                answer.cors = Some(cors::public_response_headers());
+            }
         }
 
         // 9. Body limit.
@@ -1375,6 +1417,25 @@ impl Edge {
                     None => self.refuse(&answer, &not_found),
                 };
             }
+            Target::Handler(Handler::ProtectedResourceMetadata) => {
+                return match self.protected_resource_metadata(path.path(), &platform) {
+                    Some(reply) => {
+                        metrics().protected_resource_metadata(PRM_OK);
+                        let mut reply = self.finish_reply(&answer, reply);
+                        // The document is public and changes only with an install: the module
+                        // profile's other headers stay (kn-dev spec p8/07 C3).
+                        reply
+                            .headers
+                            .insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+                        reply.headers.remove(PRAGMA);
+                        Decision::Reply(reply)
+                    }
+                    None => {
+                        metrics().protected_resource_metadata(PRM_NOT_FOUND);
+                        self.refuse(&answer, &not_found)
+                    }
+                };
+            }
             // Only a preflight that step 8 did not answer gets here (no `Origin`-less request is a
             // preflight, so in practice nothing does): no derived route was matched.
             Target::Handler(Handler::NotFound | Handler::ModuleRoutes) => return self.refuse(&answer, &not_found),
@@ -1407,6 +1468,8 @@ impl Edge {
                 // (spec p4/06 C10) carry `cexp` and `cjti`; an acting route carries the source
                 // credential (spec p5/01 C13).
                 credential: verified.as_ref().and_then(|v| v.credential(route)),
+                // Kn-dev spec p8/07 C5: the resource URI this route's 6a checked.
+                resource: verified.as_ref().and_then(|v| v.resource.as_deref()),
             };
             let Some(assertion) = self
                 .inner
@@ -1612,6 +1675,13 @@ impl Edge {
             && matches!(head.method.as_str(), "GET" | "HEAD")
             && rest.as_slice() == ["login"];
         let claim = found.and_then(|route| self.pat_claim(route, location, headers));
+        // Kn-dev spec p8/07 C8: a URL client's authorize request spends its own budget.
+        let query = head
+            .target
+            .iter()
+            .position(|b| *b == b'?')
+            .map(|at| &head.target[at + 1..]);
+        let url_client = kn_rate::url_client_request(&head.method, query);
         let facts = PreauthRequest {
             method: head.method.clone(),
             surface,
@@ -1620,6 +1690,7 @@ impl Edge {
             client_ip: client.to_string(),
             login_get,
             pat_lookup: claim.is_some(),
+            url_client,
         };
         let keys = kn_rate::preauth_keys(
             &policy,
@@ -1631,6 +1702,7 @@ impl Edge {
                 client,
                 login_get,
                 pat_lookup: facts.pat_lookup,
+                url_client,
             },
         );
         if keys.is_empty() {
@@ -1839,9 +1911,16 @@ impl Edge {
         }
         let issuer = self.inner.issuer.tenant_issuer(slug);
         let audience = format!("{issuer}/api");
+        // Kn-dev spec p8/07 C5: a resource route's own URI, and the prefix of every resource URI
+        // of the tenant, for check 6a.
+        let public_base = platform.get::<String>(settings::PUBLIC_BASE_URL);
+        let resource = resource::of_route(&public_base, slug, route);
+        let resource_prefix = resource::tenant_prefix(&public_base, slug);
         let expected = Expected {
             issuer: &issuer,
             audience: &audience,
+            resource: resource.as_deref(),
+            resource_prefix: resource_prefix.as_deref(),
             tenant: doc.id,
             now: Timestamp::now().as_second(),
             skew: i64::try_from(platform.u64(CLOCK_SKEW)).unwrap_or(0),
@@ -1869,10 +1948,17 @@ impl Edge {
             // Every module path, a miss included, is `403` (spec p4/06 C10).
             return Err(refused("delegated-module-route", EdgeError::AccessDenied));
         }
-        if auth_method == AuthMethod::App && (ws || route.kind == Kind::Sse || route.acts_for.is_some()) {
+        let resource_token = token.resource.is_some();
+        if auth_method == AuthMethod::App
+            && !resource_token
+            && (ws || route.kind == Kind::Sse || route.acts_for.is_some())
+        {
             // Kn-dev spec p5/08 C17: an app's user token never opens the realtime socket nor a
             // stream, and never makes a module act for the user: no assertion names its
-            // credential (kn-service pairs `cjti` with `oidc` only).
+            // credential (kn-service pairs `cjti` with `oidc`, or with `app` and `rsrc`). On a
+            // resource route an `app` token must be a resource token of that route (kn-dev spec
+            // p8/07 C5): check 6a admitted one only there, and every resource route acts for its
+            // caller.
             return Err(refused("app-stream", EdgeError::AccessDenied));
         }
         if ws && auth_method == AuthMethod::Service {
@@ -1969,7 +2055,9 @@ impl Edge {
             user: token.user,
             amr,
             actor,
-            held: if actor.is_some() || auth_method == AuthMethod::App {
+            // A resource token is named by its `exp` and `jti` beside `rsrc` (kn-dev spec p8/07
+            // C5); any other `app` token by nothing.
+            held: if actor.is_some() || (auth_method == AuthMethod::App && !resource_token) {
                 Held::Delegated
             } else {
                 Held::AccessToken {
@@ -1977,6 +2065,7 @@ impl Edge {
                     jti: token.jti,
                 }
             },
+            resource: token.resource,
         }))
     }
 
@@ -2066,6 +2155,61 @@ impl Edge {
             }
         }
         Err(ModuleMiss::NotFound)
+    }
+
+    /// The metadata URL of the resource route of `tenant`'s document that `rest` and `method`
+    /// match (kn-dev spec p8/07 C4), from the document as held: it never waits and never calls
+    /// core.
+    fn module_challenge(
+        &self,
+        tenant: &(String, TenantDoc),
+        rest: &[&str],
+        method: Method,
+        platform: &Values,
+    ) -> Option<String> {
+        let Some(ModuleRoutes::Served(table)) = self.inner.tenant_policies.module_routes(tenant.1.id) else {
+            return None;
+        };
+        let Found::Route(found) = table.find(Base::Root, true, false, rest, method) else {
+            return None;
+        };
+        let base = platform.get::<String>(settings::PUBLIC_BASE_URL);
+        resource::of_route(&base, &tenant.0, &found.route).and_then(|uri| resource::metadata_url(&uri))
+    }
+
+    /// The RFC 9728 metadata of the resource route `path` names (kn-dev spec p8/07 C3):
+    /// `/.well-known/oauth-protected-resource` then the resource URI's path, one trailing `/`
+    /// removed. It answers from the tenant document as held: a slug the registry does not hold, a
+    /// document not loaded or refused, an unflagged route and a disabled install (no route in the
+    /// document) are all `None` (`404`), and nothing waits on, refreshes or calls core, so an
+    /// anonymous request drives no `authz-head` call.
+    fn protected_resource_metadata(&self, path: &str, platform: &Values) -> Option<Reply> {
+        let base = platform.get::<String>(settings::PUBLIC_BASE_URL);
+        let (slug, resource_path) = resource::metadata_target(&base, path)?;
+        let tenant = self.inner.tenants.routable(slug)?;
+        let Some(ModuleRoutes::Served(table)) = self.inner.tenant_policies.module_routes(tenant.id) else {
+            return None;
+        };
+        let resource = table
+            .routes()
+            .filter_map(|found| resource::of_route(&base, slug, &found.route))
+            .find(|uri| resource::has_path(uri, resource_path))?;
+        let body = serde_json::json!({
+            "resource": resource,
+            "authorization_servers": [self.inner.issuer.tenant_issuer(slug)],
+            "bearer_methods_supported": ["header"],
+        })
+        .to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+        Some(Reply {
+            status: StatusCode::OK,
+            headers,
+            body: Bytes::from(body),
+            close: false,
+            stamp: Box::default(),
+        })
     }
 
     /// Records the route check's final answer when it is a decision against `user` (kn-dev spec
@@ -2270,6 +2414,7 @@ impl Edge {
                 expires_at: doc.expires_at.as_second(),
                 id: doc.id,
             },
+            resource: None,
         })
     }
 

@@ -11,14 +11,14 @@ use crate::it::password::hidden;
 use crate::store::kv::Bucket;
 
 const JSON_API: &str = "application/vnd.api+json";
-const APP: &str = "kca_0123456789abcdefghjkmnpqrs";
+pub(crate) const APP: &str = "kca_0123456789abcdefghjkmnpqrs";
 const OTHER_APP: &str = "kca_0123456789abcdefghjkmnpqrt";
-const APP_REDIRECT: &str = "https://app.example.test/callback";
+pub(crate) const APP_REDIRECT: &str = "https://app.example.test/callback";
 const EMAIL: &str = "ada@example.test";
 
 /// A public web app (an `https` redirect URI, so a stored consent is remembered) of the stack's
 /// tenant that asks for consent, with refresh tokens, loaded into the registry.
-async fn web_app(s: &Stack, client: &str) -> ConnectedApp {
+pub(crate) async fn web_app(s: &Stack, client: &str) -> ConnectedApp {
     let mut app = app_row(s.tenant, client);
     app.client_type = crate::clients::ClientType::Public;
     app.grant_types = vec!["authorization_code".into(), "refresh_token".into()];
@@ -111,7 +111,7 @@ impl Stack {
     }
 
     /// `GET I/consent?request=<id>` with the jar's cookies.
-    async fn consent_page(&self, jar: &Jar, request: &str) -> Answer {
+    pub(crate) async fn consent_page(&self, jar: &Jar, request: &str) -> Answer {
         self.send(
             "GET",
             &format!("/{SLUG}/consent?request={request}"),
@@ -123,7 +123,7 @@ impl Stack {
     }
 
     /// `POST I/consent` from the page (`Origin` the issuer's).
-    async fn decide(&self, jar: &Jar, request: &str, decision: &str) -> Answer {
+    pub(crate) async fn decide(&self, jar: &Jar, request: &str, decision: &str) -> Answer {
         self.decide_with(jar, request, decision, &[("origin", ISSUER_BASE.to_owned())])
             .await
     }
@@ -145,7 +145,7 @@ impl Stack {
     }
 
     /// A signed-in browser of `email` (a platform client's sign-in: it never asks).
-    async fn signed_in(&self, email: &str) -> Jar {
+    pub(crate) async fn signed_in(&self, email: &str) -> Jar {
         let mut jar = Jar::default();
         self.code(&mut jar, email).await;
         jar
@@ -177,7 +177,7 @@ impl Stack {
     }
 
     /// `user`'s stored consents: client id and scopes, by client id.
-    async fn consents(&self, user: Uuid) -> Vec<(String, Vec<String>)> {
+    pub(crate) async fn consents(&self, user: Uuid) -> Vec<(String, Vec<String>)> {
         let mut admin = self.tdb.admin().await;
         sqlx::query_as("SELECT client_id, scopes FROM identity.app_consent WHERE user_id = $1 ORDER BY client_id")
             .bind(user)
@@ -187,7 +187,7 @@ impl Stack {
     }
 
     /// `user`'s live grants of `client`.
-    async fn live_grants_of(&self, user: Uuid, client: &str) -> i64 {
+    pub(crate) async fn live_grants_of(&self, user: Uuid, client: &str) -> i64 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar(
             "SELECT count(*) FROM identity.grant WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL",
@@ -199,7 +199,7 @@ impl Stack {
         .unwrap()
     }
 
-    async fn consent_api(&self, method: &str, user: Uuid, path: &str) -> Answer {
+    pub(crate) async fn consent_api(&self, method: &str, user: Uuid, path: &str) -> Answer {
         self.send(
             method,
             &format!("/{SLUG}{path}"),
@@ -211,7 +211,7 @@ impl Stack {
     }
 
     /// The stored consent request of `id`.
-    async fn stored_request(&self, id: &str) -> Option<ConsentRequest> {
+    pub(crate) async fn stored_request(&self, id: &str) -> Option<ConsentRequest> {
         self.h
             .state
             .kv
@@ -738,9 +738,14 @@ async fn upsert_unions_scopes(pool: PgPoolOptions, connect: PgConnectOptions) {
                 .await
                 .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
-        let out = sql::consent::upsert(&mut tx, &lock, APP, &scope).await.unwrap();
+        let approval = sql::consent::Approval {
+            scopes: &scope,
+            resources: &[],
+            client_name: None,
+        };
+        let (row, added, _) = sql::consent::upsert(&mut tx, &lock, APP, approval).await.unwrap();
         tx.commit().await.unwrap();
-        out
+        (row, added)
     };
     let (first, added) = upsert(vec!["openid".into(), "api".into()]).await;
     assert_eq!(added, ["openid", "api"]);
@@ -1119,5 +1124,239 @@ async fn request_id_is_never_logged(pool: PgPoolOptions, connect: PgConnectOptio
     assert!(!lines.is_empty(), "tracing captured nothing");
     for value in [&request, &code] {
         assert!(!lines.iter().any(|l| l.contains(value.as_str())), "{value} logged");
+    }
+}
+
+mod url_clients {
+    //! kn-dev spec p8/07 C12: consent for a URL client and a resource.
+
+    use super::*;
+    use crate::it::oauth_resources::{
+        OTHER_RESOURCE, RESOURCE, URL_CLIENT, URL_REDIRECT, code_at, consent_request, document, url_stack,
+    };
+    use crate::settings::URL_CLIENTS_ENABLED;
+
+    /// `user`'s consent row of `client`: scopes, resources, client name.
+    async fn row(s: &Stack, user: Uuid, client: &str) -> Option<(Vec<String>, Vec<String>, Option<String>)> {
+        let mut admin = s.tdb.admin().await;
+        sqlx::query_as(
+            "SELECT scopes, resources, client_name FROM identity.app_consent WHERE user_id = $1 AND client_id = $2",
+        )
+        .bind(user)
+        .bind(client)
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap()
+    }
+
+    /// A URL client always asks the first time, and the approval stores its name and the
+    /// resource without a scope.
+    #[sqlx::test(migrations = false)]
+    async fn url_client_always_consents(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, ada) = url_stack(pool, connect, vec![]).await;
+        let mut jar = s.signed_in(EMAIL).await;
+        let asked = s
+            .url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &[("resource", RESOURCE)])
+            .await;
+        let request = consent_request(&asked).unwrap_or_else(|| panic!("asked: {}", asked.location()));
+        let page = s.consent_page(&jar, &request).await;
+        assert_eq!(page.status, 200, "{}", page.body);
+        assert!(page.body.contains("agent.example.test"), "the publisher's host");
+        let approved = s.decide(&jar, &request, "approve").await;
+        assert_eq!(approved.status, 303, "{}", approved.body);
+        assert!(code_at(&approved, URL_REDIRECT).is_some());
+        assert_eq!(approved.location_query()["state"], "s1");
+        assert_eq!(
+            row(&s, ada.user_id, URL_CLIENT).await,
+            Some((vec![], vec![RESOURCE.to_owned()], Some("Acme Agent".to_owned())))
+        );
+    }
+
+    /// A resource not in the row asks; an approved one does not.
+    #[sqlx::test(migrations = false)]
+    async fn resource_not_approved_asks(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, _) = url_stack(pool, connect, vec![]).await;
+        s.h.core.add_resource(s.tenant, OTHER_RESOURCE, Uuid::now_v7());
+        let mut jar = s.signed_in(EMAIL).await;
+        s.url_code(&mut jar, RESOURCE).await;
+        let again = s
+            .url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &[("resource", RESOURCE)])
+            .await;
+        assert!(
+            code_at(&again, URL_REDIRECT).is_some(),
+            "approved: {}",
+            again.location()
+        );
+        let other = s
+            .url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &[("resource", OTHER_RESOURCE)])
+            .await;
+        assert!(consent_request(&other).is_some(), "not approved: {}", other.location());
+    }
+
+    /// An approval adds the resource to the row's (a union).
+    #[sqlx::test(migrations = false)]
+    async fn approval_unions_resources(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, ada) = url_stack(pool, connect, vec![]).await;
+        s.h.core.add_resource(s.tenant, OTHER_RESOURCE, Uuid::now_v7());
+        let mut jar = s.signed_in(EMAIL).await;
+        s.url_code(&mut jar, RESOURCE).await;
+        s.url_code(&mut jar, OTHER_RESOURCE).await;
+        let (_, mut resources, _) = row(&s, ada.user_id, URL_CLIENT).await.unwrap();
+        resources.sort();
+        assert_eq!(resources, [OTHER_RESOURCE, RESOURCE]);
+    }
+
+    /// A URL client whose redirect URI is loopback asks every time.
+    #[sqlx::test(migrations = false)]
+    async fn loopback_url_client_asks_every_time(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, _) = url_stack(pool, connect, vec![]).await;
+        let client = "https://agent.example.test/oauth/loopback.json";
+        let redirect = "http://127.0.0.1/callback";
+        s.h.state.client_documents.seed(document(client, redirect));
+        let mut jar = s.signed_in(EMAIL).await;
+        let at = "http://127.0.0.1:49152/callback";
+        for _ in 0..2 {
+            let asked = s.url_authorize(&mut jar, client, at, &[("resource", RESOURCE)]).await;
+            let request =
+                consent_request(&asked).unwrap_or_else(|| panic!("asked: {} {}", asked.status, asked.location()));
+            let approved = s.decide(&jar, &request, "approve").await;
+            assert_eq!(approved.status, 303, "{}", approved.body);
+            assert!(code_at(&approved, at).is_some(), "{}", approved.location());
+        }
+    }
+
+    /// The consent request holds the document's snapshot, the resource and its title.
+    #[sqlx::test(migrations = false)]
+    async fn request_holds_the_document_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, _) = url_stack(pool, connect, vec![]).await;
+        let mut jar = s.signed_in(EMAIL).await;
+        let asked = s
+            .url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &[("resource", RESOURCE)])
+            .await;
+        let stored = s.stored_request(&consent_request(&asked).unwrap()).await.unwrap();
+        assert_eq!(stored.grant.resource.as_deref(), Some(RESOURCE));
+        let snapshot = stored.grant.url_client.expect("the snapshot");
+        assert_eq!(snapshot.client_name, "Acme Agent");
+        assert_eq!(snapshot.host, "agent.example.test");
+        assert_eq!(snapshot.title, "Acme MCP");
+        assert_eq!(stored.grant.redirect_uri, URL_REDIRECT);
+    }
+
+    /// The page's re-checks use the snapshot (no fetch) and re-check the setting and the
+    /// resource.
+    #[sqlx::test(migrations = false)]
+    async fn rechecks_never_refetch(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, ada) = url_stack(pool, connect, vec![]).await;
+        let mut jar = s.signed_in(EMAIL).await;
+        let asked = s
+            .url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &[("resource", RESOURCE)])
+            .await;
+        let request = consent_request(&asked).unwrap();
+        // The cache entry goes: a re-check that fetched would now fail.
+        s.h.state
+            .client_documents
+            .seed(document("https://agent.example.test/x.json", URL_REDIRECT));
+        assert_eq!(s.consent_page(&jar, &request).await.status, 200);
+        assert_eq!(s.h.state.client_documents.fetches(), 0);
+        s.tenant_values(&[(URL_CLIENTS_ENABLED, json!(false))]).await;
+        let refused = s.decide(&jar, &request, "approve").await;
+        assert!(refused_page(&refused), "{} {}", refused.status, refused.body);
+        assert!(row(&s, ada.user_id, URL_CLIENT).await.is_none());
+        assert_eq!(s.h.state.client_documents.fetches(), 0);
+    }
+
+    /// The user's list shows a URL client's row: its name, the URL, no connected app, the
+    /// resources.
+    #[sqlx::test(migrations = false)]
+    async fn list_shows_url_clients(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, ada) = url_stack(pool, connect, vec![]).await;
+        let mut jar = s.signed_in(EMAIL).await;
+        s.url_code(&mut jar, RESOURCE).await;
+        let listed = s.consent_api("GET", ada.user_id, "/app-consents").await;
+        assert_eq!(listed.status, 200, "{}", listed.body);
+        let body = listed.json();
+        let rows = body["data"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{body}");
+        let attributes = &rows[0]["attributes"];
+        assert_eq!(attributes["clientId"], URL_CLIENT);
+        assert_eq!(attributes["clientName"], "Acme Agent");
+        assert_eq!(attributes["resources"], json!([RESOURCE]));
+        assert_eq!(rows[0]["relationships"]["connectedApp"]["data"], Value::Null);
+    }
+
+    /// The consent re-check at redemption and at refresh includes the resource.
+    #[sqlx::test(migrations = false)]
+    async fn redemption_and_refresh_recheck_the_resource(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, ada) = url_stack(pool, connect, vec![]).await;
+        let mut jar = s.signed_in(EMAIL).await;
+        let code = s.url_code(&mut jar, RESOURCE).await;
+        let drop_resource = || async {
+            let mut admin = s.tdb.admin().await;
+            sqlx::query("UPDATE identity.app_consent SET resources = '{}', scopes = '{openid}' WHERE user_id = $1")
+                .bind(ada.user_id)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        };
+        drop_resource().await;
+        let refused = s.redeem_url(&code, &[]).await;
+        assert_eq!(refused.status, 400, "{}", refused.body);
+        assert_eq!(refused.json()["error"], "invalid_grant");
+
+        let answer = s.url_tokens(&mut jar).await;
+        drop_resource().await;
+        let refresh = s
+            .refresh_body(URL_CLIENT, answer["refresh_token"].as_str().unwrap(), None)
+            .await;
+        assert_eq!(refresh.status, 400, "{}", refresh.body);
+        assert!(
+            s.revoke_reasons(ada.user_id)
+                .await
+                .contains(&"consent-missing".to_owned())
+        );
+    }
+
+    /// Migration 0017: a 512-character `client_id`, `resources` without `scopes`, neither is
+    /// refused, and both new reasons in the revoke check.
+    #[sqlx::test(migrations = false)]
+    async fn migrate_url_client_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let (s, ada) = url_stack(pool, connect, vec![]).await;
+        let mut admin = s.tdb.admin().await;
+        let long = format!("https://agent.example.test/{}", "a".repeat(512 - 27));
+        assert_eq!(long.len(), 512);
+        let mut insert = async |client: &str, scopes: Vec<&str>, resources: Vec<&str>| {
+            sqlx::query(
+                "INSERT INTO identity.app_consent (id, tenant_id, user_id, client_id, scopes, resources, client_name) \
+                 VALUES ($1, $2, $3, $4, $5, $6, 'Acme Agent')",
+            )
+            .bind(Uuid::now_v7())
+            .bind(s.tenant)
+            .bind(ada.user_id)
+            .bind(client)
+            .bind(scopes)
+            .bind(resources)
+            .execute(&mut admin)
+            .await
+        };
+        assert!(insert(&long, vec![], vec![RESOURCE]).await.is_ok());
+        assert!(
+            insert(&format!("{long}b"), vec![], vec![RESOURCE]).await.is_err(),
+            "513"
+        );
+        assert!(insert(URL_CLIENT, vec![], vec![]).await.is_err(), "approves nothing");
+        let seeded = s.seed_grant(&ada, CLIENT, None).await;
+        let mut admin = s.tdb.admin().await;
+        for (reason, ok) in [
+            ("client-not-allowed", true),
+            ("resource-gone", true),
+            ("resource-lost", false),
+        ] {
+            let done = sqlx::query("UPDATE identity.grant SET revoked_at = now(), revoke_reason = $1 WHERE id = $2")
+                .bind(reason)
+                .bind(seeded.grant)
+                .execute(&mut admin)
+                .await;
+            assert_eq!(done.is_ok(), ok, "{reason}");
+        }
     }
 }

@@ -417,6 +417,9 @@ best-effort: a denial answers the same whatever happens to its report, and its l
   `429` too. `kn.user.id` is the user of a token the edge verified for that tenant. The pipeline
   hands these over as `Reply.stamp` / `ForwardPlan.stamp` (`kn_edge_core::Stamp`); the adapter
   records them after `trace::join`, since a started span takes no parent.
+- `kn_edge_protected_resource_metadata_total{outcome}` (kn-dev spec p8/07 C16): answers of the
+  RFC 9728 metadata route, `ok` or `not-found` (docs/routes.md → OAuth protected resources). No
+  label holds a URL, a host, a tenant or a user.
 - **Request latency** (kn-dev spec p5/17 C2): `kn_edge_request_duration_seconds{route,method,status}`,
   a histogram in seconds (buckets 1 ms to 30 s), one sample per answer, forwarded or the edge's
   own, from the request head to the response status. `route` is the metrics route label (`module`
@@ -441,8 +444,8 @@ pending increment; object grants do not bypass existing platform or PAT route ch
 
 ## Rate admission
 
-Spec: kn-dev `specs/p2/18-rate-limits.md`. Every budget defaults to unlimited, and an unlimited
-path never calls core.
+Spec: kn-dev `specs/p2/18-rate-limits.md`. Every budget defaults to unlimited but the URL-client
+authorize rule (below), and an unlimited path never calls core.
 
 - **Module routes** (kn-dev spec p4/06 C10). A tenant's module routes, its `public` webhook
   routes included, have no address budget by default, as every budget here. One rule of
@@ -456,6 +459,16 @@ path never calls core.
   Without it, core's `modules.routes.max-in-flight-public-per-tenant` alone keeps anonymous
   traffic from taking a tenant's other route calls on each core replica. A `klt_` token on a
   module path spends `pat-ip` like on any route that authenticates one.
+
+- **URL clients' authorization requests** (kn-dev spec p8/07 C8, C17). The one seeded rule of
+  `edge.rate-limit.ip-path-budgets` is
+  `{"surface": "issuer", "pathPrefix": "/oauth2/authorize", "urlClient": true, "requestsPerMinute": 30, "burst": 30}`
+  (the budget `identity.authorize-url-client`): keyed by client address, it matches only a `GET`
+  or `HEAD` whose decoded `client_id` starts with `https://`, and every `POST` (the edge reads no
+  body; `kn_rate::url_client_request`). The preauth body says so (`urlClient`), so core
+  recomputes the same key. A registered client's authorize and the sign-in page spend nothing. It
+  is the one finite default: a URL client's authorize answers `503 RATE_LIMIT_UNAVAILABLE` until
+  rate admission is installed (below), and an operator who wants none sets the list to `[]`.
 
 - A finite policy needs the clock provider and `kn rate-admission install`; until then that path
   answers `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`. Readiness and unlimited paths are not

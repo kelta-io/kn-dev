@@ -21,8 +21,9 @@ auto-merges.
 | `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
 | `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers, the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
 | `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check); a tenant's module routes are matched from its document (kn-dev p4/06, below) | Route registry contract; Tenant resolution |
-| `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
-| `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal`, `service`, `delegated` or `app`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal`, `delegated` or `app` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23; `app`, a connected app's user token, is refused `403` on a `ws` or `sse` route and on an acting module route, kn-dev spec p5/08 C17; check 12, a delegated token's `act` and `source` and the source's `j.`/`pid.` marker, kn-dev spec p5/01 C14, below), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`; `Revocations::is_revoked(key)`) | Credentials |
+| `cors`, `limits` | steps 8–9 (`cors: public` for the protected-resource metadata, kn-dev spec p8/07 C3); the upstream timeouts and the retry rule | CORS; Limits |
+| `resource` | OAuth protected resources (kn-dev spec p8/07 C2–C5): a resource route's URI, its RFC 9728 metadata URL, what a metadata path names (below) | kn-dev p8/07 |
+| `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal`, `service`, `delegated` or `app`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal`, `delegated` or `app` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23; `app`, a connected app's user token, is refused `403` on a `ws` or `sse` route and on an acting module route, kn-dev spec p5/08 C17, except a resource token on its own resource route, kn-dev spec p8/07 C5; check 12, a delegated token's `act` and `source` and the source's `j.`/`pid.` marker, kn-dev spec p5/01 C14, below), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`; `Revocations::is_revoked(key)`) | Credentials |
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
 | `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
@@ -423,3 +424,40 @@ kn-dev spec p5/01 C11–C14, C18, C19; [`docs/operations.md`](docs/operations.md
   `pipeline::tests::a_delegated_token_is_refused_on_session_only_module_and_realtime_routes`;
   fixtures `testing::acting_module_routes`, `FakeCore::add_service_principal`,
   `EdgeBuilder::delegated_token_with`, `testing::revoke`.
+
+## P8/07 OAuth protected resources
+
+kn-dev spec p8/07 C2–C5, C8, C16, C22; [`docs/routes.md`](docs/routes.md) → OAuth protected
+resources; [`docs/operations.md`](docs/operations.md) → Rate admission.
+
+- `resource` (new module): the resource URI of a derived route with `oauthResource`
+  (`resource::of_route`, kn-routes' one builder over `platform.public-base-url`, which is in
+  `settings::PREFIXES` as `settings::PUBLIC_BASE_URL`), its RFC 9728 metadata URL
+  (`metadata_url`) and what a metadata path names (`metadata_target`, one trailing `/` removed).
+  A blank base makes no route a resource.
+- The package route `edge.oauth-protected-resource` (handler `protected-resource-metadata`,
+  `cors: public`): `Edge::protected_resource_metadata` answers from `Tenants::routable` and
+  `TenantPolicies::module_routes` only, so it never learns a slug, waits, refreshes or calls
+  `authz-head`; keep it that way. `200` with `Cache-Control: public, max-age=300` (set after the
+  `module` profile), else `404`; `kn_edge_protected_resource_metadata_total{outcome}`.
+- `cors: public` (step 8): never refused, `Access-Control-Allow-Origin: *`, no credentials; a
+  preflight is matched on the route's `GET` (step 7's method miss) and answered `204`
+  (`cors::public_response_headers`, `public_preflight_headers`).
+- The challenge: `Answer.challenge` holds the metadata URL of the resource route the request
+  matches (`Edge::module_challenge` before the match's anonymous `401`, then the derived route);
+  `Edge::refuse` adds it to every `401` (`errors::name_resource_metadata`).
+- Check 6a: `jwt::Expected.resource` (this route's URI) and `resource_prefix`
+  (`{base}/{slug}/modules/`); an `aud` under the prefix passes only as exactly `[resource]` with
+  `auth_method` `app` (`AccessToken.resource`). Such a token skips the `app-stream` refusal on its
+  route, is held as `Held::AccessToken`, and the assertion signs `rsrc` with `cexp`/`cjti`
+  (`assertion::Claims.resource`). Any other `app` token stays `403` on acting routes.
+- Preauth sends `urlClient` (`kn_rate::url_client_request` over the raw query): the seeded
+  `ip-path-budgets` rule `urlClient: true` on `/oauth2/authorize` is the one finite default.
+- Tests: `routing::tests::{protected_resource_metadata_from_the_document, unflagged_and_disabled_are_404,
+  anonymous_prm_never_calls_authz_head, prm_trailing_slash_is_one_document, cors_public_is_never_refused}`,
+  `metrics::tests::prm_metric_is_registered`, `errors::tests::resource_route_challenge_names_metadata`,
+  `jwt::tests::{resource_audience_passes_only_on_its_route, resource_audience_needs_app_and_exact_aud,
+  app_token_with_api_audience_is_403_on_resource_routes_only}`, `assertion::tests::a_resource_token_signs_rsrc`,
+  `resource::tests::resource_uri_vectors` (kn-protocol `schemas/module/resource-uri-vectors.json`, read in
+  place), `admission::it::authorize_url_client_budget_keys_by_address`; fixtures
+  `testing::{resource_module_routes, resource_edge, resource_token_with, PUBLIC_BASE, MCP_RESOURCE}`.

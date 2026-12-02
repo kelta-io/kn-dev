@@ -204,6 +204,7 @@ POST /internal/tenants/{tenantId}/portal-signups/{userId}/activation
 POST /internal/modules/record-access
 GET /internal/connected-apps
 GET /internal/connected-apps/{tenantId}/{appId}
+GET /internal/oauth-resources/{tenantId}
 GET /{slug}/api/module-tasks/{id}
 PATCH /{slug}/api/module-tasks/{id}
 POST /{slug}/api/module-task-heartbeats

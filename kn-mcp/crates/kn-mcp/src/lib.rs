@@ -129,6 +129,8 @@ mod tests {
         let routes = packed.module_routes().unwrap().unwrap();
         let keys: Vec<&str> = routes.routes.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["mcp"]);
+        // kn-dev spec p8/07 C18: the endpoint is an OAuth protected resource.
+        assert!(routes.routes[0].oauth_resource);
         assert_eq!(crate::package::file("module-routes.json"), ROUTES);
         // Spec p5/15 C1, p5/16 C8 and p8/05 C10: the delegated grants the tools need, each with its
         // reason in the spec; nothing else is added. p5/15's MANAGE_WORKFLOWS also covers p5/16's

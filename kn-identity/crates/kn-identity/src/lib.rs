@@ -183,6 +183,9 @@ fn wire(bootstrap: &Bootstrap, identity: &IdentityConfig, binary: &'static str) 
         pages: Pages::new(),
         sign_in_log: crate::pages::read::Throttle::default(),
         federation: Arc::new(federation::Client::new(&identity.egress_roots)?),
+        client_documents: Arc::new(clients::url::Documents::new(
+            kn_egress::Egress::new(&identity.egress_roots).map_err(|e| e.to_string())?,
+        )),
     });
     Ok(Wired {
         state,

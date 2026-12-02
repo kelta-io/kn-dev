@@ -602,27 +602,42 @@ details! {
     "connected-app.grants-revoked" => ConnectedAppGrantsRevoked { app_id: Uuid, reason: String, count: u64 }
     /// `consent.granted` (kn-dev spec p5/09 C13): the stored scopes, the scopes this approval
     /// added and whether `prompt=consent` asked. An approval that adds nothing is coalesced per
-    /// app and user, with `repeats`.
+    /// app and user, with `repeats`. A URL client's (kn-dev spec p8/07 C15) has `appId` null and
+    /// its `clientName`, `clientHost` and `resource`.
     "consent.granted" => ConsentGranted {
-        app_id: Uuid,
+        app_id: Option<Uuid>,
         client_id: String,
         scope: Vec<String>,
         added: Vec<String>,
         prompted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")] resource: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
     /// `consent.denied` (kn-dev spec p5/09 C13): the requested scopes; coalesced per app and user.
     "consent.denied" => ConsentDenied {
-        app_id: Uuid,
+        app_id: Option<Uuid>,
         client_id: String,
         scope: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] resource: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
     /// `consent.withdrawn` (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the grants it
     /// revoked.
-    "consent.withdrawn" => ConsentWithdrawn { app_id: Uuid, client_id: String, scope: Vec<String>, grants_revoked: u64 }
+    "consent.withdrawn" => ConsentWithdrawn {
+        app_id: Option<Uuid>,
+        client_id: String,
+        scope: Vec<String>,
+        grants_revoked: u64,
+        #[serde(skip_serializing_if = "Option::is_none")] resource: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
+    }
     /// `files.attachment.created` (kn-dev spec p6/04 → Events): the parent, the size and no type
     /// yet. No name, link, object key or digest.
     "files.attachment.created" => FilesAttachmentCreated {

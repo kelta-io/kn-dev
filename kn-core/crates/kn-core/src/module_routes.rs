@@ -133,8 +133,9 @@ const MEDIA_TYPES: [&str; 11] = [
 pub(crate) struct Refusal {
     error: ApiError,
     retry: bool,
-    /// `WWW-Authenticate`, on a `401` that tells the client to refresh its token.
-    challenge: Option<&'static str>,
+    /// `WWW-Authenticate`, on a `401` that tells the client to refresh its token, or on a
+    /// resource route's `401` that names its metadata (kn-dev spec p8/07 C4).
+    challenge: Option<String>,
     /// `MODULE_RESPONSE_INVALID` `TOO_LARGE`: [`Refusal::capped`] adds the cap as `meta.limit`.
     too_large: bool,
 }
@@ -156,7 +157,7 @@ impl Refusal {
     /// delegated token is minted. `401` with `invalid_token`, so a client refreshes, not `503`.
     fn source_expiring() -> Self {
         Self {
-            challenge: Some(INVALID_TOKEN),
+            challenge: Some(INVALID_TOKEN.to_owned()),
             ..Self::new(
                 StatusCode::UNAUTHORIZED,
                 "UNAUTHORIZED",
@@ -274,6 +275,41 @@ impl Refusal {
     pub(crate) fn code(&self) -> String {
         self.error.code().to_owned()
     }
+
+    /// Kn-dev spec p8/07 C4: a `401` on a resource route names the route's protected-resource
+    /// metadata, `Bearer resource_metadata="<URL>", error="invalid_token"` (the edge admitted a
+    /// token, so one was sent). Any other refusal, and a `401` without a metadata URL, is
+    /// unchanged.
+    fn on_resource(mut self, metadata: Option<&str>) -> Self {
+        if let Some(metadata) = metadata
+            && self.error.status() == StatusCode::UNAUTHORIZED
+        {
+            self.challenge = Some(format!(
+                "Bearer resource_metadata=\"{metadata}\", error=\"invalid_token\""
+            ));
+        }
+        self
+    }
+}
+
+/// The resource URI of a resource route (kn-dev spec p8/07 C2), built from core's own route
+/// row; `None` for a route without `oauthResource` or a malformed base.
+pub(crate) fn route_resource(public_base: &str, slug: &str, route: &Route) -> Option<String> {
+    route
+        .oauth_resource
+        .then(|| kn_routes::module::route_resource_uri(public_base, slug, route))
+        .flatten()
+}
+
+/// The RFC 9728 metadata URL of a resource route (kn-dev spec p8/07 C3, C4):
+/// `{public base}/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`,
+/// the resource URI ([`kn_routes::module::route_resource_uri`]) with the well-known segments
+/// inserted after its origin. `None` for a route without `oauthResource` or a malformed base.
+pub(crate) fn metadata_url(public_base: &str, slug: &str, route: &Route) -> Option<String> {
+    let resource = route_resource(public_base, slug, route)?;
+    let below = format!("/{slug}{}", route.path);
+    let base = resource.strip_suffix(&below)?;
+    Some(format!("{base}/.well-known/oauth-protected-resource{below}"))
 }
 
 impl From<ApiError> for Refusal {
@@ -449,6 +485,11 @@ impl ModuleRoutes {
     /// The stream registry.
     pub fn streams(&self) -> &Streams {
         &self.inner.streams
+    }
+
+    /// The settings the proxy reads per call.
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.inner.settings
     }
 
     /// Route calls in flight on this replica.
@@ -694,8 +735,10 @@ pub(crate) fn call_of<'a>(
 
 impl ModuleRoutes {
     /// Kn-dev spec p5/01 C10 (1)–(3) for `user`'s call of the acting `route`: the caller's `amr`
-    /// is `oidc` or `pat`, the assertion carries the source (C13), the source is not revoked, and
-    /// a PAT source is live in `tx` and `user`'s. Each refusal is `401 UNAUTHORIZED`.
+    /// is `oidc` or `pat`, or `app` for a resource token of this route (kn-dev spec p8/07 C6), the
+    /// assertion carries the source (C13), the source is not revoked, and a PAT source is live in
+    /// `tx` and `user`'s. An `app` caller that is not this route's resource token is
+    /// `403 FORBIDDEN`; every other refusal is `401 UNAUTHORIZED`.
     async fn delegation(
         &self,
         identity: &Identity,
@@ -705,11 +748,27 @@ impl ModuleRoutes {
     ) -> Result<Delegation, Refusal> {
         use kn_service::assertion::{Amr, Credential};
         let gate = &self.inner.gate;
+        let mut resource = None;
         let source = match (identity.assertion_amr(), gate.credential(identity)) {
             (Some(Amr::Oidc), Some(Credential::AccessToken { jti, expires_at })) => {
                 Source::AccessToken { jti, expires_at }
             }
             (Some(Amr::Pat), Some(Credential::Pat { id, expires_at })) => Source::Pat { id, expires_at },
+            // Kn-dev spec p8/07 C6: a resource token, only for this route's resource URI and only
+            // while the route row, read in `tx` now, carries the flag.
+            (Some(Amr::App), credential) => {
+                let public_base: String = self.inner.settings.platform().get(PUBLIC_BASE_URL).unwrap_or_default();
+                let expected = route_resource(&public_base, &identity.tenant().slug, route);
+                match (credential, expected) {
+                    (Some(Credential::AccessToken { jti, expires_at }), Some(expected))
+                        if identity.assertion_resource() == Some(expected.as_str()) =>
+                    {
+                        resource = Some(expected);
+                        Source::AccessToken { jti, expires_at }
+                    }
+                    _ => return Err(Refusal::forbidden()),
+                }
+            }
             _ => return Err(ApiError::unauthorized().into()),
         };
         // A revoked source drops its cached tokens (C10 (4)), a PAT's too: its marker is checked
@@ -738,7 +797,53 @@ impl ModuleRoutes {
             caller: user,
             source,
             timeout: timeout_of(route),
+            resource,
         })
+    }
+
+    /// C13 (5) for `route`: what the edge checked, again (the caller, `API_ACCESS` and the
+    /// route's permission), and on an acting route the delegation (kn-dev spec p5/01 C10). The
+    /// caller and, on an acting route, whom the delegated token is for.
+    async fn check_caller(
+        &self,
+        identity: &Identity,
+        route: &Route,
+        tx: &mut kn_db::TenantTx<'_>,
+    ) -> Result<(Option<Caller>, Option<Delegation>), Refusal> {
+        let gate = &self.inner.gate;
+        let required = route.auth != Auth::Public;
+        let caller = if required {
+            if gate.subject(identity).is_none() {
+                return Err(ApiError::unauthorized().into());
+            }
+            let caller = gate.caller(identity, tx).await?;
+            let permission = route.permission.as_deref().unwrap_or(API_ACCESS);
+            if !gate.permission_result(&caller, API_ACCESS)? || !gate.permission_result(&caller, permission)? {
+                return Err(Refusal::forbidden());
+            }
+            match caller {
+                RecordCaller::User(principal) => Some((
+                    principal.user_id,
+                    Caller {
+                        sub: principal.user_id.to_string(),
+                        user_type: principal.user_type.clone(),
+                        source: None,
+                        via: None,
+                    },
+                )),
+                _ => return Err(ApiError::unauthorized().into()),
+            }
+        } else {
+            None
+        };
+        // Kn-dev spec p5/01 C10 (1)–(3): an acting route needs the caller's credential, and a PAT
+        // source live and the caller's, under this transaction.
+        let delegation = match (&route.acts_for, &caller) {
+            (Some(_), Some((user, _))) => Some(self.delegation(identity, *user, route, tx).await?),
+            (Some(_), None) => return Err(ApiError::unauthorized().into()),
+            (None, _) => None,
+        };
+        Ok((caller.map(|(_, caller)| caller), delegation))
     }
 
     /// C13 (1)–(8): the checks before any call. `Err` carries what the metrics count.
@@ -805,40 +910,17 @@ impl ModuleRoutes {
                 .ok_or_else(Refusal::not_found)?;
             (entry.key.clone(), entry.route.clone(), entry.redirect_hosts.clone())
         };
-        // (5) What the edge checked, again: the caller, `API_ACCESS` and the route's permission.
+        // Kn-dev spec p8/07 C4: core's own `401`s on a resource route name its metadata.
+        let metadata = {
+            let public_base: String = platform.get(PUBLIC_BASE_URL).unwrap_or_default();
+            metadata_url(&public_base, &tenant.slug, &route)
+        };
+        let checked = self
+            .check_caller(&identity, &route, &mut tx)
+            .await
+            .map_err(|refusal| refusal.on_resource(metadata.as_deref()))?;
+        let (caller, delegation) = checked;
         let required = route.auth != Auth::Public;
-        let caller = if required {
-            if gate.subject(&identity).is_none() {
-                return Err(ApiError::unauthorized().into());
-            }
-            let caller = gate.caller(&identity, &mut tx).await?;
-            let permission = route.permission.as_deref().unwrap_or(API_ACCESS);
-            if !gate.permission_result(&caller, API_ACCESS)? || !gate.permission_result(&caller, permission)? {
-                return Err(Refusal::forbidden());
-            }
-            match caller {
-                RecordCaller::User(principal) => Some((
-                    principal.user_id,
-                    Caller {
-                        sub: principal.user_id.to_string(),
-                        user_type: principal.user_type.clone(),
-                        source: None,
-                        via: None,
-                    },
-                )),
-                _ => return Err(ApiError::unauthorized().into()),
-            }
-        } else {
-            None
-        };
-        // Kn-dev spec p5/01 C10 (1)–(3): an acting route needs the caller's credential, and a PAT
-        // source live and the caller's, under this transaction.
-        let delegation = match (&route.acts_for, &caller) {
-            (Some(_), Some((user, _))) => Some(self.delegation(&identity, *user, &route, &mut tx).await?),
-            (Some(_), None) => return Err(ApiError::unauthorized().into()),
-            (None, _) => None,
-        };
-        let caller = caller.map(|(_, caller)| caller);
         drop(tx);
         let public = if required {
             None
@@ -1658,10 +1740,8 @@ async fn handle(
                     .headers_mut()
                     .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
             }
-            if let Some(challenge) = refusal.challenge {
-                response
-                    .headers_mut()
-                    .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static(challenge));
+            if let Some(challenge) = refusal.challenge.and_then(|value| HeaderValue::from_str(&value).ok()) {
+                response.headers_mut().insert(header::WWW_AUTHENTICATE, challenge);
             }
             (outcome, response)
         }
@@ -1953,9 +2033,62 @@ mod tests {
         assert_eq!(refusal.error.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(refusal.code(), "UNAUTHORIZED");
         assert!(!refusal.retry);
-        assert_eq!(refusal.challenge, Some(r#"Bearer error="invalid_token""#));
+        assert_eq!(refusal.challenge.as_deref(), Some(r#"Bearer error="invalid_token""#));
         assert_eq!(Refusal::from(CallError::Token).challenge, None);
         assert_eq!(Refusal::from(ApiError::unauthorized()).challenge, None);
+    }
+
+    /// Kn-dev spec p8/07 C4: core's own `401` on a resource route (a revoked source, a source too
+    /// short-lived to mint) names the route's metadata URL, built with the C2 function; a `403`,
+    /// and a `401` on a route without the flag, are unchanged.
+    #[test]
+    fn core_401_on_a_resource_route_names_metadata() {
+        let routes = |flag: bool, path: &str| {
+            let mut entry = json!({"key": "mcp", "path": path, "methods": ["POST"], "auth": "required",
+                "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller"});
+            if flag {
+                entry["oauthResource"] = json!(true);
+            }
+            let bytes = serde_json::to_vec(&json!({"formatVersion": 1, "routes": [entry]})).unwrap();
+            kn_routes::module::compile("kn-mcp", &kn_routes::module::check(&bytes).unwrap())
+                .pop()
+                .unwrap()
+        };
+        let flagged = routes(true, "/");
+        let base = "https://Kelta.example.com:443/";
+        let metadata = metadata_url(base, "acme", &flagged);
+        assert_eq!(
+            metadata.as_deref(),
+            Some("https://kelta.example.com/.well-known/oauth-protected-resource/acme/modules/kn-mcp")
+        );
+        assert_eq!(
+            route_resource(base, "acme", &flagged).as_deref(),
+            kn_routes::module::resource_uri(base, "acme", "kn-mcp", "/").as_deref()
+        );
+        assert_eq!(
+            metadata_url(base, "acme", &routes(true, "/mcp")).as_deref(),
+            Some("https://kelta.example.com/.well-known/oauth-protected-resource/acme/modules/kn-mcp/mcp")
+        );
+        let expected = r#"Bearer resource_metadata="https://kelta.example.com/.well-known/oauth-protected-resource/acme/modules/kn-mcp", error="invalid_token""#;
+        for refusal in [Refusal::source_expiring(), ApiError::unauthorized().into()] {
+            let refusal = refusal.on_resource(metadata.as_deref());
+            assert_eq!(refusal.error.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(refusal.challenge.as_deref(), Some(expected));
+        }
+        // A `403` carries no challenge; an unflagged route has no metadata, so its `401` keeps
+        // spec p5/14 C10's challenge.
+        assert_eq!(Refusal::forbidden().on_resource(metadata.as_deref()).challenge, None);
+        let plain = routes(false, "/");
+        assert_eq!(metadata_url(base, "acme", &plain), None);
+        assert_eq!(route_resource(base, "acme", &plain), None);
+        assert_eq!(
+            Refusal::source_expiring()
+                .on_resource(metadata_url(base, "acme", &plain).as_deref())
+                .challenge
+                .as_deref(),
+            Some(INVALID_TOKEN)
+        );
+        assert_eq!(metadata_url("not a url", "acme", &flagged), None);
     }
 
     /// Kn-dev spec p5/14 C18: a route call's `route.deadline` is its start plus the route's

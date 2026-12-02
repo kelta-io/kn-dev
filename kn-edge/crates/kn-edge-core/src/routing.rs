@@ -973,4 +973,200 @@ mod tests {
         assert_eq!(answer["access-control-allow-origin"], "https://spa.example.test");
         assert_eq!(answer.get_all("access-control-allow-origin").iter().count(), 1);
     }
+
+    // The protected-resource metadata (kn-dev spec p8/07 C3).
+
+    const PRM: &str = "/.well-known/oauth-protected-resource/acme/modules/kn-mcp";
+
+    fn reply(decision: Decision) -> crate::pipeline::Reply {
+        match decision {
+            Decision::Reply(reply) => reply,
+            other => panic!("not a reply: {other:?}"),
+        }
+    }
+
+    async fn prm(edge: &crate::Edge, path: &str, headers: &[(&str, &str)]) -> crate::pipeline::Reply {
+        reply(edge.decide(&testing::head("GET", path, headers), Phase::Ready).await)
+    }
+
+    /// The document of `kn-mcp`'s route in `acme`: `resource` the C2 URI, the tenant issuer, the
+    /// header method, nothing else; JSON, cached five minutes, under the module profile's other
+    /// headers, with any origin allowed and no credentials.
+    #[tokio::test]
+    async fn protected_resource_metadata_from_the_document() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = testing::resource_edge(&builder).await;
+        let answer = prm(&edge, PRM, &[]).await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "resource": testing::MCP_RESOURCE,
+                "authorization_servers": ["https://auth.example.test/acme"],
+                "bearer_methods_supported": ["header"],
+            })
+        );
+        assert!(body.get("scopes_supported").is_none() && body.get("resource_name").is_none());
+        let header = |name: &str| answer.headers.get(name).map(|v| v.to_str().unwrap().to_owned());
+        assert_eq!(header("content-type").as_deref(), Some("application/json"));
+        assert_eq!(header("cache-control").as_deref(), Some("public, max-age=300"));
+        assert_eq!(header("pragma"), None);
+        assert_eq!(header("x-content-type-options").as_deref(), Some("nosniff"));
+        assert_eq!(header("access-control-allow-origin").as_deref(), Some("*"));
+        assert_eq!(header("access-control-allow-credentials"), None);
+        assert_eq!(answer.stamp.route.as_deref(), Some("edge.oauth-protected-resource"));
+        // The root base only: `GET` is the one method.
+        let post = reply(edge.decide(&testing::head("POST", PRM, &[]), Phase::Ready).await);
+        assert_eq!(post.status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    /// An unknown module, an unflagged route (an acting one included), another slug, an unknown
+    /// slug, the origin root and a blank public base are `404`; so is a disabled install, whose
+    /// routes leave the document.
+    #[tokio::test]
+    async fn unflagged_and_disabled_are_404() {
+        let builder = testing::EdgeBuilder::new();
+        let beta = builder.core.add_tenant("beta", "ACTIVE");
+        builder
+            .core
+            .set_module_routes(beta, Some(testing::acting_module_routes()));
+        let edge = testing::resource_edge(&builder).await;
+        for path in [
+            "/.well-known/oauth-protected-resource/acme/modules/kn-other",
+            "/.well-known/oauth-protected-resource/acme/modules/acc-x/act",
+            "/.well-known/oauth-protected-resource/acme/modules/acc-x/plans",
+            "/.well-known/oauth-protected-resource/acme/modules/kn-mcp/extra",
+            "/.well-known/oauth-protected-resource/beta/modules/kn-mcp",
+            "/.well-known/oauth-protected-resource/zeta/modules/kn-mcp",
+            "/.well-known/oauth-protected-resource/acme",
+            "/.well-known/oauth-protected-resource/",
+            "/.well-known/oauth-protected-resource",
+            "/.well-known/oauth-protected-resource/ACME/modules/kn-mcp",
+        ] {
+            let answer = prm(&edge, path, &[]).await;
+            assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(
+                answer
+                    .headers
+                    .get("access-control-allow-origin")
+                    .map(|v| v.to_str().unwrap()),
+                Some("*"),
+                "{path}"
+            );
+        }
+        // A disabled install: core's document no longer holds its routes.
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::acting_module_routes()));
+        let disabled = builder.build_loaded().await;
+        assert_eq!(prm(&disabled, PRM, &[]).await.status, StatusCode::NOT_FOUND);
+        // No public base: no route is a resource here.
+        let unset = testing::EdgeBuilder::new();
+        unset
+            .core
+            .set_module_routes(unset.tenant, Some(testing::resource_module_routes()));
+        let edge = unset.build_loaded().await;
+        assert_eq!(prm(&edge, PRM, &[]).await.status, StatusCode::NOT_FOUND);
+    }
+
+    /// The anonymous metadata request answers from the document as held: hits and misses alike
+    /// make no call to core (no `authz-head`, no document, no tenant, no principal), and a tenant
+    /// whose document is not loaded is `404` without a wait.
+    #[tokio::test]
+    async fn anonymous_prm_never_calls_authz_head() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = testing::resource_edge(&builder).await;
+        let calls = |b: &testing::EdgeBuilder| {
+            (
+                b.core.authz_head_calls(),
+                b.core.tenant_policy_calls(),
+                b.core.tenant_calls(),
+                b.core.principal_calls(),
+            )
+        };
+        let before = calls(&builder);
+        for path in [
+            PRM,
+            "/.well-known/oauth-protected-resource/acme/modules/kn-other",
+            "/.well-known/oauth-protected-resource/zeta/modules/kn-mcp",
+        ] {
+            prm(&edge, path, &[]).await;
+        }
+        assert_eq!(calls(&builder), before);
+        // A tenant created after the load: the registry does not hold it, and core is not asked.
+        builder.core.add_tenant("gamma", "ACTIVE");
+        let answer = prm(&edge, "/.well-known/oauth-protected-resource/gamma/modules/kn-mcp", &[]).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND);
+        assert_eq!(calls(&builder), before);
+    }
+
+    /// One trailing `/` is removed (kn-dev spec p8/07 C2): the same document.
+    #[tokio::test]
+    async fn prm_trailing_slash_is_one_document() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = testing::resource_edge(&builder).await;
+        let plain = prm(&edge, PRM, &[]).await;
+        let slashed = prm(&edge, &format!("{PRM}/"), &[]).await;
+        assert_eq!(slashed.status, StatusCode::OK);
+        assert_eq!(plain.body, slashed.body);
+        // Two are an empty segment, refused by path hygiene.
+        assert_eq!(
+            prm(&edge, &format!("{PRM}//"), &[]).await.status,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    /// `cors: public`: an origin no pattern allows still gets `Access-Control-Allow-Origin: *`,
+    /// and a preflight is `204` before any route method check, never `403`.
+    #[tokio::test]
+    async fn cors_public_is_never_refused() {
+        let builder = testing::EdgeBuilder::new();
+        builder.layers.set_platform_value(
+            crate::settings::CORS_ORIGINS,
+            serde_json::json!(["https://spa.example.test"]),
+        );
+        let edge = testing::resource_edge(&builder).await;
+        for origin in ["https://evil.example.test", "null", "https://spa.example.test"] {
+            let answer = prm(&edge, PRM, &[("origin", origin)]).await;
+            assert_eq!(answer.status, StatusCode::OK, "{origin}");
+            assert_eq!(answer.headers["access-control-allow-origin"], "*", "{origin}");
+            assert!(answer.headers.get("access-control-allow-credentials").is_none());
+            assert!(answer.headers.get("vary").is_none(), "{origin}");
+        }
+        let preflight = reply(
+            edge.decide(
+                &testing::head(
+                    "OPTIONS",
+                    PRM,
+                    &[
+                        ("origin", "https://evil.example.test"),
+                        ("access-control-request-method", "GET"),
+                        ("access-control-request-headers", "mcp-protocol-version"),
+                    ],
+                ),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(preflight.status, StatusCode::NO_CONTENT);
+        assert_eq!(preflight.headers["access-control-allow-origin"], "*");
+        assert_eq!(preflight.headers["access-control-allow-methods"], "GET");
+        assert_eq!(
+            preflight.headers["access-control-allow-headers"],
+            "mcp-protocol-version"
+        );
+        assert!(preflight.headers.get("access-control-allow-credentials").is_none());
+        // An `OPTIONS` that is not a preflight is still `405`; an edge-CORS route still refuses.
+        let bare = reply(edge.decide(&testing::head("OPTIONS", PRM, &[]), Phase::Ready).await);
+        assert_eq!(bare.status, StatusCode::METHOD_NOT_ALLOWED);
+        let api = reply(
+            edge.decide(
+                &testing::head("GET", "/acme/api/users", &[("origin", "https://evil.example.test")]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(api.status, StatusCode::FORBIDDEN);
+    }
 }

@@ -55,6 +55,42 @@ pub struct Grant {
     /// code redeems only with a proof by that key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dpop_jkt: Option<String>,
+    /// The resource URI the request asked for, normalized (kn-dev spec p8/07 C11, C13): the code
+    /// and its grant bind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    /// A URL client's document as fetched at authorize (kn-dev spec p8/07 C12): the consent
+    /// page and its re-checks use this snapshot and never refetch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_client: Option<UrlSnapshot>,
+}
+
+/// What the consent step keeps of a URL client's document and its resource (kn-dev spec p8/07
+/// C12). The redirect URI it was checked against is the grant's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlSnapshot {
+    /// The document's `client_name`.
+    pub client_name: String,
+    /// The ASCII host of the `client_id`.
+    pub host: String,
+    /// The resource module's title.
+    pub title: String,
+}
+
+impl Grant {
+    /// The client a URL client's grant was asked by (kn-dev spec p8/07 C7), from its snapshot:
+    /// the one redirect URI checked at authorize, the access token lifetime `ttl_seconds`.
+    pub fn url_client(&self, ttl_seconds: u64) -> Option<crate::clients::Client> {
+        let snapshot = self.url_client.as_ref()?;
+        let document = crate::clients::url::Document {
+            client_id: self.client_id.clone(),
+            client_name: snapshot.client_name.clone(),
+            redirect_uris: vec![self.redirect_uri.clone()],
+            client_uri: None,
+        };
+        Some(crate::clients::url::client_of(&document, &snapshot.host, ttl_seconds))
+    }
 }
 
 /// A pending request in `KN_IDENTITY_PENDING` (`p.<sha256(id)>`).
@@ -186,6 +222,9 @@ pub fn discovery_document(issuer: &str) -> Value {
         "request_parameter_supported": false,
         "request_uri_parameter_supported": false,
         "authorization_response_iss_parameter_supported": true,
+        // Kn-dev spec p8/07 C7: the tenant's `identity.client-metadata-documents.enabled`; the
+        // handler sets it from the tenant's value.
+        "client_id_metadata_document_supported": true,
     })
 }
 
@@ -219,7 +258,18 @@ pub async fn discovery(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    let mut response = public_json(StatusCode::OK, &discovery_document(&ctx.issuer));
+    let mut document = discovery_document(&ctx.issuer);
+    // Kn-dev spec p8/07 C7: `false` when the tenant turned URL clients off (fails closed).
+    let url_clients = match ctx.tenant_id() {
+        Some(tenant) => state
+            .settings
+            .tenant(tenant)
+            .await
+            .is_ok_and(|values| values.url_clients_enabled()),
+        None => false,
+    };
+    document["client_id_metadata_document_supported"] = Value::Bool(url_clients);
+    let mut response = public_json(StatusCode::OK, &document);
     cors(
         &headers,
         &state.settings.platform().cors_origins(),

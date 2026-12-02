@@ -117,6 +117,40 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         {
             one(route, "actsFor is only on a module's required http or sse route".into());
         }
+        // Kn-dev spec p8/07 C1: only a module's derived required acting route on one URI (no
+        // wildcard) is an OAuth protected resource.
+        if route.oauth_resource
+            && (module::owner_module_id(&route.owner).is_none()
+                || route.auth != Auth::Required
+                || route.acts_for.is_none()
+                || pattern.as_ref().is_none_or(|p| !p.is_literal()))
+        {
+            one(
+                route,
+                "oauthResource is only on a module's required acting route whose path has no wildcard".into(),
+            );
+        }
+        // Kn-dev spec p8/07 C3: cors public goes with the protected-resource-metadata handler and
+        // only with it.
+        let metadata = route.target == Target::Handler(Handler::ProtectedResourceMetadata);
+        if (route.cors == Cors::Public) != metadata {
+            one(
+                route,
+                "cors public is exactly the protected-resource-metadata handler's".into(),
+            );
+        }
+        if metadata
+            && (route.tenant
+                || route.auth != Auth::Public
+                || route.methods.as_deref() != Some(&[Method::Get][..])
+                || route.base != Base::Root
+                || !pattern.as_ref().is_some_and(Pattern::has_rest))
+        {
+            one(
+                route,
+                "the protected-resource-metadata handler is a tenantless public GET route on the root base whose path ends with /**".into(),
+            );
+        }
         if let Some(permission) = &route.permission {
             if !is_permission(permission) {
                 one(route, "permission does not match ^[A-Z][A-Z0-9_]{0,99}$".into());
@@ -229,6 +263,20 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         .iter()
         .filter(|r| r.target == Target::Handler(Handler::ModuleRoutes))
         .collect();
+    let metadata_handlers: Vec<String> = routes
+        .iter()
+        .filter(|r| r.target == Target::Handler(Handler::ProtectedResourceMetadata))
+        .map(|r| r.id.clone())
+        .collect();
+    if metadata_handlers.len() > 1 {
+        let mut ids = metadata_handlers;
+        ids.sort();
+        problems.push(Problem {
+            routes: ids,
+            reason: "only one route may target the protected-resource-metadata handler".into(),
+        });
+    }
+
     if module_handlers.len() > 1 {
         let mut ids: Vec<String> = module_handlers.iter().map(|r| r.id.clone()).collect();
         ids.sort();

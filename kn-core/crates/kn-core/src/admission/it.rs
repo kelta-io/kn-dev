@@ -739,6 +739,7 @@ fn pat_preauth(context: &Context, sequence: u64, revision: &str) -> Admission {
         client_ip: "203.0.113.9".to_owned(),
         login_get: false,
         pat_lookup: true,
+        url_client: false,
     })
 }
 
@@ -747,6 +748,9 @@ async fn ip_rows_are_platform_infrastructure(pool: PgPoolOptions, connect: PgCon
     let f = Fixture::new(pool, connect).await;
     f.platform_value("edge.rate-limit.pat-lookup-per-minute", &json!(1))
         .await;
+    // The revision below is of no path rules; the seeded default holds kn-dev spec p8/07 C8's
+    // URL-client rule, so the test names its own rules as the other preauth tests do.
+    f.platform_value("edge.rate-limit.ip-path-budgets", &json!([])).await;
     let revision = ip_policy_revision();
     let context = f.context().await;
     let first = f.admit(&pat_preauth(&context, 1, &revision)).await.unwrap();
@@ -1086,6 +1090,7 @@ fn preauth_from(context: &Context, sequence: u64, revision: &str, path: &str, cl
         client_ip: client.to_owned(),
         login_get: false,
         pat_lookup: false,
+        url_client: false,
     })
 }
 

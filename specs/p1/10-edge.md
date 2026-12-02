@@ -16,6 +16,10 @@
 > (the all-in-one wiring, the dev stack) ·
 > **Extractor session:** subagent of kn-dev orchestrator session, 2026-11-01 · **Implementer session:** subagent of kn-dev orchestrator session, 2026-11-01 (with its own subagents for kn-core, kn-edge-core, the adapter and kn-acceptance)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
+> **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): Check 6a: on a route that carries `oauthResource`, a token with `auth_method` `app` and `aud` exactly that route's resource URI passes. The assertion then carries `rsrc` and `cjti`.
+> - A `401` there names `resource_metadata`.
+> - kn-edge's package adds the tenantless public route `edge.oauth-protected-resource` (handler `protected-resource-metadata`, the new `cors: public`).
+> - The seeded `edge.rate-limit.ip-path-budgets` gains a `urlClient` rule on the issuer's authorize path (C3–C5, C17).
 
 Reference paths below are relative to the `kelta-io/kelta` checkout at that SHA. Abbreviations:
 `G/` = `kelta-gateway/src/main/java/io/kelta/gateway/`,

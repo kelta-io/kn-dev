@@ -46,7 +46,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `tenant` | `true`: the first segment after the base is the slug. |
 | `path` | Literal segments, `*` (one segment), a final `**` (any rest, none included); `/` alone matches only the empty rest. |
 | `methods` | Absent: `GET HEAD POST PUT PATCH DELETE OPTIONS`. `TRACE` and `CONNECT` are never routed. |
-| `target` | `{"service": "kn-core" \| "kn-identity" \| "kn-shell"}` or `{"handler": "robots" \| "not-found"}`. |
+| `target` | `{"service": "kn-core" \| "kn-identity" \| "kn-shell"}` or `{"handler": "robots" \| "not-found" \| "module-routes" \| "apple-app-site-association" \| "protected-resource-metadata"}`. |
 | `auth` | `public` (no credential read), `optional` (a credential is checked when sent), `required`, `guest` (a sent credential is checked as on `required`; none goes through [guest admission](operations.md#guest-admission)). Only core's `tenant: true` routes can be `guest`, never `admin`-tagged, `issuer` or `ws` ones. |
 | `permission` | The system permission the principal needs (Cedar). Not allowed on `public`. |
 | `tags` | Inputs to the route policies (Phase 1: `admin`). |
@@ -54,7 +54,8 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `timeouts` | `{connectMs, readMs, writeMs, idleMs}` overrides of `edge.upstream.*`. `idleMs` bounds each read of an `sse` or `ws` stream, and of an `http` route that sets it (a module route whose `responseMode` is `stream`, kn-dev spec p4/16), in place of `readMs`. |
 | `maxBodyBytes` | Overrides `edge.request.max-body-bytes`. |
 | `forwardCredentials` | `true`: `Authorization` and `Cookie` reach the upstream (only on `public`). |
-| `cors` | `edge` (default: the edge answers CORS) or `upstream` (the service does; its preflights are forwarded without a credential). |
+| `cors` | `edge` (default: the edge answers CORS), `upstream` (the service does; its preflights are forwarded without a credential) or `public` (kn-dev spec p8/07 C3: any origin, `Access-Control-Allow-Origin: *` with no credentials, a preflight answered `204`; only with the `protected-resource-metadata` handler, which takes it always). |
+| `oauthResource` | `true` only on a module's derived `required` acting route whose path has no `*` or `**` (kn-dev spec p8/07 C1): an OAuth protected resource (Module routes → OAuth protected resources). Serialized only when `true`. |
 | `responseHeaders` | The response-header profile, default `api`. A profile value may hold four placeholders: `{issuerOrigin}` (the issuer base's origin), `{imageOrigins}` (the setting `edge.image-origins`), `{connectOrigins}` (the setting `edge.connect-origins`, kn-dev spec p6/04 C16), `{scriptHashes}` (filled per response from the upstream's `Kn-Script-Hashes`); docs/operations.md → Response headers. |
 
 ## Matching
@@ -209,6 +210,42 @@ kn-dev spec p4/06 (C8–C12). A tenant's installed modules serve routes under
   prefix is an API target: the edge's own errors are JSON:API documents, and a verified caller's
   request takes the tenant's rate admission. API call counting counts `required` derived routes
   only. Metrics, spans and logs name every derived route `module`, never a module id or a key.
+
+### OAuth protected resources
+
+kn-dev spec p8/07 C2–C5. A derived route with `oauthResource` is a **resource route**. Its
+resource URI is `{platform.public-base-url}/{slug}{route path}` (`kn_routes::module::route_resource_uri`;
+kn-mcp's is `https://<base>/<slug>/modules/kn-mcp`). The edge reads `platform.public-base-url`
+(kn-core's setting, in `settings::PREFIXES`); while it is blank no route is a resource here:
+the metadata is `404`, no `401` names it, and no token passes as a resource token.
+
+- **The metadata** (`edge.oauth-protected-resource`, the edge's package route:
+  `/.well-known/oauth-protected-resource/**`, root, `tenant: false`, `public`, `GET`, `cors: public`,
+  handler `protected-resource-metadata`, profile `module`). The rest of the path, one trailing `/`
+  removed, is the resource URI's path (RFC 9728 §3.1 inserts the well-known prefix between the
+  origin and the path). The edge answers from the tenant document **as held**
+  (`TenantPolicies::module_routes`, `Tenants::routable`): it never learns a slug from core, never
+  waits on or refreshes the document, never calls `authz-head`. `200 application/json`,
+  `Cache-Control: public, max-age=300` (the profile's `no-store` and `Pragma` replaced; its other
+  headers stay), `Access-Control-Allow-Origin: *`, and
+  `{resource, authorization_servers: [<tenant issuer>], bearer_methods_supported: ["header"]}`.
+  An unknown slug, module or route, an unflagged route, a disabled install (its routes leave the
+  document), a document not loaded or refused, and the origin root are `404`.
+  `kn_edge_protected_resource_metadata_total{outcome=ok|not-found}` counts the answers.
+- **The challenge.** Every `401` of a request whose path and method match a resource route of the
+  document as held (the anonymous `401` of step 7 included) carries
+  `WWW-Authenticate: Bearer resource_metadata="<metadata URL>"`, plus `error="invalid_token"` when a
+  token was sent (`errors::name_resource_metadata`). Every other `401` is unchanged.
+- **The resource audience** (check 6a, `jwt::Expected.resource` and `resource_prefix`). An `aud`
+  that names a URI under `{public base}/{slug}/modules/` passes only on that URI's resource route,
+  only as exactly `[<URI>]` (or the one string), and only with `auth_method` `app`; anything else
+  naming one (another method, the API audience beside it, a second value) is `401 invalid_token`
+  everywhere. An API token's rule is unchanged. On a resource route an `app` token that is not its
+  resource token is `403` (every resource route acts for its caller, kn-dev spec p5/08 C17). The
+  assertion of a resource token carries `amr` `app`, `cexp`, `cjti` and `rsrc` (the URI checked).
+- A resource token reaches a route only through a document the edge already holds: a request
+  with a resource token on a route this edge has not loaded yet is verified against the
+  `module-routes` handler's own route and is `401`, so it never drives the miss refresh.
 
 ## Reserved top-level segments
 

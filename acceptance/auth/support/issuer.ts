@@ -354,7 +354,8 @@ export interface Form {
   readonly hidden: Record<string, string>;
 }
 
-function passwordForm(html: string, base: string): Form | null {
+/** The sign-in form (the form with a `password` input): its action and hidden fields, or null. */
+export function passwordForm(html: string, base: string): Form | null {
   for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
     const inputs = [...match[2].matchAll(/<input\b[^>]*>/gi)].map((m) => m[0]);
     if (!inputs.some((input) => attr(input, 'name') === 'password')) continue;

@@ -246,6 +246,9 @@ pub struct ModuleRoute {
     /// `true`: the call acts for the signed-in caller with a delegated token (kn-dev spec p5/01
     /// C1); only on a `required` `http` or `sse` route.
     pub acts_for: bool,
+    /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1); only on a `required` acting
+    /// route whose path holds no `*` and no `**`.
+    pub oauth_resource: bool,
     /// Request headers core forwards beside spec p4/06 C14's allowlist (kn-dev spec p5/14 C4), as
     /// declared: at most [`MAX_REQUEST_HEADERS`] distinct names, only on a `required` route.
     pub request_headers: Vec<String>,
@@ -484,7 +487,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 12] = [
+const MEMBERS: [&str; 13] = [
     "key",
     "path",
     "methods",
@@ -492,6 +495,7 @@ const MEMBERS: [&str; 12] = [
     "permission",
     "kind",
     "actsFor",
+    "oauthResource",
     "requestHeaders",
     "timeoutMs",
     "maxBodyBytes",
@@ -739,6 +743,34 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     };
 
+    // Kn-dev spec p8/07 C1: `oauthResource` is `true`, and only on a required acting route with
+    // one URI (a resource has one, RFC 9728 §3.3).
+    let oauth_resource = match object.get("oauthResource") {
+        None => false,
+        Some(Value::Bool(true)) => {
+            let wildcard = object
+                .get("path")
+                .and_then(Value::as_str)
+                .is_some_and(|path| path.contains('*'));
+            if auth == Some(Auth::Public) || !object.contains_key("actsFor") || wildcard {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/oauthResource"),
+                    "oauthResource is only on a required acting route whose path has no * or **",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem(
+                "const",
+                format!("{at}/oauthResource"),
+                "oauthResource must be true",
+            ));
+            false
+        }
+    };
+
     let request_headers = entry_request_headers(object, &at, auth, problems);
 
     let answer = entry_answer(object, &at, problems);
@@ -808,6 +840,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         access,
         kind: kind?,
         acts_for,
+        oauth_resource,
         request_headers,
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
@@ -970,6 +1003,7 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         tags: Vec::new(),
         kind: route.kind,
         acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
+        oauth_resource: route.oauth_resource,
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
             idle_ms: stream.then_some(STREAM_IDLE_MS),
@@ -1130,6 +1164,52 @@ fn shape_problems(module_id: &str, route: &Route) -> Vec<String> {
     reasons
 }
 
+/// The canonical form of `platform.public-base-url` for a resource URI (kn-dev spec p8/07 C2):
+/// the scheme and host lower case, no default port, no trailing `/`. `None` for a value that is
+/// not an `http` or `https` URL with a host and no userinfo, query or fragment.
+fn canonical_base(base: &str) -> Option<String> {
+    let (scheme, rest) = base.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => ":443",
+        "http" => ":80",
+        _ => return None,
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    if authority.is_empty() || authority.contains('@') || rest.contains(['?', '#']) {
+        return None;
+    }
+    let authority = authority.to_ascii_lowercase();
+    let authority = authority.strip_suffix(default_port).unwrap_or(&authority);
+    Some(format!("{scheme}://{authority}{}", path.trim_end_matches('/')))
+}
+
+/// The resource URI of a resource route (kn-dev spec p8/07 C2):
+/// `{public base}/{slug}/modules/{moduleId}{route path}`, a route path of `/` adding nothing.
+/// The one builder the edge, core and kn-identity use; `None` for a malformed base. The vectors
+/// are kn-protocol's `schemas/module/resource-uri-vectors.json`.
+pub fn resource_uri(public_base_url: &str, slug: &str, module_id: &str, route_path: &str) -> Option<String> {
+    let base = canonical_base(public_base_url)?;
+    let path = if route_path == "/" { "" } else { route_path };
+    Some(format!("{base}/{slug}{}{path}", prefix(module_id)))
+}
+
+/// [`resource_uri`] of a derived route: its `path` is already the public path below the slug.
+pub fn route_resource_uri(public_base_url: &str, slug: &str, route: &Route) -> Option<String> {
+    let base = canonical_base(public_base_url)?;
+    Some(format!("{base}/{slug}{}", route.path))
+}
+
+/// The one inbound normalization of a resource identifier (kn-dev spec p8/07 C2): exactly one
+/// trailing `/` removed; the result is compared by simple string comparison, nothing else
+/// normalized (an upper-case host, a default port or a dot segment does not match).
+pub fn normalize_resource(value: &str) -> &str {
+    value.strip_suffix('/').unwrap_or(value)
+}
+
 /// The route a request matches among derived routes (spec p1/10 → Matching 5: the most literal
 /// segments win, then a pattern without `**`). `path` is the raw segments after the slug
 /// (`["modules", "<moduleId>", …]`). `None` when no route matches the path and the method.
@@ -1235,6 +1315,130 @@ mod tests {
                 .map(|p| json!({"constraint": p.constraint, "pointer": p.pointer}))
                 .collect();
             assert_eq!(found, [expected[&name].clone()], "{name}");
+        }
+    }
+
+    fn acting(extra: Value) -> Value {
+        let mut route = json!({"key": "mcp", "path": "/", "methods": ["POST"], "auth": "required",
+            "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller"});
+        for (k, v) in extra.as_object().unwrap() {
+            if v.is_null() {
+                route.as_object_mut().unwrap().remove(k);
+            } else {
+                route[k] = v.clone();
+            }
+        }
+        route
+    }
+
+    /// Kn-dev spec p8/07 C1: `oauthResource` only on a required route that acts for its caller;
+    /// a public route, a route without `actsFor` and a value other than `true` are refused.
+    #[test]
+    fn oauth_resource_needs_required_acting_route() {
+        let checked = check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap();
+        assert!(checked.routes[0].oauth_resource);
+        let derived = compile("kn-mcp", &checked);
+        assert!(derived[0].oauth_resource);
+        validate(&derived, ApiPrefixes::contract()).unwrap();
+        check_document(&derived, ApiPrefixes::contract()).unwrap();
+        assert_eq!(
+            one(acting(json!({"oauthResource": true, "actsFor": null}))),
+            ["notAllowed /routes/0/oauthResource"]
+        );
+        assert_eq!(
+            one(
+                json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public",
+                "oauthResource": true})
+            ),
+            ["notAllowed /routes/0/oauthResource"]
+        );
+        assert_eq!(
+            one(acting(json!({"oauthResource": false}))),
+            ["const /routes/0/oauthResource"]
+        );
+        // A route without the member is not a resource.
+        let plain = check_value(&file(json!([acting(json!({}))]))).unwrap();
+        assert!(!plain.routes[0].oauth_resource);
+        // The table refuses the flag on a route compile would never derive it for.
+        let mut table = compile("kn-mcp", &plain);
+        table[0].acts_for = None;
+        table[0].oauth_resource = true;
+        assert!(validate(&table, ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p8/07 C1, B8: a resource has one URI, so a path with `*` or `**` is refused.
+    #[test]
+    fn oauth_resource_refused_on_a_wildcard_path() {
+        for path in ["/sessions/*", "/**", "/a/*/b"] {
+            assert_eq!(
+                one(acting(json!({"oauthResource": true, "path": path}))),
+                ["notAllowed /routes/0/oauthResource"],
+                "{path}"
+            );
+        }
+        let checked = check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap();
+        let mut table = compile("kn-mcp", &checked);
+        table[0].path = "/modules/kn-mcp/**".into();
+        assert!(validate(&table, ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p8/07 C1, C22: the derived route carries `oauthResource` only when `true`, so
+    /// an edge that predates the member loads a document from a core without flagged routes.
+    #[test]
+    fn oauth_resource_serialized_only_when_true() {
+        let plain = compile("kn-mcp", &check_value(&file(json!([acting(json!({}))]))).unwrap());
+        let wire = serde_json::to_value(&plain[0]).unwrap();
+        assert!(wire.get("oauthResource").is_none(), "{wire}");
+        let flagged = compile(
+            "kn-mcp",
+            &check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap(),
+        );
+        let wire = serde_json::to_value(&flagged[0]).unwrap();
+        assert_eq!(wire["oauthResource"], true);
+        assert_eq!(serde_json::from_value::<Route>(wire).unwrap(), flagged[0]);
+    }
+
+    /// Kn-dev spec p8/07 C2: kn-protocol's `resource-uri-vectors.json`, vendored.
+    #[test]
+    fn resource_uri_vectors() {
+        let vectors: Value = serde_json::from_str(include_str!("../tests/resource-uri-vectors.json")).unwrap();
+        let build = vectors["build"].as_array().unwrap();
+        assert!(build.len() >= 5);
+        for v in build {
+            let s = |k: &str| v[k].as_str().unwrap();
+            assert_eq!(
+                resource_uri(s("base"), s("slug"), s("moduleId"), s("path")).as_deref(),
+                Some(s("uri")),
+                "{v}"
+            );
+        }
+        let matching = vectors["match"].as_array().unwrap();
+        assert!(matching.len() >= 8);
+        for v in matching {
+            let input = v["input"].as_str().unwrap();
+            assert_eq!(
+                normalize_resource(input) == v["canonical"].as_str().unwrap(),
+                v["matches"].as_bool().unwrap(),
+                "{v}"
+            );
+        }
+        // The derived route's URI is the same builder's.
+        let flagged = compile(
+            "kn-mcp",
+            &check_value(&file(json!([acting(json!({"oauthResource": true, "path": "/mcp"}))]))).unwrap(),
+        );
+        assert_eq!(
+            route_resource_uri("https://Kelta.example.com:443/", "acme", &flagged[0]).as_deref(),
+            resource_uri("https://kelta.example.com", "acme", "kn-mcp", "/mcp").as_deref()
+        );
+        for bad in [
+            "kelta.example.com",
+            "ftp://x.example",
+            "https://",
+            "https://u@x.example",
+            "https://x.example/?q",
+        ] {
+            assert_eq!(resource_uri(bad, "acme", "kn-mcp", "/"), None, "{bad}");
         }
     }
 

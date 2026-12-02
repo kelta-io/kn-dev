@@ -84,6 +84,9 @@ pub struct Identity {
     guest: bool,
     credential: Option<Credential>,
     amr: Option<kn_service::assertion::Amr>,
+    /// The assertion's `rsrc` (kn-dev spec p8/07 C5): the resource URI the edge checked a
+    /// resource token's audience against. Only with `amr` `app` and `cjti`.
+    resource: Option<String>,
     client_ip: Option<std::net::IpAddr>,
     /// A run's identity (kn-dev spec p3/06 C2), made only by [`Identity::run`].
     run: bool,
@@ -103,6 +106,7 @@ impl Identity {
             guest: false,
             credential: None,
             amr: None,
+            resource: None,
             client_ip: None,
             run: true,
         }
@@ -127,6 +131,12 @@ impl Identity {
     /// The assertion's `amr`; `None` without a caller.
     pub fn assertion_amr(&self) -> Option<kn_service::assertion::Amr> {
         self.amr
+    }
+
+    /// The assertion's `rsrc` (kn-dev spec p8/07 C5): the resource URI a resource token was
+    /// admitted for at the edge; `None` on every other credential.
+    pub fn assertion_resource(&self) -> Option<&str> {
+        self.resource.as_deref()
     }
 
     /// The install principal a delegated request acts through (kn-dev spec p5/01 C11): the
@@ -580,6 +590,7 @@ impl Gate for RecordGate {
                 guest,
                 credential: assertion.credential,
                 amr: assertion.amr,
+                resource: assertion.resource,
                 client_ip: assertion.client_ip,
                 run: false,
             })

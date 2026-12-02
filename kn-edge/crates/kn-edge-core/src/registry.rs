@@ -746,6 +746,7 @@ mod tests {
             "edge.api Root tenant=false /api/** * -> NotFound Public api",
             "edge.apple-app-site-association Root tenant=false /.well-known/apple-app-site-association GET,HEAD -> AppleAppSiteAssociation Public cacheable",
             "edge.internal Root tenant=false /internal/** * -> NotFound Public api",
+            "edge.oauth-protected-resource Root tenant=false /.well-known/oauth-protected-resource/** GET -> ProtectedResourceMetadata Public module",
             "edge.robots Root tenant=false /robots.txt GET,HEAD -> Robots Public api",
             "identity.claim-links Issuer tenant=true /claim-links POST,OPTIONS -> kn-identity Required identity",
             "identity.email-verifications Issuer tenant=true /email-verifications POST,OPTIONS -> kn-identity Required identity",

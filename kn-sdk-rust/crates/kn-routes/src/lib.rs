@@ -119,6 +119,7 @@ impl DeclaredRoute {
             tags: self.tags,
             kind: self.kind,
             acts_for: None,
+            oauth_resource: false,
             timeouts: self.timeouts,
             max_body_bytes: self.max_body_bytes,
             forward_credentials: self.forward_credentials,
@@ -171,6 +172,13 @@ pub struct Route {
     /// `required` `http` or `sse` route carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acts_for: Option<ActsFor>,
+    /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1): a module's derived `required`
+    /// acting route whose path holds no wildcard. The edge serves its RFC 9728 metadata, names it
+    /// in every `401`'s challenge and admits on it a resource token for exactly its resource URI
+    /// ([`module::resource_uri`]). Serialized only when `true` (C22), so a document without
+    /// flagged routes loads on an edge that predates the member.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub oauth_resource: bool,
     /// Overrides of the `edge.upstream.*` timeouts.
     #[serde(default, skip_serializing_if = "Timeouts::is_empty")]
     pub timeouts: Timeouts,
@@ -187,6 +195,11 @@ pub struct Route {
     /// The response-header profile (setting `edge.response-headers`).
     #[serde(default = "default_profile")]
     pub response_headers: String,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn default_profile() -> String {
@@ -320,6 +333,12 @@ pub enum Handler {
     /// one is the route for every later step.
     #[serde(rename = "module-routes")]
     ModuleRoutes,
+    /// RFC 9728 protected-resource metadata (kn-dev spec p8/07 C3): the edge answers it for a
+    /// tenant's resource route from the tenant document as held, never calling an upstream or
+    /// refreshing the document. At most one route, `tenant: false`, `GET` only, auth `public`,
+    /// cors [`Cors::Public`].
+    #[serde(rename = "protected-resource-metadata")]
+    ProtectedResourceMetadata,
 }
 
 /// A route's target.
@@ -427,6 +446,10 @@ pub enum Cors {
     Edge,
     /// The upstream answers CORS itself.
     Upstream,
+    /// (kn-dev spec p8/07 C3) Any origin, no credentials: the edge never refuses the route's CORS
+    /// and answers `Access-Control-Allow-Origin: *`, a preflight included. Only with the
+    /// [`Handler::ProtectedResourceMetadata`] handler.
+    Public,
 }
 
 /// Routes by id, for lookups.
@@ -507,6 +530,40 @@ mod tests {
         )
         .expect("a request with the amr context validates against the schema");
         Authorizer::new().is_authorized(&request, &set, &entities).decision()
+    }
+
+    /// Kn-dev spec p8/07 C3, C22: the metadata handler and `cors: public` parse, a route without
+    /// `oauthResource` loads, and the table takes the handler's route only in its one shape.
+    #[test]
+    fn oauth_resource_serialized_only_when_true() {
+        let route: Route = serde_json::from_value(serde_json::json!({
+            "id": "edge.oauth-protected-resource", "owner": "kn-edge", "base": "root", "tenant": false,
+            "path": "/.well-known/oauth-protected-resource/**", "methods": ["GET"],
+            "target": {"handler": "protected-resource-metadata"}, "auth": "public", "cors": "public",
+            "responseHeaders": "module"
+        }))
+        .unwrap();
+        assert!(!route.oauth_resource);
+        assert!(serde_json::to_value(&route).unwrap().get("oauthResource").is_none());
+        crate::validate(std::slice::from_ref(&route), crate::ApiPrefixes::contract()).unwrap();
+        // cors public anywhere else, the handler without it, a tenant, a second method or two
+        // such routes are refused.
+        let mut other = route.clone();
+        other.target = crate::Target::Handler(crate::Handler::Robots);
+        assert!(crate::validate(&[other], crate::ApiPrefixes::contract()).is_err());
+        let mut edge_cors = route.clone();
+        edge_cors.cors = crate::Cors::Edge;
+        assert!(crate::validate(&[edge_cors], crate::ApiPrefixes::contract()).is_err());
+        let mut tenant = route.clone();
+        tenant.tenant = true;
+        assert!(crate::validate(&[tenant], crate::ApiPrefixes::contract()).is_err());
+        let mut methods = route.clone();
+        methods.methods = Some(vec![crate::Method::Get, crate::Method::Post]);
+        assert!(crate::validate(&[methods], crate::ApiPrefixes::contract()).is_err());
+        let mut second = route.clone();
+        second.id = "edge.oauth-protected-resource-2".into();
+        second.path = "/.well-known/x/**".into();
+        assert!(crate::validate(&[route, second], crate::ApiPrefixes::contract()).is_err());
     }
 
     /// kn-dev spec p4/16 C14: there is no `isolated-ui` base; a route that names it does not parse.

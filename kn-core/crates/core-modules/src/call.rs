@@ -213,6 +213,9 @@ pub struct Delegation {
     pub source: Source,
     /// The route's `timeoutMs`.
     pub timeout: std::time::Duration,
+    /// The resource URI of a resource-token source (kn-dev spec p8/07 C6): the assertion's
+    /// `rsrc`, which the grant request carries as `claims.resource`.
+    pub resource: Option<String>,
 }
 
 /// The headers only the call client sets: a forwarded header of one of these names is dropped.
@@ -532,6 +535,7 @@ impl CallClient {
                             caller: delegation.caller,
                             source: &delegation.source,
                             timeout: delegation.timeout,
+                            resource: delegation.resource.as_deref(),
                         })
                         .await?,
                 ),

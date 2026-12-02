@@ -125,6 +125,11 @@ pub struct Assertion {
     /// `cpid` for a PAT (an acting module route, kn-dev spec p5/01 C13). `None` on every other
     /// request.
     pub credential: Option<Credential>,
+    /// `rsrc`: the resource URI the edge checked a resource token's audience against (kn-dev
+    /// spec p8/07 C5): present only with `amr` `app` and an access-token credential, on that
+    /// resource route. Core admits such a caller as a delegation source only when it equals the
+    /// route's own resource URI (C6).
+    pub resource: Option<String>,
     /// `cip`: the client address the edge resolved (spec p2/11 C16); `None` when it resolved
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
     /// signature.
@@ -459,13 +464,30 @@ impl Verifier {
             return Err(AssertionError::TargetMismatch);
         }
 
-        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13): `cexp` with `cjti`
-        // and amr `oidc`, or `cexp` with `cpid` and amr `pat`; anything else is malformed.
+        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13, p8/07 C6): `cexp` with
+        // `cjti` and amr `oidc`, or amr `app` with `rsrc` (a resource token on its route), or
+        // `cexp` with `cpid` and amr `pat`; `rsrc` needs amr `app` and `cjti`; anything else is
+        // malformed.
+        let resource = match claims.rsrc {
+            None => None,
+            Some(rsrc) => {
+                if amr != Some(Amr::App) || claims.cjti.is_none() {
+                    return Err(AssertionError::Malformed("rsrc needs amr app and cjti"));
+                }
+                if !(rsrc.starts_with("https://") || rsrc.starts_with("http://")) || rsrc.len() > 2048 {
+                    return Err(AssertionError::Malformed("rsrc is not a resource URI"));
+                }
+                Some(rsrc)
+            }
+        };
         let credential = match (claims.cexp, claims.cjti, claims.cpid) {
             (None, None, None) => None,
             (Some(expires_at), Some(jti), None) => {
-                if amr != Some(Amr::Oidc) {
-                    return Err(AssertionError::Malformed("cexp and cjti need amr oidc"));
+                let admitted = amr == Some(Amr::Oidc) || (amr == Some(Amr::App) && resource.is_some());
+                if !admitted {
+                    return Err(AssertionError::Malformed(
+                        "cexp and cjti need amr oidc, or amr app with rsrc",
+                    ));
                 }
                 if expires_at < 0 || jti.is_empty() || jti.len() > 128 {
                     return Err(AssertionError::Malformed("cexp or cjti is out of range"));
@@ -507,6 +529,7 @@ impl Verifier {
             issued_at: iat,
             expires_at: exp,
             credential,
+            resource,
             client_ip,
         })
     }
@@ -543,6 +566,7 @@ struct Claims {
     cexp: Option<i64>,
     cjti: Option<String>,
     cpid: Option<String>,
+    rsrc: Option<String>,
     cip: Option<String>,
 }
 
@@ -738,6 +762,39 @@ pub mod testing {
                 "htu": path_and_query,
                 "cexp": pat_expires_at,
                 "cpid": pat_id.to_string(),
+            }))
+        }
+
+        /// A resource route's assertion by a resource token (kn-dev spec p8/07 C5): `amr` `app`
+        /// with `cexp`, `cjti` and `rsrc`; `token` is the access token's `(exp, jti)`.
+        #[allow(clippy::too_many_arguments)]
+        pub fn for_request_with_resource(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            method: &str,
+            path_and_query: &str,
+            token: (i64, &str),
+            resource: &str,
+        ) -> String {
+            let (token_expires_at, token_jti) = token;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_claims(&json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "app",
+                "htm": method,
+                "htu": path_and_query,
+                "cexp": token_expires_at,
+                "cjti": token_jti,
+                "rsrc": resource,
             }))
         }
 
@@ -937,6 +994,7 @@ mod tests {
                 expires_at: NOW + 30,
                 credential: None,
                 client_ip: None,
+                resource: None,
             }
         );
     }
@@ -976,6 +1034,93 @@ mod tests {
                 jti: "j-1".to_owned(),
             })
         );
+    }
+
+    /// Kn-dev spec p8/07 C5: a resource token's assertion carries `rsrc`, read back as signed.
+    #[test]
+    fn rsrc_round_trips() {
+        let (signer, verifier) = setup();
+        let uri = "https://kelta.example.com/acme/modules/kn-mcp";
+        let token = signer.for_request_with_resource(AUD, tenant(), user(), "GET", PATH, (NOW + 600, "j-9"), uri);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::App));
+        assert_eq!(assertion.resource.as_deref(), Some(uri));
+        assert_eq!(
+            assertion.credential,
+            Some(Credential::AccessToken {
+                expires_at: NOW + 600,
+                jti: "j-9".to_owned(),
+            })
+        );
+        // Every other assertion has none.
+        let plain = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(plain.resource, None);
+    }
+
+    /// Kn-dev spec p8/07 C5: `rsrc` needs `amr` `app` and `cjti`.
+    #[test]
+    fn rsrc_needs_app_and_cjti() {
+        let (signer, verifier) = setup();
+        let uri = json!("https://kelta.example.com/acme/modules/kn-mcp");
+        let token = |amr: &str| {
+            with(
+                with(
+                    with(with(claims(), "amr", json!(amr)), "cexp", json!(NOW + 600)),
+                    "cjti",
+                    json!("j-1"),
+                ),
+                "rsrc",
+                uri.clone(),
+            )
+        };
+        for amr in ["oidc", "pat", "service"] {
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&token(amr)), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{amr}"
+            );
+        }
+        // No cjti.
+        let bare = with(with(claims(), "amr", json!("app")), "rsrc", uri.clone());
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&bare), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+        // Not a URI, or a scheme the edge never writes: it signs only C2's built URI, whose
+        // scheme is lower case, so any other spelling is a malformed assertion, never C6's `403`.
+        for rsrc in ["kn-mcp", "HTTPS://kelta.example.com/acme/modules/kn-mcp"] {
+            let bad = with(token("app"), "rsrc", json!(rsrc));
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&bad), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{rsrc}"
+            );
+        }
+        assert!(verify_at(&verifier, &signer.sign_claims(&token("app")), NOW).is_ok());
+    }
+
+    /// Kn-dev spec p8/07 C6: step 14 admits `cexp` with `cjti` for `amr` `app` only with `rsrc`.
+    #[test]
+    fn step_14_admits_cjti_with_app() {
+        let (signer, verifier) = setup();
+        let app = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&app), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+        let with_resource = with(app, "rsrc", json!("https://kelta.example.com/acme/modules/kn-mcp"));
+        let assertion = verify_at(&verifier, &signer.sign_claims(&with_resource), NOW).unwrap();
+        assert!(matches!(assertion.credential, Some(Credential::AccessToken { .. })));
     }
 
     #[test]

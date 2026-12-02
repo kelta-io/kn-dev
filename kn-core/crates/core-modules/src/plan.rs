@@ -1286,8 +1286,9 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
 /// Spec p4/06 C6: each way `after`'s `module-routes.json` gives the module's callers more than
 /// `before`'s, as `capability` widenings with `file` and a pointer into `after`'s file. A route
 /// is matched by its `key`. An added route widens, and so does a route that becomes `public`, a
-/// changed `permission`, an added method, a changed `kind`, a changed `path` and a newly listed
-/// request header (kn-dev spec p5/14 C4); `before` and
+/// changed `permission`, an added method, a changed `kind`, a changed `path`, a newly listed
+/// request header (kn-dev spec p5/14 C4) and a newly set `oauthResource` (kn-dev spec p8/07 C1);
+/// `before` and
 /// `after` hold the members that widen. A removed route or method, a route that stops being
 /// `public`, and a changed `timeoutMs` or `maxBodyBytes` do not.
 pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRoutesFile>) -> Vec<Value> {
@@ -1310,6 +1311,9 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 }
                 if route.acts_for {
                     now["actsFor"] = json!("caller");
+                }
+                if route.oauth_resource {
+                    now["oauthResource"] = json!(true);
                 }
                 if !route.request_headers.is_empty() {
                     now["requestHeaders"] = json!(route.request_headers);
@@ -1346,6 +1350,11 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.acts_for && !old.acts_for {
                     was.insert("actsFor".into(), Value::Null);
                     now.insert("actsFor".into(), json!("caller"));
+                }
+                // Kn-dev spec p8/07 C1: a route that becomes an OAuth protected resource widens.
+                if route.oauth_resource && !old.oauth_resource {
+                    was.insert("oauthResource".into(), Value::Null);
+                    now.insert("oauthResource".into(), json!(true));
                 }
                 // Kn-dev spec p5/14 C4: a request header the route did not list before widens; a
                 // removed one does not. Names compare case-insensitively.

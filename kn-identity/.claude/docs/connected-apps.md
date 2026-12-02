@@ -142,11 +142,41 @@ Operations:
   for a PAT, spec p5/09 C2). A portal app (`signInLinks` with the code flow) asks none whatever
   its `requireConsent` (spec p5/09 D10): its client maps to `consent: false`.
 
+## URL clients and resource tokens (kn-dev spec p8/07)
+
+An MCP client signs in with a `client_id` that is the `https` URL of its OAuth Client ID
+Metadata Document. Paths relative to `crates/kn-identity/src/`.
+
+| Module | Owns | Spec |
+|---|---|---|
+| `clients::url` | the id's shape (`shape`: `https`, a DNS host, no port, no userinfo, query or fragment, at most 512 characters), `admit` (the setting `identity.client-metadata-documents.enabled`, the platform's and the tenant's `allowed-hosts`, both must pass), `Documents` (the fetch through kn-egress with core's `net.egress.*` ports and CIDRs but never its allowed-hosts, plus `private-hosts`; no redirect; a timeout and a byte cap; the LRU cache that clamps `max-age` to `cache-max-seconds`, the negative cache, one fetch per URL at a time, the global, per-host and per-minute caps, which answer `busy`), `document` (C9's checks), the redirect rule (`redirect_matches`: the client's host or a host below it, or loopback with any port), `client_of` (public, PKCE, `consent: true`, refresh tokens, browser-session bound, no scope), `log_id` (what a log may show: `https://{host}/…`) | C7–C10, C16 |
+| `oidc::authorize` | `resolve_url_client` before any other check; `resource` (one value, C2's shape for this tenant); with `resource`, no scope; every pre-consent refusal of a URL client is the `400` page, never its redirect URI; a platform client or connected app that sends `resource` gets `invalid_target` at its redirect URI | C11 |
+| `consent` | `read_resource` (core's `GET /internal/oauth-resources/{tenantId}`, `core_client::oauth_resource`: not found is `invalid_target`, `callerHolds` false is `access_denied`, core down is unavailable); the request's snapshot (`Grant.url_client`: `client_name`, host, the module's title; the checked redirect URI) that the page's `GET` and `POST` use without a refetch; `decide_resource` (asks for a resource not in the row; a loopback redirect asks every time); the row's `resources` and `client_name` (migration `0017_url_clients.sql`); `consent::api` lists URL-client rows (`connectedApp` null) | C11, C12 |
+| `oidc::token`, `oidc::refresh`, `oidc::claims` | a URL client authenticates with its id alone (no secret); the code's resource, the `resource` parameter (`invalid_target` when it differs); `claims::issue_resource` (`aud` `[resource]`, `scope` `[]`, `auth_method` `app`, no email, no ID token, `identity.oauth-resources.access-token-ttl-seconds`); the live-grant cap `identity.oauth-resources.max-live-grants-per-client` (the oldest revoked `grant-limit`); at refresh, core's resource read before the user lock (gone: `resource-gone`; down: `503`, nothing revoked), then under the lock `admit` again (`client-not-allowed`) and the consent with its resource | C13 |
+| `delegation` | a resource token as a delegation source: `claims.resource` must equal the token's `aud`, and the resource's install must be the actor's (`resource_binding`, `resource_install`) | C21 |
+| `metrics` | `kn_identity_client_documents_total{outcome}` (`ok`, `cached`, `fetch-failed`, `invalid`, `not-allowed`, `disabled`, `busy`), `kn_identity_client_document_fetch_seconds` | C16 |
+
+Audit: `consent.granted`, `.denied` and `.withdrawn` of a URL client carry `appId` null,
+`clientName`, `clientHost` and `resource` (`consent::audit::Subject::Url`). A URL client's token
+issue is not audited as `connected-app.token-issued`, whose details still require a `kca_` id.
+
+Operations:
+
+- **Stop URL clients for a tenant.** Set `identity.client-metadata-documents.enabled` to `false`
+  (or narrow `allowed-hosts`). New sign-ins see the error page; each existing family is revoked
+  `client-not-allowed` at its next refresh.
+- **A module's route stops being a resource** (uninstall, disable, flag off): each family is
+  revoked `resource-gone` at its next refresh.
+- **A test host on a private address.** Add it to `identity.client-metadata-documents.private-hosts`
+  (platform only); it is the only way past the egress address checks.
+
 ## Settings
 
 `identity.connected-apps.secret-default-days`, `.secret-max-days`, `.max-live-machine-grants`,
 `.audit-window-seconds`, `identity.grant-retention.max-age-days`, `.dry-run`. A tenant may only
-narrow `secret-max-days` and `max-live-machine-grants` (`settings::SHORTEN_ONLY`). Setting them
+narrow `secret-max-days`, `max-live-machine-grants`, `identity.oauth-resources.access-token-ttl-seconds`
+and `.max-live-grants-per-client` (`settings::SHORTEN_ONLY`). The `identity.client-metadata-documents.*`
+and `identity.oauth-resources.*` keys (spec p8/07 C17) also need it. Setting them
 needs `MANAGE_CONNECTED_APPS`.
 
 ## Operations

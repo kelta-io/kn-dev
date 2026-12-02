@@ -280,6 +280,7 @@ async fn current_keys(tx: &mut Ledger<'_>, body: &Admission) -> Result<Vec<Key>,
                 client: address(&body.client_ip)?,
                 login_get: body.login_get,
                 pat_lookup: body.pat_lookup,
+                url_client: body.url_client,
             };
             (policy.revision(), preauth_keys(&policy, &facts))
         }

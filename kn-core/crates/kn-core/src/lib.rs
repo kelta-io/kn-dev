@@ -35,6 +35,7 @@ pub mod module_fanout;
 pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
+pub mod oauth_resources;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
@@ -52,6 +53,8 @@ pub mod wiring;
 
 #[cfg(test)]
 mod authz_it;
+#[cfg(test)]
+mod internal_it;
 #[cfg(test)]
 mod modules_it;
 #[cfg(test)]

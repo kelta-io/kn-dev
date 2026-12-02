@@ -548,5 +548,35 @@
         "responseHeaders": "module"
       }
     ]
+  },
+  "oauth-resource": {
+    "moduleId": "acc-mcp",
+    "derived": [
+      {
+        "id": "module.acc-mcp.mcp",
+        "owner": "module:acc-mcp",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-mcp",
+        "methods": [
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "API_ACCESS",
+        "kind": "sse",
+        "actsFor": "caller",
+        "oauthResource": true,
+        "timeouts": {
+          "readMs": 35000,
+          "idleMs": 86400000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
   }
 }

@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-247 operations, 61 system collections.
+248 operations, 61 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -26,8 +26,8 @@ tool serves it.
 | records read | 7 |
 | never (refused) | 6 |
 | config plan | 4 |
+| never (public) | 4 |
 | records write | 4 |
-| never (public) | 3 |
 | never (human-approval) | 1 |
 
 ## Operations
@@ -495,6 +495,12 @@ tool serves it.
 | GET | `/metrics/summary` | getMetricSummary | tool read |  |  |
 | GET | `/requests` | listRequests | tool read |  |  |
 | GET | `/requests/{traceId}` | getRequest | tool read |  |  |
+
+### modules/oauth-protected-resource
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}` | getProtectedResourceMetadata | never (public) |  | RFC 9728 discovery an MCP client reads before it signs in; no agent needs it. |
 
 ### notify/email-messages
 

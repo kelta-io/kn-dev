@@ -1,0 +1,78 @@
+# The OAuth protected-resource metadata of a tenant's resource routes (kn-dev spec p8/07 C3): RFC
+# 9728, served by kn-edge itself (handler `protected-resource-metadata`, route
+# `edge.oauth-protected-resource`) from the tenant document it holds. A resource route is a module
+# route that declares `oauthResource: true` (`schemas/module/module-routes.v1.schema.json`). The
+# answer is plain JSON as RFC 9728 mandates, not JSON:API (rule 2).
+openapi: 3.1.0
+info:
+  title: Kelta Next OAuth protected-resource metadata
+  version: 1.0.0
+  description: |
+    An MCP client (or any OAuth client) that gets a `401` from a resource route reads its
+    `WWW-Authenticate: Bearer resource_metadata="<URL>"` and fetches that URL, which is this route:
+    `{platform.public-base-url}/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{route path}`
+    (a route path of `/` adds nothing). The answer names the tenant's issuer, whose RFC 8414
+    metadata (`openapi/identity/oidc.yaml`) says `client_id_metadata_document_supported`.
+
+    The edge answers from the tenant document **as held**: it never calls an upstream and never
+    refreshes the document (`kn.config.tenant-modules.changed` brings it current within seconds).
+    The rest of the path, with one trailing `/` removed (`kn_routes::module::normalize_resource`),
+    must name a resource route of an `active` install of that tenant; an unknown slug, module or
+    route, a route without the flag and a disabled install are all `404`. `GET
+    /.well-known/oauth-protected-resource` itself is `404`: the origin is not one resource.
+servers:
+  - url: /
+security: []
+paths:
+  /.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}:
+    get:
+      operationId: getProtectedResourceMetadata
+      summary: The RFC 9728 metadata of one resource route.
+      x-kn-caller: anonymous
+      x-kn-agent: {expose: never, reason: public, detail: "RFC 9728 discovery an MCP client reads before it signs in; no agent needs it."}
+      parameters:
+        - { name: tenantSlug, in: path, required: true, schema: { type: string } }
+        - name: rest
+          in: path
+          required: true
+          schema: { type: string }
+          description: '`{moduleId}{route path}`; may span segments.'
+      responses:
+        '200':
+          description: 'The metadata. CORS is `Access-Control-Allow-Origin: *` with no credentials (route cors `public`), a preflight included.'
+          headers:
+            Cache-Control: { schema: { const: 'public, max-age=300' } }
+            Access-Control-Allow-Origin: { schema: { const: '*' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProtectedResourceMetadata' }
+              example:
+                resource: https://kelta.example.com/acme/modules/kn-mcp
+                authorization_servers: [https://auth.example.com/acme]
+                bearer_methods_supported: [header]
+        '404':
+          description: Not a resource route of an active install of the tenant. A JSON:API error document `NOT_FOUND`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+components:
+  schemas:
+    ProtectedResourceMetadata:
+      type: object
+      additionalProperties: false
+      required: [resource, authorization_servers, bearer_methods_supported]
+      properties:
+        resource:
+          type: string
+          format: uri
+          description: The resource URI (kn-dev spec p8/07 C2), the URL the client called.
+        authorization_servers:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: { type: string, format: uri }
+          description: '`[I]`: the tenant issuer `{issuer base}/{slug}`.'
+        bearer_methods_supported:
+          type: array
+          items: { const: header }
+          description: Only the `Authorization` header.

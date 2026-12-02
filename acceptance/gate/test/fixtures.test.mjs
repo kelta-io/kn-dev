@@ -124,8 +124,8 @@ function stack(log) {
         const value = state.settings["net.egress.allowed-hosts"] ?? [];
         return send(200, { data: { type: "effective-settings", id: "net.egress.allowed-hosts", attributes: { value } } });
       }
-      if (req.method === "GET" && (m = /^\/dev\/api\/admin\/settings\/(notify\.feedback\.ses\.cert-(?:hosts|subjects)|apis\.call\.private-hosts)$/.exec(p))) {
-        // Phase 5's and 6's list settings: the stored platform value, else the seeded default [].
+      if (req.method === "GET" && (m = /^\/dev\/api\/admin\/settings\/(notify\.feedback\.ses\.cert-(?:hosts|subjects)|apis\.call\.private-hosts|identity\.client-metadata-documents\.private-hosts)$/.exec(p))) {
+        // Phase 5's and 6's list settings (and spec p8/07's): the stored platform value, else the seeded default [].
         return send(200, { data: { type: "effective-settings", id: m[1], attributes: { value: state.settings[m[1]] ?? [] } } });
       }
       // The platform values are `setting-values` resources (spec p2/40 → Settings): ids `value-<key>`.
@@ -823,6 +823,14 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
     assert.equal(again.code, 0, again.stderr);
     assert.match(again.stderr, /^fixtures: apis\.call\.private-hosts already lists api.stand-in.test:443$/m);
     assert.equal(fake.stack.state.writes["apis.call.private-hosts"], 1, "a value that lists the host is not written again");
+  });
+
+  test("lists the client document host in identity.client-metadata-documents.private-hosts only (spec p8/07 C8)", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(fake.stack.state.settings["identity.client-metadata-documents.private-hosts"], ["client-docs.test:443"]);
+    assert.equal(fake.stack.state.settings["net.egress.allowed-hosts"].includes("client-docs.test:443"), false);
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(fake.stack.state.writes["identity.client-metadata-documents.private-hosts"], 1, "a value that lists the host is not written again");
   });
 
   test("waits for the store before any fixture (spec p6/04 C17)", () => {

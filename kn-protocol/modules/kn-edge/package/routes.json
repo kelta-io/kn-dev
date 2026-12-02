@@ -32,6 +32,21 @@
       "responseHeaders": "cacheable"
     },
     {
+      "id": "edge.oauth-protected-resource",
+      "base": "root",
+      "tenant": false,
+      "path": "/.well-known/oauth-protected-resource/**",
+      "methods": [
+        "GET"
+      ],
+      "target": {
+        "handler": "protected-resource-metadata"
+      },
+      "auth": "public",
+      "cors": "public",
+      "responseHeaders": "module"
+    },
+    {
       "id": "edge.internal",
       "base": "root",
       "tenant": false,

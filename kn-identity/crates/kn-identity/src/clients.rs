@@ -7,8 +7,10 @@
 
 use std::collections::BTreeSet;
 
+use ::url::Url;
 use serde::{Deserialize, Serialize};
-use url::Url;
+
+pub mod url;
 
 /// The longest access-token lifetime: the edge refuses a longer one (spec 10 check 8a).
 pub const MAX_ACCESS_TTL_SECONDS: u64 = 86_400;
@@ -135,6 +137,19 @@ pub struct Client {
     /// `requireConsent`. Never set for a client of `identity.clients` (R5).
     #[serde(skip)]
     pub consent: bool,
+    /// The URL client this client was built from (kn-dev spec p8/07 C7): its `client_id` is the
+    /// document's URL. Never set for a client of `identity.clients` or a connected app.
+    #[serde(skip)]
+    pub url: Option<UrlLink>,
+}
+
+/// What a client built from a client ID metadata document keeps of it (kn-dev spec p8/07 C9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UrlLink {
+    /// The ASCII host of the `client_id`, shown as the publisher.
+    pub host: String,
+    /// The document's `client_name`, the publisher's own claim.
+    pub name: String,
 }
 
 /// What a client mapped from a connected app keeps of it (kn-dev spec p5/08 C9).
@@ -189,9 +204,9 @@ impl Client {
 /// `localhost`, `*.localhost`, `127.0.0.1` or `[::1]` (finding 20 and spec 11's `*.localhost`).
 fn is_loopback_redirect_host(url: &Url) -> bool {
     match url.host() {
-        Some(url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost"),
-        Some(url::Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
-        Some(url::Host::Ipv6(ip)) => ip == std::net::Ipv6Addr::LOCALHOST,
+        Some(::url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost"),
+        Some(::url::Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Some(::url::Host::Ipv6(ip)) => ip == std::net::Ipv6Addr::LOCALHOST,
         None => false,
     }
 }
@@ -256,6 +271,9 @@ pub fn problems(clients: &[Client]) -> Vec<String> {
             && id.as_bytes()[..RESERVED_CLIENT_PREFIX.len()].eq_ignore_ascii_case(RESERVED_CLIENT_PREFIX.as_bytes())
         {
             report("the clientId prefix kca_ is reserved for connected apps".into());
+        }
+        if id.contains([':', '/']) {
+            report("the clientId must not hold ':' or '/' (kn-dev spec p8/07 C7: a URL is a URL client)".into());
         }
         if client.client_type == ClientType::Public {
             if !client.require_pkce {
@@ -384,7 +402,7 @@ pub fn usable(value: &serde_json::Value) -> Vec<Client> {
 }
 
 /// The authority part of an absolute URI as written (between `//` and the next `/`, `?` or `#`).
-fn raw_authority(raw: &str) -> &str {
+pub(crate) fn raw_authority(raw: &str) -> &str {
     let Some(rest) = raw.split_once("//").map(|(_, r)| r) else {
         return "";
     };
@@ -393,7 +411,7 @@ fn raw_authority(raw: &str) -> &str {
 }
 
 /// The spelling the tenant-callback rules refuse rather than normalize (finding 19).
-fn odd_spelling(raw: &str) -> Option<&'static str> {
+pub(crate) fn odd_spelling(raw: &str) -> Option<&'static str> {
     let scheme = raw.split_once(':').map_or("", |(s, _)| s);
     if scheme.chars().any(|c| c.is_ascii_uppercase()) {
         return Some("upper-case scheme");
@@ -454,6 +472,9 @@ pub fn redirect_allowed(client: &Client, slug: &str, redirect_uri: &str) -> bool
 /// `native-app-scheme` needs (kn-dev spec p8/03 R3): exactly `<scheme>:/{slug}/auth/callback`,
 /// compared as a raw string.
 pub fn redirect_allowed_in(client: &Client, slug: &str, redirect_uri: &str, schemes: &[String]) -> bool {
+    if client.url.is_some() {
+        return url::redirect_matches(&client.redirect_uris, redirect_uri);
+    }
     if client.redirect_rule == RedirectRule::NativeAppScheme {
         return redirect_uri.split_once(':').is_some_and(|(scheme, rest)| {
             schemes.iter().any(|s| s == scheme) && rest == format!("/{slug}/auth/callback")
@@ -573,7 +594,7 @@ fn strict_parse_empty_path(raw: &str) -> Option<Url> {
 
 /// A redirect URI parsed for the tenant-callback rules: absolute, no userinfo or fragment, and
 /// none of the spellings that could differ between parsers.
-fn strict_parse(raw: &str) -> Option<Url> {
+pub(crate) fn strict_parse(raw: &str) -> Option<Url> {
     if raw.contains('#') || raw_authority(raw).contains('@') || odd_spelling(raw).is_some() {
         return None;
     }
@@ -771,6 +792,20 @@ mod tests {
         let mut other = client(RedirectRule::Exact, &["https://x.test/cb"]);
         other.client_id = "kn-module-host-ui".to_owned();
         assert!(problems(&[other]).is_empty());
+    }
+
+    #[test]
+    fn platform_id_refuses_url_characters() {
+        for id in ["https://agent.example.test/client", "a:b", "a/b"] {
+            let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+            c.client_id = id.to_owned();
+            assert!(
+                problems(&[c]).iter().any(|p| p.contains("must not hold ':' or '/'")),
+                "{id}"
+            );
+        }
+        let ok = client(RedirectRule::Exact, &["https://x.test/cb"]);
+        assert!(problems(&[ok]).is_empty());
     }
 
     #[test]

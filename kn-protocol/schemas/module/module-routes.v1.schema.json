@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/module/module-routes.v1.schema.json",
   "title": "Module routes file v1 (module-routes.json)",
-  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: \"caller\"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
+  "description": "The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: \"caller\"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may declare `oauthResource: true` (kn-dev spec p8/07 C1): only a `required` route with `actsFor` and a path without `*` or `**`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["formatVersion", "routes"],
@@ -55,6 +55,10 @@
         "actsFor": {
           "const": "caller",
           "description": "kn-dev spec p5/01 C1: the module acts for the signed-in caller. Core sends the call a delegated token (`auth_method` `delegated`: `sub` the caller, `act.sub` the install's principal; what the caller may do intersected with the install's `permissions.delegated`) as `Kn-Access-Token` in place of the principal token, and the call's `route` claim carries `actsFor`. Only on a `required` route of `kind` `http` or `sse`: on a `public` or `ws` route the member is `notAllowed`. The derived edge route carries it, so the edge signs the source credential (and admits a PAT on an acting `sse` route). The plan shows it; an upgrade that adds it widens consent."
+        },
+        "oauthResource": {
+          "const": true,
+          "description": "kn-dev spec p8/07 C1: the route is an OAuth protected resource (RFC 9728, RFC 8707). Its resource URI is `{platform.public-base-url}/{slug}/modules/{moduleId}{path}` (a path of `/` adds nothing); the edge serves its protected-resource metadata at `/.well-known/oauth-protected-resource/{slug}/modules/{moduleId}{path}`, names it in every `401`'s `WWW-Authenticate` challenge, and admits on it an access token kn-identity issued for exactly that URI (a resource token), which core turns into the caller's delegated token. Only on a `required` route that declares `actsFor: \"caller\"` and whose `path` holds no `*` and no `**`: anywhere else the member is `notAllowed`. The derived edge route carries it. The plan shows it, and an upgrade that adds it widens consent: anyone can learn that the tenant offers the route."
         },
         "requestHeaders": {
           "type": "array",
@@ -112,7 +116,7 @@
         },
         {
           "if": { "required": ["auth"], "properties": { "auth": { "const": "public" } } },
-          "then": { "properties": { "permission": false, "kind": { "const": "http" }, "answer": false, "actsFor": false, "requestHeaders": false } }
+          "then": { "properties": { "permission": false, "kind": { "const": "http" }, "answer": false, "actsFor": false, "requestHeaders": false, "oauthResource": false } }
         },
         {
           "if": { "not": { "required": ["methods"], "properties": { "methods": { "const": ["POST"] } } } },
@@ -129,6 +133,14 @@
         {
           "if": { "not": { "required": ["methods"], "properties": { "methods": { "const": ["GET"] }, "kind": { "const": "http" } } } },
           "then": { "properties": { "responseMode": { "const": "buffered" } } }
+        },
+        {
+          "if": { "not": { "required": ["actsFor"] } },
+          "then": { "properties": { "oauthResource": false } }
+        },
+        {
+          "if": { "required": ["path"], "properties": { "path": { "pattern": "\\*" } } },
+          "then": { "properties": { "oauthResource": false } }
         },
         {
           "if": { "required": ["kind"], "properties": { "kind": { "const": "sse" } } },

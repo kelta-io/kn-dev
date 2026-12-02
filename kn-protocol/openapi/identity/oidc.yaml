@@ -85,12 +85,30 @@ paths:
         app with a non-https redirect URI, every time) without the user's consent for the scope,
         or a request with `prompt=consent`, answers a 303 to `{I}/consent`; with `prompt=none`
         instead, a redirect with `error=consent_required`.
+
+        (kn-dev spec p8/07 C7–C12) **URL clients.** A `client_id` that starts with `https://` is a
+        client ID metadata document URL: never looked up among registered clients or connected
+        apps. Accepted only when the tenant's `identity.client-metadata-documents.enabled` is on and
+        its host passes `…allowed-hosts`; kn-identity fetches the document (through `kn-egress`,
+        public addresses only, no redirect, bounded and cached) and checks it, and the client is a
+        public client with PKCE `S256`. In order: (1) the client's shape, the setting and hosts, the
+        fetch, the document, the redirect URI, PKCE; (2) `resource` (RFC 8707): exactly one, which
+        with one trailing `/` removed must be a resource URI of this tenant; (3) the sign-in; (4)
+        core's resource read: no flagged route is `invalid_target`, a user without the route's
+        permission `access_denied`, core down `temporarily_unavailable`; (5) the consent page,
+        always. For a URL client **every error before the user's decision is the 400 HTML page,
+        never a redirect** (`prompt=none`'s `consent_required` included); only the approval (the
+        code) or the denial (`access_denied`) goes to `redirect_uri`, with `state` and `iss`.
+        `resource` is required for a URL client; with it, `scope` must be absent or empty
+        (`invalid_scope`): the token carries no scope and there is no ID token. A connected app or
+        a registered client that sends `resource` gets `invalid_target` at its redirect URI.
       parameters:
         - { $ref: '#/components/parameters/slug' }
         - { name: response_type, in: query, required: true, schema: { const: code } }
-        - { name: client_id, in: query, required: true, schema: { type: string } }
-        - { name: redirect_uri, in: query, required: true, schema: { type: string, format: uri } }
-        - { name: scope, in: query, required: true, description: "Must include `openid`.", schema: { type: string } }
+        - { name: client_id, in: query, required: true, description: "A registered client's id, a connected app's (`kca_…`), or (kn-dev spec p8/07 C7) an `https` URL of the client's metadata document: at most 512 characters, a DNS host of two or more lower-case labels, no userinfo, port, query or fragment, a non-empty path with no dot segment and no encoded `/` or `\\`.", schema: { type: string, maxLength: 512 } }
+        - { name: redirect_uri, in: query, required: true, description: "For a URL client (kn-dev spec p8/07 C10): one of the document's `redirect_uris`, exactly; an `https` one on the `client_id`'s host or a subdomain of it, or a loopback `http` one on `127.0.0.1`, `[::1]` or `localhost`, whose port may differ.", schema: { type: string, format: uri } }
+        - { name: scope, in: query, required: false, description: "Must include `openid`; required unless `resource` is sent, with which it must be absent or empty (kn-dev spec p8/07 C11).", schema: { type: string } }
+        - { name: resource, in: query, required: false, description: "(kn-dev spec p8/07 C11, RFC 8707) The resource URI of a resource route of this tenant (`{public base}/{slug}/modules/{moduleId}{route path}`); one trailing `/` is ignored. Required for a URL client; `invalid_target` from any other client.", schema: { type: string, maxLength: 2048 } }
         - { name: state, in: query, schema: { type: string } }
         - { name: nonce, in: query, schema: { type: string } }
         - { name: code_challenge, in: query, description: "Required unless a confidential client sets `requirePkce` false.", schema: { type: string } }
@@ -102,7 +120,7 @@ paths:
         - { name: dpop_jkt, in: query, description: "(kn-dev spec p8/03 R4, RFC 9449 §10) The RFC 7638 thumbprint of the DPoP key that will redeem the code: required for a client with `requireDpop` (else `invalid_request`), ignored for any other.", schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
       responses:
         '303': { description: 'To the sign-in form, or to `redirect_uri` with `code`, `state` and `iss` (or `error`, `state`, `iss`).' }
-        '400': { description: "An unknown client or a redirect URI its rule refuses (HTML page)." }
+        '400': { description: "An unknown client or a redirect URI its rule refuses (HTML page); for a URL client, every error before the consent decision (kn-dev spec p8/07 C11)." }
         '503': { description: "The KV store or core is unavailable (HTML page)." }
     post:
       operationId: authorizePost
@@ -158,6 +176,19 @@ paths:
         `invalid_request`. A public client sends `client_id` and no secret. No `client_id` and no
         credentials, or an unknown client, is `401` `invalid_client`; a repeated parameter is
         `400` `invalid_request`.
+
+        (kn-dev spec p8/07 C13) **A URL client** sends its `client_id` URL and no secret; one the
+        tenant's setting or `allowed-hosts` no longer admits is `invalid_client`. Its code is bound
+        to the resource: a `resource` in the request, with one trailing `/` removed, must equal the
+        code's (`invalid_target`); absent, the code's is used. The access token is a resource
+        token: `typ` `at+jwt`, `aud` `[<resource URI>]`, `scope` `[]`, `auth_method` `app`,
+        `client_id` the URL, the user's `sub`, `tenant_id`, `profile_id`, `profile_name`,
+        `user_type`, `iat`, `exp` (`identity.oauth-resources.access-token-ttl-seconds`), `jti`; no
+        `email`, no ID token. A refresh token is issued and rotates. Every refresh re-checks the
+        consent, the setting and hosts (else `invalid_grant`, family revoked `client-not-allowed`)
+        and the resource route (gone: `invalid_grant`, `resource-gone`; core down:
+        `temporarily_unavailable`, nothing revoked); a different `resource` at refresh is
+        `invalid_target`.
 
         **Code.** A code is single use: a second redemption is `invalid_grant` and revokes the
         code's grant, every token refreshed from it included. A client with `refreshTokens` also
@@ -273,7 +304,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TokenResponse' }
         '400':
-          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`; (kn-dev spec p8/03) `invalid_dpop_proof`, and for the device grant `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.'
+          description: '`invalid_request`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, (kn-dev spec p8/07) `invalid_target`; (kn-dev spec p8/03) `invalid_dpop_proof`, and for the device grant `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.'
           headers:
             Set-Cookie:
               description: 'A refresh of a client with `refreshTokenCookie` answering `invalid_grant`: the refresh cookie cleared (`Max-Age=0`).'
@@ -895,6 +926,7 @@ components:
         request_parameter_supported: { const: false }
         request_uri_parameter_supported: { const: false }
         authorization_response_iss_parameter_supported: { const: true }
+        client_id_metadata_document_supported: { type: boolean, description: "(kn-dev spec p8/07 C7) The tenant's `identity.client-metadata-documents.enabled`: `true` when a `client_id` may be an `https` URL of the client's metadata document, `false` when the tenant turned that off." }
         revocation_endpoint: { type: string, format: uri, description: "`{I}/oauth2/revoke` (slice p1/09b)." }
         revocation_endpoint_auth_methods_supported: { type: array, description: "`[client_secret_basic, client_secret_post, none]` (slice p1/09b).", items: { enum: [client_secret_basic, client_secret_post, none] } }
         end_session_endpoint: { type: string, format: uri, description: "`{I}/connect/logout` (slice p1/09b)." }
@@ -923,6 +955,7 @@ components:
           request_parameter_supported: false
           request_uri_parameter_supported: false
           authorization_response_iss_parameter_supported: true
+          client_id_metadata_document_supported: true
     Jwks:
       type: object
       required: [keys]
@@ -954,6 +987,7 @@ components:
         client_id: { type: string }
         client_secret: { type: string }
         code_verifier: { type: string }
+        resource: { type: string, description: "(kn-dev spec p8/07 C13) Optional; when sent, with one trailing `/` removed, it must equal the code's resource (`invalid_target`)." }
     RefreshTokenGrant:
       type: object
       description: RFC 6749 §6 (slice p1/09b). `refresh_token` is required, except for a client with `refreshTokenCookie`, which must not send it (the refresh cookie carries the token).
@@ -962,6 +996,7 @@ components:
         grant_type: { const: refresh_token }
         refresh_token: { type: string, description: "As issued: opaque, 43 base64url characters. A secret: never logged." }
         scope: { type: string, description: "Space-separated. A subset of the grant's scope narrows only the new access token; anything else is `invalid_scope`." }
+        resource: { type: string, description: "(kn-dev spec p8/07 C13) Optional; another resource than the grant's is `invalid_target`." }
         client_id: { type: string }
         client_secret: { type: string }
     ClientCredentialsGrant:

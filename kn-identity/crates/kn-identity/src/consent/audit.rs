@@ -10,9 +10,10 @@
 
 use std::time::Duration;
 
-use kn_audit::details::{Coalescing, ConsentDenied, ConsentGranted, ConsentWithdrawn};
-use kn_audit::{Actor, AuditEvent, AuditEventBuilder, AuditQueue};
+use kn_audit::details::Coalescing;
+use kn_audit::{Actor, AuditEvent, AuditEventBuilder, AuditQueue, Target};
 use kn_db::TenantTx;
+use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -32,12 +33,83 @@ pub fn is_window_type(event_type: &str) -> bool {
     matches!(event_type, GRANTED | DENIED)
 }
 
+/// Who a consent entry is about (kn-dev spec p8/07 C15): a connected app, or a URL client, whose
+/// `appId` is null and which carries its `clientName` and `clientHost`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Subject {
+    /// A connected app.
+    App(Uuid),
+    /// A URL client: its ASCII host.
+    Url {
+        /// The `client_id`'s host.
+        host: String,
+    },
+}
+
+impl Subject {
+    fn app_id(&self) -> Option<Uuid> {
+        match self {
+            Self::App(id) => Some(*id),
+            Self::Url { .. } => None,
+        }
+    }
+
+    fn host(&self) -> Option<&str> {
+        match self {
+            Self::App(_) => None,
+            Self::Url { host } => Some(host),
+        }
+    }
+
+    /// The entry's target: the app by id, or the URL client by host (an id never holds a path).
+    fn target(&self, name: &str) -> Target {
+        match self {
+            Self::App(id) => app_target(*id, Some(name.to_owned())),
+            Self::Url { host } => Target::new("oauth-client", host.clone(), Some(name.to_owned())),
+        }
+    }
+
+    /// The window key part that stands for the client: the app id, or the `client_id`.
+    fn key_part<'a>(&'a self, client_id: &'a str) -> &'a [u8] {
+        match self {
+            Self::App(id) => id.as_bytes(),
+            Self::Url { .. } => client_id.as_bytes(),
+        }
+    }
+}
+
+/// The details of `consent.granted` and `consent.denied` (kn-protocol event-types; kn-dev spec
+/// p8/07 C15 makes `appId` nullable and adds `resource`, `clientName`, `clientHost`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Details<'a> {
+    app_id: Option<Uuid>,
+    client_id: &'a str,
+    scope: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    added: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resource: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_name: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_host: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grants_revoked: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coalescing: Option<Coalescing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repeats: Option<u64>,
+}
+
 /// One approval.
 #[derive(Clone, Debug)]
 pub struct Granted {
-    /// The app.
-    pub app_id: Uuid,
-    /// Its name, for the target.
+    /// The app or the URL client.
+    pub subject: Subject,
+    /// Its name, for the target (a URL client's `client_name`).
     pub name: String,
     /// Its `client_id`.
     pub client_id: String,
@@ -49,13 +121,15 @@ pub struct Granted {
     pub added: Vec<String>,
     /// `prompt=consent` asked.
     pub prompted: bool,
+    /// The resource approved (kn-dev spec p8/07 C15).
+    pub resource: Option<String>,
 }
 
 /// One denial.
 #[derive(Clone, Debug)]
 pub struct Denied {
-    /// The app.
-    pub app_id: Uuid,
+    /// The app or the URL client.
+    pub subject: Subject,
     /// Its name, for the target.
     pub name: String,
     /// Its `client_id`.
@@ -64,23 +138,33 @@ pub struct Denied {
     pub user: Uuid,
     /// The requested scopes.
     pub scope: Vec<String>,
+    /// The resource requested (kn-dev spec p8/07 C15).
+    pub resource: Option<String>,
 }
 
 fn client_of(ctx: &TenantCtx) -> Option<kn_audit::Client> {
     Some(kn_audit::Client::new(ctx.assertion.client_ip, None))
 }
 
+fn url_name<'a>(subject: &Subject, name: &'a str) -> Option<&'a str> {
+    subject.host().map(|_| name)
+}
+
 fn granted_event(g: &Granted, coalescing: Option<Coalescing>, repeats: Option<u64>) -> AuditEventBuilder {
     AuditEvent::builder(GRANTED)
         .actor(Actor::user(g.user))
         .user(Some(g.user))
-        .target(Some(app_target(g.app_id, Some(g.name.clone()))))
-        .details(&ConsentGranted {
-            app_id: g.app_id,
-            client_id: g.client_id.clone(),
-            scope: g.scope.clone(),
-            added: g.added.clone(),
-            prompted: g.prompted,
+        .target(Some(g.subject.target(&g.name)))
+        .details(&Details {
+            app_id: g.subject.app_id(),
+            client_id: &g.client_id,
+            scope: &g.scope,
+            added: Some(&g.added),
+            prompted: Some(g.prompted),
+            resource: g.resource.as_deref(),
+            client_name: url_name(&g.subject, &g.name),
+            client_host: g.subject.host(),
+            grants_revoked: None,
             coalescing,
             repeats,
         })
@@ -90,14 +174,46 @@ fn denied_event(d: &Denied, coalescing: Option<Coalescing>, repeats: Option<u64>
     AuditEvent::builder(DENIED)
         .actor(Actor::user(d.user))
         .user(Some(d.user))
-        .target(Some(app_target(d.app_id, Some(d.name.clone()))))
-        .details(&ConsentDenied {
-            app_id: d.app_id,
-            client_id: d.client_id.clone(),
-            scope: d.scope.clone(),
+        .target(Some(d.subject.target(&d.name)))
+        .details(&Details {
+            app_id: d.subject.app_id(),
+            client_id: &d.client_id,
+            scope: &d.scope,
+            added: None,
+            prompted: None,
+            resource: d.resource.as_deref(),
+            client_name: url_name(&d.subject, &d.name),
+            client_host: d.subject.host(),
+            grants_revoked: None,
             coalescing,
             repeats,
         })
+}
+
+/// The window details of an entry: what [`closed`] rebuilds it from.
+fn window_details(
+    subject: &Subject,
+    name: &str,
+    client_id: &str,
+    user: Uuid,
+    scope: &[String],
+    resource: Option<&str>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "appId": subject.app_id(),
+        "clientHost": subject.host(),
+        "name": name,
+        "clientId": client_id,
+        "userId": user,
+        "scope": scope,
+        "resource": resource,
+    })
+}
+
+/// The coalescing key of `event_type` for (client, user): the app id, or a URL client's
+/// `client_id` in its place (kn-dev spec p8/07 C15).
+pub fn subject_window_key(tenant: Uuid, event_type: &str, subject: &Subject, client_id: &str, user: Uuid) -> Vec<u8> {
+    window_key(tenant, event_type, &[subject.key_part(client_id), user.as_bytes()])
 }
 
 /// Writes one approval in `tx`: at once when it added a scope, else as a repeat of the (app,
@@ -119,16 +235,17 @@ pub async fn observe_granted(
         return staged.enqueue(queue, tx, event).await;
     }
     let tenant = tx.tenant().as_uuid();
-    let key = window_key(tenant, GRANTED, &[granted.app_id.as_bytes(), granted.user.as_bytes()]);
-    let target = app_target(granted.app_id, Some(granted.name.clone()));
-    let details = serde_json::json!({
-        "appId": granted.app_id,
-        "name": granted.name,
-        "clientId": granted.client_id,
-        "userId": granted.user,
-        "scope": granted.scope,
-        "prompted": granted.prompted,
-    });
+    let key = subject_window_key(tenant, GRANTED, &granted.subject, &granted.client_id, granted.user);
+    let target = granted.subject.target(&granted.name);
+    let mut details = window_details(
+        &granted.subject,
+        &granted.name,
+        &granted.client_id,
+        granted.user,
+        &granted.scope,
+        granted.resource.as_deref(),
+    );
+    details["prompted"] = serde_json::Value::Bool(granted.prompted);
     let ids = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let Some(ends) = open(tx, GRANTED, key, Some(granted.user), &target, ids, window, details).await? else {
         return Ok(());
@@ -155,15 +272,16 @@ pub async fn observe_denied(
     window: Duration,
 ) -> kn_audit::Result<()> {
     let tenant = tx.tenant().as_uuid();
-    let key = window_key(tenant, DENIED, &[denied.app_id.as_bytes(), denied.user.as_bytes()]);
-    let target = app_target(denied.app_id, Some(denied.name.clone()));
-    let details = serde_json::json!({
-        "appId": denied.app_id,
-        "name": denied.name,
-        "clientId": denied.client_id,
-        "userId": denied.user,
-        "scope": denied.scope,
-    });
+    let key = subject_window_key(tenant, DENIED, &denied.subject, &denied.client_id, denied.user);
+    let target = denied.subject.target(&denied.name);
+    let details = window_details(
+        &denied.subject,
+        &denied.name,
+        &denied.client_id,
+        denied.user,
+        &denied.scope,
+        denied.resource.as_deref(),
+    );
     let ids = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let Some(ends) = open(tx, DENIED, key, Some(denied.user), &target, ids, window, details).await? else {
         return Ok(());
@@ -187,22 +305,31 @@ pub async fn withdrawn(
     tx: &mut TenantTx<'_>,
     staged: &mut Staged,
     ctx: &TenantCtx,
-    app: (Uuid, Option<String>),
+    app: (Subject, String),
     client_id: &str,
     user: Uuid,
     scope: &[String],
+    resources: &[String],
     grants: u64,
 ) -> kn_audit::Result<()> {
+    let (subject, name) = app;
     let event = AuditEvent::builder(WITHDRAWN)
         .actor(Actor::user(user))
         .user(Some(user))
-        .target(Some(app_target(app.0, app.1)))
+        .target(Some(subject.target(&name)))
         .client(client_of(ctx))
-        .details(&ConsentWithdrawn {
-            app_id: app.0,
-            client_id: client_id.to_owned(),
-            scope: scope.to_vec(),
-            grants_revoked: grants,
+        .details(&Details {
+            app_id: subject.app_id(),
+            client_id,
+            scope,
+            added: None,
+            prompted: None,
+            resource: resources.first().map(String::as_str),
+            client_name: url_name(&subject, &name),
+            client_host: subject.host(),
+            grants_revoked: Some(grants),
+            coalescing: None,
+            repeats: None,
         })
         .build()?;
     staged.enqueue(queue, tx, event).await
@@ -239,10 +366,20 @@ pub fn closed(
         .and_then(serde_json::Value::as_array)
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
         .unwrap_or_default();
+    let subject = match details.get("appId").and_then(serde_json::Value::as_str) {
+        Some(_) => Subject::App(id("appId")?),
+        None => Subject::Url {
+            host: text("clientHost")?,
+        },
+    };
+    let resource = details
+        .get("resource")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
     let builder = match event_type {
         GRANTED => granted_event(
             &Granted {
-                app_id: id("appId")?,
+                subject,
                 name: text("name")?,
                 client_id: text("clientId")?,
                 user: id("userId")?,
@@ -252,17 +389,19 @@ pub fn closed(
                     .get("prompted")
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false),
+                resource,
             },
             Some(coalescing),
             Some(repeats),
         ),
         DENIED => denied_event(
             &Denied {
-                app_id: id("appId")?,
+                subject,
                 name: text("name")?,
                 client_id: text("clientId")?,
                 user: id("userId")?,
                 scope,
+                resource,
             },
             Some(coalescing),
             Some(repeats),
@@ -280,13 +419,14 @@ mod tests {
 
     fn granted(added: &[&str]) -> Granted {
         Granted {
-            app_id: Uuid::now_v7(),
+            subject: Subject::App(Uuid::now_v7()),
             name: "acme".into(),
             client_id: "kca_0123456789abcdefghjkmnpqrs".into(),
             user: Uuid::now_v7(),
             scope: vec!["openid".into(), "api".into()],
             added: added.iter().map(|s| (*s).to_owned()).collect(),
             prompted: false,
+            resource: None,
         }
     }
 
@@ -296,15 +436,19 @@ mod tests {
     fn no_secret_in_any_entry() {
         let g = granted(&["api"]);
         let d = Denied {
-            app_id: g.app_id,
+            subject: g.subject.clone(),
             name: g.name.clone(),
             client_id: g.client_id.clone(),
             user: g.user,
             scope: g.scope.clone(),
+            resource: None,
         };
+        let (u, ud) = url_entries();
         for event in [
             granted_event(&g, None, None).build().unwrap(),
             denied_event(&d, None, None).build().unwrap(),
+            granted_event(&u, None, None).build().unwrap(),
+            denied_event(&ud, None, None).build().unwrap(),
         ] {
             let details: serde_json::Value = serde_json::from_str(event.payload().details.get()).unwrap();
             let details = details.as_object().unwrap();
@@ -318,13 +462,97 @@ mod tests {
                         "prompted",
                         "coalescing",
                         "repeats",
-                        "grantsRevoked"
+                        "grantsRevoked",
+                        "resource",
+                        "clientName",
+                        "clientHost"
                     ]
                     .contains(&key.as_str()),
                     "{key}"
                 );
             }
         }
+    }
+
+    const URL_ID: &str = "https://agent.example.test/client.json";
+    const RESOURCE: &str = "https://kelta.example.test/acme/modules/kn-mcp";
+
+    fn url_entries() -> (Granted, Denied) {
+        let subject = Subject::Url {
+            host: "agent.example.test".into(),
+        };
+        let user = Uuid::now_v7();
+        (
+            Granted {
+                subject: subject.clone(),
+                name: "Acme Agent".into(),
+                client_id: URL_ID.into(),
+                user,
+                scope: Vec::new(),
+                added: Vec::new(),
+                prompted: false,
+                resource: Some(RESOURCE.into()),
+            },
+            Denied {
+                subject,
+                name: "Acme Agent".into(),
+                client_id: URL_ID.into(),
+                user,
+                scope: Vec::new(),
+                resource: Some(RESOURCE.into()),
+            },
+        )
+    }
+
+    /// Kn-dev spec p8/07 C15: a URL client's entries carry `appId` null, `clientName`,
+    /// `clientHost` and `resource`; the target is the host, never the path.
+    #[test]
+    fn url_client_details() {
+        let (g, d) = url_entries();
+        for event in [
+            granted_event(&g, None, None).build().unwrap(),
+            denied_event(&d, None, None).build().unwrap(),
+        ] {
+            let details: serde_json::Value = serde_json::from_str(event.payload().details.get()).unwrap();
+            assert_eq!(details["appId"], serde_json::Value::Null);
+            assert_eq!(details["clientId"], URL_ID);
+            assert_eq!(details["clientName"], "Acme Agent");
+            assert_eq!(details["clientHost"], "agent.example.test");
+            assert_eq!(details["resource"], RESOURCE);
+            let target = serde_json::to_value(&event.payload().target).unwrap();
+            assert_eq!(target["id"], "agent.example.test");
+            assert!(!target.to_string().contains("client.json"));
+        }
+        let app = granted(&[]);
+        let details: serde_json::Value =
+            serde_json::from_str(granted_event(&app, None, None).build().unwrap().payload().details.get()).unwrap();
+        assert!(details["appId"].is_string());
+        assert!(details.get("clientName").is_none() && details.get("resource").is_none());
+    }
+
+    /// Kn-dev spec p8/07 C15: a URL client's window is keyed by its `client_id` in place of the
+    /// app id.
+    #[test]
+    fn url_client_window_key() {
+        let tenant = Uuid::now_v7();
+        let (g, _) = url_entries();
+        let other = Subject::Url {
+            host: "agent.example.test".into(),
+        };
+        let key = |id: &str, u: Uuid| subject_window_key(tenant, GRANTED, &other, id, u);
+        assert_eq!(
+            subject_window_key(tenant, GRANTED, &g.subject, URL_ID, g.user),
+            key(URL_ID, g.user)
+        );
+        assert_ne!(
+            key(URL_ID, g.user),
+            key("https://agent.example.test/other.json", g.user)
+        );
+        assert_ne!(key(URL_ID, g.user), key(URL_ID, Uuid::now_v7()));
+        assert_eq!(
+            key(URL_ID, g.user),
+            window_key(tenant, GRANTED, &[URL_ID.as_bytes(), g.user.as_bytes()])
+        );
     }
 
     /// C13: denials and approvals that add nothing are the window types; withdrawals are not.

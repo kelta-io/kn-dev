@@ -649,6 +649,32 @@ place after `compose.split.p6.test.yaml`, so the split file carries everything t
   `› kn_support_has_no_host_entry_in_the_gate` and
   `› the_phase_6_conformance_twins_name_no_stack_service` pin them.
 
+## Phase 8 test overlay (`compose.p8.test.yaml`)
+
+Spec p8/07 §6 → the client document host. `compose.p8.test.yaml` (`x-kn-phase: 8`, both
+topologies, layered last after a Phase 5 or 6 test stack) includes `compose/client-docs.yaml`, the
+only file that defines `client-docs`: the OpenID conformance suite's pinned nginx
+(`infrastructure.oidf-nginx`'s image; `scripts/distribution.py` `SHARED_IMAGES` checks it) with
+`compose/client-docs/nginx.conf`, serving HTTPS on 443 as `client-docs.test` (a network alias) on the
+stack's network, no published port. It publishes the URL clients' metadata documents of
+`acceptance/auth/fixtures/client-docs/` (bind-mounted read-only) and two generated families,
+`/family/<id>` and `/loopback/<id>` (acceptance/auth's README lists them). Its test-only leaf is under
+a CA that permits `DNS:client-docs.test` alone (`compose/client-docs/gen-certs.sh`, a security
+path; the CA's key is never written); the CA is the sixth in `compose/test-ca-bundle.test-only.pem`,
+which `kn` and the split stack's `kn-identity` already trust, so the overlay changes no platform
+service. Its address is private: `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` (from
+`KN_PHASE=5`, only when kn-identity defines the setting) add `client-docs.test:443` to
+`identity.client-metadata-documents.private-hosts`, never to `net.egress.allowed-hosts` (spec p8/07
+C8). No gate stack runs at phase 8 yet, so no gate overlay hands its files over by content
+(`kn/tests/compose.rs › only_the_phase_eight_test_overlay_runs_the_client_document_host`).
+
+```bash
+# all-in-one (split: the Phase 5 split test stack's files, then compose.p8.test.yaml)
+docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
+  -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml -f compose.p8.test.yaml \
+  up --build --wait
+```
+
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:

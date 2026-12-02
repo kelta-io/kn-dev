@@ -170,6 +170,24 @@
       "text": "New"
     },
     {
+      "key": "module.kn-identity.consent.publisher.by",
+      "locale": "en",
+      "area": "identity",
+      "text": "published by"
+    },
+    {
+      "key": "module.kn-identity.consent.publisher.notice",
+      "locale": "en",
+      "area": "identity",
+      "text": "The name is the publisher's own claim: check that you trust {host} before you approve."
+    },
+    {
+      "key": "module.kn-identity.consent.resource.act",
+      "locale": "en",
+      "area": "identity",
+      "text": "Act as you through {title} in {tenant}: it can do what you can do there, within what your administrator allowed {title}."
+    },
+    {
       "key": "module.kn-identity.consent.returns-to",
       "locale": "en",
       "area": "identity",

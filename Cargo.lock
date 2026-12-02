@@ -3883,6 +3883,7 @@ dependencies = [
  "kn-nats",
  "kn-outbox",
  "kn-revocation",
+ "kn-routes",
  "kn-service",
  "kn-settings",
  "kn-telemetry",
@@ -4025,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "axum",
  "bytes",
@@ -4258,6 +4259,7 @@ dependencies = [
 name = "kn-rate"
 version = "0.45.0"
 dependencies = [
+ "form_urlencoded",
  "serde",
  "serde_json",
  "sha2 0.11.1",

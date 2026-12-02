@@ -28950,7 +28950,7 @@
         {
           "audit": true,
           "category": "connected-app",
-          "description": "A user approved a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the stored scopes, the scopes this approval added and whether `prompt=consent` asked. The target is the app; `user` is the user. An approval that adds no scope is coalesced per app and user, with `repeats`; one that adds a scope is never coalesced.",
+          "description": "A user approved a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the stored scopes, the scopes this approval added and whether `prompt=consent` asked. The target is the app; `user` is the user. An approval that adds no scope is coalesced per app and user, with `repeats`; one that adds a scope is never coalesced. A URL client's has `appId` null and its `clientName`, `clientHost` and `resource` (p8/07 C15).",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -28970,10 +28970,23 @@
               },
               "appId": {
                 "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clientHost": {
+                "maxLength": 253,
                 "type": "string"
               },
               "clientId": {
-                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "maxLength": 512,
+                "pattern": "^(kca_[0-9a-hjkmnp-tv-z]{26}|https://.+)$",
+                "type": "string"
+              },
+              "clientName": {
+                "maxLength": 100,
+                "minLength": 1,
                 "type": "string"
               },
               "coalescing": {
@@ -29022,6 +29035,11 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "resource": {
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "type": "string"
+              },
               "scope": {
                 "items": {
                   "enum": [
@@ -29033,7 +29051,7 @@
                   "type": "string"
                 },
                 "maxItems": 4,
-                "minItems": 1,
+                "minItems": 0,
                 "type": "array",
                 "uniqueItems": true
               }
@@ -29063,16 +29081,29 @@
         {
           "audit": true,
           "category": "connected-app",
-          "description": "A user denied a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the requested scopes. Nothing is stored. The target is the app; `user` is the user. Coalesced per app and user, with `repeats`.",
+          "description": "A user denied a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the requested scopes. Nothing is stored. The target is the app; `user` is the user. Coalesced per app and user, with `repeats`. A URL client's has `appId` null and its `clientName`, `clientHost` and `resource` (p8/07 C15).",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
               "appId": {
                 "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clientHost": {
+                "maxLength": 253,
                 "type": "string"
               },
               "clientId": {
-                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "maxLength": 512,
+                "pattern": "^(kca_[0-9a-hjkmnp-tv-z]{26}|https://.+)$",
+                "type": "string"
+              },
+              "clientName": {
+                "maxLength": 100,
+                "minLength": 1,
                 "type": "string"
               },
               "coalescing": {
@@ -29118,6 +29149,11 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "resource": {
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "type": "string"
+              },
               "scope": {
                 "items": {
                   "enum": [
@@ -29129,7 +29165,7 @@
                   "type": "string"
                 },
                 "maxItems": 4,
-                "minItems": 1,
+                "minItems": 0,
                 "type": "array",
                 "uniqueItems": true
               }
@@ -29157,21 +29193,39 @@
         {
           "audit": true,
           "category": "connected-app",
-          "description": "A user withdrew their consent for a connected app (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the number of the user's grants of the app it revoked. The target is the app; `user` is the user.",
+          "description": "A user withdrew their consent for a connected app (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the number of the user's grants of the app it revoked. The target is the app; `user` is the user. A URL client's has `appId` null and its `clientName`, `clientHost` and `resource` (p8/07 C15).",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
               "appId": {
                 "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clientHost": {
+                "maxLength": 253,
                 "type": "string"
               },
               "clientId": {
-                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "maxLength": 512,
+                "pattern": "^(kca_[0-9a-hjkmnp-tv-z]{26}|https://.+)$",
+                "type": "string"
+              },
+              "clientName": {
+                "maxLength": 100,
+                "minLength": 1,
                 "type": "string"
               },
               "grantsRevoked": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "resource": {
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "type": "string"
               },
               "scope": {
                 "items": {
@@ -29184,7 +29238,7 @@
                   "type": "string"
                 },
                 "maxItems": 4,
-                "minItems": 1,
+                "minItems": 0,
                 "type": "array",
                 "uniqueItems": true
               }

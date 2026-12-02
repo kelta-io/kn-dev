@@ -23,7 +23,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/tenant-relay-ui.spec.ts` | p5/12: the relay page and its test send, in a browser (2 cases) |
 | `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
 | `tests/ses-feedback.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: SES bounce and complaint feedback through the SNS fixture (21 cases) |
-| `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases) |
+| `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases); and `› OAuth` ([p8/07](../../specs/p8/07-mcp-oauth-discovery.md) §6, `forSlice('p8/07')`): the endpoint's challenge, its protected-resource metadata and a URL client's resource token calling tools (6 cases) |
 | `tests/mcp-automation.spec.ts` | [p5/16](../../specs/p5/16-mcp-automation-tools.md) §6: kn-mcp's flow, approval, search and module-action tools as the caller, and the direct action call's refusals (20 cases) |
 | `tests/mcp-operations.spec.ts` | [p8/05](../../specs/p8/05-mcp-operation-tools.md) §6: kn-mcp's generated operation tools as the caller: the catalog by toolset and gate, record history, revert and aggregate, approval decisions, flow cancel and signals, documents and checks, the member's own rows, and the toolsets setting (14 cases; C9's kn-files cases are deferred, spec §10 N1) |
 | `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, tenant isolation, export, seed records and the configuration docs (22 cases) |
@@ -93,6 +93,17 @@ build the stack serves. The runner must reach the issuer as the CLI does, and th
 to `127.0.0.1:<port>` must reach the CLI on the same machine. Each case uses its own config
 directory with `KN_CREDENTIAL_STORE=file`; no case touches your own `kelta` profiles. Every token the
 CLI stores and every PAT a case mints is registered with the run's secret inventory too.
+
+The kn-mcp OAuth cases (spec p8/07, `tests/mcp.spec.ts › OAuth`, [`support/mcp-oauth.ts`](support/mcp-oauth.ts))
+read `API_BASE_URL` and `API_TOKEN`, `OIDC_ISSUER_BASE` (tenant A's issuer is `<base>/<slug>`) and
+`UI_USERNAME` / `UI_PASSWORD` (the `API_TOKEN` user, who signs in with a URL client). Their
+`beforeAll` upgrades tenant A's kn-mcp install to 1.6.0 or later (its route sets `oauthResource`)
+through the admin's plan and apply when it is older; one case disables and enables the install. The
+URL client's document comes from the client document host `client-docs.test`
+(`compose.p8.test.yaml`; acceptance/auth's README lists its documents), which the stack lists in
+`identity.client-metadata-documents.private-hosts`. Run them with
+`KN_PHASE=8 KN_SLICES=p8/07 npx playwright test tests/mcp.spec.ts` on a Phase 5 or 6 test stack
+with `compose.p8.test.yaml` layered last.
 
 The CLI command cases (spec p5/21) read the same variables, and also `API_TOKEN` (tenant A's admin,
 which makes their collection, flow and user fixtures and connects through `KN_BASE_URL` and
@@ -193,7 +204,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/suppression.spec.ts` | `notify.suppression-unsubscribe` |
 | `tests/ses-feedback.spec.ts` | `notify.ses-feedback`, `notify.suppression-unsubscribe` |
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
-| `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources` |
+| `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources`, `mcp.oauth-discovery` |
 | `tests/mcp-automation.spec.ts` | `mcp.user-automation-tools`, `mcp.user-search-tools` |
 | `tests/mcp-operations.spec.ts` | `mcp.operation-tools` |
 | `tests/mcp-config.spec.ts` | `mcp.admin-schema-tools`, `mcp.admin-ui-tools`, `mcp.admin-flow-tools`, `mcp.admin-package-tools` |

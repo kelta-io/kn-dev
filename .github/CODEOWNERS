@@ -23,6 +23,8 @@
 /compose/mailpit-relay/ @cklinker
 # spec p5/06: the test IdP's CA decides what core's and kn-identity's outbound TLS accepts in the Phase 5 test stacks
 /compose/keycloak/ @cklinker
+# spec p8/07: the client document host's CA (the test CA bundle's sixth) decides what kn-identity's client-document fetch accepts in the Phase 8 test stacks
+/compose/client-docs/ @cklinker
 # spec p5/23: the OpenID conformance probe's TLS front: its CA decides which https issuer the gate's OIDF probe trusts as the stack's
 /compose/oidf/ @cklinker
 # spec p5/18: the span metrics generator's config decides what a metric's kn_tenant_id label means in the Phase 5 test stacks (kn-dev spec p5/18 C2)

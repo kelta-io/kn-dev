@@ -97,6 +97,29 @@ impl Mfa {
     }
 }
 
+/// The client metadata document fetch's platform knobs (kn-dev spec p8/07 C8, C17).
+#[derive(Clone, Debug)]
+pub struct DocumentFetch {
+    /// `…private-hosts`: exact `host:port` destinations the fetch may reach on a private address.
+    pub private_hosts: Vec<String>,
+    /// `…fetch-timeout-ms`.
+    pub timeout: Duration,
+    /// `…max-bytes`.
+    pub max_bytes: usize,
+    /// `…cache-max-seconds`.
+    pub cache_max: Duration,
+    /// `…negative-cache-seconds`.
+    pub negative: Duration,
+    /// `…cache-entries`.
+    pub entries: usize,
+    /// `…max-concurrent-fetches`.
+    pub max_concurrent: usize,
+    /// `…max-concurrent-per-host`.
+    pub max_per_host: usize,
+    /// `…per-host-fetches-per-minute`.
+    pub per_host_per_minute: usize,
+}
+
 /// The federation's live knobs (kn-dev spec p5/06 → Settings).
 #[derive(Clone, Copy, Debug)]
 pub struct Federation {
@@ -182,7 +205,7 @@ pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
 /// `identity.refresh.max-age-seconds` (spec 09b P1).
 pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
 /// The lifetimes a tenant may only shorten (spec 09b finding 19).
-pub const SHORTEN_ONLY: [&str; 9] = [
+pub const SHORTEN_ONLY: [&str; 11] = [
     SESSION_MAX_AGE,
     SESSION_IDLE,
     REFRESH_IDLE,
@@ -196,6 +219,10 @@ pub const SHORTEN_ONLY: [&str; 9] = [
     PORTAL_SIGNUP_MAX_PENDING,
     // kn-dev spec p8/03 R16: a tenant may only shorten a device code's lifetime.
     DEVICE_CODE_TTL,
+    // kn-dev spec p8/07 C17: a tenant may only lower a resource token's lifetime and the cap of
+    // live grants per URL client.
+    RESOURCE_TOKEN_TTL,
+    RESOURCE_MAX_LIVE_GRANTS,
 ];
 /// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
 pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
@@ -387,6 +414,14 @@ pub const DPOP_PROOF_MAX_AGE: &str = "identity.dpop.proof-max-age-seconds";
 pub const REFRESH_RETRY_WINDOW: &str = "identity.refresh.retry-window-seconds";
 /// `identity.device-code.ttl-seconds` (kn-dev spec p8/03 R16), shortened only.
 pub const DEVICE_CODE_TTL: &str = "identity.device-code.ttl-seconds";
+/// `identity.client-metadata-documents.enabled` (kn-dev spec p8/07 C7).
+pub const URL_CLIENTS_ENABLED: &str = "identity.client-metadata-documents.enabled";
+/// `identity.client-metadata-documents.allowed-hosts` (kn-dev spec p8/07 C7, C17).
+pub const URL_CLIENTS_ALLOWED_HOSTS: &str = "identity.client-metadata-documents.allowed-hosts";
+/// `identity.oauth-resources.access-token-ttl-seconds` (kn-dev spec p8/07 C13).
+pub const RESOURCE_TOKEN_TTL: &str = "identity.oauth-resources.access-token-ttl-seconds";
+/// `identity.oauth-resources.max-live-grants-per-client` (kn-dev spec p8/07 C13).
+pub const RESOURCE_MAX_LIVE_GRANTS: &str = "identity.oauth-resources.max-live-grants-per-client";
 /// `identity.device-code.interval-seconds` (kn-dev spec p8/03 R16).
 pub const DEVICE_CODE_INTERVAL: &str = "identity.device-code.interval-seconds";
 /// `identity.device-code.max-failed-approvals` (kn-dev spec p8/03 R17).
@@ -792,6 +827,53 @@ impl Values {
         }
     }
 
+    /// `identity.client-metadata-documents.enabled` (kn-dev spec p8/07 C7).
+    pub fn url_clients_enabled(&self) -> bool {
+        self.get::<bool>(URL_CLIENTS_ENABLED)
+    }
+
+    /// `identity.client-metadata-documents.allowed-hosts` at this layer (empty: any host).
+    pub fn url_client_hosts(&self) -> Vec<String> {
+        self.get::<Vec<String>>(URL_CLIENTS_ALLOWED_HOSTS)
+    }
+
+    /// `identity.oauth-resources.access-token-ttl-seconds` (kn-dev spec p8/07 C13).
+    pub fn resource_token_ttl(&self) -> u64 {
+        self.get_u64(RESOURCE_TOKEN_TTL)
+    }
+
+    /// `identity.oauth-resources.max-live-grants-per-client` (kn-dev spec p8/07 C13).
+    pub fn resource_max_live_grants(&self) -> u64 {
+        self.get_u64(RESOURCE_MAX_LIVE_GRANTS)
+    }
+
+    /// `identity.client-metadata-documents.*`'s fetch knobs (kn-dev spec p8/07 C8), platform
+    /// scope only.
+    pub fn document_fetch(&self) -> DocumentFetch {
+        let count = |key: &str| usize::try_from(self.get_u64(key)).unwrap_or(usize::MAX);
+        let secs = |key: &str| Duration::from_secs(self.get_u64(key));
+        let k = |name: &str| format!("identity.client-metadata-documents.{name}");
+        DocumentFetch {
+            private_hosts: self.get::<Vec<String>>(&k("private-hosts")),
+            timeout: self.millis(&k("fetch-timeout-ms")),
+            max_bytes: count(&k("max-bytes")),
+            cache_max: secs(&k("cache-max-seconds")),
+            negative: secs(&k("negative-cache-seconds")),
+            entries: count(&k("cache-entries")),
+            max_concurrent: count(&k("max-concurrent-fetches")),
+            max_per_host: count(&k("max-concurrent-per-host")),
+            per_host_per_minute: count(&k("per-host-fetches-per-minute")),
+        }
+    }
+
+    /// The document fetch's egress policy (kn-dev spec p8/07 C8): `net.egress.*`'s ports and
+    /// denied ranges, but only `…private-hosts` as exceptions, never `net.egress.allowed-hosts`.
+    pub fn document_egress_policy(&self, private_hosts: &[String]) -> Option<kn_egress::Policy> {
+        let ports: Vec<u16> = self.view.get("net.egress.allowed-ports").ok()?;
+        let cidrs: Vec<String> = self.view.get("net.egress.denied-cidrs").ok()?;
+        kn_egress::Policy::new(&ports, private_hosts, &cidrs).ok()
+    }
+
     /// The outbound guard's policy, `net.egress.*` (kn-dev spec p3/05 C18), core's keys. `None`
     /// while core's layers lack one or a value does not parse: every destination is refused.
     pub fn egress_policy(&self) -> Option<kn_egress::Policy> {
@@ -1018,6 +1100,26 @@ impl Values {
                 &self.get::<Vec<crate::password::policy::CharacterClass>>(REQUIRED_CLASSES),
             ),
         }
+    }
+
+    /// Whether `resource` (normalized) is a resource URI kn-routes can build for the tenant
+    /// `slug` (kn-dev spec p8/07 C2, C11 step 2): under
+    /// `{platform.public-base-url}/{slug}/modules/`, with a module id, no query, no fragment.
+    /// Whether a route carries it is core's answer (C11 step 4).
+    pub fn resource_shape_ok(&self, slug: &str, resource: &str) -> bool {
+        let Ok(base) = self.view.get::<String>(PUBLIC_BASE_URL) else {
+            return false;
+        };
+        let Some(module) = kn_routes::module::resource_uri(&base, slug, "m", "/") else {
+            return false;
+        };
+        let prefix = &module[..module.len() - 1];
+        resource
+            .strip_prefix(prefix)
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+            && !resource.contains(['?', '#'])
+            && resource.bytes().all(|b| (0x21..0x7f).contains(&b))
+            && resource.len() <= 2048
     }
 
     /// The issuer of core's module calls, `{platform.public-base-url}/api/modules` (kn-dev spec
@@ -1561,12 +1663,15 @@ pub(crate) mod tests {
             } else {
                 assert_eq!(d.exposure, Exposure::Admin, "{}", d.key);
                 // kn-dev spec p5/08 C25: the connected-app keys are written with the apps' own
-                // permission, and so are p5/11's portal keys (→ Settings), except the invite's.
+                // permission, and so are p5/11's portal keys (→ Settings), except the invite's,
+                // and p8/07's URL client and resource keys (C17).
                 let portal = [
                     "identity.portal-signup.",
                     "identity.sign-in-links.",
                     "identity.bot-challenge.",
                     "identity.portal.",
+                    "identity.client-metadata-documents.",
+                    "identity.oauth-resources.",
                 ];
                 let permission = if d.key.starts_with("identity.connected-apps.")
                     || portal.iter().any(|prefix| d.key.starts_with(prefix))

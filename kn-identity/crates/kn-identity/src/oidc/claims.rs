@@ -462,6 +462,45 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
     }
 }
 
+/// A resource token (kn-dev spec p8/07 C13) for a URL client's grant of `resource`: `aud`
+/// exactly `[resource]`, `scope` `[]`, `auth_method` `app`, the user's `sub`, `tenant_id`,
+/// `profile_id`, `profile_name` and `user_type`; no `email`. `id_token` is empty: a resource
+/// grant has no `openid`, so no ID token is ever answered.
+pub fn issue_resource(keys: &SigningKeys, issue: &Issue<'_>, resource: &str) -> Issued {
+    let client = issue.client;
+    let ttl = client.access_token_ttl_seconds.min(MAX_ACCESS_TTL_SECONDS);
+    let iat = issue.issued_at;
+    let exp = iat + Duration::from_secs(ttl);
+    let jti = Uuid::now_v7();
+    let s = issue.subject;
+    let mut access = json!({
+        "iss": issue.issuer,
+        "sub": s.user_id,
+        "aud": [resource],
+        "client_id": client.client_id,
+        "scope": [],
+        "tenant_id": issue.tenant_id,
+        "profile_id": s.profile_id,
+        "profile_name": s.profile_name,
+        "user_type": s.user_type,
+        "auth_method": AUTH_METHOD_APP,
+        "iat": secs(iat),
+        "nbf": secs(iat),
+        "exp": secs(exp),
+        "jti": jti,
+    });
+    if let Some(map) = access.as_object_mut() {
+        map.retain(|_, v| !v.is_null());
+    }
+    Issued {
+        access_token: keys.sign(Typ::AccessToken, &access),
+        id_token: String::new(),
+        access_jti: jti,
+        access_expires_at: exp,
+        expires_in: ttl,
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]

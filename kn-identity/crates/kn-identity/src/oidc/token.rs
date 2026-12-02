@@ -17,7 +17,7 @@ use crate::core_client::CoreError;
 use crate::oidc::refresh;
 use crate::session;
 use crate::store::kv::{Bucket, KvError, Read};
-use crate::store::revoke::{Reason, Selector};
+use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, GrantInsertError, NewGrant, NewRefresh};
 use crate::util::{b64url, ct_eq, hmac_sha256, sha256};
 use crate::web::{
@@ -252,6 +252,9 @@ pub async fn authenticated_client(
         let with_secret = auth.method.is_some();
         return Ok((client, with_secret));
     }
+    if crate::clients::url::is_url_client(&auth.client_id) {
+        return url_client(state, ctx, &auth, true).await.map(|client| (client, false));
+    }
     if !crate::connected_apps::is_app_client(&auth.client_id) {
         return Err(TokenError::InvalidClient);
     }
@@ -284,6 +287,57 @@ pub async fn authenticated_client(
         }
         _ => Err(TokenError::InvalidClient),
     }
+}
+
+/// Kn-dev spec p8/07 C7, C13: a URL client at the token and revocation endpoints: a public client
+/// (no secret), on when the tenant's setting is and its host passes both lists; never fetched.
+/// Its name is its host here: nothing at these endpoints shows it. `strict` false (a refresh)
+/// checks the shape only.
+async fn url_client(state: &Identity, ctx: &TenantCtx, auth: &ClientAuth, strict: bool) -> Result<Client, TokenError> {
+    if auth.method.is_some() {
+        return Err(TokenError::InvalidClient);
+    }
+    if !strict {
+        let host = crate::clients::url::shape(&auth.client_id).ok_or(TokenError::InvalidClient)?;
+        let tenant = ctx.tenant_id().ok_or(TokenError::Unavailable)?;
+        let ttl = state
+            .settings
+            .tenant(tenant)
+            .await
+            .map_err(|_| TokenError::Unavailable)?
+            .resource_token_ttl();
+        let document = crate::clients::url::Document {
+            client_id: auth.client_id.clone(),
+            client_name: host.clone(),
+            redirect_uris: Vec::new(),
+            client_uri: None,
+        };
+        return Ok(crate::clients::url::client_of(&document, &host, ttl));
+    }
+    let tenant = ctx.tenant_id().ok_or(TokenError::Unavailable)?;
+    let values = state
+        .settings
+        .tenant(tenant)
+        .await
+        .map_err(|_| TokenError::Unavailable)?;
+    let host = crate::clients::url::admit(
+        &auth.client_id,
+        values.url_clients_enabled(),
+        &state.settings.platform().url_client_hosts(),
+        &values.url_client_hosts(),
+    )
+    .map_err(|_| TokenError::InvalidClient)?;
+    let document = crate::clients::url::Document {
+        client_id: auth.client_id.clone(),
+        client_name: host.clone(),
+        redirect_uris: Vec::new(),
+        client_uri: None,
+    };
+    Ok(crate::clients::url::client_of(
+        &document,
+        &host,
+        values.resource_token_ttl(),
+    ))
 }
 
 /// Client authentication, then a cookie client's Origin: a cookie client's request carries a
@@ -331,17 +385,30 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
             ));
         }
     };
-    let checked = checked_client(state, ctx, headers, &form).await;
+    // Kn-dev spec p8/07 C13: a URL client's refresh authenticates on its id's shape alone; the
+    // refresh re-checks the setting and the hosts under the user lock and ends the family.
+    let checked = match client_auth(headers, &form) {
+        Ok(auth) if refresh && crate::clients::url::is_url_client(&auth.client_id) => {
+            url_client(state, ctx, &auth, false).await
+        }
+        _ => checked_client(state, ctx, headers, &form).await,
+    };
     if refresh {
         // Every refresh-grant answer counts in `identity_refresh_total`, the refusals before
         // step 2 included; `refresh::grant` counts its own.
         let parameters = checked.and_then(|client| {
             let token =
                 refresh_token.map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))?;
-            Ok((client, token, field("scope")?))
+            Ok((client, token, field("scope")?, resource_param(&form)?))
         });
         return match parameters {
-            Ok((client, token, scope)) => Ok(refresh::grant(state, ctx, headers, &client, token, scope).await),
+            Ok((client, token, scope, resource)) => {
+                let asked = refresh::Asked {
+                    scope,
+                    resource: resource.as_deref(),
+                };
+                Ok(refresh::grant(state, ctx, headers, &client, token, asked).await)
+            }
             Err(error) => {
                 crate::metrics::refresh(error.outcome());
                 Err(error)
@@ -383,6 +450,15 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
         field("redirect_uri")?,
         field("code_verifier")?,
     )?;
+    // Kn-dev spec p8/07 C13: a `resource` sent here, normalized, must be the code's.
+    if let Some(asked) = resource_param(&form)?
+        && read.value.grant.resource.as_deref() != Some(asked.as_str())
+    {
+        return Err(TokenError::BadRequest(
+            "invalid_target",
+            "The resource is not the code's.",
+        ));
+    }
     // kn-dev spec p8/03 R6: a DPoP client's code redeems only with a proof by the key its
     // authorization request named. No proof or a bad one spends nothing; another key's proof
     // spends the code.
@@ -401,8 +477,24 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
         dpop_jkt: dpop_jkt.as_deref(),
         user_agent: user_agent.as_deref(),
         device_code: false,
+        resource: None,
     };
     redeem(state, ctx, &client, read, &key, &code_hash, device).await
+}
+
+/// The token request's `resource` (RFC 8707), normalized (kn-dev spec p8/07 C2): `None` when
+/// absent; more than one is `invalid_target`.
+///
+/// # Errors
+///
+/// A repeated `resource`.
+pub fn resource_param(form: &[(String, String)]) -> Result<Option<String>, TokenError> {
+    let mut asked = form.iter().filter(|(k, _)| k == "resource").map(|(_, v)| v.as_str());
+    let first = asked.next();
+    if asked.next().is_some() {
+        return Err(TokenError::BadRequest("invalid_target", "resource must be sent once."));
+    }
+    Ok(first.map(|r| kn_routes::module::normalize_resource(r).to_owned()))
 }
 
 /// The token endpoint's public URL, a DPoP proof's `htu` (kn-dev spec p8/03 R7).
@@ -508,11 +600,22 @@ async fn redeem(
     }
     // 3a. Consent (kn-dev spec p5/09 C9): an app that requires it holds the user's consent for
     // every scope of the code, read under the lock, so a withdrawal before this point wins.
+    // Kn-dev spec p8/07 C12: and for the code's resource.
     if client.consent
-        && !crate::consent::consented(&mut tx, user, &client.client_id, &code.grant.scope)
-            .await
-            .map_err(|_| TokenError::Unavailable)?
+        && !crate::consent::consented(
+            &mut tx,
+            user,
+            &client.client_id,
+            &code.grant.scope,
+            code.grant.resource.as_deref(),
+        )
+        .await
+        .map_err(|_| TokenError::Unavailable)?
     {
+        return Err(INVALID_GRANT);
+    }
+    // Kn-dev spec p8/07 C13: a URL client's code is a resource grant; any other is not.
+    if client.url.is_some() != code.grant.resource.is_some() {
         return Err(INVALID_GRANT);
     }
     // 4. The grant and its generation-0 token, `iat` on the transaction's clock.
@@ -523,22 +626,49 @@ async fn redeem(
     } else {
         None
     };
-    let tokens = issue(
-        &state.keys,
-        &Issue {
-            issuer: &ctx.issuer,
-            tenant_id: ctx.id(),
-            client,
-            scope: &code.grant.scope,
-            subject: &code.subject,
-            auth_time: code.auth_time,
-            nonce: code.grant.nonce.as_deref(),
-            sid: client.browser_session_bound.then_some(code.public_sid),
-            acr: code.acr.as_deref(),
-            amr: &code.amr,
-            issued_at,
-        },
-    );
+    let request = Issue {
+        issuer: &ctx.issuer,
+        tenant_id: ctx.id(),
+        client,
+        scope: &code.grant.scope,
+        subject: &code.subject,
+        auth_time: code.auth_time,
+        nonce: code.grant.nonce.as_deref(),
+        sid: client.browser_session_bound.then_some(code.public_sid),
+        acr: code.acr.as_deref(),
+        amr: &code.amr,
+        issued_at,
+    };
+    let tokens = match code.grant.resource.as_deref() {
+        Some(resource) => super::claims::issue_resource(&state.keys, &request, resource),
+        None => issue(&state.keys, &request),
+    };
+    // Kn-dev spec p8/07 C13: at most `max-live-grants-per-client` live grants of one URL client
+    // per user; the oldest go first (`grant-limit`).
+    let mut revocations = Revocations::new();
+    if client.url.is_some() {
+        let cap = usize::try_from(values.resource_max_live_grants().max(1)).unwrap_or(usize::MAX);
+        let live = sql::live_user_grants(&mut tx, &lock, &client.client_id)
+            .await
+            .map_err(|_| TokenError::Unavailable)?;
+        let over = (live.len() + 1).saturating_sub(cap);
+        for oldest in live.iter().take(over) {
+            revocations
+                .revoke(
+                    &state.outbox,
+                    &mut tx,
+                    &lock,
+                    Selector::Grant(*oldest),
+                    Reason::GrantLimit,
+                )
+                .await
+                .map_err(|_| TokenError::Unavailable)?;
+        }
+    }
+    let device = sql::DeviceFields {
+        resource: code.grant.resource.as_deref(),
+        ..device
+    };
     let grant_id = Uuid::now_v7();
     let inserted = sql::insert_grant(
         &mut tx,
@@ -597,7 +727,23 @@ async fn redeem(
         Err(_) => return Err(TokenError::Unavailable),
     }
     // 6. Commit; a connected app's issue is audited in the same transaction (kn-dev spec p5/08
-    // C22).
+    // C22). A URL client's grant-limit revocations go out with it (kn-dev spec p8/07 C13).
+    if client.url.is_some() {
+        revocations
+            .commit_audited(&state.outbox, tx, Vec::new(), crate::audit::Staged::new(), &state.audit)
+            .await
+            .map_err(|_| TokenError::Unavailable)?;
+        return Ok(refresh::token_answer(
+            client,
+            &refresh::RefreshCookie::of(state, ctx),
+            &tokens,
+            &redeemed.grant.scope,
+            refresh_token
+                .as_ref()
+                .map(|(token, expires_at, _)| (token, *expires_at)),
+            issued_at,
+        ));
+    }
     crate::connected_apps::audit::commit_user_issue(
         &state.audit,
         tx,
@@ -665,6 +811,8 @@ mod tests {
                 code_challenge: challenge.map(str::to_owned),
                 acr_requested: false,
                 dpop_jkt: None,
+                resource: None,
+                url_client: None,
             },
             subject: subject(),
             auth_time: Timestamp::now(),

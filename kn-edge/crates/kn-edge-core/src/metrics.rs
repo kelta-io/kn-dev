@@ -74,6 +74,14 @@ pub const AUDIT_WINDOWS_EVICTED: &str = "kn_edge_audit_windows_evicted_total";
 /// `kn_edge_module_routes_refused_total`: tenant documents whose `moduleRoutes` member the edge
 /// refused on its own (kn-dev spec p4/06 C8). No tenant label.
 pub const MODULE_ROUTES_REFUSED: &str = "kn_edge_module_routes_refused_total";
+/// `kn_edge_protected_resource_metadata_total{outcome}` (kn-dev spec p8/07 C16): answers of the
+/// protected-resource metadata route, [`PRM_OK`] or [`PRM_NOT_FOUND`]. No label holds a URL, a
+/// host, a tenant or a user.
+pub const PROTECTED_RESOURCE_METADATA: &str = "kn_edge_protected_resource_metadata_total";
+/// The metadata document was served.
+pub const PRM_OK: &str = "ok";
+/// No resource route answered to the path.
+pub const PRM_NOT_FOUND: &str = "not-found";
 /// The one `route` label of every derived module route (kn-dev spec p4/06 C21): no label carries
 /// a module id or a route key.
 pub const MODULE_ROUTE_LABEL: &str = "module";
@@ -99,6 +107,7 @@ pub struct Metrics {
     audit_reported: Counter<u64>,
     audit_windows_evicted: Counter<u64>,
     module_routes_refused: Counter<u64>,
+    protected_resource_metadata: Counter<u64>,
 }
 
 /// The process's counters on the global meter.
@@ -133,6 +142,7 @@ impl Metrics {
             audit_reported: meter.u64_counter(AUDIT_REPORTED).build(),
             audit_windows_evicted: meter.u64_counter(AUDIT_WINDOWS_EVICTED).build(),
             module_routes_refused: meter.u64_counter(MODULE_ROUTES_REFUSED).build(),
+            protected_resource_metadata: meter.u64_counter(PROTECTED_RESOURCE_METADATA).build(),
         }
     }
 
@@ -167,6 +177,12 @@ impl Metrics {
     /// One refused `moduleRoutes` member.
     pub fn module_routes_refused(&self) {
         self.module_routes_refused.add(1, &[]);
+    }
+
+    /// One answer of the protected-resource metadata route ([`PRM_OK`] or [`PRM_NOT_FOUND`]).
+    pub fn protected_resource_metadata(&self, outcome: &'static str) {
+        self.protected_resource_metadata
+            .add(1, &[KeyValue::new("outcome", outcome)]);
     }
 
     /// One refused route table.
@@ -294,6 +310,7 @@ mod tests {
             AUDIT_REPORTED,
             AUDIT_WINDOWS_EVICTED,
             MODULE_ROUTES_REFUSED,
+            PROTECTED_RESOURCE_METADATA,
         ] {
             assert!(name.starts_with("kn_edge_"), "{name}");
         }
@@ -302,6 +319,47 @@ mod tests {
         metrics().auth_refused("signature");
         metrics().module_routes_refused();
         metrics().delegated_refused(DELEGATED_MALFORMED);
+    }
+
+    /// kn-dev spec p8/07 C16: `kn_edge_protected_resource_metadata_total{outcome}` is registered
+    /// and its one label is `outcome`, `ok` or `not-found`.
+    #[test]
+    fn prm_metric_is_registered() {
+        use opentelemetry::metrics::MeterProvider as _;
+        use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
+        use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+
+        assert!(PROTECTED_RESOURCE_METADATA.starts_with("kn_edge_"));
+        let exporter = InMemoryMetricExporter::default();
+        let provider = SdkMeterProvider::builder()
+            .with_reader(PeriodicReader::builder(exporter.clone()).build())
+            .build();
+        let metrics = Metrics::on(&provider.meter("test"));
+        metrics.protected_resource_metadata(PRM_OK);
+        metrics.protected_resource_metadata(PRM_NOT_FOUND);
+        metrics.protected_resource_metadata(PRM_NOT_FOUND);
+        provider.force_flush().unwrap();
+        let finished = exporter.get_finished_metrics().unwrap();
+        let counter = finished
+            .iter()
+            .flat_map(|resource| resource.scope_metrics())
+            .flat_map(|scope| scope.metrics())
+            .find(|metric| metric.name() == PROTECTED_RESOURCE_METADATA)
+            .expect("the counter is exported");
+        let AggregatedMetrics::U64(MetricData::Sum(data)) = counter.data() else {
+            panic!("not a u64 sum");
+        };
+        let mut outcomes: Vec<(String, u64)> = data
+            .data_points()
+            .map(|point| {
+                let labels: Vec<_> = point.attributes().collect();
+                assert_eq!(labels.len(), 1, "{labels:?}");
+                assert_eq!(labels[0].key.as_str(), "outcome");
+                (labels[0].value.to_string(), point.value())
+            })
+            .collect();
+        outcomes.sort();
+        assert_eq!(outcomes, [("not-found".to_owned(), 2), ("ok".to_owned(), 1)]);
     }
 
     /// kn-dev spec p5/17 C2: every answer is one sample of

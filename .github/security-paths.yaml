@@ -36,6 +36,9 @@ paths:
   - path: /compose/keycloak/
     spec: p5/06
     reason: "the test IdP's CA decides what core's and kn-identity's outbound TLS accepts in the Phase 5 test stacks"
+  - path: /compose/client-docs/
+    spec: p8/07
+    reason: "the client document host's CA (the test CA bundle's sixth) decides what kn-identity's client-document fetch accepts in the Phase 8 test stacks"
   - path: /compose/oidf/
     spec: p5/23
     reason: "the OpenID conformance probe's TLS front: its CA decides which https issuer the gate's OIDF probe trusts as the stack's"

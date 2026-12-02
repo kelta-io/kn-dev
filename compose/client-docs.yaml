@@ -1,0 +1,53 @@
+# The client document host (kn-dev spec p8/07 §6): a static HTTPS server that publishes the OAuth
+# client ID metadata documents of the URL clients the black-box cases sign in with, so no case
+# reaches a real client's site. One definition, which only compose.p8.test.yaml includes.
+# TEST ONLY: no dev, install or gate stack includes this file (kn/tests/compose.rs).
+#
+#   HTTPS  https://client-docs.test (port 443) on the stack's network, the name kn-identity fetches
+#          a `client_id` URL from: two DNS labels, so the URL passes spec C7's shape. The
+#          certificate is the committed test-only leaf for that one name, under a CA whose name
+#          constraint permits it alone (compose/client-docs/gen-certs.sh); the CA is the sixth in
+#          compose/test-ca-bundle.test-only.pem, which `kn` (compose.p4.test.yaml) and the split
+#          stack's kn-identity (compose.split.p5.test.yaml) trust. Its address is private, so
+#          acceptance/gate/fixtures.sh and scripts/stack-origin.sh add `client-docs.test:443` to
+#          the platform setting identity.client-metadata-documents.private-hosts (spec C8), never
+#          to net.egress.allowed-hosts. Not published: only kn-identity fetches it.
+#   Files  acceptance/auth/fixtures/client-docs/ (acceptance/auth/README.md lists them) and the
+#          generated families of compose/client-docs/nginx.conf.
+#
+# The image is the OpenID conformance suite's pinned nginx (distribution.yaml
+# `infrastructure.oidf-nginx`, by digest), with this host's own nginx.conf, as compose/oidf.yaml's
+# TLS front runs it; scripts/distribution.py SHARED_IMAGES checks it is that one.
+x-kn-phase: 8
+
+services:
+  client-docs:
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
+    networks:
+      default:
+        aliases: [client-docs.test]
+    configs:
+      - source: client-docs-conf
+        target: /etc/nginx/nginx.conf
+        mode: 0444
+      - source: client-docs-cert
+        target: /etc/client-docs/client-docs.test.test-only.pem
+        mode: 0444
+      - source: client-docs-key
+        target: /etc/client-docs/client-docs.test-key.test-only.pem
+        mode: 0444
+    volumes:
+      - ../acceptance/auth/fixtures/client-docs:/srv/client-docs:ro
+    healthcheck:
+      test: [CMD-SHELL, "nginx -t -q && kill -0 $$(cat /var/run/nginx.pid)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+configs:
+  client-docs-conf:
+    file: ./client-docs/nginx.conf
+  client-docs-cert:
+    file: ./client-docs/certs/client-docs.test.test-only.pem
+  client-docs-key:
+    file: ./client-docs/certs/client-docs.test-key.test-only.pem

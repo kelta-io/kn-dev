@@ -11,14 +11,17 @@
 <body>
 {{ brand|safe }}<main>
 <h1 id="consent-app">{{ app_name }}</h1>
-{% if description %}<p id="consent-description">{{ description }}</p>{% endif %}
+{% if publisher %}<p id="consent-publisher">{{ t["consent.publisher.by"] }} <strong>{{ publisher }}</strong></p>
+<p id="consent-publisher-notice">{{ publisher_notice }}</p>
+{% endif %}{% if description %}<p id="consent-description">{{ description }}</p>{% endif %}
 <p id="consent-heading">{{ heading }}</p>
 <p id="consent-user">{{ t["consent.signed-in-as"] }} <strong>{{ email }}</strong></p>
-<p id="consent-scopes-heading">{{ t["consent.scopes"] }}</p>
+{% if resource_line %}<p id="consent-resource">{{ resource_line }}</p>
+{% endif %}{% if scopes %}<p id="consent-scopes-heading">{{ t["consent.scopes"] }}</p>
 <ul id="consent-scopes">
 {% for s in scopes %}<li data-scope="{{ s.scope }}" data-new="{{ "true" if s.new else "false" }}">{{ t[s.key]|default(s.scope, true) }}{% if s.new %} <span class="badge">{{ t["consent.new"] }}</span>{% endif %}</li>
 {% endfor %}</ul>
-<p id="consent-destination">{{ t["consent.returns-to"] }} {% if device %}{{ t["consent.device"] }} (<code>{{ destination }}</code>){% else %}<code>{{ destination }}</code>{% endif %}</p>
+{% endif %}<p id="consent-destination">{{ t["consent.returns-to"] }} {% if device %}{{ t["consent.device"] }} (<code>{{ destination }}</code>){% else %}<code>{{ destination }}</code>{% endif %}</p>
 <form method="post" action="{{ action }}">
 <input type="hidden" name="request" value="{{ request }}">
 <button id="approve" type="submit" name="decision" value="approve" class="btn-primary">{{ t["consent.approve"] }}</button>

@@ -338,6 +338,24 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
     }
 }
 
+/// Names a resource route's metadata in a `401`'s challenge (kn-dev spec p8/07 C4):
+/// `WWW-Authenticate: Bearer resource_metadata="<url>"`, plus `error="invalid_token"` when a token
+/// was sent (the edge's rule of [`render`]). Any other status, and a URL that cannot be a quoted
+/// header value, leave the reply as it is.
+pub fn name_resource_metadata(reply: &mut Reply, error: &EdgeError, metadata_url: &str) {
+    if reply.status != StatusCode::UNAUTHORIZED || metadata_url.contains(['"', '\\']) {
+        return;
+    }
+    let value = if error.token_was_sent() {
+        format!("Bearer error=\"invalid_token\", resource_metadata=\"{metadata_url}\"")
+    } else {
+        format!("Bearer resource_metadata=\"{metadata_url}\"")
+    };
+    if let Ok(value) = HeaderValue::from_str(&value) {
+        reply.headers.insert(WWW_AUTHENTICATE, value);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -368,6 +386,77 @@ mod tests {
         assert_eq!(reply.headers[CONTENT_LENGTH], reply.body.len().to_string().as_str());
         assert_eq!(reply.headers[WWW_AUTHENTICATE], "Bearer");
         assert!(!reply.close);
+    }
+
+    /// Kn-dev spec p8/07 C4: a `401` on a resource route names its metadata, with
+    /// `error="invalid_token"` when a token was sent; on a route that is not a resource the
+    /// challenge is unchanged, and no other status gains one. Through the pipeline: a request
+    /// without a token, one with a bad or expired token, and a `401` elsewhere.
+    #[tokio::test]
+    async fn resource_route_challenge_names_metadata() {
+        use crate::pipeline::{Decision, Phase};
+        use crate::testing;
+
+        let url = "https://app.example.test/.well-known/oauth-protected-resource/acme/modules/kn-mcp";
+        let mut missing = render(&EdgeError::MissingAuthorization, "rid", "/", true);
+        name_resource_metadata(&mut missing, &EdgeError::MissingAuthorization, url);
+        assert_eq!(
+            missing.headers[WWW_AUTHENTICATE],
+            format!("Bearer resource_metadata=\"{url}\"").as_str()
+        );
+        let mut bad = render(&EdgeError::InvalidJwt, "rid", "/", true);
+        name_resource_metadata(&mut bad, &EdgeError::InvalidJwt, url);
+        assert_eq!(
+            bad.headers[WWW_AUTHENTICATE],
+            format!("Bearer error=\"invalid_token\", resource_metadata=\"{url}\"").as_str()
+        );
+        let mut forbidden = render(&EdgeError::AccessDenied, "rid", "/", true);
+        name_resource_metadata(&mut forbidden, &EdgeError::AccessDenied, url);
+        assert!(forbidden.headers.get(WWW_AUTHENTICATE).is_none());
+
+        let builder = testing::EdgeBuilder::new();
+        let edge = testing::resource_edge(&builder).await;
+        let answer = |decision: Decision| match decision {
+            Decision::Reply(reply) => reply,
+            other => panic!("not a reply: {other:?}"),
+        };
+        let anonymous = answer(
+            edge.decide(&testing::head("POST", "/acme/modules/kn-mcp", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            anonymous.headers[WWW_AUTHENTICATE],
+            format!("Bearer resource_metadata=\"{url}\"").as_str()
+        );
+        let expired = builder.token_with(|claims| {
+            claims["iat"] = json!(jiff::Timestamp::now().as_second() - 1200);
+            claims["exp"] = json!(jiff::Timestamp::now().as_second() - 600);
+        });
+        for token in [expired.as_str(), "not-a-token"] {
+            let refused = answer(
+                edge.decide(
+                    &testing::head(
+                        "POST",
+                        "/acme/modules/kn-mcp",
+                        &[("authorization", &format!("Bearer {token}"))],
+                    ),
+                    Phase::Ready,
+                )
+                .await,
+            );
+            assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+            assert_eq!(
+                refused.headers[WWW_AUTHENTICATE],
+                format!("Bearer error=\"invalid_token\", resource_metadata=\"{url}\"").as_str()
+            );
+        }
+        // Another route's `401` is unchanged: a module route without the flag, and the API.
+        for path in ["/acme/modules/acc-x/plans", "/acme/api/users"] {
+            let other = answer(edge.decide(&testing::head("GET", path, &[]), Phase::Ready).await);
+            assert_eq!(other.status, StatusCode::UNAUTHORIZED, "{path}");
+            assert_eq!(other.headers[WWW_AUTHENTICATE], "Bearer", "{path}");
+        }
     }
 
     /// Off API paths (shell pages) the media type follows `Accept`; the document is the same.

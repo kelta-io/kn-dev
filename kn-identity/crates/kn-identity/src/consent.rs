@@ -113,9 +113,12 @@ pub async fn consented(
     user: Uuid,
     client_id: &str,
     scope: &[String],
+    resource: Option<&str>,
 ) -> Result<bool, sqlx::Error> {
     let stored = sql::consent::of(tx, user, client_id).await?;
-    Ok(stored.is_some_and(|c| scope.iter().all(|s| c.scopes.contains(s))))
+    Ok(stored.is_some_and(|c| {
+        scope.iter().all(|s| c.scopes.contains(s)) && resource.is_none_or(|r| c.resources.iter().any(|x| x == r))
+    }))
 }
 
 /// C3: whether `client` asks for `scope`, given the user's stored scopes (`None`: no row).
@@ -137,6 +140,76 @@ pub fn decide(
     } else {
         Decision::Ask(approved)
     }
+}
+
+/// Kn-dev spec p8/07 C12: whether a URL client asks for `resource`, given the user's stored
+/// resources (`None`: no row). A loopback redirect URI asks every time ([`native_public`]).
+pub fn decide_resource(
+    client: &Client,
+    redirect_uri: &str,
+    stored: Option<&[String]>,
+    resource: &str,
+    prompt: bool,
+) -> Decision {
+    let covered = stored.is_some_and(|r| r.iter().any(|x| x == resource));
+    if covered && !prompt && !native_public(client, redirect_uri) {
+        Decision::Issue
+    } else {
+        Decision::Ask(Vec::new())
+    }
+}
+
+/// What core says of a grant's resource (kn-dev spec p8/07 C11 step 4).
+#[derive(Debug)]
+pub enum ResourceRead {
+    /// An active, flagged route; with a caller, one that holds its permission.
+    Found(crate::core_client::OauthResource),
+    /// No such route (`invalid_target`), or the caller lacks its permission (`access_denied`).
+    Refused(&'static str),
+    /// Core is down (`temporarily_unavailable`).
+    Unavailable,
+}
+
+/// Core's read of `resource` in `ctx`'s tenant, for `caller` when given (C11 step 4; C13's
+/// refresh and C21's delegation check read it without one).
+pub async fn read_resource(state: &Identity, tenant: Uuid, resource: &str, caller: Option<Uuid>) -> ResourceRead {
+    match state.core.oauth_resource(tenant, resource, caller).await {
+        Ok(found) if caller.is_some() && found.caller_holds != Some(true) => ResourceRead::Refused("access_denied"),
+        Ok(found) => ResourceRead::Found(found),
+        Err(CoreError::NotFound) => ResourceRead::Refused("invalid_target"),
+        Err(CoreError::Unavailable(_)) => ResourceRead::Unavailable,
+    }
+}
+
+/// The client of `grant` at `ctx`'s issuer (kn-dev spec p8/07 C12): a URL client from the
+/// grant's snapshot (never refetched) after C7's setting and host checks again; any other client
+/// as [`client_of`] finds it. `Ok(None)` when it no longer resolves.
+///
+/// # Errors
+///
+/// The tenant's settings could not be read.
+pub async fn client_for(state: &Identity, ctx: &TenantCtx, grant: &Grant) -> Result<Option<Client>, StepError> {
+    if !clients::url::is_url_client(&grant.client_id) {
+        return Ok(client_of(state, ctx, &grant.client_id));
+    }
+    let tenant = ctx.tenant_id().ok_or(StepError::Unavailable)?;
+    let values = state
+        .settings
+        .tenant(tenant)
+        .await
+        .map_err(|_| StepError::Unavailable)?;
+    let platform = state.settings.platform();
+    if clients::url::admit(
+        &grant.client_id,
+        values.url_clients_enabled(),
+        &platform.url_client_hosts(),
+        &values.url_client_hosts(),
+    )
+    .is_err()
+    {
+        return Ok(None);
+    }
+    Ok(grant.url_client(values.resource_token_ttl()))
 }
 
 /// What the step needs (C3).
@@ -162,7 +235,8 @@ pub struct StepInput<'a> {
 /// Why the step issued nothing.
 #[derive(Debug, thiserror::Error)]
 pub enum StepError {
-    /// The client no longer resolves: the "Sign-in error" page.
+    /// The client no longer resolves, or (kn-dev spec p8/07 C11) a URL client's request is
+    /// refused before consent: the "Sign-in error" page, never the redirect URI.
     #[error("the client is unknown")]
     UnknownClient,
     /// KV or the database: the `503` page.
@@ -191,17 +265,48 @@ pub async fn step(
     subject: Subject,
     input: StepInput<'_>,
 ) -> Result<String, StepError> {
-    let grant = input.grant;
-    let client = client_of(state, ctx, &grant.client_id).ok_or(StepError::UnknownClient)?;
+    let client = client_for(state, ctx, input.grant)
+        .await?
+        .ok_or(StepError::UnknownClient)?;
+    let mut grant = input.grant.clone();
+    // Kn-dev spec p8/07 C11 step 4: the resource route, with the user's permission, before any
+    // consent page.
+    if let Some(resource) = grant.resource.clone() {
+        if client.url.is_none() {
+            return Err(StepError::UnknownClient);
+        }
+        match read_resource(state, ctx.id(), &resource, Some(subject.user_id)).await {
+            ResourceRead::Found(found) => {
+                if let Some(snapshot) = grant.url_client.as_mut() {
+                    snapshot.title = found.title;
+                }
+            }
+            ResourceRead::Refused(error) => {
+                tracing::info!(client = %clients::url::log_id(&grant.client_id), error, "URL client request refused");
+                return Err(StepError::UnknownClient);
+            }
+            ResourceRead::Unavailable => return Err(StepError::Unavailable),
+        }
+    }
+    let grant = &grant;
     let decision = if client.consent {
-        let stored = stored_scopes(state, ctx, subject.user_id, &client.client_id).await?;
-        decide(
-            &client,
-            &grant.redirect_uri,
-            stored.as_deref(),
-            &grant.scope,
-            input.prompt_consent,
-        )
+        let stored = stored_row(state, ctx, subject.user_id, &client.client_id).await?;
+        match grant.resource.as_deref() {
+            Some(resource) => decide_resource(
+                &client,
+                &grant.redirect_uri,
+                stored.as_ref().map(|c| c.resources.as_slice()),
+                resource,
+                input.prompt_consent,
+            ),
+            None => decide(
+                &client,
+                &grant.redirect_uri,
+                stored.as_ref().map(|c| c.scopes.as_slice()),
+                &grant.scope,
+                input.prompt_consent,
+            ),
+        }
     } else {
         Decision::Issue
     };
@@ -214,6 +319,10 @@ pub async fn step(
         Decision::Ask(approved) => approved,
     };
     if input.prompt_none {
+        // Kn-dev spec p8/07 C11: a URL client's `consent_required` is the error page.
+        if client.url.is_some() {
+            return Err(StepError::UnknownClient);
+        }
         let mut params = vec![
             ("error", "consent_required"),
             ("error_description", "The user has not approved this app."),
@@ -249,13 +358,13 @@ pub async fn step(
     Ok(redirect_with(&ctx.url(PAGE), &[("request", &id)]))
 }
 
-/// The user's stored scopes for `client_id`, `None` without a row.
-async fn stored_scopes(
+/// The user's consent row for `client_id`, `None` without one.
+async fn stored_row(
     state: &Identity,
     ctx: &TenantCtx,
     user: Uuid,
     client_id: &str,
-) -> Result<Option<Vec<String>>, StepError> {
+) -> Result<Option<sql::consent::Consent>, StepError> {
     let scope = ctx.scope().ok_or(StepError::Unavailable)?;
     let mut tx = state
         .db
@@ -266,7 +375,7 @@ async fn stored_scopes(
         .await
         .map_err(|_| StepError::Unavailable)?;
     tx.commit().await.map_err(|_| StepError::Unavailable)?;
-    Ok(row.map(|c| c.scopes))
+    Ok(row)
 }
 
 /// Issues a code for `grant` from `session` and answers the client's redirect URI with `code`,
@@ -413,15 +522,27 @@ async fn check(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, id: &str)
     {
         return Err(Refused::Page);
     }
-    // The client still resolves, asks for consent, holds every scope and the redirect URI.
-    let Some(client) = client_of(state, ctx, &request.grant.client_id) else {
-        return Err(Refused::Page);
+    // The client still resolves, asks for consent, holds every scope and the redirect URI. A
+    // URL client from the request's snapshot, its setting and hosts checked again (kn-dev spec
+    // p8/07 C12).
+    let client = match client_for(state, ctx, &request.grant).await {
+        Ok(Some(client)) => client,
+        Ok(None) => return Err(Refused::Page),
+        Err(_) => return Err(Refused::Unavailable),
     };
     if !client.consent
         || !request.grant.scope.iter().all(|s| client.scopes.contains(s))
         || !clients::redirect_allowed(&client, &ctx.tenant.slug, &request.grant.redirect_uri)
     {
         return Err(Refused::Page);
+    }
+    // Kn-dev spec p8/07 C12: core's C11 read again.
+    if let Some(resource) = request.grant.resource.as_deref() {
+        match read_resource(state, ctx.id(), resource, Some(request.user_id)).await {
+            ResourceRead::Found(_) => {}
+            ResourceRead::Refused(_) => return Err(Refused::Page),
+            ResourceRead::Unavailable => return Err(Refused::Unavailable),
+        }
     }
     Ok(Checked { read, client, session })
 }
@@ -474,6 +595,13 @@ fn render(pages: &Pages, ctx: &TenantCtx, checked: &Checked, id: &str, email: &s
     let app = checked.client.app.as_ref();
     let action = ctx.path(PAGE);
     let scopes = page_scopes(&request.grant.scope, &request.approved);
+    let snapshot = request.grant.url_client.as_ref();
+    let resource = snapshot
+        .filter(|_| request.grant.resource.is_some())
+        .map(|s| crate::pages::ConsentResource {
+            title: s.title.clone(),
+            tenant: ctx.tenant.slug.clone(),
+        });
     let form = ConsentForm {
         action: &action,
         request: id,
@@ -482,6 +610,8 @@ fn render(pages: &Pages, ctx: &TenantCtx, checked: &Checked, id: &str, email: &s
         email,
         destination: destination(&request.grant.redirect_uri),
         scopes: &scopes,
+        publisher: snapshot.map(|s| s.host.as_str()),
+        resource,
     };
     pages.consent(&form, &form_target(&request.grant.redirect_uri))
 }
@@ -563,7 +693,13 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
         Ok(UserCheck::Ended) => return Err(Refused::Page),
         Err(_) => return Err(Refused::Unavailable),
     };
-    let (row, added) = sql::consent::upsert(&mut tx, &lock, &checked.client.client_id, &request.grant.scope)
+    let resources: Vec<String> = request.grant.resource.iter().cloned().collect();
+    let approval = sql::consent::Approval {
+        scopes: &request.grant.scope,
+        resources: &resources,
+        client_name: checked.client.url.as_ref().map(|u| u.name.as_str()),
+    };
+    let (row, added, added_resources) = sql::consent::upsert(&mut tx, &lock, &checked.client.client_id, approval)
         .await
         .map_err(|_| Refused::Unavailable)?;
     let window = state
@@ -573,15 +709,18 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
         .map_err(|_| Refused::Unavailable)?
         .app_audit_window();
     let mut staged = crate::audit::Staged::new();
-    if let Some(app) = &checked.client.app {
+    if let Some((subject, name)) = audit_subject(&checked.client) {
+        let mut added = added;
+        added.extend(added_resources);
         let granted = audit::Granted {
-            app_id: app.app_id,
-            name: app.name.clone(),
+            subject,
+            name,
             client_id: checked.client.client_id.clone(),
             user,
             scope: row.scopes.clone(),
             added,
             prompted: request.prompted,
+            resource: request.grant.resource.clone(),
         };
         audit::observe_granted(&state.audit, &mut tx, &mut staged, ctx, &granted, window)
             .await
@@ -596,7 +735,7 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
         action = "consent.granted",
         tenant_id = %ctx.id(),
         user_id = %user,
-        client_id = %checked.client.client_id,
+        client_id = %crate::clients::url::log_id(&checked.client.client_id),
         "consent granted"
     );
     issue_code(
@@ -611,10 +750,22 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
     .map_err(|_| Refused::Unavailable)
 }
 
+/// Who the `consent.*` entries name: a connected app, or a URL client by its host (kn-dev spec
+/// p8/07 C15); a platform client is never audited here.
+fn audit_subject(client: &Client) -> Option<(audit::Subject, String)> {
+    if let Some(app) = &client.app {
+        return Some((audit::Subject::App(app.app_id), app.name.clone()));
+    }
+    client
+        .url
+        .as_ref()
+        .map(|u| (audit::Subject::Url { host: u.host.clone() }, u.name.clone()))
+}
+
 /// (4) deny: nothing stored, `consent.denied` in its own transaction, `access_denied`.
 async fn denied(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result<String, Refused> {
     let request = &checked.read.value;
-    if let Some(app) = &checked.client.app {
+    if let Some((subject, name)) = audit_subject(&checked.client) {
         let scope = ctx.scope().ok_or(Refused::Unavailable)?;
         let window = state
             .settings
@@ -625,11 +776,12 @@ async fn denied(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result<
         let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Refused::Unavailable)?;
         let mut staged = crate::audit::Staged::new();
         let denial = audit::Denied {
-            app_id: app.app_id,
-            name: app.name.clone(),
+            subject,
+            name,
             client_id: checked.client.client_id.clone(),
             user: request.user_id,
             scope: request.grant.scope.clone(),
+            resource: request.grant.resource.clone(),
         };
         audit::observe_denied(&state.audit, &mut tx, &mut staged, ctx, &denial, window)
             .await
@@ -651,7 +803,7 @@ async fn denied(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
@@ -689,6 +841,7 @@ mod tests {
                 description: None,
             }),
             consent,
+            url: None,
         }
     }
 
@@ -774,6 +927,8 @@ mod tests {
                 code_challenge: Some("c".repeat(43)),
                 acr_requested: false,
                 dpop_jkt: None,
+                resource: None,
+                url_client: None,
             },
             approved: Vec::new(),
             prompted: false,

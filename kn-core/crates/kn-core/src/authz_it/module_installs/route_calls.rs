@@ -87,6 +87,8 @@ struct Call<'a> {
     /// `cexp` and `cpid`: what the edge signs on an acting route for a PAT (kn-dev spec p5/01
     /// C13).
     pat: Option<(i64, Uuid)>,
+    /// `rsrc`: the resource URI the edge checked a resource token against (kn-dev spec p8/07 C5).
+    resource: Option<String>,
 }
 
 impl<'a> Call<'a> {
@@ -101,6 +103,7 @@ impl<'a> Call<'a> {
             cip: None,
             credential: None,
             pat: None,
+            resource: None,
         }
     }
 
@@ -116,6 +119,18 @@ impl<'a> Call<'a> {
         let mut call = Self::new(method, target, Some(user));
         call.amr = "pat";
         call.pat = Some((now() + 3600, id));
+        call
+    }
+
+    /// An `app` call (kn-dev spec p8/07 C5): with `resource`, a resource token's `cexp`, `cjti`
+    /// and `rsrc`; without, a connected app's user token, which the edge signs no credential for.
+    fn app(method: Method, target: &'a str, user: Uuid, jti: &str, resource: Option<String>) -> Self {
+        let mut call = Self::new(method, target, Some(user));
+        call.amr = "app";
+        if resource.is_some() {
+            call.credential = Some((now() + 3600, jti.to_owned()));
+        }
+        call.resource = resource;
         call
     }
 
@@ -199,6 +214,9 @@ impl Proxy {
         if let Some((cexp, cpid)) = &call.pat {
             object.insert("cexp".into(), json!(cexp));
             object.insert("cpid".into(), json!(cpid));
+        }
+        if let Some(resource) = &call.resource {
+            object.insert("rsrc".into(), json!(resource));
         }
         self.f.h.running.signer.sign_claims(&claims)
     }
@@ -1984,10 +2002,20 @@ impl Proxy {
         connect: PgConnectOptions,
         settings: &[(&str, &str)],
     ) -> (Self, Arc<Mutex<Minting>>) {
+        Self::acting_on(pool, connect, settings, acting_routes()).await
+    }
+
+    /// [`Proxy::acting`] on `routes`.
+    async fn acting_on(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        settings: &[(&str, &str)],
+        routes: Value,
+    ) -> (Self, Arc<Mutex<Minting>>) {
         // Fewer `reloaded` deliveries on a loaded host: two missed heartbeats drop every token.
         let mut all = vec![("events.broadcast.idle-heartbeat-ms", "30000")];
         all.extend_from_slice(settings);
-        let p = Self::with(pool, connect, &all, acting_routes()).await;
+        let p = Self::with(pool, connect, &all, routes).await;
         let minting = Arc::new(Mutex::new(Minting {
             expires_in: 300,
             refuse: false,
@@ -2612,4 +2640,265 @@ pub(crate) async fn a_pat_sse_stream_ends_on_its_pid_marker(pool: PgPoolOptions,
             .unwrap()
             .is_some()
     );
+}
+
+// -------------------------------------------------------------------------------------------------
+// Kn-dev spec p8/07 C4, C6, C11: resource routes.
+
+/// [`acting_routes`] and the resource route `/oauth` (`oauthResource: true`, permission
+/// `MANAGE_USERS`, which a Standard User lacks).
+fn resource_routes() -> Value {
+    let mut all = acting_routes().as_array().unwrap().clone();
+    all.push(route(
+        "oauth",
+        "/oauth",
+        &["GET", "POST"],
+        json!({ "auth": "required", "permission": "MANAGE_USERS", "actsFor": "caller", "oauthResource": true }),
+    ));
+    Value::Array(all)
+}
+
+impl Proxy {
+    /// [`Proxy::acting`] with [`resource_routes`].
+    async fn resource(pool: PgPoolOptions, connect: PgConnectOptions) -> (Self, Arc<Mutex<Minting>>) {
+        Self::acting_on(pool, connect, &[], resource_routes()).await
+    }
+
+    /// The resource URI of `target` below the module (kn-dev spec p8/07 C2).
+    fn resource_uri(&self, target: &str) -> String {
+        kn_routes::module::resource_uri(super::super::module_calls::PUBLIC_BASE, self.f.h.b.slug, MODULE, target)
+            .unwrap()
+    }
+
+    /// `GET /internal/oauth-resources/{tenant b}?resource=&caller=`.
+    async fn oauth_resource(&self, resource: &str, caller: Option<Uuid>) -> (StatusCode, Value) {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("resource", resource);
+        if let Some(caller) = caller {
+            query.append_pair("caller", &caller.to_string());
+        }
+        let path = format!("/internal/oauth-resources/{}?{}", self.f.h.b.uuid(), query.finish());
+        self.f
+            .h
+            .internal(Method::GET, &path, Some(crate::testing::INTERNAL_TOKEN), None)
+            .await
+    }
+}
+
+/// C6: a resource token of this route (`amr` `app`, `rsrc` its URI) is a delegation source like
+/// an access token; the call carries the delegated token.
+pub(crate) async fn an_app_source_with_rsrc_mints_a_delegated_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let uri = p.resource_uri("/oauth");
+    let call = Call::app(Method::POST, "/oauth", p.admin(), &jti, Some(uri)).body("application/json", "{}");
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let [seen] = p.calls().try_into().unwrap();
+    assert!(seen.header("kn-access-token").unwrap().starts_with(DELEGATED_CANARY));
+    assert_eq!(claims_of(&seen)["route"]["actsFor"], "caller");
+    let [grant] = p.delegations().try_into().unwrap();
+    assert_eq!(grant["source"]["type"], "access-token", "{grant}");
+    assert_eq!(grant["source"]["jti"], jti, "{grant}");
+}
+
+/// C6: an `app` caller on an acting resource route without a resource token's claims is `403`,
+/// and nothing is asked or sent.
+pub(crate) async fn an_app_source_without_rsrc_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let (status, code, body) = p.refused(Call::app(Method::GET, "/oauth", p.admin(), &jti, None)).await;
+    assert_eq!((status, code.as_str()), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert!(p.calls().is_empty());
+    assert!(p.delegations().is_empty());
+}
+
+/// C6: a resource token whose `rsrc` names another resource (another route, another tenant's
+/// URI, a differently written URI) is `403` on this route. C2 compares by simple string
+/// comparison, so an upper-case host and path do not match. The scheme stays as written: the
+/// edge signs only C2's lower-case URI, and kn-service refuses any other scheme spelling as a
+/// malformed assertion (`401`) before core decides (`assertion::tests::rsrc_needs_app_and_cjti`).
+pub(crate) async fn rsrc_of_another_route_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let uri = p.resource_uri("/oauth");
+    for other in [
+        p.resource_uri("/act"),
+        p.resource_uri("/oauth/x"),
+        uri.replace(&format!("/{}/", p.f.h.b.slug), "/other/"),
+        format!("{uri}/"),
+        uri.split_once("://")
+            .map(|(scheme, rest)| format!("{scheme}://{}", rest.to_uppercase()))
+            .unwrap(),
+    ] {
+        let (status, code, body) = p
+            .refused(Call::app(Method::GET, "/oauth", p.admin(), &jti, Some(other.clone())))
+            .await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::FORBIDDEN, "FORBIDDEN"),
+            "{other}: {body}"
+        );
+    }
+    assert!(p.calls().is_empty());
+    assert!(p.delegations().is_empty());
+}
+
+/// C6: a resource token on an acting route whose row does not carry `oauthResource` is `403`,
+/// even with that route's own URI; an `oidc` caller there is unchanged.
+pub(crate) async fn an_app_source_on_an_unflagged_route_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let uri = p.resource_uri("/act");
+    let (status, code, body) = p
+        .refused(Call::app(Method::GET, "/act", p.admin(), &jti, Some(uri)))
+        .await;
+    assert_eq!((status, code.as_str()), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert!(p.calls().is_empty());
+    assert!(p.delegations().is_empty());
+    let jti = Uuid::now_v7().to_string();
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/act", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+/// C6, C21: the grant request of a resource-token source carries `claims.resource`, the URI core
+/// built; an access token's or a PAT's carries none. C4: core's own `401` on the resource route
+/// names the route's metadata.
+pub(crate) async fn the_grant_request_carries_the_resource(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let uri = p.resource_uri("/oauth");
+    let app = Uuid::now_v7().to_string();
+    let oidc = Uuid::now_v7().to_string();
+    for call in [
+        Call::app(Method::GET, "/oauth", p.admin(), &app, Some(uri.clone())),
+        Call::acting(Method::GET, "/oauth", p.admin(), &oidc),
+    ] {
+        assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    }
+    let [by_app, by_oidc] = p.delegations().try_into().unwrap();
+    assert_eq!(by_app["resource"], json!(uri), "{by_app}");
+    assert_eq!(by_app["source"]["jti"], app, "{by_app}");
+    assert!(by_oidc.get("resource").is_none(), "{by_oidc}");
+    assert_eq!(by_oidc["source"]["jti"], oidc, "{by_oidc}");
+    // C4: an `oidc` call without the credential's claims is core's `401`; on this route it names
+    // the metadata URL, on an unflagged acting route it does not.
+    let response = p.send(Call::new(Method::GET, "/oauth", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let metadata = format!(
+        "{}/.well-known/oauth-protected-resource/{}/modules/{MODULE}/oauth",
+        super::super::module_calls::PUBLIC_BASE.trim_end_matches('/'),
+        p.f.h.b.slug
+    );
+    assert_eq!(
+        response.headers()["www-authenticate"],
+        format!("Bearer resource_metadata=\"{metadata}\", error=\"invalid_token\"").as_str()
+    );
+    let response = p.send(Call::new(Method::GET, "/act", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(response.headers().get("www-authenticate").is_none());
+}
+
+/// C11: the internal read answers an active install's flagged route by its URI, trailing slash
+/// trimmed, with the install, its principal, the version's name and the route's permission;
+/// `callerHolds` is null without `caller`. The token is required.
+pub(crate) async fn answers_an_active_flagged_route(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let row = p.f.row(p.install).await.unwrap();
+    let uri = p.resource_uri("/oauth");
+    for asked in [uri.clone(), format!("{uri}/")] {
+        let (status, body) = p.oauth_resource(&asked, None).await;
+        assert_eq!(status, StatusCode::OK, "{asked}: {body}");
+        assert_eq!(
+            body,
+            json!({
+                "resource": uri,
+                "moduleId": MODULE,
+                "installId": p.install,
+                "principalId": row.principal,
+                "title": body["title"].clone(),
+                "permission": "MANAGE_USERS",
+                "callerHolds": null,
+            }),
+            "{body}"
+        );
+        assert!(!body["title"].as_str().unwrap().is_empty());
+    }
+    let path = format!(
+        "/internal/oauth-resources/{}?resource={}",
+        p.f.h.b.uuid(),
+        url::form_urlencoded::byte_serialize(uri.as_bytes()).collect::<String>()
+    );
+    let (status, _) = p.f.h.internal(Method::GET, &path, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = p.f.h.internal(Method::GET, &path, Some("wrong"), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // A malformed tenant or query is `400`.
+    let (status, _) =
+        p.f.h
+            .internal(
+                Method::GET,
+                "/internal/oauth-resources/x?resource=y",
+                Some(crate::testing::INTERNAL_TOKEN),
+                None,
+            )
+            .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// C11, C13: an unflagged acting route, an unknown module, route or tenant, a URI written
+/// otherwise and a disabled install are all `404`.
+pub(crate) async fn unflagged_or_disabled_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let uri = p.resource_uri("/oauth");
+    for other in [
+        p.resource_uri("/act"),
+        p.resource_uri("/plans"),
+        p.resource_uri("/oauth/x"),
+        uri.replace(MODULE, "acc-unknown"),
+        uri.replace(&format!("/{}/", p.f.h.b.slug), "/other/"),
+        uri.to_uppercase(),
+        format!("{uri}//"),
+    ] {
+        let (status, body) = p.oauth_resource(&other, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{other}: {body}");
+    }
+    let path = format!(
+        "/internal/oauth-resources/{}?resource={}",
+        Uuid::now_v7(),
+        url::form_urlencoded::byte_serialize(uri.as_bytes()).collect::<String>()
+    );
+    let (status, _) =
+        p.f.h
+            .internal(Method::GET, &path, Some(crate::testing::INTERNAL_TOKEN), None)
+            .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "an unknown tenant");
+    assert_eq!(p.oauth_resource(&uri, None).await.0, StatusCode::OK);
+    let (status, body) = p.f.patch_enabled(p.install, false, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = p.oauth_resource(&uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a disabled install: {body}");
+}
+
+/// C11: `callerHolds` is whether the caller holds `API_ACCESS` and the route's permission now;
+/// an unknown caller is `404`.
+pub(crate) async fn caller_holds_follows_the_route_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::resource(pool, connect).await;
+    let member =
+        p.f.h
+            .user(&p.f.h.b, "member@tenant-b.example.com", "Standard User")
+            .await;
+    let uri = p.resource_uri("/oauth");
+    let (status, body) = p.oauth_resource(&uri, Some(p.admin())).await;
+    assert_eq!((status, &body["callerHolds"]), (StatusCode::OK, &json!(true)), "{body}");
+    let (status, body) = p.oauth_resource(&uri, Some(member)).await;
+    assert_eq!(
+        (status, &body["callerHolds"]),
+        (StatusCode::OK, &json!(false)),
+        "{body}"
+    );
+    let (status, _) = p.oauth_resource(&uri, Some(Uuid::now_v7())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "an unknown caller");
 }

@@ -858,6 +858,26 @@ pub struct NewGrant<'a> {
     pub device: DeviceFields<'a>,
 }
 
+/// The live grants of the locked user for `client_id`, oldest first (kn-dev spec p8/07 C13: the
+/// cap of live grants per URL client).
+pub async fn live_user_grants(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    client_id: &str,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query_scalar(
+        "SELECT id FROM identity.grant WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 \
+         AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at, id",
+    )
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(client_id)
+    .fetch_all(tx.conn())
+    .await
+}
+
 /// The fields of a grant a device session lists, and its key (kn-dev spec p8/03 R12).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DeviceFields<'a> {
@@ -867,6 +887,8 @@ pub struct DeviceFields<'a> {
     pub user_agent: Option<&'a str>,
     /// The grant came from the device authorization grant (`grant_type` `device_code`).
     pub device_code: bool,
+    /// The resource URI a URL client's grant binds (kn-dev spec p8/07 C13).
+    pub resource: Option<&'a str>,
 }
 
 /// The longest `User-Agent` a grant keeps, in bytes (kn-dev spec p8/03 R12).
@@ -932,11 +954,11 @@ pub async fn insert_grant(
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
          auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type, amr, dpop_jkt, user_agent, \
-         last_used_at) \
+         last_used_at, resource) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
          to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now(), \
          CASE WHEN $15 THEN 'device_code' WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END, \
-         $12, $13, $14, now())",
+         $12, $13, $14, now(), $16)",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -953,6 +975,7 @@ pub async fn insert_grant(
     .bind(grant.device.dpop_jkt)
     .bind(grant.device.user_agent)
     .bind(grant.device.device_code)
+    .bind(grant.device.resource)
     .execute(tx.conn())
     .await;
     match result {
@@ -1043,6 +1066,8 @@ pub struct GrantRow {
     pub created_at: Timestamp,
     /// The DPoP key a bound family's refreshes need (kn-dev spec p8/03 R8).
     pub dpop_jkt: Option<String>,
+    /// The resource URI a URL client's grant binds (kn-dev spec p8/07 C13).
+    pub resource: Option<String>,
 }
 
 fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
@@ -1059,6 +1084,7 @@ fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
         revoked_at: ts(row.try_get("revoked_us")?),
         created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         dpop_jkt: row.try_get("dpop_jkt")?,
+        resource: row.try_get("resource")?,
     })
 }
 
@@ -1077,7 +1103,7 @@ pub async fn refresh_token(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Re
     const SQL: &str = "SELECT t.id AS token_id, t.generation, \
          (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
          (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
-         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, g.resource, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1102,7 +1128,7 @@ pub async fn refresh_token_for_update(
     const SQL: &str = "SELECT t.id AS token_id, t.generation, \
          (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
          (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
-         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, g.resource, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1255,7 +1281,7 @@ pub async fn supersede(tx: &mut TenantTx<'_>, lock: &UserLock, token_id: Uuid) -
 
 /// The grant of an access token's `jti`, revoked or not (the revocation endpoint).
 pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<GrantRow>, sqlx::Error> {
-    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, \
+    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, g.dpop_jkt, g.resource, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1479,6 +1505,8 @@ pub struct SourceToken {
     pub exp: i64,
     /// The grant is itself delegated (it has an actor).
     pub delegated: bool,
+    /// The grant's resource: the token is a resource token (kn-dev spec p8/07 C21).
+    pub resource: Option<String>,
 }
 
 /// The access token `jti` of the locked user, if its grant is not revoked and the token has not
@@ -1493,7 +1521,7 @@ pub async fn live_source_token(
     lock.check(tx)?;
     let tenant = tx.tenant().as_uuid();
     let row = sqlx::query(
-        "SELECT g.id, g.client_id, g.scope, g.actor_user_id IS NOT NULL AS delegated, \
+        "SELECT g.id, g.client_id, g.scope, g.resource, g.actor_user_id IS NOT NULL AS delegated, \
          floor(extract(epoch FROM t.access_expires_at))::bigint AS exp \
          FROM identity.grant_token t \
          JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
@@ -1512,6 +1540,7 @@ pub async fn live_source_token(
             scope: row.try_get("scope")?,
             exp: row.try_get("exp")?,
             delegated: row.try_get("delegated")?,
+            resource: row.try_get("resource")?,
         })
     })
     .transpose()

@@ -219,6 +219,15 @@ fn bad_request(error: &'static str, description: &'static str) -> Refused {
     }
 }
 
+/// What a refresh request asks beyond its token.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Asked<'a> {
+    /// `scope`.
+    pub scope: Option<&'a str>,
+    /// `resource`, normalized (kn-dev spec p8/07 C13).
+    pub resource: Option<&'a str>,
+}
+
 /// The refresh grant, after client authentication named and authenticated `client` (steps
 /// 2–10). Every `invalid_grant` clears the refresh cookie of a cookie client.
 pub async fn grant(
@@ -227,10 +236,10 @@ pub async fn grant(
     headers: &HeaderMap,
     client: &Client,
     presented_param: Option<Secret<String>>,
-    scope_param: Option<&str>,
+    asked: Asked<'_>,
 ) -> Response {
     let cookie = RefreshCookie::of(state, ctx);
-    match run(state, ctx, headers, client, &cookie, presented_param, scope_param).await {
+    match run(state, ctx, headers, client, &cookie, presented_param, asked).await {
         Ok((response, retried)) => {
             crate::metrics::refresh(if retried { "retried" } else { "rotated" });
             response
@@ -256,8 +265,9 @@ async fn run(
     client: &Client,
     cookie: &RefreshCookie,
     presented_param: Option<Secret<String>>,
-    scope_param: Option<&str>,
+    asked: Asked<'_>,
 ) -> Result<(Response, bool), Refused> {
+    let scope_param = asked.scope;
     // 2. The client may refresh.
     if !client.refresh_tokens {
         return Err(bad_request(
@@ -297,12 +307,12 @@ async fn run(
     let grant = &row.grant;
     // 5. Another client's token: nothing revoked.
     if grant.client_id != client.client_id {
-        tracing::info!(target: "security", action = "refresh.client_mismatch", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %client.client_id, grant_id = %grant.id, "a refresh token was presented by another client");
+        tracing::info!(target: "security", action = "refresh.client_mismatch", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %crate::clients::url::log_id(&client.client_id), grant_id = %grant.id, "a refresh token was presented by another client");
         return Err(dead());
     }
     // 6. Revoked, spent (reuse) or expired.
     if grant.revoked_at.is_some() {
-        tracing::info!(target: "security", action = "refresh.revoked_grant_presented", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %grant.client_id, grant_id = %grant.id, "a refresh token of a revoked grant was presented");
+        tracing::info!(target: "security", action = "refresh.revoked_grant_presented", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %crate::clients::url::log_id(&grant.client_id), grant_id = %grant.id, "a refresh token of a revoked grant was presented");
         return Err(dead());
     }
     // 6a. A bound family's proof (kn-dev spec p8/03 R8), before anything is spent: none, or a
@@ -365,7 +375,33 @@ async fn run(
         .await?;
         return Err(dead());
     }
+    // 7c. Kn-dev spec p8/07 C13: a resource grant keeps its resource; another is
+    // `invalid_target`.
+    if let Some(asked) = asked.resource
+        && grant.resource.as_deref() != Some(asked)
+    {
+        return Err(bad_request("invalid_target", "The resource is not the grant's."));
+    }
     // 8. The user, from current data; no database lock is held during these calls.
+    // Kn-dev spec p8/07 C13: a resource grant's route, by core's read without the caller: gone
+    // ends the family (`resource-gone`), core down revokes nothing.
+    if let Some(resource) = grant.resource.as_deref() {
+        match crate::consent::read_resource(state, ctx.id(), resource, None).await {
+            crate::consent::ResourceRead::Found(_) => {}
+            crate::consent::ResourceRead::Refused(_) => {
+                revoke(
+                    state,
+                    ctx,
+                    grant.user_id,
+                    Selector::Grant(grant.id),
+                    Reason::ResourceGone,
+                )
+                .await?;
+                return Err(dead());
+            }
+            crate::consent::ResourceRead::Unavailable => return Err(unavailable()),
+        }
+    }
     let subject = match current_subject(state, ctx, grant.user_id, grant.created_at).await {
         Ok(Ok(subject)) => subject,
         Ok(Err(reason)) => {
@@ -423,10 +459,41 @@ async fn run(
     // 9b. Consent (kn-dev spec p5/09 C9): an app that requires it holds the user's consent for
     // the grant's scopes, read under the lock. A family without it (a withdrawal, consent turned
     // on, a family older than the consent) ends here, reason `consent-missing`.
-    if client.consent
-        && !crate::consent::consented(&mut tx, grant.user_id, &client.client_id, &grant.scope)
+    // 9c (kn-dev spec p8/07 C13): a URL client's setting and hosts, read under the lock: off or
+    // outside ends the family, reason `client-not-allowed`.
+    if client.url.is_some()
+        && crate::clients::url::admit(
+            &client.client_id,
+            values.url_clients_enabled(),
+            &state.settings.platform().url_client_hosts(),
+            &values.url_client_hosts(),
+        )
+        .is_err()
+    {
+        let mut revocations = Revocations::new();
+        revocations
+            .revoke(
+                &state.outbox,
+                &mut tx,
+                &lock,
+                Selector::Grant(grant.id),
+                Reason::ClientNotAllowed,
+            )
             .await
-            .map_err(|_| unavailable())?
+            .map_err(|_| unavailable())?;
+        revocations.commit(&state.outbox, tx).await.map_err(|_| unavailable())?;
+        return Err(dead());
+    }
+    if client.consent
+        && !crate::consent::consented(
+            &mut tx,
+            grant.user_id,
+            &client.client_id,
+            &grant.scope,
+            grant.resource.as_deref(),
+        )
+        .await
+        .map_err(|_| unavailable())?
     {
         let mut revocations = Revocations::new();
         revocations
@@ -442,22 +509,23 @@ async fn run(
         revocations.commit(&state.outbox, tx).await.map_err(|_| unavailable())?;
         return Err(dead());
     }
-    let tokens = issue(
-        &state.keys,
-        &Issue {
-            issuer: &ctx.issuer,
-            tenant_id: ctx.id(),
-            client,
-            scope: &token_scope,
-            subject: &subject,
-            auth_time: grant.auth_time,
-            nonce: None,
-            sid: grant.session_sid,
-            acr: grant.acr.as_deref(),
-            amr: &grant.amr,
-            issued_at,
-        },
-    );
+    let request = Issue {
+        issuer: &ctx.issuer,
+        tenant_id: ctx.id(),
+        client,
+        scope: &token_scope,
+        subject: &subject,
+        auth_time: grant.auth_time,
+        nonce: None,
+        sid: grant.session_sid,
+        acr: grant.acr.as_deref(),
+        amr: &grant.amr,
+        issued_at,
+    };
+    let tokens = match grant.resource.as_deref() {
+        Some(resource) => super::claims::issue_resource(&state.keys, &request, resource),
+        None => issue(&state.keys, &request),
+    };
     let next = new_token();
     let (refresh_expires_at, _) = lifetimes(&values, issued_at, grant.refresh_expires_at);
     sql::rotate(
@@ -715,12 +783,12 @@ async fn mismatch(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result
         .commit_audited(&state.outbox, tx, Vec::new(), audit, &state.audit)
         .await
         .map_err(|_| refused())?;
-    tracing::warn!(target: "security", action = "refresh.dpop_key_mismatch", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %grant.client_id, grant_id = %grant.id, "a bound refresh token was presented with another key's proof; its grant is revoked");
+    tracing::warn!(target: "security", action = "refresh.dpop_key_mismatch", tenant_id = %ctx.id(), user_id = %grant.user_id, client_id = %crate::clients::url::log_id(&grant.client_id), grant_id = %grant.id, "a bound refresh token was presented with another key's proof; its grant is revoked");
     Ok(())
 }
 
 fn log_reuse(ctx: &TenantCtx, row: &RefreshRow) {
-    tracing::warn!(target: "security", action = "refresh.reuse_detected", tenant_id = %ctx.id(), user_id = %row.grant.user_id, client_id = %row.grant.client_id, grant_id = %row.grant.id, generation = row.generation, "a spent refresh token was presented again; its grant is revoked");
+    tracing::warn!(target: "security", action = "refresh.reuse_detected", tenant_id = %ctx.id(), user_id = %row.grant.user_id, client_id = %crate::clients::url::log_id(&row.grant.client_id), grant_id = %row.grant.id, generation = row.generation, "a spent refresh token was presented again; its grant is revoked");
 }
 
 /// Revokes in a new transaction of its own, under `user`'s lock.

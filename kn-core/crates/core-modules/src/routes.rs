@@ -276,6 +276,83 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
     Ok(served)
 }
 
+/// The resource route a resource URI names (kn-dev spec p8/07 C11, C13, C21; kn-protocol
+/// `schemas/internal/oauth-resource.v1`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OauthResource {
+    /// The resource URI, as built from the route row (C2).
+    pub resource: String,
+    /// The installed module.
+    pub module_id: String,
+    /// The install.
+    pub install_id: Uuid,
+    /// The install's service principal.
+    pub principal_id: Uuid,
+    /// The installed version's name, for the consent page.
+    pub title: String,
+    /// The route's permission.
+    pub permission: String,
+}
+
+/// The module id a resource URI of the tenant `slug` names: the segment after
+/// `{public base}/{slug}/modules/` (C2's builder); `None` when `resource` is not below it.
+fn resource_module<'a>(public_base: &str, slug: &str, resource: &'a str) -> Option<&'a str> {
+    // The builder with a one-letter module id gives the prefix every resource URI shares.
+    let probe = kn_routes::module::resource_uri(public_base, slug, "x", "/")?;
+    let prefix = probe.strip_suffix('x')?;
+    let rest = resource.strip_prefix(prefix)?;
+    let module_id = rest.split('/').next()?;
+    kn_routes::module::is_module_id(module_id).then_some(module_id)
+}
+
+/// Kn-dev spec p8/07 C11: the resource route of an `active` install of this tenant whose resource
+/// URI ([`kn_routes::module::route_resource_uri`] from `public_base` and `slug`) equals `resource`
+/// after [`kn_routes::module::normalize_resource`], and whose row carries `oauthResource: true`;
+/// read in `tx`, nothing written. `None` for anything else.
+///
+/// # Errors
+/// The database's refusal, or a stored route that is not one.
+pub async fn oauth_resource(
+    tx: &mut TenantTx<'_>,
+    public_base: &str,
+    slug: &str,
+    resource: &str,
+) -> Result<Option<OauthResource>, RouteStoreError> {
+    let resource = kn_routes::module::normalize_resource(resource);
+    let Some(module_id) = resource_module(public_base, slug, resource) else {
+        return Ok(None);
+    };
+    let Some(served) = served_of(tx, module_id).await? else {
+        return Ok(None);
+    };
+    let Some((uri, permission)) = served.routes.iter().find_map(|served| {
+        let route = &served.route;
+        if !route.oauth_resource || route.acts_for.is_none() {
+            return None;
+        }
+        let uri = kn_routes::module::route_resource_uri(public_base, slug, route)?;
+        (uri == resource).then(|| (uri, route.permission.clone()))
+    }) else {
+        return Ok(None);
+    };
+    let Some(install) = crate::installs::store::by_module(tx, module_id, false).await? else {
+        return Ok(None);
+    };
+    let title = if install.name.trim().is_empty() {
+        module_id.to_owned()
+    } else {
+        install.name.chars().take(200).collect()
+    };
+    Ok(Some(OauthResource {
+        resource: uri,
+        module_id: module_id.to_owned(),
+        install_id: served.install_id,
+        principal_id: served.principal_id,
+        title,
+        permission: permission.unwrap_or_else(|| "API_ACCESS".to_owned()),
+    }))
+}
+
 /// The platform rows of a module's derived routes (kn-dev spec p5/17 C20): `edge_route` rows of
 /// owner `module:<moduleId>`, which only the seed writes.
 const PLATFORM_ROUTES: &str = "SELECT route FROM edge_route WHERE owner = $1 ORDER BY route_id COLLATE \"C\"";
@@ -397,6 +474,35 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Kn-dev spec p8/07 C2, C11: the module id a resource URI names, from the one builder; a
+    /// URI of another base, slug or shape names none.
+    #[test]
+    fn resource_module_reads_the_builders_prefix() {
+        let base = "https://Kelta.example.com:443/";
+        assert_eq!(
+            resource_module(base, "acme", "https://kelta.example.com/acme/modules/kn-mcp"),
+            Some("kn-mcp")
+        );
+        assert_eq!(
+            resource_module(base, "acme", "https://kelta.example.com/acme/modules/kn-mcp/mcp"),
+            Some("kn-mcp")
+        );
+        for other in [
+            "https://kelta.example.com/other/modules/kn-mcp",
+            "https://KELTA.example.com/acme/modules/kn-mcp",
+            "https://kelta.example.com:443/acme/modules/kn-mcp",
+            "https://kelta.example.com/acme/modules/",
+            "https://kelta.example.com/acme/api/kn-mcp",
+            "https://kelta.example.com/acme/modules/Kn_Mcp",
+        ] {
+            assert_eq!(resource_module(base, "acme", other), None, "{other}");
+        }
+        assert_eq!(
+            resource_module("not a base", "acme", "https://kelta.example.com/acme/modules/kn-mcp"),
+            None
+        );
+    }
 
     /// Kn-dev spec p4/16: a `responseMode: stream` route's derived route streams its answer; a
     /// buffered `http` route and an `sse` route do not.

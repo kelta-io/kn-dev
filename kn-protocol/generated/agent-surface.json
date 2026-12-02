@@ -2601,6 +2601,16 @@
       }
     },
     {
+      "area": "modules/oauth-protected-resource",
+      "server": "/",
+      "method": "GET",
+      "path": "/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}",
+      "operationId": "getProtectedResourceMetadata",
+      "expose": "never",
+      "reason": "public",
+      "detail": "RFC 9728 discovery an MCP client reads before it signs in; no agent needs it."
+    },
+    {
       "area": "notify/email-messages",
       "server": "/{tenantSlug}",
       "method": "GET",

@@ -17,6 +17,7 @@
 > **Extractor session:** the p5/08 extractor session, 2026-11-14 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2a24658`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
+> **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): C17: an `app` token whose `aud` is exactly a resource URI is admitted only on that resource route. There, an `app` token with the API audience is `403`; elsewhere C17 is unchanged (C5).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `A/` =
 `kelta-auth/src/main/java/io/kelta/auth/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`,

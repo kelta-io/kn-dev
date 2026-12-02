@@ -940,6 +940,7 @@ mod tests {
             access,
             kind,
             acts_for: false,
+            oauth_resource: false,
             request_headers: Vec::new(),
             timeout_ms: 10_000,
             max_body_bytes,

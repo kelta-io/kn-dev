@@ -16,6 +16,12 @@
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc. It shows the jobs, not the shapes: Java compatibility is dropped (Craig,
 > 2026-11-02).
+> **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): C1, C3, C4, C5–C8, C10, C11:
+> - A URL client (its `client_id` is the `https` URL of its client ID metadata document) always consents, and a loopback one every time.
+> - The consent row gains `resources` and `client_name`, and its `client_id` may be that URL.
+> - The page shows the publisher's host and the resource.
+> - `I/app-consents` 1.1.0 lists URL clients, with `clientName` and `resources`.
+> - The revoke reasons gain `client-not-allowed` and `resource-gone` (C12, C13).
 
 Reference prefixes: A = `kelta-auth/src/main/java/io/kelta/auth`, AT =
 `kelta-auth/src/main/resources/templates`, M = `kelta-worker/src/main/resources/db/migration`.

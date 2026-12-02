@@ -18,7 +18,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 18] = [
+pub const ROUTES: [(&str, &str); 19] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -37,7 +37,34 @@ pub const ROUTES: [(&str, &str); 18] = [
     ("GET", MODULE_CALL_JWKS),
     ("POST", OIDC_CLIENT_READS),
     ("POST", provisioning::FEDERATED_USERS),
+    ("GET", OAUTH_RESOURCES),
 ];
+
+/// Core's resource read (kn-dev spec p8/07 C11, C13, C21; kn-protocol
+/// `schemas/internal/oauth-resource.v1`): `?resource=<uri>[&caller=<userId>]`.
+pub const OAUTH_RESOURCES: &str = "/internal/oauth-resources/{tenantId}";
+/// The cap of one [`OAUTH_RESOURCES`] answer.
+pub const MAX_OAUTH_RESOURCE_BYTES: usize = 16 << 10;
+
+/// One resource route of a tenant (kn-protocol `oauth-resource.v1`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OauthResource {
+    /// The resource URI, as core built it.
+    pub resource: String,
+    /// The installed module.
+    pub module_id: String,
+    /// The install.
+    pub install_id: Uuid,
+    /// The install's service principal (C21: a delegation's `act.sub`).
+    pub principal_id: Uuid,
+    /// The module's title, for the consent page.
+    pub title: String,
+    /// The route's permission.
+    pub permission: String,
+    /// With `caller`: whether that user holds the route's permission and `API_ACCESS`.
+    pub caller_holds: Option<bool>,
+}
 
 /// The capability read of an `oidc-providers` row's client secret (kn-dev spec p5/06 → The client
 /// secret): body exactly `{"tenantId", "provider"}`, at most [`MAX_OIDC_CLIENT_BYTES`] back.
@@ -485,6 +512,16 @@ pub trait CoreApi: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<ConnectedApp, CoreError>> {
         Box::pin(async { Err(CoreError::Unavailable("no connected apps".to_owned())) })
     }
+    /// `GET /internal/oauth-resources/{tenantId}?resource=&caller=` (kn-dev spec p8/07 C11): the
+    /// resource route `resource` names, `NotFound` when none. A core without it fails closed.
+    fn oauth_resource<'a>(
+        &'a self,
+        _tenant: Uuid,
+        _resource: &'a str,
+        _caller: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<OauthResource, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no oauth resources".to_owned())) })
+    }
     /// `GET /internal/modules/module-call-jwks` (kn-dev spec p4/07 C18): the body, at most
     /// [`kn_jose::jwk::MAX_JWKS_BYTES`], on the core timeout. A core without it fails closed.
     fn module_call_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
@@ -785,6 +822,33 @@ impl CoreApi for HttpCore {
         })
     }
 
+    fn oauth_resource<'a>(
+        &'a self,
+        tenant: Uuid,
+        resource: &'a str,
+        caller: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<OauthResource, CoreError>> {
+        Box::pin(async move {
+            let mut url = self.url(&format!("/internal/oauth-resources/{tenant}"))?;
+            {
+                let mut query = url.query_pairs_mut();
+                query.append_pair("resource", resource);
+                if let Some(caller) = caller {
+                    query.append_pair("caller", &caller.to_string());
+                }
+            }
+            let bytes = self
+                .send_capped(self.client.get(url), OAUTH_RESOURCES, Some(MAX_OAUTH_RESOURCE_BYTES))
+                .await?;
+            let found: OauthResource =
+                serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            if found.resource != resource {
+                return Err(CoreError::Unavailable("another resource's answer".to_owned()));
+            }
+            Ok(found)
+        })
+    }
+
     fn module_call_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
         Box::pin(async move {
             let request = self.client.get(self.url(MODULE_CALL_JWKS)?);
@@ -902,6 +966,7 @@ mod tests {
                         (true, _) => "{userId}",
                         (false, 3) if path.starts_with("/internal/users/") => "{userId}",
                         (false, 3) if path.ends_with("/federated-users") => "{tenantId}",
+                        (false, 3) if path.starts_with("/internal/oauth-resources/") => "{tenantId}",
                         _ => "{id}",
                     }
                     .to_owned()
@@ -956,6 +1021,9 @@ mod tests {
         core.connected_apps(Some(t), Some("a.b")).await.unwrap();
         core.connected_app(t, u, Some(u)).await.unwrap();
         core.module_call_jwks().await.unwrap();
+        let _ = core
+            .oauth_resource(t, "https://kelta.example.test/acme/modules/kn-mcp", Some(u))
+            .await;
         let request = provisioning::Request {
             mode: provisioning::Mode::Create,
             provider: "acme".to_owned(),

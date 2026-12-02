@@ -1,8 +1,9 @@
 # P8.07 — MCP OAuth discovery: protected-resource metadata, client ID metadata documents, resource-bound tokens (security)
 
-> **Status:** ⚪ Draft, §5 answered (drafted 2026-12-01; Craig, 2026-12-01: "Accept your
-> recommendations on Q1–Q5"). The reviewer bot's review (kelta-io/kn-dev#907) is answered in §9;
-> Q6 and Q7 decided as recommended (Craig, 2026-12-01).
+> **Status:** 🟡 Built, in review (drafted 2026-12-01; Craig, 2026-12-01: "Accept your
+> recommendations on Q1–Q5"; Q6 and Q7 decided as recommended, Craig, 2026-12-01). The reviewer
+> bot's review (kelta-io/kn-dev#907) is answered in §9. Built in one PR in the C22 order; where the
+> build departs from the text above, §10 says so and wins.
 > **Security slice**: its code PR touches security paths and waits for Craig's review (CLAUDE.md
 > rule 10): all of `kn-identity/` (URL clients, the document fetch, `resource` at authorize and
 > token, the consent additions, the grant and consent columns, the delegation source rule in
@@ -17,7 +18,7 @@
 > **Repos (directories of the kn-dev monorepo):** kn-identity, kn-edge, kn-core, kn-sdk-rust,
 > kn-protocol, kn-shell (one account page line), kn-mcp (its package only), `acceptance/auth/`, `acceptance/platform-modules/`,
 > `compose/` (one static test service) · **Extractor session:** p8/07 extraction, 2026-12-01 ·
-> **Implementer session:** —
+> **Implementer session:** p8/07 implementation, 2026-12-01
 > **Reference:** `kelta-io/kelta` at `2fe937b2c` (as spec p5/14). Today's Kelta has no OAuth
 > discovery for MCP: `kelta-mcp/…/auth/McpAuthFilter.java:351-382` answers a missing token with
 > `WWW-Authenticate: Bearer` and nothing else, so every client pastes a PAT. The jobs come from
@@ -348,3 +349,64 @@ N8: `clients::problems`).
 | N11 tests and stack details | Accepted. The missing cases and units are added; both files' cases are `forSlice('p8/07')`; `client-docs.test` on 443; the upgrade in `beforeAll` | §6 |
 | N12 kn-shell, nullable `appId`, the audit window key | Accepted | header, C12, C15, §7 |
 | N13 anonymous callers learn what a tenant installed | Accepted. p4/06 R2 is amended, and the plan text says so | C1, §8 |
+
+## 10. Build notes
+
+Decisions the build took where the text above left a choice or did not fit the code. Each is the
+rule now.
+
+- **The PRM route is kn-edge's** (C3): the package route `edge.oauth-protected-resource` in
+  kn-protocol `modules/kn-edge/package/routes.json`, the precedent of spec p8/02's
+  `apple-app-site-association` handler, not a core route `core.oauth.protected-resource`. kn-edge
+  1.11.0. It looks a slug up only in the held tenant registry (`Tenants::routable`): an unknown or
+  not yet loaded slug is `404` and is never learned, so the route never waits or calls core.
+  `cors: public`'s preflight allows `GET` only.
+- **The resource base is `platform.public-base-url`**, read live by the edge (C2). While it is
+  blank no route is a resource: no metadata, no challenge, no resource audience. Resource URIs
+  may be `http://` when the base is (dev and test stacks), so kn-assertion.v1 `rsrc`,
+  delegation-grant.v1 `claims.resource`, oauth-resource.v1, app-consents and the consent event
+  types take `^https?://`.
+- **`oauthResource: false`** in a module routes file is refused (`const`), as `true` on a route
+  that may not carry it is `notAllowed` (C1). `kn_routes::module::tests::oauth_resource_widens` is
+  core's: `core_modules::plan::tests::oauth_resource_widens`.
+- **An `app` source with `cjti` needs `rsrc`** (C6, step 14 in kn-service's verifier).
+- **oauth-resource.v1 carries `principalId`** (the install's service principal), for C21's check.
+  Its `title` is the install's module name, else the module id, at most 200 characters. A route
+  that names no permission is checked against `API_ACCESS`. An unknown `caller` is `404`.
+- **The URL-client budget** (C17, C8's admission bound at the edge) is a member
+  `urlClient: true` of an `edge.rate-limit.ip-path-budgets` rule (kn-sdk-rust `kn_rate`,
+  `rate-admission.v1` `urlClient`): it matches a `GET` or `HEAD` whose decoded `client_id`
+  starts with `https://`, and every `POST`, since the edge never reads a body. The seeded rule is
+  `{"surface": "issuer", "pathPrefix": "/oauth2/authorize", "urlClient": true,
+  "requestsPerMinute": 30, "burst": 30}`.
+- **kn-identity:**
+  - The token endpoint builds a URL client from its id without fetching its document (the name is
+    the host).
+  - A refresh takes a URL client by its id's shape. Under the user lock it checks the setting and
+    `allowed-hosts` again and revokes `client-not-allowed` when either fails. Core's resource read
+    runs before that lock, so no remote call holds a database lock.
+  - For a URL client every error before consent is the error page `NOT_VALID` (`access_denied`
+    included); core down is the `503` page.
+  - `connected-app.token-issued` is not audited for a URL client: its details require a `kca_` id.
+  - The consent snapshot keeps the checked redirect URI only, not the document's list.
+  - `resources` holds at most 32 URIs.
+- **Test paths:** C12's kn-identity cases are `kn_identity::it::consent::url_clients::…`; C11's
+  core cases are `kn_core::internal_it::oauth_resources::…`; the C2 vectors are read in place from
+  kn-protocol by kn-routes (a copy under `tests/`), kn-edge (`resource::tests::resource_uri_vectors`)
+  and kn-identity.
+- **Acceptance:** the `client-docs` host is `compose/client-docs.yaml` in the new overlay
+  `compose.p8.test.yaml` (its CA is the test CA bundle's sixth, and `/compose/client-docs/` is a
+  security path). For a URL client every refusal before consent is the same error page, so the
+  black-box cases cannot tell `invalid_target`, `invalid_scope` and `access_denied` apart; the
+  unit tests do. The fetch bounds, cache lifetimes, the budget and Q7's session binding are unit
+  tests only.
+
+- **kn-mcp is 1.6.0** (C18). p8/05 (kelta-io/kn-dev#920) merged first with 1.5.0, so this slice
+  takes the next minor (p8/05 N6); its acceptance cases upgrade an older install to 1.6.0.
+- **The seeded `urlClient` rule is `ip-path-budgets`' default** (C8), so spec p2/18's
+  "every budget defaults to unlimited" case (`acceptance/platform/tests/rate-limits.spec.ts`) now
+  expects that one rule: it limits only a URL client's authorize requests, and every other path
+  stays unlimited.
+- **The `rsrc` scheme is never compared** (C2, C6): kn-service refuses an `rsrc` whose scheme is
+  not the lower-case `https://` or `http://` the edge writes as a malformed assertion (`401`), so
+  core's string comparison (`403` for another spelling) sees only an upper-case host or path.

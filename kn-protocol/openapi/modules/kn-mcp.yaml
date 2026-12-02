@@ -7,7 +7,7 @@
 openapi: 3.1.0
 info:
   title: Kelta Next MCP
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Supported protocol versions, newest first: `2025-11-25`, `2025-06-18`, `2025-03-26`. A request
     after `initialize` carries `MCP-Protocol-Version`; absent, `2025-03-26` is assumed. Nothing is
@@ -26,6 +26,12 @@ info:
     tool per direct module action the caller may call (spec p5/16). Each API operation's agent
     path is its `x-kn-agent` (spec p8/04, `generated/agent-surface.json`).
     Resources: `kn://collections`, `kn://collections/{name}`, `kn://docs/{topic}`.
+
+    Credentials (kn-dev spec p8/07): a PAT or a session access token in `Authorization`, or a
+    resource token: an OAuth client given this URL reads the `401`'s `resource_metadata`, signs the
+    user in at the tenant's issuer with PKCE and `resource`, and sends the access token issued for
+    exactly this URL. The edge admits it here and nowhere else; core turns it into the caller's
+    delegated token, so kn-mcp never sees it.
 servers:
   - url: /{tenantSlug}/modules/kn-mcp
     variables:
@@ -67,7 +73,7 @@ paths:
             text/event-stream:
               schema: { type: string, maxLength: 0 }
         '400': { $ref: '#/components/responses/RpcError' }
-        '401': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '406': { $ref: '#/components/responses/RpcError' }
@@ -85,6 +91,20 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   responses:
+    Unauthorized:
+      description: |
+        No credential, or a bad, expired, revoked or other tenant's one. A JSON:API error document.
+        On an install whose version flags the route `oauthResource` (kn-dev spec p8/07 C4, C18), the
+        challenge names the route's protected-resource metadata
+        (`openapi/modules/oauth-protected-resource.yaml`), so an OAuth client finds the tenant's
+        issuer and signs the user in: add the endpoint URL in the client, sign in, approve.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+          description: '`Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/{slug}/modules/kn-mcp"`, with `error="invalid_token"` when a token was sent. On an older install: `Bearer` (with `error="invalid_token"` when a token was sent).'
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
     Error:
       description: A JSON:API error document.
       content:
