@@ -485,9 +485,14 @@ type Handler = Arc<dyn Fn(ConfigDelivery) -> BoxFuture<'static, std::result::Res
 
 /// Routes config deliveries to the handlers registered per collection or platform resource
 /// name, explicitly in `main()`. A `reloaded` delivery goes to every handler.
+///
+/// A clone shares the handler table: route states hold a dispatcher, and a service clones its
+/// state for every connection it accepts, so a deep copy per clone cost tens of MiB per open
+/// connection (an OOM on 2026-12-02). [`ConfigDispatcher::on`] copies the table only while it is
+/// shared, which happens while `main()` wires it.
 #[derive(Clone, Default)]
 pub struct ConfigDispatcher {
-    handlers: BTreeMap<String, Vec<Handler>>,
+    handlers: Arc<BTreeMap<String, Vec<Handler>>>,
 }
 
 impl std::fmt::Debug for ConfigDispatcher {
@@ -513,7 +518,10 @@ impl ConfigDispatcher {
         Fut: Future<Output = std::result::Result<(), HandlerError>> + Send + 'static,
     {
         let handler: Handler = Arc::new(move |delivery| handler(delivery).boxed());
-        self.handlers.entry(collection.to_owned()).or_default().push(handler);
+        Arc::make_mut(&mut self.handlers)
+            .entry(collection.to_owned())
+            .or_default()
+            .push(handler);
         self
     }
 
@@ -1054,6 +1062,24 @@ mod tests {
             ["kn.config.fields.>", "kn.config.tiers.>", RELOAD_SUBJECT]
         );
         assert!(ConfigDispatcher::new().filters().is_empty());
+    }
+
+    /// A service clones its route states, and the dispatcher in them, per accepted connection: a
+    /// clone must share the handler table, not copy it (a deep copy was ~60 MiB per open
+    /// connection in kn-core, 2026-12-02). Registering on a shared table copies it first, so the
+    /// clone taken before keeps its own handlers.
+    #[tokio::test]
+    async fn a_clone_shares_the_handler_table() {
+        let dispatcher = ConfigDispatcher::new()
+            .on("fields", |_| async { Ok(()) })
+            .on("tiers", |_| async { Ok(()) });
+        let clone = dispatcher.clone();
+        assert!(Arc::ptr_eq(&dispatcher.handlers, &clone.handlers));
+
+        let extended = clone.on("views", |_| async { Ok(()) });
+        assert!(!Arc::ptr_eq(&dispatcher.handlers, &extended.handlers));
+        assert_eq!(dispatcher.collections().collect::<Vec<_>>(), ["fields", "tiers"]);
+        assert_eq!(extended.collections().collect::<Vec<_>>(), ["fields", "tiers", "views"]);
     }
 
     #[tokio::test]
