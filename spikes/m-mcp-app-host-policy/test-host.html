@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stand-in MCP Apps host (spike self-check)</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 12px; }
+  iframe { width: 100%; height: 600px; border: 1px solid #8886; }
+</style>
+</head>
+<body>
+<p>
+  A stand-in host for checking the probe itself, <strong>not</strong> a record of any real host.
+  Query: <code>?variant=small|core</code>, <code>&amp;csp=default|wasm|none</code>.
+</p>
+<iframe id="view" title="probe"></iframe>
+<script>
+  // The MCP Apps extension's default CSP for a View that declares no domains (2026-01-26).
+  const CSPS = {
+    default: "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none'",
+    wasm: "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none'",
+    none: null,
+  };
+  const q = new URLSearchParams(location.search);
+  const variant = q.get('variant') ?? 'small';
+  const csp = CSPS[q.get('csp') ?? 'default'];
+  let rpcId = 1;
+  const mcp = async (method, params) => {
+    const r = await fetch('/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: rpcId++, method, params }) });
+    return r.json();
+  };
+  (async () => {
+    const read = await mcp('resources/read', { uri: `ui://kn-spike/probe-${variant}` });
+    let html = read.result.contents[0].text;
+    if (csp) html = html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${csp}">`);
+    const frame = document.getElementById('view');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    window.addEventListener('message', async (event) => {
+      if (event.source !== frame.contentWindow) return;
+      const m = event.data;
+      const reply = (result) => frame.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, result }, '*');
+      if (m.method === 'ui/initialize') {
+        reply({ protocolVersion: '2026-01-26', hostInfo: { name: 'stand-in', version: '0' }, hostCapabilities: {}, hostContext: { theme: 'light', locale: 'en-US', timeZone: 'UTC' } });
+      } else if (m.method === 'ui/notifications/initialized') {
+        frame.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [], structuredContent: { kind: 'kn-spike', variant } } }, '*');
+      } else if (m.method === 'tools/call') {
+        if (m.params.name !== 'spike_report') {
+          frame.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'not app-visible' } }, '*');
+          return;
+        }
+        const r = await mcp('tools/call', m.params);
+        frame.contentWindow.postMessage({ ...r, id: m.id }, '*');
+      } else if (m.method === 'ui/notifications/size-changed') {
+        frame.style.height = `${Math.min(Math.max(m.params.height + 20, 200), 2000)}px`;
+      }
+    });
+    frame.srcdoc = html;
+  })();
+</script>
+</body>
+</html>

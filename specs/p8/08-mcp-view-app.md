@@ -1,6 +1,6 @@
 # P8.08 — kn-mcp view app: Kelta views drawn inside the agent's client (MCP Apps)
 
-> **Status:** ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
+> **Status:** 🔵 R6a spike (implementer, 2026-12-01: the probe is built, the host records are pending, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
 > three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** kn-mcp's crates are
 > a security path whole (spec p5/14 C24), the new `@kn/mcp-view` package decides which effect of
 > the UI core reaches which capability of a third-party host, and R15 adds a call to kn-sdk-rust's
@@ -326,3 +326,31 @@ The third review (kelta-io/kn-dev#923, third-round comment of 2026-12-01):
 
 Written by the implementer: R6a's host policy record, R7's measured build, and any departure from
 the text above.
+
+### R6a — the host policy record
+
+The spike is [`spikes/m-mcp-app-host-policy/`](../../spikes/m-mcp-app-host-policy/README.md): a zero-dependency
+MCP server with two Views, `spike_small` (a 1,024-byte module, 13 KB of HTML) and `spike_core`
+(`kn-ui-core`'s committed WASM inline, 4,221,648 bytes raw, 1,071,762 brotli). Both send R6's
+`_meta.ui`. Each View reports the CSP (from its own `securitypolicyviolation` events and any
+`<meta>`), its origin and storage, `WebAssembly.compile` and instantiation, and whether `font-src`
+lets a `data:` URL through, to the app-only tool `spike_report`.
+
+**Departure.** R6a names "a kn-mcp test deployment" for claude.ai. The spike runs before any kn-mcp
+code, so claude.ai reaches the spike server itself through an HTTPS tunnel, named only in the PR.
+What is measured is the host's policy, which does not depend on which server sends the View.
+
+**Browser baseline** (the stand-in host `/host`, Chromium in the Claude desktop app's browser pane,
+2026-12-01; not a host record):
+
+| Policy | 1 KiB compile | `kn-ui-core` compile + instantiate | `data:` fonts | `eval` |
+|---|---|---|---|---|
+| the extension's default CSP | refused (`'unsafe-eval'` is not an allowed source of script) | refused | refused (`font-src` falls back to `default-src 'none'`) | refused |
+| the default plus `'wasm-unsafe-eval'` | ok | ok | refused | refused |
+
+**Hosts** (to be filled from the reports):
+
+| Host | CSP the View gets | iframe `sandbox` / `allow` | `WebAssembly.compile` | `data:` fonts |
+|---|---|---|---|---|
+| Claude Desktop (local server) | pending | pending | pending | pending |
+| claude.ai (remote HTTPS) | pending | pending | pending | pending |
