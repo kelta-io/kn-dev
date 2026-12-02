@@ -154,7 +154,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml` (manual diagnostics),
   `sdk-web-release-check.yml` (on `sdk-web/v*` tags), `security-paths.yml` (the `security` label),
   `distribution.yml`, `gate.yml`, `parity.yml`, `release.yml`, `sdk-release.yml`, `apple-release.yml`,
-  `staging-mirror.yml`, `config.yml`, `config-staging.yml`.
+  `staging-mirror.yml`, `staging-deploy.yml` (after a green `ci` on main: that commit's images to
+  staging, spec ops/homelab-staging S11), `config.yml`, `config-staging.yml`.
 - **Before every push** of a kn-core change, run `kn-core/scripts/precheck.sh` (fmt, the two
   wiring greps, clippy, the `fast` profile; a few minutes, no Docker) until green, and the tests of
   the crates you changed (`cargo nextest run -p <crate>`). A failed CI run costs about 30 minutes;
