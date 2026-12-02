@@ -21,7 +21,8 @@ use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
 use crate::models::own_setting::{self, Outcome};
 use crate::models::record_detail::{
-    self, KEY as DETAIL_KEY, record_of, references_of, schema_types, shown_field,
+    self, KEY as DETAIL_KEY, record_of, record_ref, references_of, schema_ref, schema_types,
+    shown_field,
 };
 use crate::models::record_list::{error_of, link, pagination_model};
 use crate::models::record_write;
@@ -101,17 +102,18 @@ struct Served {
 }
 
 fn served_of(controller: &Controller, env: &Env<'_>, detail: &str) -> Option<Served> {
-    let props = controller.block_props(detail).cloned().unwrap_or_default();
-    let (schema, _) = schema_types(controller, &props)?;
+    let empty = Map::new();
+    let props = controller.block_props(detail).unwrap_or(&empty);
+    let (schema, _) = schema_ref(controller, props)?;
     Some(Served {
-        collection: record_detail::collection_of(&props)
+        collection: record_detail::collection_of(props)
             .unwrap_or_default()
             .to_owned(),
-        defined: crate::fields::fields_of(&schema)
+        defined: crate::fields::fields_of(schema)
             .iter()
             .map(|field| name_of(field).to_owned())
             .collect(),
-        served: readable_fields(&schema, env)
+        served: readable_fields(schema, env)
             .into_iter()
             .map(|field| name_of(field).to_owned())
             .collect(),
@@ -164,11 +166,12 @@ fn field_props(
     detail: &str,
     props: &Map<String, Value>,
 ) -> Option<(Value, bool)> {
-    let detail_props = controller.block_props(detail).cloned().unwrap_or_default();
-    let (schema, _) = schema_types(controller, &detail_props)?;
+    let empty = Map::new();
+    let detail_props = controller.block_props(detail).unwrap_or(&empty);
+    let (schema, _) = schema_ref(controller, detail_props)?;
     let name = text_prop(props, "field")?;
     let field = shown_field(
-        &schema,
+        schema,
         env,
         name,
         text_prop(props, "label"),
@@ -186,20 +189,21 @@ pub(crate) fn field_model(
     let Some(detail) = detail_of(controller, node) else {
         return object([("status", Value::from("noRecord"))]);
     };
-    let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
-    let Some((schema, _)) = schema_types(controller, &detail_props) else {
+    let empty = Map::new();
+    let detail_props = controller.block_props(&detail).unwrap_or(&empty);
+    let Some((schema, _)) = schema_ref(controller, detail_props) else {
         return object([("status", Value::from("loading"))]);
     };
-    if record_of(controller, &detail).is_none() {
+    if record_ref(controller, &detail).is_none() {
         return object([("status", Value::from("loading"))]);
     }
     let name = text_prop(props, "field").unwrap_or_default();
-    let collection = str_of(&schema, "name").unwrap_or_default();
+    let collection = str_of(schema, "name").unwrap_or_default();
     if field_visibility(env, collection, name) == "HIDDEN" {
         return object([("status", Value::from("hidden"))]);
     }
     let Some((field, editable)) = field_props(controller, env, &detail, props) else {
-        let defined = crate::fields::field_named(&schema, name).is_some();
+        let defined = crate::fields::field_named(schema, name).is_some();
         return if defined {
             object([("status", Value::from("hidden"))])
         } else {

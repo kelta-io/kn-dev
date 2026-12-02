@@ -268,10 +268,15 @@ pub(crate) fn read(
 
 /// The record the page shows, its document (with `included`) and `ETag`.
 pub(crate) fn record_of(controller: &Controller, node: &str) -> Option<Value> {
+    record_ref(controller, node).cloned()
+}
+
+/// `record_of` without the copy, for a projection that only reads it.
+pub(crate) fn record_ref<'a>(controller: &'a Controller, node: &str) -> Option<&'a Value> {
     controller
         .local(node, "record")
-        .map(|document| document["data"].clone())
-        .filter(Value::is_object)
+        .map(|document| &document["data"])
+        .filter(|record| record.is_object())
 }
 
 /// The document the record's references are labelled from: the record as a one-row page.
@@ -294,7 +299,9 @@ fn page_of(controller: &Controller, node: &str) -> Value {
 
 /// The labels of the record's references: the included rows', then the reads'.
 pub(crate) fn references_of(controller: &Controller, node: &str) -> References {
-    crate::models::record_list::references_in(controller, node, &page_of(controller, node))
+    // `references_in` reads only the document's `included`: the record's own document has it.
+    let document = controller.local(node, "record").unwrap_or(&Value::Null);
+    crate::models::record_list::references_in(controller, node, document)
 }
 
 pub(crate) fn answered(
@@ -373,7 +380,16 @@ pub(crate) fn schema_types(
     controller: &Controller,
     props: &Map<String, Value>,
 ) -> Option<(Value, FieldTypes)> {
-    let schema = controller.schema_of(collection_of(props)?)?.clone();
+    let (schema, types) = schema_ref(controller, props)?;
+    Some((schema.clone(), types))
+}
+
+/// `schema_types` without the copy of the schema, for a projection that only reads it.
+pub(crate) fn schema_ref<'a>(
+    controller: &'a Controller,
+    props: &Map<String, Value>,
+) -> Option<(&'a Value, FieldTypes)> {
+    let schema = controller.schema_of(collection_of(props)?)?;
     Some((schema, controller.known_field_types()))
 }
 
@@ -427,28 +443,30 @@ pub(crate) fn field_model(
     shown: &Value,
     editable: bool,
 ) -> Value {
-    let props = controller.block_props(detail).cloned().unwrap_or_default();
-    let Some((schema, types)) = schema_types(controller, &props) else {
+    // Drawn once per field on every projection: borrow the detail's props, schema and record.
+    let empty = Map::new();
+    let props = controller.block_props(detail).unwrap_or(&empty);
+    let Some((schema, types)) = schema_ref(controller, props) else {
         return Value::Null;
     };
-    let Some(record) = record_of(controller, detail) else {
+    let Some(record) = record_ref(controller, detail) else {
         return Value::Null;
     };
-    let collection = collection_of(&props).unwrap_or_default();
+    let collection = collection_of(props).unwrap_or_default();
     let references = references_of(controller, detail);
     let name = name_of(shown);
     let inline = editable
-        && can_edit(env, &schema, collection, &record)
-        && is_editable(shown, &schema, env, true);
+        && can_edit(env, schema, collection, record)
+        && is_editable(shown, schema, env, true);
     let value = field_display(
         env,
         controller.area,
         shown,
-        &record,
+        record,
         &types,
         &references,
         true,
-        !inline || linked_reference(env, controller, shown, &record, &references),
+        !inline || linked_reference(env, controller, shown, record, &references),
     );
     let mut out = object([
         ("field", Value::from(name)),
@@ -533,10 +551,7 @@ pub(crate) fn shown_field(
     label: Option<&str>,
     required: bool,
 ) -> Option<Value> {
-    let mut field = readable_fields(schema, env)
-        .into_iter()
-        .find(|field| name_of(field) == name)?
-        .clone();
+    let mut field = crate::fields::readable_field(schema, env, name)?.clone();
     if let Some(label) = label {
         field["displayName"] = Value::from(label);
     }

@@ -79,7 +79,7 @@ fn project_with(
         blocks: BTreeMap::new(),
     };
     let nodes = controller.top_nodes();
-    let children = node_list(&nodes, &mut context);
+    let children = node_list(nodes, &mut context);
     Projection {
         children,
         holds: context.holds,

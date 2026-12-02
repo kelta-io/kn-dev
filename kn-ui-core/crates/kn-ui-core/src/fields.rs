@@ -201,6 +201,19 @@ pub(crate) fn readable_fields<'a>(schema: &'a Value, env: &Env<'_>) -> Vec<&'a V
         .collect()
 }
 
+/// The readable field `name`, as `readable_fields` would list it, without listing them all (a
+/// record page asks once per field it draws).
+pub(crate) fn readable_field<'a>(
+    schema: &'a Value,
+    env: &Env<'_>,
+    name: &str,
+) -> Option<&'a Value> {
+    let collection = str_of(schema, "name").unwrap_or_default();
+    field_named(schema, name).filter(|field| {
+        field_visibility(env, collection, name) != "HIDDEN" && !flag(field, "writeOnly")
+    })
+}
+
 /// Whether the caller may change the field: not system-maintained or computed, not read-only
 /// (the field, the collection or for the caller), and on an existing record not immutable.
 pub(crate) fn is_editable(field: &Value, schema: &Value, env: &Env<'_>, update: bool) -> bool {
