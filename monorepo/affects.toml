@@ -3,7 +3,8 @@
 #
 # A file inside a Rust crate or a pnpm package affects that package and every package that depends
 # on it. Every other path is matched here, first match wins, in this order:
-#   [everything]  build inputs every package reads: the whole workspace runs;
+#   [everything]  build inputs every package reads: the whole workspace runs ([scoped.<job>]
+#                 narrows that for one job);
 #   [nothing]     prose and specs: no job but Guards;
 #   [[path]]      a non-package path mapped to packages and/or jobs;
 # and an unmatched path inside an area affects all of that area's packages (fail-safe).
@@ -16,6 +17,19 @@ paths = [
   ".github/workflows/ci.yml", ".github/actions/**", "scripts/affected.py", "monorepo/affects.toml",
   "monorepo/symlinks.txt",
 ]
+
+# A job that reads only some of the root build inputs (spec ops/monorepo D7.1). A change to an
+# [everything] path runs every other job, and this one only if the path is in `reads`. Cargo.lock
+# runs it only when the lock resolves another package set for the `cargo` crates (their
+# dependency closure in the lock; unknown, as with no base, means it runs). Any change that
+# affects one of the `cargo` crates through the Cargo graph runs it too. An unmapped root path
+# still runs every job.
+#
+# The macOS job builds kn-ui-core-ffi with the pinned toolchain (kn-apple/scripts/build-core.sh)
+# and reads no pnpm input, nextest or cargo-deny config, or the affected-set map itself.
+[scoped.apple]
+reads = ["Cargo.toml", "rust-toolchain.toml", ".cargo/**", ".github/workflows/ci.yml", ".github/actions/**"]
+cargo = ["kn-ui-core-ffi"]
 
 [nothing]
 paths = [

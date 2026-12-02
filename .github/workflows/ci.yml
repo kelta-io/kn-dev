@@ -60,6 +60,7 @@ jobs:
       key_rust_lint: ${{ steps.affected.outputs.key_rust_lint }}
       key_typescript: ${{ steps.affected.outputs.key_typescript }}
       key_browser: ${{ steps.affected.outputs.key_browser }}
+      key_apple: ${{ steps.affected.outputs.key_apple }}
       pnpm: ${{ steps.affected.outputs.pnpm }}
       pnpm_filters: ${{ steps.affected.outputs.pnpm_filters }}
       browser: ${{ steps.affected.outputs.browser }}
@@ -101,7 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/affected.py --base "${BASE:-}" --markers --json 2> /dev/null \
-            | jq -r '(.rust_matrix | fromjson | .include[].key), .key_rust_lint, .key_typescript, .key_browser | select(. != "")' \
+            | jq -r '(.rust_matrix | fromjson | .include[].key), .key_rust_lint, .key_typescript, .key_browser, .key_apple | select(. != "")' \
             > "$RUNNER_TEMP/keys.txt"
       # A main push may skip a unit that passed at the same inputs, in any run of this repository:
       # a marker artifact `ci-pass-<key>` that a run of a branch of this repository uploaded (a
@@ -1011,6 +1012,12 @@ jobs:
           name: apple-ui-watch-xcresult
           path: ${{ runner.temp }}/ui-watch.xcresult
           retention-days: 7
+      # A main push skips Apple at inputs that already passed (D7.6): kn-apple, the core's crates
+      # and the packages Cargo.lock resolves for them, and the root inputs it reads.
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ needs.changes.outputs.key_apple }}
 
   formula-wasm:
     name: Formula WASM

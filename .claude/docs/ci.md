@@ -19,8 +19,12 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 - **`Changes`** runs `scripts/affected.py` (unit tests: `scripts/test_affected.py`) on the diff
   from the merge base: a PR's base, or on a push the previous main commit. A dispatch has no base,
   so everything runs. `monorepo/affects.toml` maps every path outside a package: `[everything]`
-  (the root build inputs, `ci.yml`, `.github/actions/**`), `[nothing]` (prose, specs, `.claude/`),
-  `[[path]]` rules to packages, jobs or images; an unmatched file in an area runs that whole area.
+  (the root build inputs, `ci.yml`, `.github/actions/**`), `[scoped.<job>]` (a job that reads only
+  some of them: `Apple` runs on `Cargo.toml`, the toolchain, `.cargo/`, `ci.yml` and
+  `.github/actions/**`, and on `Cargo.lock` only when it resolves other packages for
+  `kn-ui-core-ffi`; any change that reaches `kn-ui-core-ffi` through the Cargo graph runs it),
+  `[nothing]` (prose, specs, `.claude/`), `[[path]]` rules to packages, jobs or images; an
+  unmatched file in an area runs that whole area.
   A symlinked kn-protocol file counts as a change at each link (`monorepo/symlinks.txt`). If the
   script fails, everything runs. Locally: `python3 scripts/affected.py --base origin/main` (or
   `--paths <file>…`) prints the same JSON.
@@ -118,9 +122,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   are not serialized, so it first waits up to 70 minutes for the previous commit's tag (that run
   may still be building or re-tagging); only then is a missing tag an error. Only these jobs get
   `packages: write`.
-- **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript` or `Browser` that passes
-  uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the key
-  hashes the unit's inputs (`affected.py --markers`). A push to `main` skips a unit whose marker a
+- **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript`, `Browser` or `Apple` that
+  passes uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the
+  key hashes the unit's inputs (`affected.py --markers`; Apple's takes the packages Cargo.lock
+  resolves for `kn-ui-core-ffi`, not the whole lock). A push to `main` skips a unit whose marker a
   run of this repository already uploaded; pull requests always run what they affect.
 - **No merge queue, not strict.** Two green PRs can still make `main` red; the main push runs the
   affected set against the previous commit and catches it. A red main is fixed first.

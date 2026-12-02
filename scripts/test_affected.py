@@ -69,6 +69,85 @@ class AffectedTest(unittest.TestCase):
                 self.assertTrue(res.pnpm)
                 self.assertEqual(res.kept, {})
 
+    def test_apple_runs_only_on_the_root_inputs_it_reads(self):
+        # [scoped.apple]: the macOS job builds kn-ui-core-ffi with the pinned toolchain and reads
+        # no pnpm input, nextest or cargo-deny config, or the affected-set map.
+        for path in ("pnpm-lock.yaml", "package.json", "biome.json", ".node-version", "deny.toml", ".config/nextest.toml",
+                     "scripts/affected.py", "monorepo/affects.toml", "monorepo/symlinks.txt"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertTrue(res.everything)
+                self.assertNotIn("apple", res.jobs)
+                self.assertTrue({"protocol", "acceptance", "tooling", "ui-core-wasm"} <= res.jobs)
+        for path in ("Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml", ".github/workflows/ci.yml", ".github/actions/pass-marker/action.yml"):
+            with self.subTest(path=path):
+                self.assertIn("apple", affected.compute([path]).jobs)
+        # An unmapped root path still runs every job.
+        self.assertIn("apple", affected.compute(["a-new-root-file.txt"]).jobs)
+
+    def test_cargo_lock_runs_apple_only_when_the_cores_packages_move(self):
+        asked = []
+
+        def same(crates):
+            asked.append(crates)
+            return False
+
+        res = affected.compute(["Cargo.lock"], lock_changed=same)
+        self.assertTrue(res.everything)
+        self.assertNotIn("apple", res.jobs)
+        self.assertEqual(asked, [["kn-ui-core-ffi"]])
+        self.assertIn("apple", affected.compute(["Cargo.lock"], lock_changed=lambda _: True).jobs)
+        # Unknown (no base, --paths, a failure): it runs.
+        self.assertIn("apple", affected.compute(["Cargo.lock"]).jobs)
+        # Another input that reaches it still runs it.
+        self.assertIn("apple", affected.compute(["Cargo.lock", "kn-apple/Package.swift"], lock_changed=same).jobs)
+
+    def test_a_crate_the_core_depends_on_runs_apple(self):
+        # Through the Cargo graph: core-views -> kn-ui-core -> kn-ui-core-ffi.
+        res = affected.compute(["kn-core/crates/core-views/src/definition.rs"])
+        self.assertFalse(res.everything)
+        self.assertIn("apple", res.jobs)
+        self.assertNotIn("apple", affected.compute(["kn-edge/crates/kn-edge/src/lib.rs"]).jobs)
+
+    def test_lock_closure(self):
+        lock = """
+version = 4
+
+[[package]]
+name = "root"
+version = "0.1.0"
+dependencies = ["a", "b 2.0.0"]
+
+[[package]]
+name = "a"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa"
+
+[[package]]
+name = "b"
+version = "1.0.0"
+
+[[package]]
+name = "b"
+version = "2.0.0"
+dependencies = ["a"]
+
+[[package]]
+name = "other"
+version = "9.0.0"
+"""
+        got = affected.lock_closure(lock, ["root"])
+        self.assertEqual([line.split()[0:2] for line in got], [["a", "1.0.0"], ["b", "2.0.0"], ["root", "0.1.0"]])
+        # A package outside the closure moves nothing; one inside does.
+        self.assertEqual(affected.lock_closure(lock.replace('"9.0.0"', '"9.1.0"'), ["root"]), got)
+        self.assertNotEqual(affected.lock_closure(lock.replace('checksum = "aa"', 'checksum = "ab"'), ["root"]), got)
+        self.assertNotEqual(affected.lock_closure(lock.replace('dependencies = ["a"]', 'dependencies = ["a", "other"]'), ["root"]), got)
+        self.assertIsNone(affected.lock_closure(lock, ["missing"]))
+        # The real lock resolves the core's crates.
+        real = affected.lock_closure((affected.ROOT / "Cargo.lock").read_text(), ["kn-ui-core-ffi"])
+        self.assertTrue(real and any(line.startswith("kn-ui-core ") for line in real))
+
     def test_an_unmapped_area_file_runs_the_whole_area(self):
         res = affected.compute(["kn-core/scripts/precheck.sh"])
         self.assertFalse(res.everything)
@@ -197,6 +276,7 @@ class MarkerTest(unittest.TestCase):
     UNITS = {
         "edge": {"rust": ["kn-edge"], "def": "edge"},
         "cli": {"pnpm": ["kn-cli"], "def": "cli"},
+        "apple": {"jobs": ["apple"], "lock": ["kn-ui-core-ffi"], "def": "apple"},
     }
 
     def keys_with(self, path: str | None) -> dict[str, str]:
@@ -218,6 +298,31 @@ class MarkerTest(unittest.TestCase):
         self.assertNotEqual(lock["edge"], base["edge"])
         self.assertNotEqual(lock["cli"], base["cli"])
         self.assertEqual(self.keys_with("specs/ops/monorepo.md"), base)
+
+    def test_the_apple_key_moves_with_what_it_reads_only(self):
+        base = self.keys_with(None)["apple"]
+        swift = next(p for p, _ in affected.tracked() if p.startswith("kn-apple/Sources/"))
+        self.assertNotEqual(self.keys_with(swift)["apple"], base)
+        self.assertNotEqual(self.keys_with("kn-ui-core/crates/kn-ui-core/Cargo.toml")["apple"], base)
+        self.assertNotEqual(self.keys_with("rust-toolchain.toml")["apple"], base)
+        for path in ("pnpm-lock.yaml", "monorepo/affects.toml", "kn-edge/crates/kn-edge/Cargo.toml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.keys_with(path)["apple"], base)
+        # Cargo.lock counts as the packages it resolves for the core, not as the file.
+        self.assertEqual(self.keys_with("Cargo.lock")["apple"], base)
+        with mock.patch.object(affected, "lock_closure", return_value=["kn-ui-core 9.9.9"]):
+            self.assertNotEqual(affected.input_keys(self.UNITS)["apple"], base)
+
+    def test_a_passed_apple_is_skipped(self):
+        res = affected.compute(["kn-apple/Package.swift"])
+        first = affected.outputs(res, set())
+        self.assertEqual(first["job_apple"], "true")
+        self.assertTrue(first["key_apple"])
+        with redirect_stderr(io.StringIO()):
+            again = affected.outputs(affected.compute(["kn-apple/Package.swift"]), {first["key_apple"]})
+        self.assertEqual(again["job_apple"], "false")
+        # Without markers (a local run) nothing is skipped.
+        self.assertEqual(affected.outputs(res)["job_apple"], "true")
 
     def test_a_passed_unit_is_skipped(self):
         res = affected.compute(["kn-edge/crates/kn-edge/src/lib.rs"])
