@@ -1695,7 +1695,11 @@ mod tests {
         let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
         let client = ctx_client(&ctx);
         let answer = client
-            .request_answer(Method::GET, &["orders", "1"], &[("fields[orders]".into(), "name".into())])
+            .request_answer(
+                Method::GET,
+                &["orders", "1"],
+                &[("fields[orders]".into(), "name".into())],
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -1755,12 +1759,12 @@ mod tests {
         .await;
         let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
         let client = ctx_client(&ctx);
-        let answer = client
-            .request_answer(Method::GET, &["orders", "9"], &[])
-            .await
-            .unwrap();
+        let answer = client.request_answer(Method::GET, &["orders", "9"], &[]).await.unwrap();
         assert_eq!(answer.status, StatusCode::NOT_FOUND);
-        assert_eq!(answer.body, Some(json!({"errors": [{"status": "404", "code": "NOT_FOUND"}]})));
+        assert_eq!(
+            answer.body,
+            Some(json!({"errors": [{"status": "404", "code": "NOT_FOUND"}]}))
+        );
         assert!(matches!(
             client.request(Method::GET, &["orders", "9"], &[], None).await,
             Err(ClientError::Api { status, .. }) if status == StatusCode::NOT_FOUND
