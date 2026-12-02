@@ -382,7 +382,7 @@ where
 
 /// A `200`/`201` JSON:API document (`jsonapi` added).
 pub fn document(status: StatusCode, body: Value) -> Response {
-    kn_jsonapi::render(status, &body).into_response()
+    kn_jsonapi::render_owned(status, body).into_response()
 }
 
 /// A private, always-revalidated representation. Compute the validator only after authorization
