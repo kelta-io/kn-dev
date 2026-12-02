@@ -3,7 +3,8 @@
 > **Status:** 🔵 Building (deployed before review, at Craig's request, 2026-11-02). Craig reviews
 > this spec after the fact; every design call is listed in §5. Since 2026-12-02 staging runs on
 > the cluster's shared Postgres and Mailpit (Craig's call); NATS (C9) and kn-files' store (C11)
-> stay its own.
+> stay its own. Since 2026-12-02 staging is public on the internet (Craig's call, §5 Q2): MCP
+> clients whose connectors run in their vendor's cloud (spec p8/07, p8/08) must reach it.
 > **Repos:** kn-dev (this spec, `.github/workflows/staging-mirror.yml`); homelab-argo (the
 > `kelta-next-staging/` app: manifests, sealed secrets, hostnames, the pin script).
 > **Reference:** no behavior is ported. The shape is the split stack's (`compose.split.yaml`,
@@ -31,7 +32,7 @@ live only in homelab-argo (rule 0).
 | S4 | Schema and first tenant | Argo `Sync` hook Jobs in order: kn-core `migrate` (wave 1), kn-identity `migrate` (wave 2), `kn bootstrap` from the all-in-one image (wave 3). Each reruns on every sync; each is idempotent. The serving Deployments come after them (waves 4–6), so an upgrade migrates before it rolls. |
 | S5 | Services | kn-core ×2, kn-identity (internal listener 8081 for the edge's JWKS), kn-edge (the only pod the ingress reaches), kn-shell. Readiness `GET /actuator/health/readiness`, liveness `GET /actuator/health/liveness` on 8080; the shell's on `GET /ui/shell/config.json`. Every pod has `enableServiceLinks: false`: Kubernetes would otherwise inject `KN_CORE_PORT`, `KN_EDGE_SERVICE_HOST`, … and the services refuse unknown `KN_*` names (rule 6). |
 | S6 | Origins | Two origins of one site, as split D2: the app origin and the issuer base on its own subdomain with an empty path (`KELTA_AUTH_ISSUER_URI`). One certificate covers both, from the cluster's DNS-01 issuer. |
-| S7 | Exposure | LAN only: the ingress route carries an IP allow-list middleware (the LAN and the pod network). The ingress sees real client addresses (its Service keeps the client address), so an outside client gets `403` from the ingress and never reaches the edge. The edge runs with `KN_EDGE_PUBLIC_SCHEME=https` and PROXY `off`. |
+| S7 | Exposure | Public (Craig, 2026-12-02): the app and issuer routes carry no IP allow-list, so any client on the internet reaches the edge, and the edge's own authentication and rate limits are the gate. The ingress sees real client addresses (its Service keeps the client address). The edge runs with `KN_EDGE_PUBLIC_SCHEME=https` and PROXY `off`. Staging still holds no real tenant and no real data. |
 | S8 | Secrets | Generated fresh for staging, never the dev values; sealed with kubeseal, namespace-scoped; never printed: the `kn_app` password, `KELTA_ENCRYPTION_KEY`, `KN_INTERNAL_TOKEN`, identity's `JWK_SET` (RSA 3072, `kid` named for staging) and `KN_IDENTITY_HASH_KEY`, the edge's P-256 signing key (a mounted file, `KN_EDGE_ASSERTION_SIGNING_KEY_FILE`), the bootstrap admin's email and password. The edge key's public half is `KN_ASSERTION_PUBLIC_KEYS` for core and identity, in a ConfigMap: it is not a secret. |
 | S9 | First admin | `kn bootstrap` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` and `KN_BOOTSTRAP_ADMIN_EMAIL` from the sealed secret: stored with `force_change`, so the admin changes it at the first sign-in. The first sign-in is the admin's own: `scripts/stack-origin.sh` run by the admin against the staging origins (`STACK_ORIGIN`, `ISSUER`, `NEW_PASSWORD`) adds the app origin to the SPA client and to `identity.cors.allowed-origins` in the same step. Nothing automated signs the admin in. |
 | S10 | Images | The GHCR packages are private and the cluster has no GHCR credential. `staging-mirror.yml` (kn-dev) copies every service image `distribution.yaml` pins into the homelab registry's private `kn` project with `crane copy`, which keeps the digest; it runs on each push to `main` that changes `distribution.yaml`, and on demand. Its job token reads GHCR (`packages: read`); a push robot writes. The cluster pulls with a separate pull robot. The manifests pin the same digests as `distribution.yaml`. |
@@ -39,7 +40,7 @@ live only in homelab-argo (rule 0).
 | S12 | Observability | Every service exports traces and metrics over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT`, kn-telemetry) to the cluster's collector, with `OTEL_SERVICE_NAME` set per service; logs go to stdout, which the node agents already ship. |
 | S13 | Network policy | Ingress to every pod only from the namespace; the edge also from the ingress controller's namespace. No database runs in the namespace. The files store also from the ingress controller's namespace (S15). Egress stays open (DNS, the API server, the shared database, the registry, the collector), except kn-notify's: DNS, kn-core, NATS, the shared database, the shared Mailpit's SMTP port and the collector, so no mail leaves the cluster. |
 | S14 | Mail | kn-notify sends to the cluster's shared Mailpit (settings `notify.smtp.host` and port), a sink: nothing is delivered outside. |
-| S15 | Files store | Staging's own MinIO, not the cluster's Garage (C11): a Deployment on a PVC in the namespace, a Sync hook Job that creates the bucket `kn-files` and a key scoped to it, region `us-east-1`, path-style addressing; the key held only in the vault credential that `files.store.credential` names. Presigned links use a LAN-only route to it (S7's allow-list), the `files.store.public-endpoint` setting. It passes all five checks of kn-files' store self-test. |
+| S15 | Files store | Staging's own MinIO, not the cluster's Garage (C11): a Deployment on a PVC in the namespace, a Sync hook Job that creates the bucket `kn-files` and a key scoped to it, region `us-east-1`, path-style addressing; the key held only in the vault credential that `files.store.credential` names. Presigned links use a LAN-only route of their own to it (an IP allow-list on that route), the `files.store.public-endpoint` setting. It passes all five checks of kn-files' store self-test. |
 
 **Phase 5: the CLI (spec p5/19).** The `kn-cli` Deployment runs the pinned kn-cli image
 (unprivileged nginx on 8080, read-only root, `/tmp` emptyDir) with `KELTA_AUTH_ISSUER_URI` and an
@@ -57,7 +58,7 @@ Phase 5 pin reaches staging.
 | C2 | The cluster's shared Postgres and Mailpit, not staging's own | One database cluster to run, upgrade and back up instead of two: staging gets the shared cluster's three instances and its backups for free. Isolation is a database and roles of staging's own, not a cluster. Staging still holds no real data; a rebuild is `kn migrate` + `kn bootstrap`. |
 | C3 | No PgBouncer | The split stack has none; kn-db works direct and through transaction-mode PgBouncer alike. Add it when connection counts call for it. |
 | C4 | HTTP ingress, PROXY off | `KN_EDGE_PROXY_PROTOCOL=required` refuses every connection until the runtime setting `edge.proxy-protocol.trusted-senders` lists the ingress, and only a platform admin can set it: a chicken-and-egg on a fresh install. The ingress terminates TLS and forwards HTTP; the edge sees the ingress pod as the client until `edge.trusted-proxies` lists the pod network (§5 Q4). |
-| C5 | LAN-only by an allow-list, not by DNS | The homelab's wildcard DNS sends every name to the public address, and the ingress already sees real client addresses. An allow-list on the route is one resource and fails closed. |
+| C5 | Public, not LAN-only (Craig, 2026-12-02) | Claude's connectors, on the desktop and the web, reach a remote MCP server and its OAuth endpoints from Anthropic's cloud, not from the user's machine, so a LAN-only staging cannot test spec p8/07's sign-in or p8/08's view app. Allow-listing one vendor's ranges would need updating per vendor and per range change. Staging holds no real data, and the edge authenticates every API call. Before, an allow-list on the route kept it LAN-only (the homelab's wildcard DNS sends every name to the public address, so DNS could not). |
 | C6 | Sync hooks, not PreSync | A PreSync hook runs before NATS exists on the first sync. Sync-phase hooks in waves after it run in order on every sync. The migrate Jobs retry (`backoffLimit`) instead of waiting for their dependencies: the shared database is another app's, so wave order cannot wait for it. |
 | C7 | Images mirrored, not pulled from GHCR | A GHCR pull credential needs a personal token with `read:packages`; the mirror needs none, and the homelab registry keeps working if GHCR is unreachable. |
 | C8 | Main deploys by a pushed pin, not an in-cluster image updater | The cluster cannot read GHCR (C7), so something outside it must copy the images anyway; the job that copies them knows the exact digests and writes them to git, so what staging runs is always a commit in homelab-argo, and a rollback is a revert. An updater watching the registry's `kn` project would add a controller and a write credential in the cluster, and pick tags by pattern. |
@@ -69,7 +70,6 @@ Phase 5 pin reaches staging.
 
 | What | Why |
 |---|---|
-| Public exposure | staging is LAN-only until Craig decides otherwise |
 | Full upgrade automation (a bot PR on every pin) | the pin script is enough at one pin a week; automate when it is not |
 | `KN_EDGE_PROXY_PROTOCOL=required` behind a TCP route | C4; the edge's PROXY handling is covered by kn-edge's tests |
 
@@ -79,8 +79,11 @@ Recommendations, decided as recommended so the deploy could go ahead; Craig may 
 
 1. **Hostnames.** Recommend an app origin and its `auth.` subdomain under the homelab domain, not
    under the product domain: staging must never look like production to a tenant.
-2. **Exposure.** Recommend LAN-only until a tenant's e2e has to reach staging from outside
-   (Phase 7). Then: drop the allow-list and put the route behind the edge's own rate limits.
+2. **Exposure.** Recommended LAN-only until a tenant's e2e had to reach staging from outside
+   (Phase 7), then drop the allow-list and rely on the edge's own rate limits. **Decided (Craig,
+   2026-12-02):** public now, so cloud-hosted MCP clients can test p8/07 and p8/08 (C5, S7).
+   Q4 matters more once public: until `edge.trusted-proxies` lists the pod network, every outside
+   client shares the ingress pod's address in the rate limits and the audit.
 3. **First admin.** Recommend the admin signs in first themselves, through `stack-origin.sh`,
    so no automation ever holds the admin's working password.
 4. **Client addresses.** Recommend the admin sets `edge.trusted-proxies` to the pod network after
@@ -99,7 +102,7 @@ Verify):
 | V4 OIDC discovery on the issuer origin | `GET <issuer>/<slug>/.well-known/openid-configuration`, `issuer` equals the request's base |
 | V5 the shell loads | `GET /<slug>/` answers the shell's HTML |
 | V6 a JSON:API list with a token | a second tenant, bootstrapped for the check (its admin is not the platform admin): code flow with the CLI client, the forced password change, then a list call |
-| V7 not reachable from outside the LAN | a request from a non-LAN address gets `403` from the ingress |
+| V7 reachable from outside the LAN | `GET /actuator/health/readiness` on the app origin from a non-LAN address answers `200`; an unauthenticated `GET /<slug>/api/me` from there answers the edge's `401`, not the ingress's `403` |
 | V8 a record change reaches a subscribed socket through the ingress (spec p2/02) | with V6's token: open `wss://<app origin>/<slug>/ws/realtime` with the subprotocols `kn.realtime.v1` and `kn.bearer.<token>`, subscribe a collection, create a record, receive `record.changed`; the socket stays open for 90 s (pings cross the ingress) |
 | V9 an API send reaches the shared Mailpit (spec p2/07) | with V6's token: `POST /<slug>/api/notify/email-messages` of a package template to an `example.com` address; the message reaches `SENT` and the cluster's Mailpit holds the mail; nothing leaves the cluster (S13: kn-notify's egress) |
 | V10 members never load setup code (spec p2/09a) | as V6's second-tenant member (a user without a setup permission): open `/<slug>/app/home` with the browser's network log; no request goes under `/ui/setup/`. As an admin, open `/<slug>/setup`: `/ui/setup/ui-manifest.json` answers `no-cache`, the hub renders, and the CSP's `script-src` holds one `'sha256-…'` |
