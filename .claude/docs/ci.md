@@ -24,7 +24,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `.github/actions/**`, and on `Cargo.lock` only when it resolves other packages for
   `kn-ui-core-ffi`; any change that reaches `kn-ui-core-ffi` through the Cargo graph runs it),
   `[nothing]` (prose, specs, `.claude/`), `[[path]]` rules to packages, jobs or images; an
-  unmatched file in an area runs that whole area.
+  unmatched file in an area runs that whole area. `kn-core/modules/**` (the link to kn-protocol's
+  `modules/`) runs only the crates that read it: `core-modules`, `core-settings`, `core-vault`,
+  `kn-core` (a test fails if another kn-core crate starts to).
   A symlinked kn-protocol file counts as a change at each link (`monorepo/symlinks.txt`). If the
   script fails, everything runs. Locally: `python3 scripts/affected.py --base origin/main` (or
   `--paths <file>…`) prints the same JSON.

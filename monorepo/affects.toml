@@ -178,6 +178,13 @@ jobs = ["renderer"]
 glob = ["kn-core/metadata/**", "kn-core/schemas/**", "kn-core/tests/**"]
 rust = ["kn-core"]
 
+# The module seed and the module manifests the crates embed or read in place through the link
+# kn-core/modules (kn-protocol's modules/). Only these crates read it, so a module manifest no
+# longer runs all of kn-core; scripts/test_affected.py fails if another kn-core crate starts to.
+[[path]]
+glob = ["kn-core/modules/**"]
+rust = ["core-modules", "core-settings", "core-vault", "kn-core"]
+
 
 # The Rust shards (spec D7.2): one per affected group, a group's tests split into partitions.
 # postgres and nats are the test services the old repo's CI started for that group.

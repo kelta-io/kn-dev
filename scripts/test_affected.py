@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -147,6 +148,29 @@ version = "9.0.0"
         # The real lock resolves the core's crates.
         real = affected.lock_closure((affected.ROOT / "Cargo.lock").read_text(), ["kn-ui-core-ffi"])
         self.assertTrue(real and any(line.startswith("kn-ui-core ") for line in real))
+
+    def test_a_module_manifest_runs_its_readers_only(self):
+        # kn-core/modules links kn-protocol/modules: its readers run, not all of kn-core.
+        res = affected.compute(["kn-protocol/modules/kn-mcp/kn-module.json"])
+        self.assertFalse(res.everything)
+        self.assertTrue({"core-modules", "core-settings", "core-vault", "kn-core"} <= res.rust)
+        self.assertNotIn("core-views", res.rust)
+        self.assertNotIn("apple", res.jobs)
+        self.assertFalse(any("unmapped" in w for w in res.why))
+
+    def test_every_reader_of_kn_core_modules_is_mapped(self):
+        # A kn-core crate that names the link (`../modules/…`, `kn-core/modules`) must be in the
+        # kn-core/modules/** rule, or a manifest change would skip its tests.
+        cfg, rust, _, _ = affected.load()
+        rule = next(r for r in cfg["path"] if "kn-core/modules/**" in r["glob"])
+        pattern = re.compile(r"(?:\.\./)+modules[/\"]|kn-core/modules")
+        readers = set()
+        for path, _ in affected.tracked():
+            if path.startswith("kn-core/crates/") and path.endswith((".rs", ".toml")):
+                if pattern.search((affected.ROOT / path).read_text(errors="replace")):
+                    readers.add(affected.owner(path, list(rust.values())).name)
+        self.assertTrue(readers)
+        self.assertLessEqual(readers, set(rule["rust"]))
 
     def test_an_unmapped_area_file_runs_the_whole_area(self):
         res = affected.compute(["kn-core/scripts/precheck.sh"])
