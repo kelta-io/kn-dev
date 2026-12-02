@@ -260,6 +260,25 @@ The tests that run `kn migrate` or `kn serve` (the binaries `config_export`, `ed
 cluster's `max_connections` and starves the runner, and kn-identity's bounded KV and core calls
 then answer the sign-in `503` page. A new binary that starts `kn serve` joins the group's filter.
 
+Three rules of `kn/tests/common` keep those tests deterministic on a loaded shard:
+
+- **Ports.** `free_port()` draws `SERVER_PORT` at random from below the OS's ephemeral range
+  (20000 up to Linux's `ip_local_port_range` start, at most 30000, under Kubernetes' NodePort
+  range), never with `bind(0)`. Every `kn serve` binds its loopback listener on an ephemeral port, so
+  a port picked with `bind(0)` and released could go to another test's loopback listener before
+  this test's child binds it. The child then fails to bind, and the test's readiness poll and
+  requests reach the other process's loopback listener, which has no edge: core's
+  `404 No handler for POST /auth/acme/claim`.
+- **Readiness of this child.** `Serve::wait_ready` (and `Serve::ready`) fails at once with the
+  log when the child exited, instead of accepting another process's `200`. A `Serve` dropped
+  while its test panics prints its last 40 log lines.
+- **Settings a call reads at once.** A platform value the test needs before its first call
+  (`platform.public-base-url`, the module issuer of native job calls) is written with
+  `common::seed_platform_setting` before `kn serve` starts. Written through the API after start,
+  it reaches core at once but kn-identity and kn-notify only with the broadcast, so a job run
+  queued right after can get `503` on its first attempt and retry only after the type's 60 s
+  backoff.
+
 `kn config export --base-url <origin>/<slug> --output <new-directory>` (spec p2/20,
 `kn/src/config_export.rs`) writes the tenant's configuration tree through the public API alone: no
 `DATABASE_*`, `NATS_*` or service value. The token is `KN_API_TOKEN` or a `0600` `--token-file`,
