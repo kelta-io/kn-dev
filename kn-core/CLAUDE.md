@@ -851,7 +851,8 @@ remain pending. See `docs/authorization.md`; this increment is not acceptance co
 
 Ordinary P2/14 config bursts may revalidate the identical complete bundle only after an
 RR authoritative same-head/status read and atomic same-follower/ticket/watermark/metadata
-checks. Full startup/reload/loss recovery always reload and compile. The installed head is
+checks. Full startup/reload/loss recovery always reload and compile. The backstop `reloaded` on a
+ready follower compiles in place without closing the tenant (`refresh`, p2/14 2026-12-02). The installed head is
 sound only because Pipeline/Loader compiler-input writes transactionally bump authz_revision;
 never replace this with a row event version or compiler-input-hash memo of served metadata.
 See docs/authorization.md and authz_it/lifecycle_builds.rs for the event-storm/catch-up proof.

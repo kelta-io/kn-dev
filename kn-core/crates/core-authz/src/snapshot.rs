@@ -137,6 +137,15 @@ impl<T> Snapshots<T> {
         }
     }
 
+    /// Whether no loss was observed since the last resynchronization: the follower is ready and
+    /// can still move to a new epoch. A `reloaded` delivery that finds it ready is the periodic
+    /// backstop, since every observed loss closes the follower before its `reloaded` arrives.
+    pub fn is_ready(&self) -> bool {
+        self.state
+            .read()
+            .is_ok_and(|state| state.follower_ready && state.epoch != u64::MAX)
+    }
+
     /// Captures the current observed-loss epoch. The lifecycle must verify a connected,
     /// subscribed transport after capturing this ticket and before resuming builds.
     pub fn recovery_ticket(&self) -> Option<RecoveryTicket> {
@@ -443,6 +452,47 @@ mod tests {
         install(&snapshots, tenant, current, false);
         assert!(!snapshots.publish(slow, old, true));
         assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+
+    /// Spec p2/14 → The backstop refreshes in place: only a follower with no observed loss is
+    /// ready, so only its `reloaded` is the backstop.
+    #[test]
+    fn ready_means_resynchronized_with_no_loss_since() {
+        let snapshots = Snapshots::<bool>::default();
+        assert!(!snapshots.is_ready(), "a new follower has not loaded");
+        snapshots.follower_resynchronized();
+        assert!(snapshots.is_ready());
+        snapshots.follower_lost();
+        assert!(!snapshots.is_ready(), "an observed loss closes it until it resumes");
+        assert!(snapshots.resume(snapshots.recovery_ticket().unwrap()));
+        assert!(snapshots.is_ready());
+    }
+
+    /// Spec p2/14 → The backstop refreshes in place: a build begun on an open tenant keeps the old
+    /// bundle usable until the new one publishes, and a close observed meanwhile refuses it.
+    #[test]
+    fn an_in_place_build_keeps_the_bundle_until_it_publishes() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let old = metadata(4, 1);
+        install(&snapshots, tenant, old, true);
+        let refresh = snapshots.begin_build(tenant).unwrap();
+        assert_eq!(
+            snapshots.with_current(tenant, old, |v| *v),
+            Some(true),
+            "open while it compiles"
+        );
+        snapshots.metadata_served(tenant, old);
+        assert!(snapshots.publish(refresh, old, false));
+        assert_eq!(snapshots.with_current(tenant, old, |v| *v), Some(false));
+        let stale = snapshots.begin_build(tenant).unwrap();
+        snapshots.invalidate(tenant, Generation::new(5).unwrap());
+        assert!(
+            !snapshots.publish(stale, old, true),
+            "the close stands over the older build"
+        );
+        assert_eq!(snapshots.with_current(tenant, old, |v| *v), None);
     }
 
     #[test]

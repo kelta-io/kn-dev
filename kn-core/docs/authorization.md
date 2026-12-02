@@ -201,6 +201,12 @@ leave admission closed. Different head performs the full SQL load and strict com
 reload. The event stays per row. Registries still change only in these handlers.
 Startup, explicit full rebuild, full reload and loss recovery always load/compile all inputs;
 a pre-loss installed bundle cannot be reused in a new follower epoch.
+The periodic backstop (`reloaded` on a ready follower, `Snapshots::is_ready`) closes nothing:
+`TenantAuthorization::refresh` compiles each tenant again in the same follower epoch and keeps
+its bundle usable until the new one publishes, so unchanged inputs keep the stamp. Every observed
+loss closed the follower before its `reloaded`, so that `reloaded` still closes every tenant and
+resynchronizes; an event during a refresh bumps the build epoch and the older build is refused
+(spec p2/14, amendment 2026-12-02).
 
 This relies on the existing transactional writer contract: Pipeline Config writes and package
 Loader publication bump authz_revision once and enqueue its invalidation in the same SQL

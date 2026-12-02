@@ -1,7 +1,8 @@
 # P2.14 — Tenant Cedar compiler and record authorization
 
 > **Status:** Spec approved by Craig, 2026-11-02; independent security review clarified the
-> revision, principal-binding and follower-health rules below. Not built.
+> revision, principal-binding and follower-health rules below. Not built. Amended 2026-12-02:
+> Core's backstop refreshes in place (amendment below).
 > **Security slice:** kn-core `crates/core-authz/**`, kn-edge authorization and internal clients,
 > kn-protocol authorization contracts. The Phase 2 green-CI merge exception does not waive
 > independent spec review. Craig approved the recommended design; merge only after the security
@@ -264,6 +265,38 @@ users never bypass read-only, protected-record or other metadata guards.
     `errors::tests::an_undecided_route_check_is_503_with_retry_after` (kelta-io/kn-edge#61).
     The acceptance cases of observed loss (`acceptance/authz/tests/runtime-faults.spec.ts`,
     `acceptance/platform/tests/lost-event.spec.ts`) already accept `403` or `503`.
+- **Core's backstop refreshes in place (2026-12-02, staging).** Every 10 minutes the
+  `cache.backstop-ttl-seconds` timer delivered `reloaded` to Core's follower, which treated it as
+  a loss. It closed every tenant's bundle and resynchronized into a new follower epoch. While a
+  tenant rebuilt, its requests waited in the caller's `settled` wait (up to
+  `api.authz-refresh-wait-ms`) and held their concurrency slots. Ordinary reads took about 1 s
+  instead of 0.2 s, the tenant's next requests met `503 TENANT_CONCURRENCY_LIMIT` (spec p2/06
+  C12a), and realtime view admission, which does not wait, logged `authorization is converging`.
+  The close added no safety. Every observed loss already closes the follower through the
+  subscription's invalidation hook before its `reloaded` arrives: a gap or reconnect, a failed
+  handler, and a failed backstop (kn-nats `broadcast`). So:
+  - A `reloaded` that finds the follower ready (resynchronized, with no loss observed since:
+    `Snapshots::is_ready`) is the backstop. It closes nothing. Its reload compiles each tenant
+    again in the current follower epoch, and the tenant's bundle stays usable until the new one
+    publishes (`TenantAuthorization::refresh`). It is the same complete snapshot from the same
+    committed revision as any rebuild. Unchanged inputs keep the same stamp, so evidence issued
+    before the refresh stays current.
+  - Any close observed during the refresh still wins. A config event on the tenant bumps its
+    build epoch, so the refresh's older build is refused at publication, and the event's own
+    rebuild reopens the tenant. A loss during the refresh fails it, and the follower resynchronizes
+    as before. A tenant that is no longer routable is closed.
+  - A `reloaded` on a follower that is not ready still closes every tenant and resynchronizes into
+    a new epoch, as before. That covers the start, and recovery after a loss.
+  - The edge's backstop is unchanged by this amendment (`reloaded_still_closes_every_tenant_before_it_reloads`).
+  - Test map: core-authz `snapshot::tests::ready_means_resynchronized_with_no_loss_since`,
+    `::an_in_place_build_keeps_the_bundle_until_it_publishes`; kn-core
+    `authz_it::lifecycle_builds::a_backstop_reload_under_steady_reads_answers_no_503_and_no_stall`
+    (production process, signed reads during five backstops: every answer `200` in under 1 s, the
+    bundle never closed during a build, the stamp unchanged),
+    `::a_change_during_a_backstop_refresh_is_not_published_over`,
+    `::a_reloaded_after_an_observed_loss_still_closes_and_resynchronizes`,
+    `::committed_seed_event_storm_loads_and_compiles_once_per_head` (a full reload on a ready
+    follower keeps the stamp).
 
 ### Read/write integration and partial evaluation
 
