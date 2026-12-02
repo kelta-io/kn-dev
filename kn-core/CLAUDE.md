@@ -762,11 +762,16 @@ filter.
 `kn-core::concurrency` wraps the registered core routes through `Routes::route_layer`.
 Only tenant API paths with an assertion verified by `Authenticator::tenant` are counted;
 internal/health paths and realtime sockets are exempt. Each request reads the effective
-`tenancy.request-concurrency` setting. A mutex-protected per-tenant count admits immediately
-or returns the contracted JSON:API `503 TENANT_CONCURRENCY_LIMIT`, `Retry-After: 1`, with a
-counter metric without tenant labels. A permit lives through response-body completion/error
-or cancellation; its drop removes an idle tenant entry. Router tests cover live changes,
-tenant isolation, racing admissions and all release paths without timing sleeps.
+`tenancy.request-concurrency` setting. A mutex-protected per-tenant `Line` admits at once when a
+slot is free and nobody waits; otherwise the request waits first-in, first-out for up to
+`tenancy.request-concurrency-wait-ms` (default 2000, `0` refuses at once; spec p2/06 C12a), and a
+released slot is handed to the oldest waiter still waiting (a `oneshot` per place; a dropped place
+releases a slot sent to it). Past the wait it returns the contracted JSON:API
+`503 TENANT_CONCURRENCY_LIMIT`, `Retry-After: 1`. Metrics without tenant labels:
+`kn_core_tenant_concurrency_rejected_total`, `kn_core_tenant_concurrency_queued_total`. A permit
+lives through response-body completion/error or cancellation; its drop hands the slot on and
+removes an idle tenant entry. Router tests cover live changes, tenant isolation, racing
+admissions, the line's order, dropped waiters and all release paths.
 
 ## Rate admission (spec p2/18)
 

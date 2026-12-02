@@ -769,7 +769,7 @@ codes:
     title: Too many concurrent requests
     detail: "This tenant has too many requests in progress; retry shortly"
     since: p2/06
-    description: "Core already serves as many `/api/**` requests of the tenant as its setting `tenancy.request-concurrency` allows, on this process; the request was refused at once, never queued, with `Retry-After: 1` (kn-dev spec p2/06 → Request concurrency). Nothing was read or written."
+    description: "Core already serves as many `/api/**` requests of the tenant as its setting `tenancy.request-concurrency` allows, on this process; the request waited `tenancy.request-concurrency-wait-ms` for a slot (FIFO; `0` refuses at once) and none freed, so it was refused with `Retry-After: 1` (kn-dev spec p2/06 → Request concurrency, C12a). Nothing was read or written."
   - code: UNKNOWN_TEMPLATE
     status: 400
     title: Bad Request

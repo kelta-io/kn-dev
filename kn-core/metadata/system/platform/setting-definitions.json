@@ -2956,7 +2956,7 @@
     {
       "key": "tenancy.request-concurrency",
       "label": "Requests in flight per tenant",
-      "description": "How many API requests of one tenant one core process serves at once; one more answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",
+      "description": "How many API requests of one tenant one core process serves at once; one more waits for a slot (tenancy.request-concurrency-wait-ms), then answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",
       "category": "tenancy",
       "schema": {
         "type": "integer",
@@ -2964,6 +2964,25 @@
         "maximum": 10000
       },
       "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "tenancy.request-concurrency-wait-ms",
+      "label": "Wait for a request slot",
+      "description": "How long an API request over tenancy.request-concurrency waits, first in first out, for a slot before it answers 503 TENANT_CONCURRENCY_LIMIT; 0 refuses at once.",
+      "category": "tenancy",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 30000
+      },
+      "default": 2000,
       "allowedScopes": [
         "platform",
         "tier",

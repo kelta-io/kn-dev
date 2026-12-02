@@ -171,9 +171,10 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   the target tenant's `TenantTx` as `Actor::PlatformAdmin` (`NULL` stamps, history `SYSTEM`),
   one `security` line per write (admin, tenant, key; never the value). Scope `tenant` only.
 - **Seed content**: `docs/metadata-package.md` → Apply rules.
-- **Not built**: the per-tenant request concurrency layer (`tenancy.request-concurrency`, R12,
-  C12). The setting is defined; the layer needs a router layer API in kn-service (kn-sdk-rust)
-  and is a follow-up.
+- **Request concurrency** (R12, C12, C12a): `kn_core::concurrency` caps a tenant's API requests in
+  flight per process at `tenancy.request-concurrency`; one over it waits first-in, first-out up to
+  `tenancy.request-concurrency-wait-ms`, then answers `503 TENANT_CONCURRENCY_LIMIT`
+  (`kn-core/CLAUDE.md` → Tenant request concurrency).
 
 ## Tests
 
