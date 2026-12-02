@@ -5413,18 +5413,21 @@
   name: "MCP view app: Kelta views drawn inside the agent's client (MCP Apps)"
   area: mcp
   decision: change
-  decisionSource: draft
+  decisionSource: reviewed
   why: "Kelta Next only: users work with Kelta from Claude Desktop next to their other sources, and today's tools answer in JSON the agent turns into markdown. kn-mcp's `show_view` returns a checked `view.v1` definition linked to the MCP Apps resource `ui://kn-mcp/view`, which runs kn-ui-core in the host's sandbox and reads its data through the app-only relay `view_request`, no wider than the caller's own tools"
   target: { repo: kn-mcp, phase: 8 }
-  status: planned
+  status: partial
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
-  docs: []
-  tests: []
+  docs:
+    - "kn-dev:kn-mcp/docs/agents/view-app.md"
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-view.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-view-ui.spec.ts"
   notes: |
-    Black-box cases to come with the build: `acceptance/platform-modules/tests/mcp-view.spec.ts` (`forSlice('p8/08')`).
-    spec: specs/p8/08-mcp-view-app.md (draft, waits for Craig's review; security slice). Definitions only; saved views by name wait for a delegated `renderUiView` (§5 Q1); a WASM spike in Claude Desktop and claude.ai comes first (§5 Q2).
-    planned: slice p8/08
+    built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
+    Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
+    deferred: saved views by name wait for a delegated `renderUiView` (§5 Q1).
 
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
@@ -5441,6 +5444,7 @@
   tests: []
   notes: |
     built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags.
+    slice p8/08: `show_view` and `view_request` add no operation or collection to the surface; `view_request` relays only `GET`s of tier `read` that the caller's own tools serve, refusing the security areas (spec specs/p8/08-mcp-view-app.md R14).
     p8/05 adds `gate`, `toolset` and `destructive` to the tag, the toolset list `schemas/agent/toolsets.json` and `generated/agent-tools.json`; the report gains a Toolset column (row `mcp.operation-tools`).
 
 - id: observability.request-log

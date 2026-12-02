@@ -1,6 +1,7 @@
 //! kn-mcp's instruments (kn-dev spec p5/14 C19, p5/15 C13): `kn_mcp_requests_total{method,
 //! outcome}`, `kn_mcp_tool_calls_total{tool, outcome}`, `kn_mcp_tool_call_duration_seconds{tool}`
-//! and `kn_mcp_catalog_reads_total{part, outcome}`. Every label is from a closed set: no tenant,
+//! `kn_mcp_catalog_reads_total{part, outcome}` and kn-dev spec p8/08 R17's
+//! `kn_mcp_view_requests_total{outcome}`. Every label is from a closed set: no tenant,
 //! user, collection, config type, key or argument ever becomes one, so the cardinality never grows
 //! with tenants or their data.
 
@@ -104,6 +105,56 @@ impl CatalogPart {
     }
 }
 
+/// One decision of the view app's relay (kn-dev spec p8/08 R17): `sent`, or the refusal's reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewRequestOutcome {
+    /// Admitted and sent.
+    Sent,
+    /// R14.1: not a canonical path.
+    Path,
+    /// R14.2: no operation, or two that tie.
+    UnknownOperation,
+    /// R14.3: no tool of this caller's catalog serves it.
+    NotInCatalog,
+    /// R14.4: a `write` operation.
+    WriteTier,
+    /// R14.4: a `plan` operation.
+    PlanTier,
+    /// R14.4: an operation, path or collection of a security area.
+    SecurityArea,
+}
+
+impl ViewRequestOutcome {
+    /// Every outcome.
+    pub const ALL: [Self; 7] = [
+        Self::Sent,
+        Self::Path,
+        Self::UnknownOperation,
+        Self::NotInCatalog,
+        Self::WriteTier,
+        Self::PlanTier,
+        Self::SecurityArea,
+    ];
+
+    /// The label value, also a refusal's `meta.reason`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sent => "sent",
+            Self::Path => "path",
+            Self::UnknownOperation => "unknown-operation",
+            Self::NotInCatalog => "not-in-catalog",
+            Self::WriteTier => "write-tier",
+            Self::PlanTier => "plan-tier",
+            Self::SecurityArea => "security-area",
+        }
+    }
+}
+
+/// The labels of `kn_mcp_view_requests_total`.
+pub fn view_request_labels(outcome: ViewRequestOutcome) -> [KeyValue; 1] {
+    [KeyValue::new("outcome", outcome.label())]
+}
+
 /// The instruments.
 #[derive(Clone, Debug)]
 pub struct Metrics {
@@ -111,6 +162,7 @@ pub struct Metrics {
     tool_calls: Counter<u64>,
     tool_duration: Histogram<f64>,
     catalog_reads: Counter<u64>,
+    view_requests: Counter<u64>,
 }
 
 impl Metrics {
@@ -135,6 +187,12 @@ impl Metrics {
                 .u64_counter("kn.mcp.catalog_reads")
                 .with_description("Catalog reads by part and outcome (kn-dev spec p5/15 C2, C13).")
                 .build(),
+            view_requests: meter
+                .u64_counter("kn.mcp.view_requests")
+                .with_description(
+                    "The view app's relay decisions by outcome (kn-dev spec p8/08 R17).",
+                )
+                .build(),
         }
     }
 
@@ -155,6 +213,11 @@ impl Metrics {
     /// One read of `part` of the catalog, answered (`ok`) or not (`error`).
     pub fn catalog_read(&self, part: CatalogPart, ok: bool) {
         self.catalog_reads.add(1, &catalog_labels(part, ok));
+    }
+
+    /// One relay decision of `view_request` (kn-dev spec p8/08 R17).
+    pub fn view_request(&self, outcome: ViewRequestOutcome) {
+        self.view_requests.add(1, &view_request_labels(outcome));
     }
 }
 
@@ -252,5 +315,35 @@ mod tests {
         }
         assert_eq!(crate::automation::MODULE_ACTION, "module_action");
         assert!(!crate::automation::MODULE_ACTION.contains('.'));
+    }
+
+    /// Kn-dev spec p8/08 R17: the relay's outcomes are a closed list, the reasons of R14 plus
+    /// `sent`; no path, collection or id is a label, and the two view tools label as themselves.
+    #[test]
+    fn view_request_outcomes_are_closed_labels() {
+        let labels: Vec<String> = ViewRequestOutcome::ALL
+            .iter()
+            .map(|outcome| {
+                let labels = view_request_labels(*outcome);
+                assert_eq!(labels.len(), 1);
+                assert_eq!(labels[0].key.as_str(), "outcome");
+                labels[0].value.as_str().into_owned()
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "sent",
+                "path",
+                "unknown-operation",
+                "not-in-catalog",
+                "write-tier",
+                "plan-tier",
+                "security-area"
+            ]
+        );
+        for tool in crate::view::VIEW_TOOL_NAMES {
+            assert_eq!(tool_labels(tool, ToolOutcome::Ok)[0].value.as_str(), tool);
+        }
     }
 }

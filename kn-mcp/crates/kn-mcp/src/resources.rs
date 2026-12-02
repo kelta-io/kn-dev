@@ -18,7 +18,7 @@ use crate::platform::{Api, ApiCall, ApiError};
 pub const INDEX: &str = include_str!("../../../docs/agents/index.json");
 
 /// Each doc file of [`INDEX`], embedded, by file name.
-pub const FILES: [(&str, &str); 11] = [
+pub const FILES: [(&str, &str); 12] = [
     ("api.md", include_str!("../../../docs/agents/api.md")),
     (
         "records.md",
@@ -50,6 +50,10 @@ pub const FILES: [(&str, &str); 11] = [
     (
         "operations.md",
         include_str!("../../../docs/agents/operations.md"),
+    ),
+    (
+        "view-app.md",
+        include_str!("../../../docs/agents/view-app.md"),
     ),
 ];
 
@@ -170,6 +174,14 @@ pub async fn read(
     limits: Limits,
     metrics: &Metrics,
 ) -> Result<Value, ReadError> {
+    // Kn-dev spec p8/08 R6: the view app, the one UI resource; any other `ui://` is not found.
+    if uri.starts_with(crate::view::UI_SCHEME) {
+        return if uri == crate::view::VIEW_URI {
+            Ok(crate::view::resource())
+        } else {
+            Err(ReadError::NotFound)
+        };
+    }
     if let Some(topic) = uri.strip_prefix(DOC_PREFIX) {
         let doc = docs()
             .into_iter()
@@ -265,10 +277,11 @@ mod tests {
                 "flows",
                 "packages",
                 "automation",
-                "operations"
+                "operations",
+                "view-app"
             ]
         );
-        assert_eq!(docs().len(), 11);
+        assert_eq!(docs().len(), 12);
         // Spec p5/15 C15: each configuration doc names the config types it covers and points to
         // describe_config_type for the schema.
         for topic in [
@@ -309,8 +322,13 @@ mod tests {
                 "kn://docs/flows",
                 "kn://docs/packages",
                 "kn://docs/automation",
-                "kn://docs/operations"
+                "kn://docs/operations",
+                "kn://docs/view-app"
             ]
+        );
+        assert!(
+            uris.iter()
+                .all(|uri| !uri.starts_with(crate::view::UI_SCHEME))
         );
         assert_eq!(templates()[0]["uriTemplate"], COLLECTION_TEMPLATE);
         assert_eq!(templates()[1]["uriTemplate"], CONFIG_TYPE_TEMPLATE);

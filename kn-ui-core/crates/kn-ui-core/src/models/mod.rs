@@ -54,4 +54,360 @@ pub(crate) mod tests {
             serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
         file["cases"].as_array().cloned().unwrap_or_default()
     }
+
+    /// Every event name a block model matches on, so the drive below reaches each handler.
+    const EVENTS: &[&str] = &[
+        "action",
+        "activate",
+        "add",
+        "addPoint",
+        "applyCustom",
+        "back",
+        "calendar",
+        "calendarDay",
+        "calendarStep",
+        "calendarToday",
+        "cancel",
+        "cancelAction",
+        "cancelDelete",
+        "cancelField",
+        "change",
+        "choose",
+        "clear",
+        "click",
+        "commitField",
+        "confirmAction",
+        "confirmDelete",
+        "delete",
+        "dialogCancel",
+        "dialogSubmit",
+        "dismiss",
+        "dismissMove",
+        "divider",
+        "drag",
+        "editField",
+        "fieldChange",
+        "groupTab",
+        "keepEditing",
+        "key",
+        "loadMore",
+        "locate",
+        "more",
+        "move",
+        "next",
+        "open",
+        "page",
+        "pan",
+        "pick",
+        "publish",
+        "relatedPage",
+        "release",
+        "reload",
+        "reloadRecord",
+        "remove",
+        "rename",
+        "resize",
+        "retry",
+        "rowAction",
+        "save",
+        "scanStart",
+        "search",
+        "select",
+        "selectRow",
+        "selected",
+        "sign",
+        "stroke",
+        "submit",
+        "toggle",
+        "toggleSeries",
+        "update",
+        "viewport",
+        "zoom",
+    ];
+
+    /// The second steps of a two-step handler: what follows an edit, a delete or a choice.
+    const FOLLOW_UPS: &[&str] = &[
+        "commitField",
+        "confirmAction",
+        "confirmDelete",
+        "dialogSubmit",
+        "move",
+        "save",
+        "sign",
+        "submit",
+    ];
+
+    /// Effects that reach a host port (kn-dev spec p8/08 R9): the View offers none.
+    const PORTS: &[&str] = &[
+        "upload",
+        "files.pick",
+        "files.save",
+        "files.capture",
+        "files.share",
+        "ink.render",
+        "scanner.scan",
+        "location.locate",
+    ];
+
+    /// The caller's own preference (`own_setting.rs`), the one write a kept block may send.
+    fn own_preference(effect: &Value) -> bool {
+        let path = effect["path"].as_str().unwrap_or_default();
+        matches!(effect["method"].as_str(), Some("POST" | "PATCH"))
+            && (path == "/api/me/setting-values" || path.starts_with("/api/me/setting-values/"))
+    }
+
+    fn components<'a>(node: &'a Value, out: &mut Vec<&'a Value>) {
+        if node["kind"] == "component" {
+            out.push(node);
+        }
+        for children in node["slots"]
+            .as_object()
+            .into_iter()
+            .flat_map(|slots| slots.values())
+        {
+            for child in children.as_array().into_iter().flatten() {
+                components(child, out);
+            }
+        }
+    }
+
+    /// The first few `key` and `id` strings of a node's model: what a payload names.
+    fn names(value: &Value, member: &str, out: &mut Vec<String>) {
+        if out.len() >= 3 {
+            return;
+        }
+        match value {
+            Value::Object(map) => {
+                if let Some(Value::String(name)) = map.get(member) {
+                    out.push(name.clone());
+                }
+                for inner in map.values() {
+                    names(inner, member, out);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| names(item, member, out)),
+            _ => {}
+        }
+    }
+
+    fn payloads(node: &Value) -> Vec<Value> {
+        let mut keys = Vec::new();
+        names(&node["model"], "key", &mut keys);
+        let mut ids = Vec::new();
+        names(&node["model"], "id", &mut ids);
+        let mut out = vec![
+            Value::Null,
+            serde_json::json!({"value": "a"}),
+            serde_json::json!({"value": true}),
+            serde_json::json!({"text": "a"}),
+            serde_json::json!({"percent": 30}),
+            serde_json::json!({"index": 0, "key": "ArrowRight"}),
+        ];
+        out.extend(
+            keys.into_iter()
+                .map(|key| serde_json::json!({"key": key, "value": key})),
+        );
+        out.extend(
+            ids.into_iter()
+                .map(|id| serde_json::json!({"id": id, "row": 0, "action": 0})),
+        );
+        out
+    }
+
+    /// Answers what `effects` ask, as a generous host would (every read an empty page, every
+    /// confirm a yes, every short timer fired), and names each write or port it sees.
+    fn drive(core: &mut crate::UiCore, now: &str, effects: Vec<Value>, seen: &mut Vec<Value>) {
+        let mut queue: std::collections::VecDeque<Value> = effects.into();
+        let mut rounds = 0;
+        while let Some(effect) = queue.pop_front() {
+            rounds += 1;
+            if rounds > 200 {
+                break;
+            }
+            let kind = effect["kind"].as_str().unwrap_or_default();
+            let result = match kind {
+                "http" if effect["method"] == "GET" => serde_json::json!({
+                    "status": 200,
+                    "headers": {},
+                    "body": {"data": [], "links": {}, "meta": {"page": {"total": 0}}},
+                }),
+                "http" => {
+                    seen.push(effect.clone());
+                    // The View's own answer to a write (R11).
+                    serde_json::json!({"status": 403, "headers": {}, "body": {"errors": [{"status": "403", "code": "VIEW_REQUEST_REFUSED"}]}})
+                }
+                kind if PORTS.contains(&kind) => {
+                    seen.push(effect.clone());
+                    continue;
+                }
+                "confirm" => serde_json::json!({"confirmed": true}),
+                "timer" if effect["afterMs"].as_u64().is_some_and(|ms| ms <= 1000) => {
+                    serde_json::json!({"fired": true})
+                }
+                _ => continue,
+            };
+            let Some(id) = effect["id"].as_str() else {
+                continue;
+            };
+            let input = serde_json::json!({"kind": "answer", "id": id, "result": result});
+            queue.extend(core.handle(&input, Some(now)).effects);
+        }
+    }
+
+    /// kn-dev spec p8/08 R9: a block the view app draws (kn-protocol `ui/mcp-view/catalog.json`)
+    /// sends only `GET`s and the caller's own preference, and asks for no host port. Every render
+    /// fixture is replayed, then every event this core's models match on (other than those the
+    /// definition wires to actions) is sent to each drawn node of a kept key with a few payloads,
+    /// and every request that follows is answered.
+    #[test]
+    fn only_excluded_blocks_write_or_use_ports() {
+        let root = format!("{}/../../../kn-protocol/ui", env!("CARGO_MANIFEST_DIR"));
+        let catalog: Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{root}/mcp-view/catalog.json"))
+                .expect("the view app catalog"),
+        )
+        .expect("json");
+        let kept: std::collections::BTreeSet<String> = catalog
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["key"].as_str().map(str::to_owned))
+            .collect();
+        assert!(
+            kept.contains("kn.accordion") && !kept.contains("kn.record-form"),
+            "{kept:?}"
+        );
+
+        let mut files = Vec::new();
+        let mut dirs = vec![std::path::PathBuf::from(format!(
+            "{root}/conformance/render"
+        ))];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).expect("fixtures").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "json") {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+
+        let mut driven = std::collections::BTreeSet::new();
+        let mut writes = Vec::new();
+        for path in files {
+            let fixture: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).expect("fixture"))
+                    .expect("json");
+            let now = fixture["context"]["now"]
+                .as_str()
+                .unwrap_or("2026-01-01T00:00:00Z")
+                .to_owned();
+            let mut core = crate::UiCore::new(
+                &fixture["catalog"],
+                fixture["manifest"].clone(),
+                fixture["context"].clone(),
+            );
+            let mut sessions = std::collections::BTreeSet::new();
+            for step in fixture["steps"].as_array().into_iter().flatten() {
+                for patch in core.handle(&step["input"], Some(&now)).patches {
+                    if let Some(session) = patch["session"].as_str() {
+                        sessions.insert(session.to_owned());
+                    }
+                }
+            }
+            for session in sessions {
+                let Some(tree) = core.tree(&session).cloned() else {
+                    continue;
+                };
+                let mut nodes = Vec::new();
+                components(&tree["root"], &mut nodes);
+                for node in nodes {
+                    let key = node["key"].as_str().unwrap_or_default();
+                    if !kept.contains(key) || node["status"] != "ready" {
+                        continue;
+                    }
+                    driven.insert(key.to_owned());
+                    let id = node["id"].as_str().unwrap_or_default();
+                    // An event the definition wires runs the view's actions, which kn-mcp's check
+                    // refuses when they write (R3: `navigate`, `submitForm`, `invoke`); the drive
+                    // is of the blocks' own handlers.
+                    let wired: Vec<&str> = node["events"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    for name in EVENTS.iter().filter(|name| !wired.contains(name)) {
+                        for payload in payloads(node) {
+                            let Some(generation) =
+                                core.tree(&session).map(|tree| tree["generation"].clone())
+                            else {
+                                continue;
+                            };
+                            let mut input = serde_json::json!({
+                                "kind": "event", "session": session, "generation": generation,
+                                "node": id, "name": name,
+                            });
+                            if !payload.is_null() {
+                                input["payload"] = payload;
+                            }
+                            let mut seen = Vec::new();
+                            let output = core.handle(&input, Some(&now));
+                            let changed = !output.patches.is_empty();
+                            drive(&mut core, &now, output.effects, &mut seen);
+                            // A step that changed the node may open a second one (a confirm, a
+                            // commit, a move): each of those follows it once.
+                            if changed {
+                                for then in FOLLOW_UPS.iter().filter(|then| !wired.contains(then)) {
+                                    let Some(generation) =
+                                        core.tree(&session).map(|tree| tree["generation"].clone())
+                                    else {
+                                        continue;
+                                    };
+                                    let mut next = input.clone();
+                                    next["name"] = Value::from(*then);
+                                    next["generation"] = generation;
+                                    let effects = core.handle(&next, Some(&now)).effects;
+                                    drive(&mut core, &now, effects, &mut seen);
+                                }
+                            }
+                            for effect in seen.into_iter().filter(|effect| !own_preference(effect))
+                            {
+                                writes.push(format!(
+                                    "{}: {key} `{name}` sent {} {} {}",
+                                    path.file_name().unwrap_or_default().to_string_lossy(),
+                                    effect["kind"].as_str().unwrap_or_default(),
+                                    effect["method"].as_str().unwrap_or_default(),
+                                    effect["path"]
+                                        .as_str()
+                                        .or(effect["url"].as_str())
+                                        .unwrap_or_default(),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        writes.sort();
+        writes.dedup();
+        assert!(
+            writes.is_empty(),
+            "a kept block wrote or used a port:\n{}",
+            writes.join("\n")
+        );
+        // The drive reached the kept blocks that keep a model of their own.
+        for key in [
+            "kn.accordion",
+            "kn.alert",
+            "kn.tabs",
+            "kn.data-table",
+            "kn.chart",
+            "kn.wizard",
+        ] {
+            assert!(driven.contains(key), "no fixture drew {key}: {driven:?}");
+        }
+    }
 }

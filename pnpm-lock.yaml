@@ -210,6 +210,33 @@ importers:
 
   kn-sdk-web/packages/formula: {}
 
+  kn-sdk-web/packages/mcp-view:
+    devDependencies:
+      '@kn/blocks':
+        specifier: workspace:*
+        version: link:../blocks
+      '@kn/formula':
+        specifier: workspace:*
+        version: link:../formula
+      '@kn/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@kn/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@kn/ui-core':
+        specifier: workspace:*
+        version: link:../ui-core
+      '@tanstack/react-query':
+        specifier: 5.104.5
+        version: 5.104.5(@types/react@19.2.18)(react@19.2.9)
+      react:
+        specifier: 19.2.9
+        version: 19.2.9
+      react-dom:
+        specifier: 19.2.9
+        version: 19.2.9(react@19.2.9)
+
   kn-sdk-web/packages/mfe-vite:
     dependencies:
       vite:

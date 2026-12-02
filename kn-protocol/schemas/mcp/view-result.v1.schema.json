@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json",
+  "title": "MCP view app v1 (kn-mcp's show_view and view_request)",
+  "description": "kn-dev spec p8/08. The root is `show_view`'s `structuredContent` (R4): one checked `view.v1` definition and the caller's permissions, never record data. `$defs/relayInput` is `view_request`'s input (R13) and `$defs/relayResult` its `structuredContent` (R15): one platform `GET` as the caller, with the status and the three headers a UI core's answer admits (`core-input.v1` `$defs/answer`). kn-mcp, the view app (`@kn/mcp-view`) and the acceptance cases read this one file (rule 9).",
+  "$ref": "#/$defs/viewResult",
+  "$defs": {
+    "viewResult": {
+      "type": "object",
+      "required": ["kind", "contractVersion", "title", "definition", "params", "workspace", "permissions"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "kn-view" },
+        "contractVersion": { "const": 1 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "definition": {
+          "type": "object",
+          "description": "The `view.v1` definition as `show_view` checked it (R3)."
+        },
+        "params": {
+          "type": "object",
+          "description": "The `$route` values the definition binds.",
+          "additionalProperties": { "type": "string" }
+        },
+        "workspace": {
+          "type": "object",
+          "required": ["origin", "slug"],
+          "additionalProperties": false,
+          "properties": {
+            "origin": { "type": "string", "description": "`platform.public-base-url`, without a trailing slash." },
+            "slug": { "type": "string", "minLength": 1 }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "description": "The caller's `GET /api/me/permissions` document (`principal-permissions.v1`): the meet of the caller's profile and the install's consent, which the catalog read already holds."
+        }
+      }
+    },
+    "relayInput": {
+      "type": "object",
+      "required": ["method", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "const": "GET", "description": "Views only read (R14.4)." },
+        "path": {
+          "type": "string",
+          "pattern": "^/api/",
+          "maxLength": 512,
+          "description": "Workspace-relative, as the core's `http` effect names it."
+        },
+        "query": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Ordered `[name, value]` pairs, repeats allowed (`core-effect.v1` `$defs/http`).",
+          "items": {
+            "type": "array",
+            "prefixItems": [{ "type": "string" }, { "type": "string" }],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    "relayResult": {
+      "type": "object",
+      "required": ["status", "headers", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ETag": { "type": "string" },
+            "Location": { "type": "string" },
+            "Content-Type": { "type": "string" }
+          }
+        },
+        "body": { "description": "The answer's parsed JSON, or null." }
+      }
+    }
+  }
+}

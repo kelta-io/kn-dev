@@ -1,0 +1,113 @@
+# Showing views
+
+`show_view` shows the person a Kelta view in their client: a `view.v1` definition (the same
+language as a `ui-views` row's `definition`, see `kn://docs/views`) drawn with Kelta's blocks. The
+view loads its own data in the client, as the person, so its rows never pass through you. In a
+client that cannot draw views, the person sees the tool's text instead.
+
+## When to show a view
+
+Show a view instead of answering in text when the answer is:
+
+- a series over time (a chart);
+- a breakdown by a field (a chart, or a table of groups);
+- a list longer than about ten rows (a table);
+- a KPI, with a delta against an earlier period (stat tiles).
+
+Answer short facts in text.
+
+## What a view can do
+
+Views only read. A definition is refused (`VIEW_INVALID`, one error per problem at its pointer
+under `/definition`) when it has:
+
+- an action of kind `navigate`, `submitForm` or `invoke`, or a `kn.data-table` with `rowActions`
+  (`VIEW_ACTION_INVALID`);
+- a `module-route` source;
+- a source or field you cannot read (`VIEW_SOURCE_UNRESOLVED`): only your own non-system
+  collections, as `list_collections` names them;
+- a block the view app does not draw (`VIEW_COMPONENT_UNKNOWN`).
+
+The view app draws `show_view`'s listed blocks (its description names them). It does not draw
+blocks that upload, scan, locate, show remote images or maps, write or navigate:
+`kn.upload-button`, `kn.signature-input`, `kn.scan-input`, `kn.map`, `kn.image`,
+`kn.module-route-button`, `kn.record-form`, `kn.action-button`, `kn.favorite-toggle`,
+`kn.menu-tree`, `kn.record-detail`, `kn.stage-path`, `kn.record-list`, `kn.tree` and
+`kn.html-document`.
+
+A definition is at most the install's `max-view-bytes` (64 KiB by default). The view refreshes
+only when the person asks it to; ask again for fresh numbers.
+
+## Examples
+
+Replace `orders` and its fields with a collection and fields of `describe_collection`.
+
+A chart of a sum by month, an `aggregate` source with `timeBucket`:
+
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {
+    "byMonth": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"], "timeBucket": "month", "sumOf": ["amount"]}
+  },
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "chart", "type": "kn.chart", "componentVersion": "1.1.0", "props": {
+      "title": "Revenue by month", "source": "byMonth", "kind": "line", "xType": "time",
+      "rows": ["data", "attributes", "groups"], "x": ["key", "closedAt"],
+      "measures": [{"value": ["sum", "amount"], "label": "Revenue"}]
+    }, "slots": {}, "events": {}}
+  ]
+}
+```
+
+A table of records, a `query` source:
+
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {
+    "open": {"kind": "query", "collection": "orders", "select": ["name", "amount", "status"], "filter": {"status": {"eq": "open"}}, "sort": ["-amount"], "pageSize": 50}
+  },
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "table", "type": "kn.data-table", "componentVersion": "1.2.0", "props": {
+      "source": "open",
+      "columns": [
+        {"label": "Name", "path": ["attributes", "name"]},
+        {"label": "Amount", "path": ["attributes", "amount"], "format": "number"}
+      ]
+    }, "slots": {}, "events": {}}
+  ]
+}
+```
+
+Stat tiles over a date range the person picks, with `kn.date-range-input`:
+
+```json
+{
+  "schemaVersion": 1,
+  "state": {
+    "from": {"schema": {"type": ["string", "null"], "maxLength": 40}, "default": null},
+    "to": {"schema": {"type": ["string", "null"], "maxLength": 40}, "default": null}
+  },
+  "sources": {
+    "total": {"kind": "aggregate", "collection": "orders", "sumOf": ["amount"], "filter": {"closedAt": {"gte": {"$state": "from"}, "lt": {"$state": "to"}}}}
+  },
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "range", "type": "kn.date-range-input", "componentVersion": "1.1.0", "props": {"fromState": "from", "toState": "to", "presets": ["7d", "30d"], "defaultPreset": "30d"}, "slots": {}, "events": {}},
+    {"kind": "component", "id": "revenue", "type": "kn.stat", "componentVersion": "1.2.0", "props": {
+      "label": "Revenue", "value": {"$source": "total", "path": ["data", "attributes", "groups", 0, "sum", "amount"]}
+    }, "slots": {}, "events": {}}
+  ]
+}
+```
+
+## Keeping a view as a page
+
+A shown view is not saved. To keep one as a page of the app, call `plan_config` with a
+`ui-views` item whose `definition` is the one you showed (see `kn://docs/views`), show the
+person the plan, then `apply_config`.

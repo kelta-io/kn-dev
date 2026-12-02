@@ -1,0 +1,20 @@
+{
+  "budget": {
+    "brotliBytes": 1677722,
+    "rawBytes": 5242880
+  },
+  "files": {
+    "catalog.json": "611bc0fd0c5b2eac63bf40ef46ca73cf92fdb45b3efa5734dabc40e48cb406ce",
+    "view.html": "e0a957d6c2b06b5ec62f9bfa73796ecc5584b4add0d3d7bf4b19c70aae8cdfbe"
+  },
+  "sizes": {
+    "brotliBytes": 1284558,
+    "rawBytes": 5086242,
+    "scriptRawBytes": 829555,
+    "styleRawBytes": 62100,
+    "wasmBase64BrotliBytes": 1065609,
+    "wasmBase64RawBytes": 4194004
+  },
+  "sourceCommit": "a54c245504f8c2e9d21c71d0f4e7882e579c6c0f",
+  "uiCoreWasm": "58ae0c49c85af70e500d4c2a0631ea3627374b85ef932495deabf15e9000e126"
+}

@@ -35,6 +35,9 @@ pub struct ToolResult {
     pub structured: Value,
     /// The metrics outcome.
     pub outcome: ToolOutcome,
+    /// The `text` item, when it is not the structured JSON (kn-dev spec p8/08 R4: `show_view`'s
+    /// summary for a client without MCP Apps).
+    pub text: Option<String>,
 }
 
 impl ToolResult {
@@ -43,6 +46,7 @@ impl ToolResult {
             is_error: false,
             structured,
             outcome: ToolOutcome::Ok,
+            text: None,
         }
     }
 
@@ -51,6 +55,7 @@ impl ToolResult {
             is_error: true,
             structured: json!({"status": status.as_u16(), "errors": errors}),
             outcome,
+            text: None,
         }
     }
 
@@ -70,10 +75,14 @@ impl ToolResult {
     }
 
     /// The result object: `structuredContent`, the same JSON as one `text` item (for clients
-    /// that read text only), and `isError`.
+    /// that read text only) unless the result has a text of its own, and `isError`.
     pub fn to_json(&self) -> Value {
+        let text = self
+            .text
+            .clone()
+            .unwrap_or_else(|| self.structured.to_string());
         json!({
-            "content": [{"type": "text", "text": self.structured.to_string()}],
+            "content": [{"type": "text", "text": text}],
             "structuredContent": self.structured,
             "isError": self.is_error,
         })

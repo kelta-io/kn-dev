@@ -250,6 +250,19 @@ version = "9.0.0"
         self.assertIn("kn-ui-core-wasm", res.rust)
         self.assertIn("ui-core-wasm", res.jobs)
 
+    def test_the_view_app_runs_kn_mcp_kn_and_its_job(self):
+        # Spec p8/08 R21: the committed build is kn-mcp's input (and kn's), and the job compares it.
+        res = affected.compute(["kn-sdk-web/packages/mcp-view/built/view.html"])
+        self.assertFalse(res.everything)
+        self.assertTrue({"kn-mcp", "kn"} <= res.rust)
+        self.assertIn("@kn/mcp-view", res.pnpm)
+        self.assertIn("mcp-view", res.jobs)
+        res = affected.compute(["kn-protocol/ui/mcp-view/catalog.json"])
+        self.assertTrue({"kn-mcp", "kn", "kn-ui-core"} <= res.rust)
+        self.assertTrue({"protocol", "mcp-view"} <= res.jobs)
+        # A block change reaches the view app through the pnpm graph (the job's filter).
+        self.assertIn("@kn/mcp-view", affected.compute(["kn-sdk-web/packages/blocks/src/index.ts"]).pnpm)
+
     def test_a_core_views_change_runs_ui_core(self):
         res = affected.compute(["kn-core/crates/core-views/src/definition.rs"])
         self.assertTrue({"kn-ui-core", "kn-ui-core-wasm", "kn-ui-core-ffi"} <= res.rust)
