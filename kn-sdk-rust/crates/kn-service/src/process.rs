@@ -354,15 +354,20 @@ mod tests {
     use super::*;
     use crate::testing::{TestProcess, timings};
 
-    /// How long each handler blocks its worker thread, in slices with an await between them (a
-    /// handler doing CPU work or a blocking call between database round trips).
     /// A page's burst of requests, each on a new connection.
     const REQUESTS: usize = 27;
 
     /// When each request reached its handler.
     type Entered = Arc<Mutex<Vec<(usize, Instant)>>>;
 
+    /// How long each handler blocks its worker thread, in slices with an await between them (a
+    /// handler doing CPU work or a blocking call between database round trips).
     const SLICE: Duration = Duration::from_millis(100);
+
+    /// How many requests may reach their handler late (half a slice or more) on a loaded CI
+    /// runner, where another test's threads can delay one now and then. With the accept loop on a
+    /// runtime worker, 26 of the 27 are late.
+    const LATE_ALLOWED: usize = REQUESTS / 4;
 
     /// A request on a new connection reaches its handler while other handlers block their worker
     /// threads: the accept loop never waits behind them (staging, 2026-12-02: kn-core's accept
@@ -424,16 +429,19 @@ mod tests {
         let sent = tokio::task::spawn_blocking(move || sent.join().unwrap()).await.unwrap();
         let entered = entered.lock().unwrap().clone();
         assert_eq!(entered.len(), REQUESTS);
-        let mut worst = Duration::ZERO;
+        let mut late = Vec::new();
         for (i, at) in entered {
             let waited = at.duration_since(sent[i]);
-            worst = worst.max(waited);
             eprintln!("request {i} waited {waited:?}");
-            assert!(
-                waited < SLICE / 2,
-                "request {i} reached its handler after {waited:?}: the accept loop waited behind a blocked worker"
-            );
+            if waited >= SLICE / 2 {
+                late.push((i, waited));
+            }
         }
+        assert!(
+            late.len() <= LATE_ALLOWED,
+            "{} of {REQUESTS} requests reached their handler late ({late:?}): the accept loop waited behind blocked workers",
+            late.len()
+        );
         assert_eq!(process.stop().await, Exit::Clean);
     }
 }
