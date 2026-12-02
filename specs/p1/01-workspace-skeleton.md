@@ -169,6 +169,7 @@ config (`EX_CONFIG`).
 | C18 | A critical background task that ends or panics starts graceful shutdown with exit `1`, so the supervisor restarts the pod. A non-critical one is restarted with backoff and logged. | no | A dead relay or consumer must not leave a ready but idle pod |
 | C19 | Subcommands replace profiles and toggles: `serve` (the default) and `migrate` (slice 02). `serve` never runs migrations. Today the migrate job is a Spring profile (`homelab-argo/emf/worker-migrate-job.yaml:29-31`) and compose makes the worker migrate on boot (`docker-compose.yml:178-183`, `SPRING_FLYWAY_ENABLED`). | Operators: yes | Explicit over clever; one schema writer |
 | C20 | The CI template's gate reads every needed job's result generically, the change-detection job included. Today the gate's loop omits `changes` (`.github/workflows/ci.yml:1977` lists it in `needs`, `:1983` does not check it), so a failed `changes` job skips every job and the gate goes green. Every job and every network step has a timeout; today 8 of the 19 `ci.yml` jobs set `timeout-minutes`. | no | Reference bug; rule 8 applied to CI |
+| C21 | Each HTTP listener's accept loop runs on a thread of its own (`Handle::block_on`), not on a runtime worker; connections are still served on the workers. On a worker, a handler that holds its thread (CPU work, a blocking call) also held the accept loop when the loop was woken onto that worker. New connections then waited in the kernel's accept queue until the handler yielded. Found on staging 2026-12-02: during a page's burst, kn-core's accept queue held up to 13 connections, taken one about every 70 ms, and the edge's requests waited up to 1.5 s before core's span started. | Latency only: a burst's new connections reach their handlers at once | The listener must keep accepting whatever a handler does; a slow handler slows only its own request |
 
 ## 4. Not ported
 
@@ -315,8 +316,9 @@ signals from a channel, which tests the same `Process::run` code without a child
 SIGTERM is covered once, end to end, by kn-core's child-process test. R12 and C7 are unit tests on
 a loopback listener rather than separate integration tests.
 | C20 | `ci-template-selftest.yml › gate fails when change detection fails`, `› every job has timeout-minutes` (actionlint + yq check) | kn-dev workflow self-test |
+| C21 | `kn_service::process::tests::new_connections_are_accepted_while_handlers_block` (27 requests on new connections from another runtime while each handler blocks its worker; fails on the old accept loop) | kn-sdk-rust unit |
 
-Totals: 18 rules, 20 changes, 48 test-map rows (22 name a kn-acceptance draft, 27 name an internal test; C2 names both).
+Totals: 18 rules, 21 changes, 49 test-map rows (22 name a kn-acceptance draft, 28 name an internal test; C2 names both).
 
 ## 7. Contracts touched
 

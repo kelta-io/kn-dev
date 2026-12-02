@@ -31,6 +31,7 @@ use kn_nats::config::ConfigDispatcher;
 use kn_routes::{Auth, Base, Cors, Handler, Kind, Method, Route, Service, Target};
 use kn_service::{REQUEST_ID_HEADER, RequestId};
 use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
+use tracing::Instrument as _;
 use uuid::Uuid;
 
 use crate::admission::{self, Allowance, Answer as RateAnswer, PreauthRequest, RateAdmission, TenantRequest};
@@ -1064,7 +1065,28 @@ impl Edge {
         self.finish_reply(&answer, reply)
     }
 
+    /// How the adapter's entry span relates to the client's trace context (step 4's decision,
+    /// the same one [`ForwardPlan::trace`] carries), known before [`Edge::decide`] so the entry
+    /// span covers the decision and its steps' child spans. `None` for a health or info request,
+    /// which is not traced.
+    pub fn client_trace(&self, head: &RequestHead) -> Option<ClientTrace> {
+        if health::is_health_request(&head.method, &head.target) {
+            return None;
+        }
+        let connection = client_ip::connection_address(head.peer, head.proxy_source);
+        let parsed = self.inner.settings.parsed();
+        Some(trace::client_trace(
+            &head.headers,
+            client_ip::is_trusted(&parsed.trusted_proxies, connection),
+        ))
+    }
+
     /// Steps 1–14 for one request head.
+    ///
+    /// Each step that can wait is a child span of the current span (`edge.rate.preauth`,
+    /// `edge.tenant.learn`, `edge.module-route`, `edge.tenant.settings`, `edge.authenticate`,
+    /// `edge.rate.postauth`, `edge.guest`), so a request's time before the forward shows in its
+    /// trace; the adapter runs `decide` inside `edge.decide`, a child of the entry span.
     pub async fn decide(&self, head: &RequestHead, phase: Phase) -> Decision {
         let mut answer = Answer {
             request_id: RequestId::generate().as_str().to_owned(),
@@ -1167,6 +1189,7 @@ impl Edge {
                 client,
                 &platform,
             )
+            .instrument(tracing::info_span!("edge.rate.preauth"))
             .await
         {
             Ok(claim) => claim,
@@ -1184,7 +1207,13 @@ impl Edge {
                     Some(tenant) => tenant,
                     // Spec p2/14: a tenant created through another replica is routable at once.
                     // Only core's confirmed answer is a `404`; no answer is a `503`.
-                    None => match self.inner.tenants.learn(slug).await {
+                    None => match self
+                        .inner
+                        .tenants
+                        .learn(slug)
+                        .instrument(tracing::info_span!("edge.tenant.learn"))
+                        .await
+                    {
                         Learned::Found(tenant) => tenant,
                         Learned::NotFound => {
                             return self.refuse(&answer, &EdgeError::TenantNotFound(slug.clone()));
@@ -1258,6 +1287,7 @@ impl Edge {
                     &platform,
                     &caller,
                 )
+                .instrument(tracing::info_span!("edge.module-route"))
                 .await
             {
                 Ok(derived) => derived,
@@ -1301,7 +1331,11 @@ impl Edge {
             Some((_, doc)) => match self.cold_guest(route, doc.id, anonymous_guest) {
                 Some(Ok(values)) => values,
                 Some(Err(error)) => return self.refuse(&answer, &error),
-                None => match self.tenant_values(doc.id).await {
+                None => match self
+                    .tenant_values(doc.id)
+                    .instrument(tracing::info_span!("edge.tenant.settings"))
+                    .await
+                {
                     Some(values) => values,
                     None => return self.refuse(&answer, &EdgeError::UNAVAILABLE),
                 },
@@ -1366,6 +1400,7 @@ impl Edge {
             };
             match self
                 .authenticate(route, tenant.as_ref(), &headers, &platform, &caller)
+                .instrument(tracing::info_span!("edge.authenticate"))
                 .await
             {
                 Ok(verified) => verified,
@@ -1385,6 +1420,7 @@ impl Edge {
         {
             match self
                 .postauth(doc.id, verified.user, &values, &platform, client, &head.method, &rest)
+                .instrument(tracing::info_span!("edge.rate.postauth"))
                 .await
             {
                 Ok(granted) => allowance = granted,
@@ -1394,7 +1430,11 @@ impl Edge {
         // A `guest` route with no credential: guest admission, then the budgets (kn-dev spec
         // p2/25). A sent credential was checked above, as on a `required` route.
         let guest_slot = if route.auth == Auth::Guest && verified.is_none() && !upstream_preflight {
-            match self.admit_guest(route, tenant.as_ref(), &values, method, &rest).await {
+            match self
+                .admit_guest(route, tenant.as_ref(), &values, method, &rest)
+                .instrument(tracing::info_span!("edge.guest"))
+                .await
+            {
                 Ok(slot) => Some(Arc::new(slot)),
                 Err(error) => return self.refuse(&answer, &error),
             }
