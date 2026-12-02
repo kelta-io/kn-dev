@@ -899,15 +899,20 @@ async fn edge_and_core_resolve_one_effective_limit() {
     assert_eq!(admits[0].policy_revision(), expected);
 }
 
-/// Kn-dev spec p8/07 C8, C17: the seeded `ip-path-budgets` rule (`urlClient`) spends a budget
-/// keyed by the client's address on a URL client's authorization request only: a registered
-/// client's authorize and the sign-in page spend nothing, a `POST` always counts, and two addresses
-/// are two keys whatever the URL.
+/// Kn-dev spec p8/07 C8, C17: an `ip-path-budgets` rule with `urlClient` spends a budget keyed by
+/// the client's address on a URL client's authorization request only: a registered client's
+/// authorize and the sign-in page spend nothing, a `POST` always counts, and two addresses are two
+/// keys whatever the URL. No such rule is seeded (amendment 2026-12-02): the operator adds it once
+/// the authority is installed, as here.
 #[tokio::test]
 async fn authorize_url_client_budget_keys_by_address() {
     let builder = EdgeBuilder::new();
-    // The compiled default of the rule list, as the package seeds it.
     installed(&builder);
+    builder.layers.set_platform_value(
+        IP_PATH_BUDGETS,
+        json!([{"surface": "issuer", "pathPrefix": "/oauth2/authorize", "urlClient": true,
+            "requestsPerMinute": 30, "burst": 30}]),
+    );
     let edge = ready(&builder).await;
     let authorize = |method: &str, query: &str| {
         issuer_head(

@@ -20,6 +20,26 @@ Exit codes for all three commands: `0` success, `1` a check failed, `2` a refuse
 `install` refuses when the install marker exists but the authority row is gone: that is lost
 history, and recreating the row would forget debt. Restore the database.
 
+## The URL-client authorize budget (optional)
+
+A URL client (kn-dev spec p8/07: an MCP client such as Claude, whose `client_id` is the `https` URL
+of its client metadata document) makes kn-identity fetch that document on its authorize request,
+before anyone signs in. kn-identity's own caps bound the fetches (`identity.client-metadata-documents.*`:
+per host, concurrent, per minute, a cache). An operator who wants a per-address bound as well, and
+has installed the authority above, adds one rule to the platform value of
+`edge.rate-limit.ip-path-budgets`:
+
+```json
+{"surface": "issuer", "pathPrefix": "/oauth2/authorize", "urlClient": true, "requestsPerMinute": 30, "burst": 30}
+```
+
+It counts only a URL client's authorize requests per client address (a `GET` whose `client_id`
+starts with `https://`, and every `POST`); a registered client's authorize and the sign-in page
+spend nothing. 30 a minute with a burst of 30 is well above one person signing in, including
+retries. Keep the list's other rules when adding it. Nothing seeds it: without the authority it
+would answer `503 RATE_LIMIT_UNAVAILABLE` to every URL client, and `kn rate-admission clear
+edge.rate-limit.ip-path-budgets` takes it out again (with every other path rule).
+
 ## Closing a limit in an outage
 
 `kn rate-admission clear <key> [--tenant <id> | --tier <code>]` writes `null` (`[]` for the rule list) with only the database and broadcasts it,

@@ -453,8 +453,10 @@ resources; [`docs/operations.md`](docs/operations.md) → Rate admission.
   `auth_method` `app` (`AccessToken.resource`). Such a token skips the `app-stream` refusal on its
   route, is held as `Held::AccessToken`, and the assertion signs `rsrc` with `cexp`/`cjti`
   (`assertion::Claims.resource`). Any other `app` token stays `403` on acting routes.
-- Preauth sends `urlClient` (`kn_rate::url_client_request` over the raw query): the seeded
-  `ip-path-budgets` rule `urlClient: true` on `/oauth2/authorize` is the one finite default.
+- Preauth sends `urlClient` (`kn_rate::url_client_request` over the raw query) for an
+  `ip-path-budgets` rule `urlClient: true` on `/oauth2/authorize`. No such rule is seeded
+  (amendment 2026-12-02: a finite default answered `503` on a stack with no rate admission
+  authority); an operator adds it (kn-core `docs/runbooks/rate-admission.md`).
 - Tests: `routing::tests::{protected_resource_metadata_from_the_document, unflagged_and_disabled_are_404,
   anonymous_prm_never_calls_authz_head, prm_trailing_slash_is_one_document, cors_public_is_never_refused}`,
   `metrics::tests::prm_metric_is_registered`, `errors::tests::resource_route_challenge_names_metadata`,
