@@ -1255,23 +1255,29 @@ impl TenantAuthorization {
             let mut objects = serde_json::Map::new();
             let mut fields = serde_json::Map::new();
             let table = crate::delegated::fields(&bundle.fields, principal);
-            for collection in &bundle.input.collections {
-                // `All` or `Conditions`: the caller may do it on some rows, what the shell's
-                // buttons need (spec p2/25). A row's own answer comes from the request.
-                let allowed = |action| {
-                    bundle
-                        .compiled
-                        .decide(Subject::User(&current), collection.id, action)
-                        .is_ok_and(|decided| decided.allows())
+            // `All` or `Conditions`: the caller may do it on some rows, what the shell's buttons
+            // need (spec p2/25). A row's own answer comes from the request. One batch for every
+            // collection; a refused batch falls back to one decision each.
+            let ids: Vec<Uuid> = bundle.input.collections.iter().map(|c| c.id).collect();
+            let batch = bundle.compiled.allowed_all(Subject::User(&current), &ids).ok();
+            for (at, collection) in bundle.input.collections.iter().enumerate() {
+                // `Action::ALL`'s order: create, read, edit, delete.
+                let [create, read, edit, delete] = match &batch {
+                    Some(batch) => batch[at],
+                    None => Action::ALL.map(|action| {
+                        bundle
+                            .compiled
+                            .decide(Subject::User(&current), collection.id, action)
+                            .is_ok_and(|decided| decided.allows())
+                    }),
                 };
-                let read = allowed(Action::Read);
                 objects.insert(
                     collection.access.name.clone(),
                     crate::access::Crud {
-                        create: allowed(Action::Create),
+                        create,
                         read,
-                        edit: allowed(Action::Edit),
-                        delete: allowed(Action::Delete),
+                        edit,
+                        delete,
                     }
                     .to_json(),
                 );

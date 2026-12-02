@@ -410,6 +410,13 @@ const FIELDS: &str = field_select!(
      ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
 );
 
+/// [`FIELDS`] of the collections `$2`.
+const SELECTED_FIELDS: &str = field_select!(
+    "FROM field f JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND c.system_collection IS NOT TRUE AND f.collection_id = ANY($2) \
+     ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
+);
+
 // [`CASCADE_FIELDS`] after `$prefix`.
 macro_rules! cascade_fields {
     ($prefix:literal) => {
@@ -734,6 +741,27 @@ pub async fn load_all(tx: &mut TenantTx<'_>) -> Result<Vec<UserCollection>, DbEr
     let rows = sqlx::query_as(COLLECTIONS).bind(tenant).fetch_all(tx.conn()).await?;
     let fields = sqlx::query(FIELDS).bind(tenant).fetch_all(tx.conn()).await?;
     load_definitions(tx, rows, &fields, None).await
+}
+
+/// The user collections `ids` of the transaction's tenant, by name: [`load_all`] of a page of
+/// them (the definitions list builds only the page it serves). An id of a system collection or of
+/// none is left out.
+pub async fn load_selected(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<Vec<UserCollection>, DbError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tenant = tx.tenant().as_uuid();
+    let rows = sqlx::query_as(SELECTED_COLLECTIONS)
+        .bind(tenant)
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+    let fields = sqlx::query(SELECTED_FIELDS)
+        .bind(tenant)
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+    load_definitions(tx, rows, &fields, Some(ids)).await
 }
 
 /// Live user definitions that can refer to the root or to a recursively deleted child.

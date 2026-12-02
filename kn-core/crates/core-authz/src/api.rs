@@ -612,23 +612,23 @@ fn actor(caller: &Caller) -> Actor {
 /// the three maps of R23–R25 as attributes. The access model's inputs are read per request in
 /// the caller's `TenantTx` (spec p2/04 → `/api/me/permissions`).
 async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkBuilder) -> Result<Value, ApiError> {
-    let registry = state.pipeline.registry();
-    let mut tx = state
-        .db
-        .begin_tenant(&caller.tenant.scope())
-        .await
-        .map_err(|e| ApiError::busy(&e.to_string()))?;
-    let inputs = crate::access::load(&mut tx, registry, &caller.principal)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
-    let legacy = crate::access::permissions(&caller.principal, &inputs, registry);
+    // The bundle answers from memory; only framework wiring without one reads the model's inputs.
     let permissions = if let Some(authorization) = &state.authorization {
         authorization
             .permissions(&caller.principal)
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?
     } else {
-        legacy
+        let registry = state.pipeline.registry();
+        let mut tx = state
+            .db
+            .begin_tenant(&caller.tenant.scope())
+            .await
+            .map_err(|e| ApiError::busy(&e.to_string()))?;
+        let inputs = crate::access::load(&mut tx, registry, &caller.principal)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+        crate::access::permissions(&caller.principal, &inputs, registry)
     };
     let Value::Object(maps) = permissions else {
         return Err(ApiError::internal(&"the permissions document is not an object"));

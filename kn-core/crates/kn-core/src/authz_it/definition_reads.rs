@@ -1,0 +1,256 @@
+//! Spec p2/10 K5: a definitions list item is the single read's `data` for the same caller, and the
+//! single read's validator follows every input of the document (its fields, its related lists, the
+//! caller's grants, the tenant's formula time zone).
+
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use uuid::Uuid;
+
+use super::{Harness, definition, definitions_path, read, resource_id};
+
+const PROFILE: &str = "Ticket Readers";
+const MEMBER: &str = "reader@tenant-a.example.com";
+
+/// `tickets` (with a `secret` field), `replies` and `notes` that look it up, and a profile that
+/// reads `tickets` and `replies` but not `notes`, with `secret` hidden. The member's id and the
+/// profile's.
+async fn tickets(h: &Harness) -> (Uuid, String) {
+    let admin = h.a.admin;
+    for (name, fields) in [
+        (
+            "tickets",
+            json!([{"name": "title", "type": "STRING"}, {"name": "secret", "type": "STRING"}]),
+        ),
+        (
+            "replies",
+            json!([{"name": "title", "type": "STRING"},
+                {"name": "ticket", "type": "LOOKUP", "reference": {"collection": "tickets"}}]),
+        ),
+        (
+            "notes",
+            json!([{"name": "title", "type": "STRING"},
+                {"name": "ticket", "type": "LOOKUP", "reference": {"collection": "tickets"}}]),
+        ),
+    ] {
+        let path = definitions_path(&h.a, None);
+        let (status, body) = h
+            .call(Method::POST, &path, &h.a, Some(admin), Some(definition(name, fields)))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (status, body) = h.post(&h.a, admin, "profiles", json!({"name": PROFILE})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    let grant = json!({"profileId": profile, "permissionName": "API_ACCESS"});
+    let (status, body) = h.post(&h.a, admin, "profile-system-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for name in ["tickets", "replies"] {
+        let object = json!({"profileId": profile, "collectionId": h.collection_id(&h.a, name).await,
+            "canRead": true});
+        let (status, body) = h.post(&h.a, admin, "profile-object-permissions", object).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let secret = field_id(h, "tickets", "secret").await;
+    let hidden = json!({"profileId": profile, "fieldId": secret, "visibility": "HIDDEN"});
+    let (status, body) = h.post(&h.a, admin, "profile-field-permissions", hidden).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let member = h.user(&h.a, MEMBER, PROFILE).await;
+    settled(h, member, |body| !field_names(body).contains(&"secret".to_owned())).await;
+    (member, profile)
+}
+
+async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
+    let collection = h.collection_id(&h.a, collection).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT id FROM field WHERE tenant_id = $1 AND collection_id = $2 AND name = $3")
+        .bind(h.a.uuid())
+        .bind(collection)
+        .bind(field)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+fn field_names(body: &Value) -> Vec<String> {
+    body["data"]["attributes"]["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn related(body: &Value) -> Vec<String> {
+    body["data"]["attributes"]["relatedLists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["collection"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The member's `tickets` definition once `done` holds (a grant reaches the bundle shortly after
+/// its commit).
+async fn settled(h: &Harness, user: Uuid, done: impl Fn(&Value) -> bool) -> Value {
+    let path = definitions_path(&h.a, Some("tickets"));
+    for _ in 0..200 {
+        let (status, body) = h.get(&path, &h.a, user).await;
+        if status == StatusCode::OK && done(&body) {
+            return body;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the member's definition never settled");
+}
+
+/// K5: for an admin and for a member whose view hides a field and a related list, each list item
+/// is the single read's `data` (same attributes, `relatedLists`, `formulaTimeZone`, relationships
+/// and projection), and an included resource of the list is the single read's.
+#[sqlx::test(migrations = false)]
+async fn a_list_item_is_the_single_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (member, _) = tickets(&h).await;
+    let include = "include=collection,fieldRecords";
+    let list = format!(
+        "/{}/api/collection-definitions?filter[name][in]=notes,replies,tickets&{include}",
+        h.a.slug
+    );
+    for user in [h.a.admin, member] {
+        let (status, listed) = h.get(&list, &h.a, user).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        let items = listed["data"].as_array().unwrap();
+        let names: Vec<&str> = items
+            .iter()
+            .map(|i| i["attributes"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["notes", "replies", "tickets"]);
+        for item in items {
+            let name = item["attributes"]["name"].as_str().unwrap();
+            let one = format!("{}?{include}", definitions_path(&h.a, Some(name)));
+            let (status, single) = h.get(&one, &h.a, user).await;
+            assert_eq!(status, StatusCode::OK, "{single}");
+            assert_eq!(*item, single["data"], "{name}");
+            for resource in single["included"].as_array().unwrap() {
+                assert!(
+                    listed["included"].as_array().unwrap().contains(resource),
+                    "{name}: {resource}"
+                );
+            }
+        }
+        let tickets = items.iter().find(|i| i["attributes"]["name"] == "tickets").unwrap();
+        assert!(tickets["attributes"]["formulaTimeZone"].is_string(), "{tickets}");
+        let shown: Vec<&str> = tickets["attributes"]["relatedLists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["collection"].as_str().unwrap())
+            .collect();
+        if user == member {
+            assert_eq!(shown, ["replies"], "notes is not the member's to read");
+        } else {
+            assert_eq!(shown, ["notes", "replies"]);
+        }
+    }
+    // The page reads only its own definitions; a page of one is still the single read.
+    let (_, page) = h
+        .get(
+            &format!(
+                "/{}/api/collection-definitions?page[size]=1&page[number]=2&filter[name][in]=notes,replies,tickets",
+                h.a.slug
+            ),
+            &h.a,
+            member,
+        )
+        .await;
+    let (_, single) = h.get(&definitions_path(&h.a, Some("replies")), &h.a, member).await;
+    assert_eq!(page["data"], json!([single["data"]]));
+}
+
+/// The single read's validator: unchanged inputs answer `304`; a new field, a new related list, a
+/// grant and the tenant's formula time zone each give a new tag, and the old one a `200`.
+#[sqlx::test(migrations = false)]
+async fn the_definition_tag_follows_every_input(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (member, profile) = tickets(&h).await;
+    let path = definitions_path(&h.a, Some("tickets"));
+    let tag = |response: &reqwest::Response| response.headers()["etag"].to_str().unwrap().to_owned();
+    let conditional = |tag: String| {
+        let assertion = h.running.assertion(h.a.uuid(), Some(member), "GET", &path);
+        h.http
+            .get(h.running.url(&path))
+            .header(kn_service::assertion::HEADER, assertion)
+            .header("if-none-match", tag)
+    };
+    let current = || async { tag(&h.send(Method::GET, &path, &h.a, Some(member), None).await) };
+    let mut last = current().await;
+    assert_eq!(
+        conditional(last.clone()).send().await.unwrap().status(),
+        StatusCode::NOT_MODIFIED
+    );
+    let changed = |old: String, what: &'static str| {
+        let conditional = &conditional;
+        async move {
+            let response = conditional(old.clone()).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{what}: the old tag is stale");
+            let new = tag(&response);
+            assert_ne!(new, old, "{what}");
+            assert_eq!(
+                conditional(new.clone()).send().await.unwrap().status(),
+                StatusCode::NOT_MODIFIED,
+                "{what}: the new tag holds"
+            );
+            new
+        }
+    };
+
+    // A field.
+    let collection = h.collection_id(&h.a, "tickets").await;
+    let field = json!({"name": "priority", "fieldType": "STRING", "collectionId": collection});
+    let (status, body) = h.post(&h.a, h.a.admin, "fields", field).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    settled(&h, member, |body| field_names(body).contains(&"priority".to_owned())).await;
+    last = changed(last, "a field").await;
+
+    // A related list.
+    let comments = definition(
+        "comments",
+        json!([{"name": "title", "type": "STRING"}, {"name": "ticket", "type": "LOOKUP", "reference": {"collection": "tickets"}}]),
+    );
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(h.a.admin),
+            Some(comments),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let object = json!({"profileId": profile, "collectionId": h.collection_id(&h.a, "comments").await,
+        "canRead": true});
+    let (status, body) = h.post(&h.a, h.a.admin, "profile-object-permissions", object).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    settled(&h, member, |body| related(body).contains(&"comments".to_owned())).await;
+    last = changed(last, "a related list").await;
+
+    // A grant: the member may now read notes, so its related list shows.
+    let object = json!({"profileId": profile, "collectionId": h.collection_id(&h.a, "notes").await,
+        "canRead": true});
+    let (status, body) = h.post(&h.a, h.a.admin, "profile-object-permissions", object).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    settled(&h, member, |body| related(body).contains(&"notes".to_owned())).await;
+    last = changed(last, "a grant").await;
+
+    // The tenant's formula time zone.
+    let zone = json!({"data": {"type": "setting-values",
+        "attributes": {"scope": "tenant", "key": "formula.time-zone", "value": "Pacific/Auckland"}}});
+    let values = format!("/{}/api/setting-values", h.a.slug);
+    let (status, body) = read(h.send(Method::POST, &values, &h.a, Some(h.a.admin), Some(zone)).await).await;
+    assert!(status.is_success(), "{body}");
+    settled(&h, member, |body| {
+        body["data"]["attributes"]["formulaTimeZone"] == json!("Pacific/Auckland")
+    })
+    .await;
+    changed(last, "the formula time zone").await;
+}
