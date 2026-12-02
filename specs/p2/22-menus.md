@@ -177,7 +177,9 @@ today's `PUT /api/ui-menus/{name}/tree`.
 `filter[region][eq]` selects a region. `/api/me/ui-menus` (P2): `GET` lists the caller's personal menu (zero or one), `POST` creates it,
 `GET`, `PATCH` and `DELETE /api/me/ui-menus/{id}`. Resource type `ui-menus`, without `ownerId`. A
 user has at most one personal menu: a second is `409 UNIQUE_VIOLATION`. The shell names it
-`favorites`. Its items are links only: a group is `400`.
+`favorites`. Its items are links only: a group is `400`. The list's resource carries the row's
+`items`, so a page shows the favorites in one read; a write reads the row for its `ETag` and sends
+it as `If-Match`.
 
 ### Settings
 

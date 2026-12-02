@@ -6,7 +6,7 @@
 import { clientHttp, UploadPickContext, useBlocks } from '@kn/blocks';
 import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
 import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
-import { useApi } from '@kn/sdk/react';
+import { primeCollectionSchemas, useApi } from '@kn/sdk/react';
 import { Button, Dialog, type ToastTone, toast } from '@kn/ui';
 import {
   type AnswerResult,
@@ -19,6 +19,7 @@ import {
   scannerAvailable,
   webScan,
 } from '@kn/ui-core';
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { PrincipalPermissions } from '../boot/loads.ts';
 import { bridgeCoreRealtime } from '../realtime/coreBridge.ts';
@@ -167,6 +168,7 @@ function geolocationOffered(): boolean {
 
 export function CoreRuntimeProvider({ children }: { readonly children: ReactNode }): ReactNode {
   const client = useApi();
+  const queries = useQueryClient();
   const shell = useShell();
   const { navigation } = useBlocks();
   const registry = useRealtimeRegistry();
@@ -195,7 +197,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
     const geolocation = geolocationOffered() ? navigator.geolocation : undefined;
     const host: Host = {
       ...(geolocation === undefined ? {} : { locate: geolocationLocate(geolocation) }),
-      http: clientHttp(client),
+      // The definitions the core read prime the page's React blocks, so neither reads one twice.
+      http: clientHttp(client, (path, query, body) => primeCollectionSchemas(queries, client.slug, path, query, body)),
       navigate: (route, params, replace) => latest.current.navigation.navigate(route, params, { replace }),
       openExternal: (url, newTab, replace) => latest.current.navigation.openExternal({ url, newTab, replace }),
       toast: (severity, text) => toast(text, TONES[severity] ?? 'neutral'),
@@ -304,7 +307,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       made?.dispose();
       made = null;
     };
-  }, [client, registry, watches]);
+  }, [client, queries, registry, watches]);
 
   // The app's copy, at the start and after every catalog change (data replaces, bundles add).
   const { messages, messagesChanged } = shell;

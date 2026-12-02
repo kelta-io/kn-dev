@@ -649,6 +649,15 @@ pub(crate) fn read_reference_targets(
             targets.entry(target).or_default().insert(id);
         }
     }
+    // The definitions the labels need, in one read when there are several.
+    let kinds: Vec<&str> = included
+        .into_iter()
+        .flatten()
+        .filter(|row| row["meta"]["displayLabel"].is_null())
+        .filter_map(|row| str_of(row, "type"))
+        .chain(targets.keys().map(String::as_str))
+        .collect();
+    controller.collection_schemas(io, kinds);
     // The included rows a label needs the definition of.
     for row in included.into_iter().flatten() {
         if row["meta"]["displayLabel"].is_null()

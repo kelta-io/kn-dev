@@ -28,6 +28,11 @@ Every `http` effect is followed by its guard `timer`; a guard that fires first c
 request and fails it as a timeout. What the web ran as microtasks is the `io::Job` queue, drained
 in the settle loop until quiet.
 
+The record blocks of a session share their catalogs (`collection:<name>`, `field-types`). A call
+site that needs two or more unread definitions calls `Controller::collection_schemas` first: one
+`GET /api/collection-definitions?filter[name][in]=…` that each block's `collection_schema` then
+waits on (spec p2/46 R14). Keep a page to one read per resource.
+
 ## Sessions, targets and the manifest
 
 - **Targets** (R37, `core-input.v1` `open`): `{view, params, query?}` and `{route, params, query?}`

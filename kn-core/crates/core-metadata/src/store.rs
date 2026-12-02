@@ -433,6 +433,24 @@ pub async fn find(
     row.map(|r| to_record(collection, &r)).transpose()
 }
 
+/// The records `ids` of `collection` that exist, by id: [`find`] for a set, one read.
+pub async fn find_ids(tx: &mut Tx<'_, '_>, collection: &Collection, ids: &[Uuid]) -> Result<Vec<Record>, WriteError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" AND t.\"id\" = ANY(");
+    qb.push_bind(ids.to_vec());
+    qb.push(") ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
 /// Reads the record `id` of `collection` under `FOR NO KEY UPDATE`, if it exists: compatible with
 /// the `FOR KEY SHARE` of a child's foreign-key check, so a child's insert is not blocked and
 /// concurrent children queue here (spec p2/27).
@@ -482,6 +500,39 @@ pub async fn find_by(
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
     push_value(&mut qb, field, value)?;
     qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// The records of `collection` whose `field` equals one of `values`, by id: [`find_by`] for a
+/// set, one read. No value, no read.
+pub async fn find_in(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &str,
+    values: &[Value],
+) -> Result<Vec<Record>, WriteError> {
+    if values.is_empty() {
+        return Ok(Vec::new());
+    }
+    let field = collection
+        .field(field)
+        .ok_or_else(|| WriteError::Internal(format!("{} has no field {field}", collection.name())))?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    push_shared(&mut qb, collection);
+    qb.push(format!(" AND t.{} IN (", quote(&field.column)));
+    for (at, value) in values.iter().enumerate() {
+        if at > 0 {
+            qb.push(", ");
+        }
+        push_value(&mut qb, field, value)?;
+    }
+    qb.push(") ORDER BY t.\"id\"");
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
 }

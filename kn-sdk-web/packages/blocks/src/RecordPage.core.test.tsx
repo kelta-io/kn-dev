@@ -355,6 +355,15 @@ describe('kn.record-detail through the core', () => {
     expect(screen.getByTestId('slot-reader').textContent).not.toMatch(/\/0$/);
   });
 
+  it('gives RecordContext the record without reading its reference labels again', async () => {
+    const harness = await open(detail('tasks', id(1)), { rail: <Reader /> });
+    await waitFor(() => expect(screen.getByTestId('slot-reader')).toHaveTextContent(`tasks/${id(1)}/`));
+    await harness.settle();
+    // The core read the owner's label (`GET /api/people?filter[id][in]=…`); the context reads none.
+    expect(harness.server.requests.some((request) => request.path === '/api/people')).toBe(true);
+    expect(harness.blocks.requests.filter((request) => request.path.includes('people'))).toEqual([]);
+  });
+
   it('closes the delete dialog when the collection is read-only', async () => {
     const user = userEvent.setup();
     const harness = await open(detail('tasks', id(1)), undefined, {}, (request) =>

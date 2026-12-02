@@ -6,6 +6,7 @@
 import type { CollectionSchema, RecordResource } from '@kn/protocol';
 import {
   keepPreviousData,
+  type QueryClient,
   type QueryKey,
   queryOptions,
   type UseMutationResult,
@@ -163,6 +164,42 @@ export function collectionSchemaQuery(client: ApiClient, name: string) {
   });
 }
 
+const DEFINITIONS = '/api/collection-definitions';
+
+function definitionAttributes(resource: unknown): CollectionSchema | undefined {
+  if (typeof resource !== 'object' || resource === null) return undefined;
+  const { type, attributes } = resource as { readonly type?: unknown; readonly attributes?: unknown };
+  return type === 'collection-definitions' && typeof attributes === 'object' && attributes !== null
+    ? (attributes as CollectionSchema)
+    : undefined;
+}
+
+/**
+ * Takes the definitions a read already answered into the schema cache, so a hook on the same page
+ * does not read them again: `GET /api/collection-definitions/<name>` (its `data`) and the list's
+ * `filter[name]` pages (each of its `data`). Every other path, a sparse fieldset and an `include`
+ * are left alone: only the whole resource is what `collectionSchemaQuery` caches.
+ */
+export function primeCollectionSchemas(
+  queries: QueryClient,
+  slug: string,
+  path: string,
+  query: ReadonlyArray<readonly [string, string]>,
+  body: unknown,
+): void {
+  if (!path.startsWith(DEFINITIONS)) return;
+  if (query.some(([name]) => name.startsWith('fields[') || name === 'include')) return;
+  const data = (body as { readonly data?: unknown } | null)?.data;
+  const rest = path.slice(DEFINITIONS.length);
+  const resources = rest === '' && Array.isArray(data) ? data : /^\/[^/]+$/.test(rest) ? [data] : [];
+  for (const resource of resources) {
+    const attributes = definitionAttributes(resource);
+    if (attributes !== undefined && typeof attributes.name === 'string') {
+      queries.setQueryData(recordKeys.schema(slug, attributes.name), attributes);
+    }
+  }
+}
+
 /** `GET /api/collection-definitions/<name>`'s attributes: fields, display field, read-only flag, checks. */
 export function useCollectionDefinition(
   name: string,
@@ -214,9 +251,12 @@ function companionsOf(value: unknown): FieldTypeCompanion[] {
 }
 
 /** The `field-types` catalog (spec p1/03, p2/05): type key → its renderer, formatter, companions and display name. */
-export function useFieldTypes(): UseQueryResult<ReadonlyMap<string, FieldTypeEntry>> {
+export function useFieldTypes(
+  options: { readonly enabled?: boolean } = {},
+): UseQueryResult<ReadonlyMap<string, FieldTypeEntry>> {
   const client = useApi();
   return useQuery({
+    enabled: options.enabled ?? true,
     queryKey: recordKeys.fieldTypes(client.slug),
     queryFn: async ({ signal }) => {
       const rows = await fetchAllByKey(client, '/api/field-types', 'key', [], { signal });

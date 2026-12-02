@@ -28,7 +28,10 @@ const NAMES: FavoritesNames = { name: 'favorites', displayName: 'Favorites' };
 
 export const favoritesKey = (slug: string): readonly unknown[] => ['kn-favorites', slug];
 
-/** The caller's row with its `ETag`, or null before the first favorite. */
+/**
+ * The caller's row, or null before the first favorite: the list alone, so a page shows its
+ * favorites in one read. The list carries no `ETag`; a write reads the row for it (`write`).
+ */
 export async function readFavorites(client: ApiClient, signal?: AbortSignal): Promise<FavoritesRow | null> {
   const options = signal === undefined ? {} : { signal };
   const list = await client.get<{ readonly data: readonly JsonApiResource[] }>(PATH, options);
@@ -36,8 +39,13 @@ export async function readFavorites(client: ApiClient, signal?: AbortSignal): Pr
   if (first === undefined) {
     return null;
   }
-  const one = await client.get<{ readonly data: JsonApiResource }>(`${PATH}/${first.id}`, options);
-  return { id: first.id, etag: one.etag, items: (one.data.data.attributes?.items ?? []) as UiMenuItems };
+  return { id: first.id, etag: null, items: (first.attributes?.items ?? []) as UiMenuItems };
+}
+
+/** The row with its `ETag`, which a `PATCH` sends as `If-Match`. */
+async function readRow(client: ApiClient, id: string): Promise<FavoritesRow> {
+  const one = await client.get<{ readonly data: JsonApiResource }>(`${PATH}/${id}`);
+  return { id, etag: one.etag, items: (one.data.data.attributes?.items ?? []) as UiMenuItems };
 }
 
 function sameParams(left: FavoriteLink['params'], right: FavoriteLink['params']): boolean {
@@ -75,8 +83,9 @@ async function write(client: ApiClient, row: FavoritesRow | null, link: Favorite
     await client.post(PATH, { data: { type: 'ui-menus', attributes } });
     return;
   }
-  const body = { data: { type: 'ui-menus', id: row.id, attributes: { items: toggled(row.items, link) } } };
-  await client.patch(`${PATH}/${row.id}`, body, row.etag === null ? {} : { ifMatch: row.etag });
+  const current = row.etag === null ? await readRow(client, row.id) : row;
+  const body = { data: { type: 'ui-menus', id: current.id, attributes: { items: toggled(current.items, link) } } };
+  await client.patch(`${PATH}/${current.id}`, body, current.etag === null ? {} : { ifMatch: current.etag });
 }
 
 /** Applies the toggle; on a `409` (another tab won) reads the row and applies it once more. */

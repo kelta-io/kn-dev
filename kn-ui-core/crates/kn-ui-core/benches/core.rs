@@ -314,6 +314,15 @@ const WIDE_LISTS: usize = 15;
 
 /// The wide record's server: `items` with `WIDE_FIELDS` fields, one record, and `WIDE_LISTS`
 /// child collections of three rows each.
+fn child_definition(child: &str) -> Value {
+    json!({"type": "collection-definitions", "id": child,
+           "attributes": {"name": child, "displayName": child, "displayField": "title",
+                          "readOnly": false, "fields": [
+                              {"name": "title", "type": "string"},
+                              {"name": "amount", "type": "number"},
+                              {"name": "item", "type": "reference", "reference": {"target": "items"}}]}})
+}
+
 fn wide_server(effect: &Value) -> Option<Value> {
     let path = effect["path"].as_str()?;
     let types = ["string", "number", "datetime", "string", "number"];
@@ -349,13 +358,18 @@ fn wide_server(effect: &Value) -> Option<Value> {
                                        "readOnly": false, "fields": [{"name": "name", "type": "string"}]}},
                "jsonapi": {"version": "1.1"}})
     } else if let Some(child) = path.strip_prefix("/api/collection-definitions/") {
-        json!({"data": {"type": "collection-definitions", "id": child,
-                        "attributes": {"name": child, "displayName": child, "displayField": "title",
-                                       "readOnly": false, "fields": [
-                                           {"name": "title", "type": "string"},
-                                           {"name": "amount", "type": "number"},
-                                           {"name": "item", "type": "reference", "reference": {"target": "items"}}]}},
-               "jsonapi": {"version": "1.1"}})
+        json!({"data": child_definition(child), "jsonapi": {"version": "1.1"}})
+    } else if path == "/api/collection-definitions" {
+        // The related lists' definitions in one read (spec p2/46 R14).
+        let names = effect["query"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|pair| pair[0] == "filter[name][in]")
+            .and_then(|pair| pair[1].as_str())
+            .unwrap_or_default();
+        let rows: Vec<Value> = names.split(',').map(child_definition).collect();
+        json!({"data": rows, "jsonapi": {"version": "1.1"}})
     } else if path == "/api/items/r1" {
         let mut attributes = serde_json::Map::new();
         for n in 0..WIDE_FIELDS {

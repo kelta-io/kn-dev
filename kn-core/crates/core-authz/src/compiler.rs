@@ -1040,6 +1040,30 @@ impl Compiled {
         Entity::new(uid(kind, collection)?, attributes, Default::default()).map_err(refuse)
     }
 
+    /// The request subject: its identity, its profile and its entity; `None` denies (an inactive
+    /// user, a principal outside the bundle, a guest with no guest profile).
+    fn subject(&self, subject: Subject<'_>) -> Result<Option<(EntityUid, Uuid, Entity)>, Refused> {
+        match subject {
+            Subject::User(principal) => {
+                if principal.status != "ACTIVE" {
+                    tracing::debug!(reason = "inactive", "authorization request not built; denied");
+                    return Ok(None);
+                }
+                self.user(principal)
+            }
+            Subject::Guest => {
+                let Some(profile) = self.guest else {
+                    return Ok(None);
+                };
+                Ok(Some((
+                    uid("Guest", GUEST_ID)?,
+                    profile,
+                    self.required("Guest", GUEST_ID.to_owned())?,
+                )))
+            }
+        }
+    }
+
     /// Constructs a fully bound request from authenticated facts. No caller-selected profile,
     /// tenant or permission name is accepted; cached permission names are ignored.
     fn request(
@@ -1049,27 +1073,8 @@ impl Compiled {
         action: Action,
         owner: RowOwner,
     ) -> Result<Option<(Request, Entities)>, Refused> {
-        let (subject_uid, profile, subject_entity) = match subject {
-            Subject::User(principal) => {
-                if principal.status != "ACTIVE" {
-                    tracing::debug!(reason = "inactive", "authorization request not built; denied");
-                    return Ok(None);
-                }
-                let Some(user) = self.user(principal)? else {
-                    return Ok(None);
-                };
-                user
-            }
-            Subject::Guest => {
-                let Some(profile) = self.guest else {
-                    return Ok(None);
-                };
-                (
-                    uid("Guest", GUEST_ID)?,
-                    profile,
-                    self.required("Guest", GUEST_ID.to_owned())?,
-                )
-            }
+        let Some((subject_uid, profile, subject_entity)) = self.subject(subject)? else {
+            return Ok(None);
         };
         let Some(kind) = self.resources.get(&collection) else {
             tracing::debug!(
@@ -1164,7 +1169,79 @@ impl Compiled {
         let Some((request, entities)) = self.request(subject, collection, action, RowOwner::Unknown)? else {
             return Ok(Decision::Deny);
         };
-        let response = Authorizer::new().is_authorized_partial(&request, &self.policies, &entities);
+        self.evaluate(subject, collection, action, &request, &entities)
+    }
+
+    /// Whether `subject` may do each action ([`Action::ALL`]'s order) on at least some rows of
+    /// each of `collections`: [`Self::decide`]'s `allows()` for every pair, a refused decision
+    /// `false`. The request entities are built and validated once for the set rather than once
+    /// per decision (what `GET /api/me/permissions` asks of every collection). Each request reads
+    /// only its own resource entity, so the other resources in the set change no answer; an
+    /// unknown collection denies, as [`Self::decide`] does.
+    pub fn allowed_all(&self, subject: Subject<'_>, collections: &[Uuid]) -> Result<Vec<[bool; 4]>, Refused> {
+        let caller = self.allowed_side(subject, collections)?;
+        let Subject::User(principal) = subject else {
+            return Ok(caller);
+        };
+        let Some(side) = crate::delegated::side(principal) else {
+            return Ok(caller);
+        };
+        let granted = self.allowed_side(Subject::User(&side), collections)?;
+        Ok(caller
+            .into_iter()
+            .zip(granted)
+            .map(|(caller, granted)| std::array::from_fn(|at| caller[at] && granted[at]))
+            .collect())
+    }
+
+    /// [`Self::allowed_all`] of one side: [`Self::decide_one`] for every pair.
+    fn allowed_side(&self, subject: Subject<'_>, collections: &[Uuid]) -> Result<Vec<[bool; 4]>, Refused> {
+        let mut allowed = vec![[false; 4]; collections.len()];
+        let Some((subject_uid, profile, subject_entity)) = self.subject(subject)? else {
+            return Ok(allowed);
+        };
+        let known: Vec<(usize, Uuid, &str)> = collections
+            .iter()
+            .enumerate()
+            .filter_map(|(at, id)| self.resources.get(id).map(|kind| (at, *id, kind.as_str())))
+            .collect();
+        let mut members = vec![
+            self.required("Tenant", self.tenant.to_string())?,
+            self.required("Profile", profile.to_string())?,
+            subject_entity,
+        ];
+        for (_, collection, kind) in &known {
+            members.push(self.resource(kind, *collection, RowOwner::Unknown)?);
+        }
+        let entities = Entities::from_entities(members, Some(&self.schema)).map_err(refuse)?;
+        for (at, collection, kind) in known {
+            for (slot, action) in Action::ALL.into_iter().enumerate() {
+                let request = Request::new(
+                    subject_uid.clone(),
+                    uid("Action", action.word())?,
+                    uid(kind, collection)?,
+                    Context::empty(),
+                    Some(&self.schema),
+                )
+                .map_err(refuse)?;
+                allowed[at][slot] = self
+                    .evaluate(subject, collection, action, &request, &entities)
+                    .is_ok_and(|decided| decided.allows());
+            }
+        }
+        Ok(allowed)
+    }
+
+    /// The decision of one bound request.
+    fn evaluate(
+        &self,
+        subject: Subject<'_>,
+        collection: Uuid,
+        action: Action,
+        request: &Request,
+        entities: &Entities,
+    ) -> Result<Decision, Refused> {
+        let response = Authorizer::new().is_authorized_partial(request, &self.policies, entities);
         if response.definitely_errored().next().is_some() {
             return Err(refuse("erroring record policy"));
         }
@@ -1620,6 +1697,65 @@ mod tests {
     fn typed(mut principal: Principal, user_type: &str) -> Principal {
         principal.user_type = user_type.into();
         principal
+    }
+
+    /// `allowed_all` is `decide(..).allows()` for every pair: owner-scoped and plain collections,
+    /// every caller type, a delegated caller (both sides), an inactive caller, a caller outside the
+    /// bundle and a collection outside it.
+    #[test]
+    fn allowed_all_equals_one_decision_each() {
+        let mut held_by = Vec::new();
+        for scope in [OwnerScope::Portal, OwnerScope::All] {
+            let (mut input, owned_id) = owned(scope, true, false);
+            let plain = collection(Uuid::now_v7(), false, false, None);
+            let system = collection(Uuid::now_v7(), true, true, Some(vec!["VIEW_ALL_DATA".to_owned()]));
+            input.collections.push(plain.clone());
+            input.collections.push(system.clone());
+            let mut profiles = Vec::new();
+            for held in [&[][..], &["VIEW_ALL_DATA"][..], &["MODIFY_ALL_DATA"][..]] {
+                for granted in [false, true] {
+                    let id = Uuid::now_v7();
+                    let mut member = profile(owned_id, granted, held);
+                    member.objects.insert(plain.id, crud(!granted));
+                    input.profiles.insert(id, member);
+                    profiles.push(id);
+                }
+            }
+            let compiled = Compiled::compile(&input).unwrap();
+            let ids = [owned_id, plain.id, system.id, Uuid::now_v7()];
+            let mut callers = Vec::new();
+            for profile in &profiles {
+                for user_type in USER_TYPES {
+                    callers.push(typed(principal(input.tenant, Some(*profile)), user_type));
+                }
+                for delegation in &profiles {
+                    let mut delegated = principal(input.tenant, Some(*profile));
+                    delegated.delegation = Some(core_identity_data::me::Delegation {
+                        principal_id: Uuid::now_v7(),
+                        profile_id: *delegation,
+                    });
+                    callers.push(delegated);
+                }
+            }
+            let mut inactive = principal(input.tenant, Some(profiles[1]));
+            inactive.status = "SUSPENDED".into();
+            callers.push(inactive);
+            callers.push(principal(input.tenant, Some(Uuid::now_v7())));
+            callers.push(principal(TenantId::generate(), Some(profiles[1])));
+            for caller in &callers {
+                let batch = compiled.allowed_all(Subject::User(caller), &ids).unwrap();
+                for (at, id) in ids.iter().enumerate() {
+                    let one = Action::ALL.map(|action| {
+                        compiled
+                            .decide(Subject::User(caller), *id, action)
+                            .is_ok_and(|decided| decided.allows())
+                    });
+                    assert_eq!(batch[at], one, "{scope:?} {caller:?} collection {at}");
+                    held_by.push(one.iter().any(|allowed| *allowed));
+                }
+            }
+        }
+        assert!(held_by.iter().any(|allowed| *allowed) && held_by.iter().any(|allowed| !*allowed));
     }
 
     /// C1: every principal kind, grant state, action, scope, owner state and row: the lowered

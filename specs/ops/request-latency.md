@@ -1,10 +1,11 @@
 # ops — Request latency on staging
 
-> **Status:** ⚪ Draft. Parts A and B are built in the PR that adds this file. Part C is a design
-> for Craig's review: no code until he answers §5.
+> **Status:** ⚪ Draft. Parts A and B are built in the PR that adds this file; Parts D–G in the
+> record-page requests PR. Part C is a design for Craig's review: no code until he answers §5.
 > **Repos:** kn-dev (`kn-core/`) · **Extractor session:** none (a measurement, not a port) ·
 > **Implementer session:** the PR that adds this file.
-> **Reference:** none. No product behavior changes; no response body changes.
+> **Reference:** none. No product behavior changes. One response body changes: a definitions list
+> item gains what the single read already had (Part E).
 
 ## 1. Scope
 
@@ -31,13 +32,20 @@ CPU time: a transaction span can show 0.4 ms busy and 442 ms idle while the hand
 | R1 | A page of `GET /{slug}/api/collection-definitions` is the same slice of the same list a full read returns, in either sort, with the same `meta.page.total`. | `authz_it::definitions_list_serves_each_schema` |
 | R2 | Every filter, sort, sparse fieldset and error of that route answers as before. | same test |
 | R3 | The manifest's body, `ETag` and status are unchanged by this spec's built parts. | `authz_it::the_ui_manifest_lists_what_the_caller_may_open` |
+| R4 | `GET /{slug}/api/collection-definitions/{name}`'s `ETag` stays the SHA-256 of the served document, computed after authorization and projection: it changes when a field, a related list, a grant or the tenant's `formula.time-zone` does, and an unchanged read answers `304`. | `authz_it::definition_reads::the_definition_tag_follows_every_input` |
+| R5 | `/api/me/permissions` (and `/api/me?include=permissions`) reports for each collection and action exactly what `decide(..).allows()` answers. | `core-authz` `compiler::tests::allowed_all_equals_one_decision_each` |
 
 ## 3. Deliberate changes
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| A | **The definitions list builds only the page it serves.** `core_metadata::collection_schema::definitions` reads the rows once (three reads, as `all` did); `Definitions::names` is the cheap list; `Definitions::build` makes one definition. The handler filters and pages on the names, commits, then builds the page. `all` stays for callers that want every definition. | faster: a request for ten names no longer builds 232 definitions | Building a definition (its schema, its hash, each field's operators) was the cost, and it ran for every collection before the filter and the page were applied. |
+| A | **The definitions list builds only the page it serves.** `core_metadata::collection_schema::definitions` reads the rows once (three reads, as `all` did); `Definitions::names` is the cheap list; `Definitions::build` makes one definition. The handler filters and pages on the names, commits, then builds the page (Part E now reads only the page too). `all` stays for callers that want every definition. | faster: a request for ten names no longer builds 232 definitions | Building a definition (its schema, its hash, each field's operators) was the cost, and it ran for every collection before the filter and the page were applied. |
 | B | **The manifest's phase timings log at `info`.** One `kn_ui_manifest` line per read with `routes`, `menus`, `components`, `slots`, `messages` and the phase times (`auth`, `load`, `row_reads`, `validate`, `admit`, `render`, `total`, in µs). It was a `debug` line, which staging does not emit. | no | The ~300 ms is not explained by reading the code or by a local run (about 100 ms in a debug build for a core-only tenant). The next staging run must say which phase it is before anyone builds a cache for it. |
+
+| D | **A related list costs two reads, not one per reference.** `collection_schema::related_lists` reads the referencing fields, then their collections in one read (`store::find_ids`); it read each child collection by id, 159 reads for a collection 159 others look up. | faster: a definition `304` of such a collection, 49 ms to 17 ms locally (G) | The reads were sequential round trips. |
+| E | **A definitions list item is the single read's resource.** One function (`collections::served_definition`) builds both: `relatedLists` (the caller's readable reverse references), the p2/24 D2 projection, `formulaTimeZone`, and the `collection` and served `fieldRecords` (in field order; a field the view hides is no included resource). The list reads the active `collections` rows, filters and pages on the names, then reads only the page (`ActiveCollections::load`: its fields, its user definitions and the fields that reference it, a fixed number of reads) and loads the access model once for the page. Both read the access model only when a definition has a related list (it decides only which show). The list keeps no `ETag`. | yes: list items gain `relatedLists` and `formulaTimeZone`; a page of 10 names, 180 ms to 39 ms locally (G) | The UI core batches the definitions a step needs as `filter[name][in]=…`, and the list read every `fields` row of the tenant (~45 ms of CPU on 160 collections of 40 fields). |
+| F | **`/api/me/permissions` decides every collection in one batch.** `Compiled::allowed_all` builds and validates the request entities once for all collections (one resource entity each) instead of once per decision (four per collection); a refused batch falls back to one decision each. The route no longer reads the access model it then discarded when a bundle answers. | faster: `/api/me?include=permissions`, 56 ms to 17 ms locally (G) | Cedar's entity validation was ~70 % of the request. |
+| G | **A timing test.** `authz_it::request_cpu::record_page_metadata_reads` (`#[ignore]`d) provisions 160 collections of 40 fields with lookups and a profile with grants, and prints the median of each route for an admin and a member. Release build, local Postgres in Docker, admin medians before → after D–F: definition `200` 58 → 17 ms, its `304` 49 → 17 ms (a collection 159 others look up; one no one looks up 12 → 10 ms), a list page of 10 180 → 39 ms, `/api/me?include=permissions` 56 → 17 ms, the manifest 58 → 41 ms (not changed; its ~6 ms of CPU is the same, the rest is ~20 sequential reads). | no | Measure, don't guess. |
 
 ## 4. Not ported / not done
 
@@ -109,3 +117,7 @@ the heads should not be in it.
 | R3 | `authz_it::the_ui_manifest_lists_what_the_caller_may_open` | `kn-core` DB test |
 | A | `collections::it` definition tests, `authz_it::definitions_list_serves_each_schema` | `kn-core` DB tests |
 | B | none: a log line; its fields are checked by compiling | — |
+| R4 | `authz_it::definition_reads::the_definition_tag_follows_every_input` | `kn-core` DB test |
+| R5, F | `compiler::tests::allowed_all_equals_one_decision_each` (owner-scoped, plain and system collections, every caller type, delegated, inactive, foreign callers, an unknown collection) | `core-authz` unit test |
+| D, E | `authz_it::definition_reads::a_list_item_is_the_single_read` (an admin and a member with a hidden field and an unreadable related list; a page of one), `authz_it::the_definition_lists_reverse_references_the_caller_may_read` | `kn-core` DB tests |
+| G | `authz_it::request_cpu::record_page_metadata_reads` (ignored; a timing run) | `kn-core` DB test |
