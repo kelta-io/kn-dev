@@ -75,6 +75,7 @@ jobs:
       renderer: ${{ steps.affected.outputs.job_renderer }}
       apple: ${{ steps.affected.outputs.job_apple }}
       ui_core_wasm: ${{ steps.affected.outputs.job_ui_core_wasm }}
+      mcp_view: ${{ steps.affected.outputs.job_mcp_view }}
       images_matrix: ${{ steps.affected.outputs.images_matrix }}
       images: ${{ steps.affected.outputs.images }}
       images_kept: ${{ steps.affected.outputs.images_kept }}
@@ -1154,6 +1155,69 @@ jobs:
           path: ${{ env.OUT }}/
           retention-days: 7
 
+  mcp-view:
+    name: MCP view app
+    needs: changes
+    # kn-mcp's view app (kn-dev spec p8/08 R7, R21): rebuilds @kn/mcp-view's one HTML file from
+    # @kn/blocks, @kn/ui-core and the committed WASM, checks R7's budget (5 MiB raw, 1.6 MiB
+    # brotli) and fails unless the rebuilt built/ and kn-protocol/ui/mcp-view/catalog.json equal the
+    # committed ones, with the rebuilt files as an artifact to commit. Then it builds the build
+    # context of each image that compiles kn-mcp through its own dockerignore, so a dockerignore
+    # that drops built/ fails here and not in main's image build.
+    if: >-
+      needs.changes.outputs.mcp_view == 'true'
+      || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/mcp-view ')
+    runs-on: kelta-medium
+    timeout-minutes: 30
+    env:
+      OUT: ${{ github.workspace }}/target/mcp-view
+      BUSYBOX_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm (packageManager)
+        timeout-minutes: 3
+        run: corepack enable && pnpm --version
+      - name: Install
+        timeout-minutes: 10
+        run: pnpm install --frozen-lockfile
+      - name: Rebuild, check the budget, compare with the committed files
+        timeout-minutes: 10
+        env:
+          KN_MCP_VIEW_OUT: ${{ env.OUT }}
+        run: |
+          set -euo pipefail
+          if ! pnpm --filter @kn/mcp-view run check; then
+            echo "::error::Commit the rebuilt files: download the artifact mcp-view-${GITHUB_SHA} into kn-sdk-web/packages/mcp-view/built/ (catalog.json also into kn-protocol/ui/mcp-view/), or fix the budget overrun."
+            exit 1
+          fi
+      - name: The image contexts hold the view app
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          # A probe Dockerfile beside each image's, with that image's dockerignore: Docker reads
+          # <Dockerfile>.dockerignore, so the context is exactly the image's.
+          for image in kn-mcp kn; do
+            probe="$image/Dockerfile.context-probe"
+            cp "$image/Dockerfile.dockerignore" "$probe.dockerignore"
+            printf 'FROM %s\nCOPY . /src\nRUN test -s /src/kn-sdk-web/packages/mcp-view/built/view.html && test -s /src/kn-protocol/ui/mcp-view/catalog.json && test -s /src/kn-protocol/schemas/mcp/view-result.v1.schema.json\n' "$BUSYBOX_IMAGE" > "$probe"
+            docker build --quiet --no-cache -f "$probe" . > /dev/null \
+              || { echo "::error::$image/Dockerfile.dockerignore drops a file kn-mcp embeds (spec p8/08 R21)."; exit 1; }
+            rm "$probe" "$probe.dockerignore"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        timeout-minutes: 3
+        with:
+          name: mcp-view-${{ github.sha }}
+          path: ${{ env.OUT }}/
+          if-no-files-found: ignore
+          retention-days: 7
+
   cli-binaries:
     name: CLI binaries
     needs: changes
@@ -1453,6 +1517,7 @@ jobs:
       - apple
       - formula-wasm
       - ui-core-wasm
+      - mcp-view
       - cli-binaries
       - stand-in
       - clock

@@ -68,6 +68,16 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   budget: 3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue), and a byte comparison with the committed
   `kn-sdk-web/packages/ui-core/wasm/` (`manifest.json` but its `sourceCommit`). The artifact
   `ui-core-wasm-<sha>` holds the files to commit. A kn-ui-core change also runs `Apple`.
+- **MCP view app** (kn-dev spec p8/08 R7, R21), when `@kn/mcp-view` is affected (so also
+  `@kn/blocks` and `@kn/ui-core`, the committed WASM included, through the pnpm graph) or a path
+  `affects.toml` maps to the job (`kn-sdk-web/packages/mcp-view/built/**`,
+  `kn-protocol/ui/mcp-view/**`, `kn-protocol/schemas/mcp/**`, which also run `kn-mcp` and `kn`):
+  `pnpm --filter @kn/mcp-view run check` rebuilds `view.html`, `catalog.json` and `manifest.json` in
+  memory, fails over R7's budget (5 MiB raw, 1.6 MiB brotli at quality 11) and fails unless they
+  equal the committed `built/` and `kn-protocol/ui/mcp-view/catalog.json` (`manifest.json` but its
+  `sourceCommit`). The artifact `mcp-view-<sha>` holds the files to commit. Then it builds the
+  context of `kn-mcp/Dockerfile` and `kn/Dockerfile` through each one's dockerignore and fails if
+  the view app, its catalog or the result schema is missing from it.
 - **Apple** (spec p8/02 R61): on kn-dev's self-hosted Mac, label `kelta-macos` (a repo runner, not
   an org one, so only kn-dev sends it jobs), in `kn-apple/`. The Mac holds:
   - Xcode at `/Applications/Xcode_<.xcode-version>.app` (license accepted, first launch run) and

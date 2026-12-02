@@ -1,0 +1,268 @@
+/**
+ * Builds the view app (kn-dev spec p8/08 R7, R9, R21): one HTML document with every script and
+ * style inline and the UI core's WASM inline as base64, the catalog in `Descriptor::from_record`'s
+ * shape, and a manifest with both SHA-256s, the source commit and the sizes.
+ *
+ *   node scripts/build.ts            # writes built/ and kn-protocol/ui/mcp-view/catalog.json
+ *   node scripts/build.ts --check    # rebuilds in memory; fails on a diff or over the budget
+ *
+ * Over R7's budget the build fails: the budget is re-decided with Craig, never raised here.
+ */
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { brotliCompressSync, constants } from 'node:zlib';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { build, type Plugin, type Rolldown } from 'vite';
+import { canonicalJson, catalogRecords } from '../src/catalog.ts';
+import { clientSettingDefaults, type SettingDefinition } from '../src/manifest.ts';
+
+const here = dirname(import.meta.filename);
+const pkg = join(here, '..');
+const repo = join(pkg, '../../..');
+const BUILT = join(pkg, 'built');
+const PROTOCOL_CATALOG = join(repo, 'kn-protocol/ui/mcp-view/catalog.json');
+const WASM = join(pkg, '../ui-core/wasm/kn_ui_core_wasm_bg.wasm');
+
+/** R7's budget. */
+export const BUDGET = { rawBytes: 5 * 1024 * 1024, brotliBytes: Math.round(1.6 * 1024 * 1024) } as const;
+
+/** The settings catalogs whose `client` defaults the View's manifest carries (R10). */
+const SETTING_CATALOGS = [
+  'kn-protocol/packages/core/platform/setting-definitions.json',
+  'kn-protocol/modules/kn-edge/package/platform/setting-definitions.json',
+  'kn-protocol/modules/kn-files/package/platform/setting-definitions.json',
+  'kn-protocol/modules/kn-identity/package/platform/setting-definitions.json',
+  'kn-protocol/modules/kn-notify/package/platform/setting-definitions.json',
+  'kn-protocol/modules/kn-observability/package/platform/setting-definitions.json',
+];
+
+export function clientSettings(): Record<string, unknown> {
+  return clientSettingDefaults(
+    SETTING_CATALOGS.map(
+      (path) => JSON.parse(readFileSync(join(repo, path), 'utf8')) as { records: SettingDefinition[] },
+    ),
+  );
+}
+
+/**
+ * The wasm-bindgen glue names its `.wasm` beside itself for a host that passes no bytes; the View
+ * always passes them, so the reference goes and no asset is emitted or inlined twice.
+ */
+function noWasmUrl(): Plugin {
+  return {
+    name: 'kn-mcp-view-no-wasm-url',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.endsWith('kn_ui_core_wasm.js')) return null;
+      const reference = "new URL('kn_ui_core_wasm_bg.wasm', import.meta.url)";
+      if (!code.includes(reference)) throw new Error('the UI core glue no longer names its wasm as expected');
+      return { code: code.replace(reference, 'undefined'), map: null };
+    },
+  };
+}
+
+/**
+ * `@kn/blocks`' view registry imports every block; the View draws the kept ones only, so every
+ * import of it resolves to `src/registry.tsx`, the same table for the kept keys (R9).
+ */
+export function ownRegistry(): Plugin {
+  const blocksRegistry = join(pkg, '../blocks/src/view-runtime/registry.tsx');
+  const own = join(pkg, 'src/registry.tsx');
+  return {
+    name: 'kn-mcp-view-own-registry',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (importer === undefined || importer === own || !source.endsWith('registry.tsx')) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return resolved?.id === blocksRegistry ? own : null;
+    },
+  };
+}
+
+/** The bundled script and style of `src/main.tsx`. */
+async function bundle(): Promise<{ script: string; style: string }> {
+  const output = (await build({
+    configFile: false,
+    root: pkg,
+    logLevel: 'warn',
+    mode: 'production',
+    plugins: [noWasmUrl(), ownRegistry(), react(), tailwindcss()],
+    build: {
+      write: false,
+      target: 'es2023',
+      minify: true,
+      cssCodeSplit: false,
+      modulePreload: false,
+      assetsInlineLimit: 0,
+      sourcemap: false,
+      rolldownOptions: {
+        input: join(pkg, 'src/main.tsx'),
+        output: { format: 'es', codeSplitting: false },
+      },
+    },
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const outputs = (Array.isArray(output) ? output : [output]).flatMap((item) => item.output);
+  const chunks = outputs.filter((item): item is Rolldown.OutputChunk => item.type === 'chunk');
+  const assets = outputs.filter((item): item is Rolldown.OutputAsset => item.type === 'asset');
+  if (chunks.length !== 1) throw new Error(`expected one script, got ${chunks.map((chunk) => chunk.fileName)}`);
+  const styles = assets.filter((asset) => asset.fileName.endsWith('.css'));
+  const others = assets.filter((asset) => !asset.fileName.endsWith('.css'));
+  // An asset is emitted for every `new URL(…, import.meta.url)` the graph holds (the formula
+  // engine's WASM, behind an editor the View never draws); none may be named by the script.
+  const script = (chunks[0] as Rolldown.OutputChunk).code;
+  const named = others.filter((asset) => script.includes(asset.fileName.replace(/^assets\//, '')));
+  if (named.length > 0) throw new Error(`the script names assets: ${named.map((asset) => asset.fileName)}`);
+  return {
+    script,
+    style: styles.map((asset) => String(asset.source)).join('\n'),
+  };
+}
+
+/** `</script` or `</style` inside inline text would end the element early. */
+function inline(text: string, element: 'script' | 'style'): string {
+  const closing = new RegExp(`</${element}`, 'gi');
+  return element === 'script' ? text.replace(closing, '<\\/script') : text.replace(closing, '<\\/style');
+}
+
+/** The document: inline style, the data elements, then the module script. */
+export function documentOf(parts: {
+  readonly script: string;
+  readonly style: string;
+  readonly wasmBase64: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+}): string {
+  return [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>Kelta view</title>',
+    `<style>${inline(parts.style, 'style')}</style>`,
+    '</head>',
+    '<body>',
+    '<div id="kn-view"></div>',
+    `<script type="application/json" id="kn-client-settings">${inline(JSON.stringify(parts.settings), 'script')}</script>`,
+    `<script type="application/octet-stream" id="kn-ui-core-wasm">${parts.wasmBase64}</script>`,
+    `<script type="module">${inline(parts.script, 'script')}</script>`,
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+}
+
+function sha256(text: string | Buffer): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function brotli(text: string | Buffer): number {
+  return brotliCompressSync(text, {
+    params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(text) },
+  }).length;
+}
+
+function sourceCommit(): string {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
+export interface Built {
+  readonly html: string;
+  readonly catalog: string;
+  readonly manifest: Record<string, unknown>;
+}
+
+/** The whole build, in memory. */
+export async function buildAll(): Promise<Built> {
+  const wasm = readFileSync(WASM);
+  const wasmBase64 = wasm.toString('base64');
+  const { script, style } = await bundle();
+  const html = documentOf({ script, style, wasmBase64, settings: clientSettings() });
+  const catalog = canonicalJson(catalogRecords());
+  const manifest = {
+    sourceCommit: sourceCommit(),
+    files: { 'view.html': sha256(html), 'catalog.json': sha256(catalog) },
+    sizes: {
+      rawBytes: Buffer.byteLength(html),
+      brotliBytes: brotli(html),
+      wasmBase64RawBytes: wasmBase64.length,
+      wasmBase64BrotliBytes: brotli(wasmBase64),
+      scriptRawBytes: Buffer.byteLength(script),
+      styleRawBytes: Buffer.byteLength(style),
+    },
+    budget: BUDGET,
+    uiCoreWasm: sha256(wasm),
+  };
+  return { html, catalog, manifest };
+}
+
+/** The budget problems of a build, none when it fits. */
+export function budgetProblems(manifest: Built['manifest']): string[] {
+  const sizes = manifest.sizes as { rawBytes: number; brotliBytes: number };
+  const problems: string[] = [];
+  if (sizes.rawBytes > BUDGET.rawBytes)
+    problems.push(`view.html is ${sizes.rawBytes} bytes raw, over ${BUDGET.rawBytes}`);
+  if (sizes.brotliBytes > BUDGET.brotliBytes) {
+    problems.push(`view.html is ${sizes.brotliBytes} bytes brotli, over ${BUDGET.brotliBytes}`);
+  }
+  return problems;
+}
+
+/** The manifest without the commit it was built at: what a check compares. */
+function comparable(manifest: Record<string, unknown>): string {
+  const { sourceCommit: _, ...rest } = manifest;
+  return canonicalJson(rest);
+}
+
+function read(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+if (process.argv[1] === import.meta.filename) {
+  const check = process.argv.includes('--check');
+  const built = await buildAll();
+  const problems = budgetProblems(built.manifest);
+  const sizes = built.manifest.sizes as Record<string, number>;
+  console.log(`view.html: ${sizes.rawBytes} bytes raw, ${sizes.brotliBytes} brotli (q11)`);
+  if (check) {
+    const committed = read(join(BUILT, 'manifest.json'));
+    const stale = [
+      read(join(BUILT, 'view.html')) !== built.html ? 'built/view.html' : null,
+      read(join(BUILT, 'catalog.json')) !== built.catalog ? 'built/catalog.json' : null,
+      read(PROTOCOL_CATALOG) !== built.catalog ? 'kn-protocol/ui/mcp-view/catalog.json' : null,
+      committed === null || comparable(JSON.parse(committed)) !== comparable(built.manifest)
+        ? 'built/manifest.json'
+        : null,
+    ].filter((name) => name !== null);
+    for (const name of stale) console.error(`${name} is stale: run \`pnpm --filter @kn/mcp-view build\` and commit it`);
+    if (process.env.KN_MCP_VIEW_OUT !== undefined && stale.length > 0) {
+      // CI's artifact to commit.
+      const out = process.env.KN_MCP_VIEW_OUT;
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'view.html'), built.html);
+      writeFileSync(join(out, 'catalog.json'), built.catalog);
+      writeFileSync(join(out, 'manifest.json'), canonicalJson(built.manifest));
+    }
+    if (stale.length > 0) process.exitCode = 1;
+  } else {
+    mkdirSync(BUILT, { recursive: true });
+    mkdirSync(dirname(PROTOCOL_CATALOG), { recursive: true });
+    writeFileSync(join(BUILT, 'view.html'), built.html);
+    writeFileSync(join(BUILT, 'catalog.json'), built.catalog);
+    writeFileSync(join(BUILT, 'manifest.json'), canonicalJson(built.manifest));
+    writeFileSync(PROTOCOL_CATALOG, built.catalog);
+    console.log('wrote built/view.html, built/catalog.json, built/manifest.json, kn-protocol/ui/mcp-view/catalog.json');
+  }
+  for (const problem of problems) console.error(`over R7's budget: ${problem}`);
+  if (problems.length > 0) process.exitCode = 1;
+}

@@ -16,6 +16,9 @@ setup screen. Its natural key is its `name` (dotted, such as `acme.order-page`).
   `type` (a component of the catalog, such as `kn.page-header`), `componentVersion`, `props`,
   `slots` (child nodes by slot name) and `events` (action names by event).
 
+To show a definition to the person now, without saving it, call `show_view`
+(`kn://docs/view-app`).
+
 `published: false` keeps a view a draft that only setup sees. A view's checks (the components
 exist at that version, props match their schemas, sources name collections and fields the author
 may read) run on the plan's apply as the person, so a plan step can be `unwritable` with

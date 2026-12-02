@@ -24,6 +24,7 @@
     "packages/*/src",
     "packages/*/test",
     "packages/extension/stub",
+    "packages/mcp-view/scripts",
     "harness",
     "tests",
     ".ladle",

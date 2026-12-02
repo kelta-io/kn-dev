@@ -21,6 +21,7 @@ pub mod schema_deref;
 pub mod settings;
 pub mod tools;
 pub mod transport;
+pub mod view;
 pub mod wiring;
 
 #[cfg(test)]
@@ -83,7 +84,11 @@ pub fn service(
         internal_token: bootstrap.internal_token.clone(),
         settings: settings.clone(),
         loaded: loaded.clone(),
-        mcp: transport::Mcp::new(&package::version()),
+        mcp: {
+            let settings = settings.clone();
+            transport::Mcp::new(&package::version())
+                .with_origin(move || settings.platform().public_base_url())
+        },
         tenants,
         refresh: Mutex::new(Some(refresh)),
         slot: wiring::Slot::default(),
@@ -203,7 +208,8 @@ mod tests {
                 "instructions",
                 "max-seed-records",
                 "operation-toolsets",
-                "max-operation-tools"
+                "max-operation-tools",
+                "max-view-bytes"
             ]
         );
         let defaults = core_modules::module_settings::defaults(&definitions);
@@ -211,6 +217,10 @@ mod tests {
         assert_eq!(defaults["max-collections"], 500);
         assert_eq!(defaults["instructions"], Value::Null);
         assert_eq!(defaults["max-seed-records"], 200);
+        assert_eq!(
+            defaults["max-view-bytes"],
+            crate::view::DEFAULT_MAX_VIEW_BYTES
+        );
         let seed = definitions
             .iter()
             .find(|d| d.key == "max-seed-records")
@@ -274,6 +284,7 @@ mod tests {
             "max-wait-seconds": 60,
             "operation-toolsets": *crate::operations::TOOLSET_NAMES,
             "max-operation-tools": 200,
+            "max-view-bytes": 262_144,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();

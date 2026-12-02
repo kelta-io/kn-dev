@@ -45,6 +45,17 @@ impl Values {
             .map(|base| format!("{}/api/modules", base.as_str().trim_end_matches('/')))
     }
 
+    /// `platform.public-base-url` without a trailing slash: a view's workspace link (kn-dev spec
+    /// p8/08 R4).
+    pub fn public_base_url(&self) -> Option<String> {
+        self.view
+            .get::<Option<String>>(PUBLIC_BASE_URL)
+            .ok()
+            .flatten()
+            .and_then(|base| crate::config::base(&base))
+            .map(|base| base.as_str().trim_end_matches('/').to_owned())
+    }
+
     /// The underlying view (the `service.*`, `events.*` and `telemetry.*` reads).
     pub fn view(&self) -> &View {
         &self.view

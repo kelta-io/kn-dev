@@ -6,7 +6,7 @@
 
 use futures::future::BoxFuture;
 use http::{Method, StatusCode};
-use kn_module::{ClientError, PlatformClient};
+use kn_module::{Answer, ClientError, PlatformClient};
 use serde_json::Value;
 
 /// One request below `/{slug}/api/`.
@@ -88,6 +88,34 @@ impl From<ClientError> for ApiError {
 pub trait Api: Send + Sync {
     /// Sends `call`: the answer's document, [`Value::Null`] for an empty `2xx`.
     fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>>;
+
+    /// Sends `call` and returns the whole answer, a `4xx` or `5xx` included (kn-dev spec p8/08
+    /// R15: `kn-module`'s `request_answer`). This default derives it from [`Api::send`], with no
+    /// headers: [`Platform`] answers the platform's own.
+    ///
+    /// # Errors
+    /// [`ApiError`] other than [`ApiError::Api`]: no answer.
+    fn answer<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Answer, ApiError>> {
+        Box::pin(async move {
+            match self.send(call).await {
+                Ok(body) => Ok(Answer {
+                    status: StatusCode::OK,
+                    etag: None,
+                    location: None,
+                    content_type: None,
+                    body: (!body.is_null()).then_some(body),
+                }),
+                Err(ApiError::Api { status, errors }) => Ok(Answer {
+                    status,
+                    etag: None,
+                    location: None,
+                    content_type: None,
+                    body: Some(serde_json::json!({"errors": errors})),
+                }),
+                Err(other) => Err(other),
+            }
+        })
+    }
 }
 
 /// [`Api`] on a route call's [`PlatformClient`]: the caller's delegated token on an acting route.
@@ -99,6 +127,16 @@ impl Api for Platform<'_> {
             let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
             self.0
                 .request(call.method, &segments, &call.query, call.body.as_ref())
+                .await
+                .map_err(ApiError::from)
+        })
+    }
+
+    fn answer<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Answer, ApiError>> {
+        Box::pin(async move {
+            let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
+            self.0
+                .request_answer(call.method, &segments, &call.query)
                 .await
                 .map_err(ApiError::from)
         })

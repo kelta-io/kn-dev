@@ -1,13 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-mcp",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "name": "Kelta MCP",
-  "description": "An MCP server for AI agents that act as the signed-in user: record, flow, approval, search, module-action and API-operation tools and collection resources generated from the caller's view of the tenant, and configuration tools (list, describe, plan, apply, export, seed) for a caller who may customize setup. Its delegated setup grants open, at most, these config types for writing: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive; a person activates them); VIEW_SETUP: reading setup, and setting-values, which an agent can never write; GENERATE_DOCUMENTS: generating documents. Approval decisions are the caller's own. A destructive change needs the person's own approval.",
+  "description": "An MCP server for AI agents that act as the signed-in user: record, flow, approval, search, module-action and API-operation tools and collection resources from the caller's view of the tenant, and config tools for a caller who may customize setup. Its delegated setup grants open, at most, these config types for writing: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive; a person activates them); VIEW_SETUP: reading setup, and setting-values, which an agent can never write; GENERATE_DOCUMENTS: generating documents. Approval decisions are the caller's own. A destructive change needs the person's own approval. In clients that support it, shows Kelta views that read your data as you.",
   "tier": "tenant",
   "package": {
     "path": "kn-package.json",
-    "sha256": "dfcdcdbb0a7cae5ce96047ed1f062d2c6e674dbbb3f10a96a03577ba75095602"
+    "sha256": "ade020b5828d39721066e2aece2541abbc6523594fb4610e1a6fb2b0ed022544"
   },
   "permissions": {
     "delegated": {

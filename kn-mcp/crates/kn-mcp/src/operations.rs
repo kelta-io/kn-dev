@@ -345,6 +345,38 @@ impl Operation {
         &self.input
     }
 
+    /// Whether a query parameter `name` is one this operation's input declares (kn-dev spec p8/08
+    /// R14.3): a plain query parameter by its name, or a member of a JSON:API family the
+    /// operation declares (`filter[…]`, `sort`, `fields[…]`, `include`, `page[…]`).
+    pub fn admits_query(&self, name: &str) -> bool {
+        if self.parameters.iter().any(|p| !p.path && p.name == name) {
+            return true;
+        }
+        let family = name.split('[').next().unwrap_or_default();
+        let members = brackets(name);
+        let bracketed = name.len() > family.len() && !members.is_empty();
+        match family {
+            "sort" => self.families.sort && !bracketed && name == "sort",
+            "include" => self.families.include && name == "include",
+            "page" => bracketed && members.len() == 1 && self.families.page.contains(&members[0]),
+            "fields" => match &self.families.fields {
+                None => false,
+                Some(FieldsFamily::Literal(literal)) => bracketed && members.join("") == *literal,
+                Some(FieldsFamily::ByType | FieldsFamily::Collection) => {
+                    bracketed && members.len() == 1
+                }
+            },
+            "filter" => match &self.families.filter {
+                None => false,
+                Some(FilterFamily::Open) => bracketed && (1..=2).contains(&members.len()),
+                Some(FilterFamily::Listed(listed)) => {
+                    bracketed && listed.iter().any(|(names, _, _)| *names == members)
+                }
+            },
+            _ => false,
+        }
+    }
+
     fn collection_parameter(&self) -> bool {
         self.parameters
             .iter()
@@ -904,6 +936,8 @@ struct Area {
     files: Vec<String>,
     #[serde(default)]
     paths: Vec<String>,
+    #[serde(default)]
+    collections: Vec<String>,
 }
 
 static AREAS: LazyLock<Vec<Area>> = LazyLock::new(|| {
@@ -926,6 +960,23 @@ pub fn security_area_of(file: &str, path: &str) -> Option<String> {
                     .any(|p| path == p || path.starts_with(&format!("{p}/")))
         })
         .map(|area| area.name.clone())
+}
+
+/// Whether a concrete `path` is one of a security area's `paths` or under one (kn-dev spec p8/08
+/// R14.4: the relay checks the path it would send, not only the operation's template).
+pub fn path_in_security_area(path: &str) -> bool {
+    AREAS.iter().any(|area| {
+        area.paths
+            .iter()
+            .any(|p| path == p || path.starts_with(&format!("{p}/")))
+    })
+}
+
+/// Whether collection `name` is one of a security area's `collections` (kn-dev spec p8/08 R14.4).
+pub fn collection_in_security_area(name: &str) -> bool {
+    AREAS
+        .iter()
+        .any(|area| area.collections.iter().any(|c| c == name))
 }
 
 /// The toolset names of kn-protocol's `toolsets.json`, in order (C7).
@@ -1148,6 +1199,15 @@ impl Operations {
 
     fn listed(&self, name: &str) -> Option<&Listed> {
         self.listed.iter().find(|l| l.op.name == name)
+    }
+
+    /// The listed operation tool of `operation_id` and the caller's input schema for it (kn-dev
+    /// spec p8/08 R14.3: its collection enum included).
+    pub fn listed_operation(&self, operation_id: &str) -> Option<(&'static Operation, &Value)> {
+        self.listed
+            .iter()
+            .find(|l| l.op.operation_id == operation_id)
+            .map(|l| (l.op, &l.input))
     }
 }
 

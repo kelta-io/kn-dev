@@ -18,8 +18,12 @@ kn-identity/crates/kn-identity/package
 kn-identity/crates/kn-identity/tests/fixtures/dpop-proof-vectors.json
 kn-mcp/crates/kn-mcp/agent
 kn-mcp/crates/kn-mcp/agent-schemas
+kn-mcp/crates/kn-mcp/mcp-schemas
 kn-mcp/crates/kn-mcp/module
 kn-mcp/crates/kn-mcp/schemas
+kn-mcp/crates/kn-mcp/ui-schemas
+kn-mcp/crates/kn-mcp/view-app
+kn-mcp/crates/kn-mcp/view-catalog
 kn-notify/crates/kn-notify/module
 kn-observability/crates/kn-observability/module
 kn-protocol/packages/core/records/components.json

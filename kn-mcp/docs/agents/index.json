@@ -64,5 +64,11 @@
     "title": "Tools named after API operations",
     "description": "The generated operation tools: their names, arguments (path parameters, the JSON:API families, attributes and relationships), results and done, toolsets and the cut list, and that an approval decision or a flow signal is your own.",
     "file": "operations.md"
+  },
+  {
+    "topic": "view-app",
+    "title": "Showing views",
+    "description": "show_view: when to show a view instead of text, the blocks the view app draws and the ones it does not, why views only read, three example definitions (a chart, a table, stat tiles over a date range) and how to keep a view as a page.",
+    "file": "view-app.md"
   }
 ]

@@ -1,6 +1,6 @@
 # P8.08 — kn-mcp view app: Kelta views drawn inside the agent's client (MCP Apps)
 
-> **Status:** 🔵 Building (implementer, 2026-12-01: R6a passed on Claude Desktop, claude.ai not yet run, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
+> **Status:** 🟡 Built, waiting for Craig's review (implementer, 2026-12-01: R1–R23 built; R6a passed on Claude Desktop, claude.ai not yet run; the black-box cases are written and not yet run against a stack, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
 > three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** kn-mcp's crates are
 > a security path whole (spec p5/14 C24), the new `@kn/mcp-view` package decides which effect of
 > the UI core reaches which capability of a third-party host, and R15 adds a call to kn-sdk-rust's
@@ -132,7 +132,7 @@ The jobs a user does today with an agent connected to kn-mcp, which this slice m
 | # | Rule | Visible? | Why |
 |---|---|---|---|
 | R1 | **Listing.** `tools/list` includes `show_view` for a caller whose non-system read enum (p5/14 C11, `catalog.rs:491`) is not empty. Its `_meta` is `{"ui": {"resourceUri": "ui://kn-mcp/view"}}`, with `visibility` left at the default `["model", "app"]`. Annotations: `readOnlyHint: true`, `openWorldHint: false`. Its description says what a view is, names the blocks the view app draws (R9), says Views only read, and points to `kn://docs/view-app`. | yes | MCP Apps → tool linkage. kn-mcp is stateless (K2), so it cannot remember whether `initialize` offered the extension: it always sends `_meta`, and a host without the extension ignores it (C1) |
-| R2 | **Input.** `{definition, title?, params?}`. `definition` is a `view.v1` object, `title` a string of 1–120 characters (default: the definition's own title, else "Kelta view"), and `params` an object of string values (`$route` values the definition binds). The schema is kn-protocol's `view.v1` dereferenced once per process, as p5/15 C4 does for the config schemas. Any other member is `INVALID_ARGUMENT`. | yes | One input shape: a model that writes views writes one document |
+| R2 | **Input.** `{definition, title?, params?}`. `definition` is a `view.v1` object, `title` a string of 1–120 characters (default: "Kelta view"; `view.v1` has no title member), and `params` an object of string values (`$route` values the definition binds). The schema is kn-protocol's `view.v1` dereferenced once per process, as p5/15 C4 does for the config schemas. Any other member is `INVALID_ARGUMENT`. | yes | One input shape: a model that writes views writes one document |
 | R3 | **Check.** A definition over the module setting `max-view-bytes` (integer 4096–262144, default 65536) is `INVALID_ARGUMENT` without a check. Otherwise kn-mcp runs `core-views`' checker with these inputs: <ul><li>`published: true`, so an unresolved source is an error, not a draft's warning (`core-views definition.rs:67-76`);</li><li>area `app`, required renderers `["web"]`, the default `ui.views.*` limits;</li><li>a `Catalog` implemented in kn-mcp (`view.rs`): components from `kn-protocol/ui/mcp-view/catalog.json` (R9), in the shape `Descriptor::from_record` reads (`key`, `version`, `propsSchema`, `placements`, `renderers`, `slots`, `events`, `bundle`); collections and their fields from the caller's **non-system** read enum and the collection definitions the catalog read already holds; field types from those definitions' `type` names; no routes, adapters, flows or module routes, so a definition that names one fails.</li></ul> On top of the checker, kn-mcp refuses, at its pointer, a `module-route` source, any action of kind `navigate`, `submitForm` or `invoke`, and a `kn.data-table` with `rowActions` (`VIEW_ACTION_INVALID`), because Views only read (R14.4). Row actions would be inert anyway: they need the manifest's routes, and the View has none (R10, `row_actions.rs`). Any failure is the tool error status `422`, code `VIEW_INVALID`, with one error per diagnostic: its `code` (`VIEW_SOURCE_UNRESOLVED`, `VIEW_SOURCE_INVALID`, `VIEW_COMPONENT_UNKNOWN`, `VIEW_ACTION_INVALID`, …, as the checker names them) and `source.pointer` into `definition`. | yes | A model fixes what it can see. The View would refuse the same definition (p2/46 R37 `VIEW_UNAVAILABLE`), but the model never sees what the View shows. The caller-dependent checks stay where they are: a hidden field is the node's `denied` error inside the View (p2/46 R43) |
 | R4 | **Result.** On success, `structuredContent` is `{"kind": "kn-view", "contractVersion": 1, "title", "definition", "params", "workspace": {"origin", "slug"}, "permissions"}`. `definition` is as checked, and `permissions` is the caller's `GET /api/me/permissions` document, which the catalog read already holds (the meet, p5/01 C11). `content` holds one text block: the title, one sentence that the view loads its data in the client as the user, a link to the workspace (`{platform.public-base-url}/{slug}/app`), and how to keep it as a page (call `plan_config` with a `ui-views` item holding this definition). The result holds no record data. The whole result is bounded by `max-result-bytes` (K4): a definition plus a permissions document over it is `RESULT_TOO_LARGE`. | yes | The View reads its own data (R12), so the result carries no rows the model did not ask for. The MCP base spec does not keep `structuredContent` out of the model's context, so a host may show the model the definition and the permissions: the definition is the model's own, and the permissions are the caller's meet, which the tool list already reveals (each tool is listed by the meet), so this is accepted even where the `me` toolset (`getMyPermissions`) is switched off (§9 round 2 N5). Carrying the permissions means the View boots with no relay call (§9 N3). A host without MCP Apps shows the text (C1) |
 | R5 | **No state.** `show_view` writes nothing, keeps nothing, and makes no platform request beyond the catalog read every call already makes. Showing the same definition twice is two independent Views. | no | K2 |
@@ -262,7 +262,7 @@ Craig answered on 2026-12-01: each question as recommended (Q1–Q4).
 - `kn-protocol/schemas/mcp/view-result.v1.schema.json` (new): `show_view`'s `structuredContent`, and
   `view_request`'s input (`$defs/relayInput`) and result (R2, R4, R13, R15). The View, kn-mcp and the
   tests read the one schema (rule 9).
-- `kn-protocol/generated/agent-surface.json`: the two tools in the hand-written list (p8/04).
+- `kn-protocol/generated/agent-surface.json`: unchanged. It lists operations and system collections, not tools, and the two tools add neither: they call operations already listed (implementer, §10).
 - `kn-ui-core` (test only): `only_excluded_blocks_write_or_use_ports` (R9).
 
 ## 8. Docs to update
@@ -396,3 +396,50 @@ corrected):
    bundle names none), so nothing one View sees is left for another.
 4. R23's recorded host policy is the policy above with the sandbox `allow-scripts allow-same-origin`
    and the sandbox subdomain replaced by the test page's own origin.
+
+### R7 — the measured build
+
+`pnpm --filter @kn/mcp-view build`, deterministic across runs (`built/manifest.json`):
+
+| Part | Raw bytes | Brotli (q11) bytes | Budget |
+|---|---|---|---|
+| `view.html` | 5,086,242 | 1,284,558 | 5,242,880 raw, 1,677,722 brotli |
+| its base64 WASM | 4,194,004 | 1,065,609 | |
+| its script | 829,522 | | |
+| its CSS | 62,100 | | |
+
+It fits, with about 152 KB raw and 385 KB brotli to spare.
+
+### Departures in the build
+
+1. **R3, system collections.** `core_views::validate` checks the fields only of a collection its
+   catalog knows and skips any other, which publishing relies on for collections that are not
+   loaded. In the view catalog every readable collection is loaded, so kn-mcp adds the refusal
+   itself: a source whose `collection` is not one of the caller's non-system readable collections
+   is `VIEW_SOURCE_UNRESOLVED` at `/sources/<name>/collection` (`view::check`).
+2. **R20, the consent.** The sentence made kn-mcp's `description` 1,056 characters, over the
+   manifest's 1,000. The opening clause is shortened ("from the caller's view of the tenant, and
+   config tools for a caller who may customize setup"); the grants and the type lists are unchanged.
+3. **R21, the mirror.** `scripts/monorepo/export.sh` exports all of `kn-sdk-web/`. `@kn/mcp-view`
+   is private and reads kn-protocol in place, so `scripts/monorepo/export.py tree` now drops every
+   `packages/*` whose `package.json` is `private`.
+4. **R21, affected set.** `kn-protocol/ui/mcp-view/**` and `schemas/mcp/**` also run `kn-ui-core`,
+   whose `models::tests::only_excluded_blocks_write_or_use_ports` reads the catalog.
+5. **R9, the bundle.** `@kn/blocks`' registry imports every block. The view app has its own
+   registry (`src/registry.tsx`, the kept keys only), and the build points blocks' registry at it,
+   so no excluded block's code is bundled (`registry.test.ts`).
+6. **R11, tool errors.** Besides R11's three codes, `PLATFORM_TIMEOUT` is the core's `timeout`
+   failure, and any other tool error or a malformed result is `network`.
+7. **R10, client settings.** kn-protocol's settings catalog lists 5 client settings with
+   defaults; for any other key the core falls back to its own default.
+8. `only_excluded_blocks_write_or_use_ports` drives every render fixture's kept nodes with every
+   model event; the fixtures' data does not reach `kn.stage-path`, `kn.tree`,
+   `kn.signature-input` or `kn.scan-input`, so for those four blocks it is a partial guard (they
+   are excluded either way).
+9. **R13 / R23, the refusal case.** kn-mcp lists no tool without `app` visibility (a tool with no
+   `visibility` is `["model","app"]` in MCP Apps), so the case tells the test host to treat
+   `list_records` as model-only and also checks that an unlisted tool is refused.
+10. **R23, the host's attributes.** R6a's record inferred the sandbox and permissions policy. The
+    test host uses `allow-scripts allow-same-origin`, turns off camera, microphone, geolocation,
+    clipboard and payment, and leaves out `frame-ancestors` (a `<meta>` policy cannot carry it).
+11. **R8, the chart.** The case draws a `kn.chart` bar chart of the row count grouped by `body`.
