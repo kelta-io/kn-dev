@@ -323,7 +323,7 @@ and Craig decides on it at the code PR's review.
 
 - **D1. Read-only grants are a profile attribute, not flagged grant rows (R3).** The delegation
   profile's `delegatedReadOnlySystem` holds them, like `delegatedUserCollections` (migration
-  `0118`, written only by `MODULE_HOST`). A flagged `profile_system_permission` row would be read as
+  `0119`, written only by `MODULE_HOST`). A flagged `profile_system_permission` row would be read as
   a full grant by every existing reader of that table, so one missed reader would turn a read into a
   write. Each decision still filters the names by the catalog's `delegation_readable` (and not
   `platform_only`) when it reads them: the admission read (`principal::delegate`) and the bundle

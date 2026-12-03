@@ -5485,7 +5485,7 @@
     - "kn-dev:acceptance/platform-modules/tests/cli-approve.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
   notes: |
-    built: slice p8/06 (spec specs/p8/06-mcp-admin-read-plan.md): kn-core `operation_plans` (migration `0118`, the routes, the plan-tier refusal, reservation and outcome, expiry, audit `operation-plan.*`), the internal reservation routes for kn-identity and kn-notify, `kn_service::operation_plan` (the request digest), kn-mcp's `draft_` tools, kn-cli `kelta approve <plan-id>`.
+    built: slice p8/06 (spec specs/p8/06-mcp-admin-read-plan.md): kn-core `operation_plans` (migration `0119`, the routes, the plan-tier refusal, reservation and outcome, expiry, audit `operation-plan.*`), the internal reservation routes for kn-identity and kn-notify, `kn_service::operation_plan` (the request digest), kn-mcp's `draft_` tools, kn-cli `kelta approve <plan-id>`.
 - id: identity.delegated-read
   name: "kn-identity admin reads for a delegated token, decided two-sided"
   area: identity
