@@ -15,6 +15,9 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+# The global allocator (spec p1/10 Q13, ops/request-latency Part I): musl's own serialises every
+# allocation behind one lock.
+mimalloc.workspace = true
 async-nats.workspace = true
 async-nats.features = ["jetstream", "ring"]
 core-catalogs.workspace = true

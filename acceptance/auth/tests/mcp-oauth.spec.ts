@@ -21,6 +21,8 @@ import {
   isRecord,
   mintPat,
   needMutation,
+  newVerifier,
+  reach,
   resourceOf,
   show,
   userinfoStatus,
@@ -35,6 +37,7 @@ import {
   CLIENT_NAME,
   DOCS,
   SUBDOMAIN_CALLBACK,
+  authorizeUrl,
   callbackError,
   cimdSupported,
   codeOf,
@@ -128,6 +131,29 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
     expect(me.status, show(me)).toBe(200);
     expect(claims.sub).toBe(resourceOf(me).id);
 
+    expect((await mcpPing(request, tokens.access)).status, 'the token reaches its resource').toBe(200);
+  });
+
+  // Amendment 2026-12-02 (C8, C17): no URL-client budget is seeded, so a URL client's authorize is
+  // an unlimited path, which spec p2/18 never sends to the rate admission authority. This stack
+  // runs one (compose.p2.yaml); the case shows the path never reaches it: no rate headers, and
+  // well past the 30-a-minute rule an operator may add, neither `429` nor `503`. Staging, which
+  // runs no authority, answered `503 RATE_LIMIT_UNAVAILABLE` here while the rule was seeded.
+  test('a URL client signs in on a stack with no rate admission authority', async ({ request, playwright }) => {
+    const clientId = familyClient();
+    const context = await jar(playwright);
+    try {
+      for (let i = 0; i < 40; i++) {
+        const url = reach(await authorizeUrl(context, { clientId, redirectUri: CALLBACK, resources: [resource] }, newVerifier()), env.issuer);
+        const answer = await context.get(url, { headers: { Accept: 'text/html' }, maxRedirects: 0, failOnStatusCode: false });
+        expect([429, 503], `authorize ${i}: not rate limited (${answer.status()})`).not.toContain(answer.status());
+        expect(answer.status(), `authorize ${i}`).toBeLessThan(500);
+        expect(answer.headers()['x-ratelimit-limit'], `authorize ${i}: an unlimited path reports no limit`).toBeUndefined();
+      }
+    } finally {
+      await context.dispose();
+    }
+    const tokens = await signInUrlClient(request, playwright, { clientId });
     expect((await mcpPing(request, tokens.access)).status, 'the token reaches its resource').toBe(200);
   });
 

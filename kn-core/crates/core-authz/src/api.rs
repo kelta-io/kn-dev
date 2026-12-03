@@ -807,8 +807,12 @@ async fn manifest(
         let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
         let menu_rows = store::list_shared(&mut Tx::Tenant(&mut tx), menus).await?;
         let own_rows = store::list_owned(&mut Tx::Tenant(&mut tx), menus, caller.principal.user_id).await?;
-        let collection_rows = store::list(&mut Tx::Tenant(&mut tx), definitions).await?;
-        let component_rows = store::list(&mut Tx::Tenant(&mut tx), components).await?;
+        // Only the fields the menus and the setup rule read: a definition's label and state, a
+        // component's key, surface and prop descriptors (its schemas and renderers are large).
+        let collection_rows =
+            store::list_fields(&mut Tx::Tenant(&mut tx), definitions, ui_manifest::COLLECTION_FIELDS).await?;
+        let component_rows =
+            store::list_fields(&mut Tx::Tenant(&mut tx), components, ui_manifest::COMPONENT_FIELDS).await?;
         let slot_rows = store::list(&mut Tx::Tenant(&mut tx), slots).await?;
         let theme_row = match &theme_name {
             Some(name) => store::find_by(&mut Tx::Tenant(&mut tx), themes, "name", &Value::String(name.clone()))
@@ -1035,9 +1039,9 @@ async fn manifest(
 
 /// The generated config type schemas the manifest checks stored rows against (spec p2/41 R12).
 struct ManifestSchemas {
-    routes: Value,
-    categories: Value,
-    menus: Value,
+    routes: ui_manifest::RowSchema,
+    categories: ui_manifest::RowSchema,
+    menus: ui_manifest::RowSchema,
 }
 
 /// Built once: they derive from the embedded collection definitions, which never change while
@@ -1046,9 +1050,9 @@ fn manifest_schemas(registry: &core_model::SystemCollectionRegistry) -> &'static
     static SCHEMAS: std::sync::OnceLock<ManifestSchemas> = std::sync::OnceLock::new();
     SCHEMAS.get_or_init(|| {
         let schema = |name: &str| {
-            registry.get(name).map_or(Value::Bool(false), |collection| {
+            ui_manifest::RowSchema::new(registry.get(name).map_or(Value::Bool(false), |collection| {
                 core_metadata::schema::config_type_schema(collection, core_metadata::config::CORE_PACKAGE)
-            })
+            }))
         };
         ManifestSchemas {
             routes: schema(UI_ROUTES),

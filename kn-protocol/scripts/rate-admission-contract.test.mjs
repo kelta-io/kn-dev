@@ -40,7 +40,7 @@ test('a decision is coherent', () => {
   assert.equal(check({ ...deny, limitingKey: 'generic-ip' }), false)
 })
 
-test('every budget seeds unlimited, but the URL client authorize budget', () => {
+test('every budget seeds unlimited', () => {
   const edge = read('modules/kn-edge/package/platform/setting-definitions.json').records
   const identity = read('modules/kn-identity/package/platform/setting-definitions.json').records
   const seeded = key => [...edge, ...identity].find(record => record.key === key)
@@ -48,11 +48,9 @@ test('every budget seeds unlimited, but the URL client authorize budget', () => 
     assert.equal(seeded(key).default, null, key)
     assert.ok(seeded(key).schema.type.includes('null'), key)
   }
-  // kn-dev spec p8/07 C8: the one seeded rule bounds what an anonymous authorize request from a
-  // URL client can make kn-identity fetch (identity.authorize-url-client).
-  assert.deepEqual(seeded('edge.rate-limit.ip-path-budgets').default, [
-    { surface: 'issuer', pathPrefix: '/oauth2/authorize', urlClient: true, requestsPerMinute: 30, burst: 30 },
-  ])
+  // kn-dev spec p8/07 amendment 2026-12-02: no URL-client rule is seeded; a finite rule needs a
+  // rate admission authority, and a stack without one would answer 503 to every URL client.
+  assert.deepEqual(seeded('edge.rate-limit.ip-path-budgets').default, [])
   assert.equal(seeded('edge.rate-limit.ip-path-budgets').schema['x-kn-check'], 'rate-limit-rules')
 })
 

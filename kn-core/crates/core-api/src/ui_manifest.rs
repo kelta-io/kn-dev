@@ -223,14 +223,29 @@ pub fn visible_routes(
         .collect()
 }
 
+/// A config type's generated schema with its `$ref` resources and pattern cache prepared once,
+/// so a manifest read checks its rows without copying the schema or compiling a pattern again.
+pub struct RowSchema {
+    schema: Value,
+    resources: Resources,
+}
+
+impl RowSchema {
+    /// `schema` prepared for [`conforming`].
+    pub fn new(schema: Value) -> Self {
+        let resources = Resources::new([&schema]);
+        Self { schema, resources }
+    }
+}
+
 /// Spec p2/41 R12: the rows of `kind` that pass `schema`, the config type's generated schema.
 /// SQL skips every validator, so a stored row may hold anything: a row that fails is dropped,
 /// and its name alone is logged, once per read. The stored row's own columns (`id`, audit
 /// fields) and null members are not part of the item form and are not checked. A route's
 /// `permissions` must be a list of names, since [`may_open`] would read anything else as empty
 /// and open the row.
-pub fn conforming(kind: &str, rows: Vec<Map<String, Value>>, schema: &Value) -> Vec<Map<String, Value>> {
-    let resources = Resources::new([schema]);
+pub fn conforming(kind: &str, rows: Vec<Map<String, Value>>, prepared: &RowSchema) -> Vec<Map<String, Value>> {
+    let (schema, resources) = (&prepared.schema, &prepared.resources);
     let base = schema.get("$id").and_then(Value::as_str).unwrap_or_default();
     let properties = schema.get("properties").and_then(Value::as_object);
     rows.into_iter()
@@ -242,7 +257,7 @@ pub fn conforming(kind: &str, rows: Vec<Map<String, Value>>, schema: &Value) -> 
                 .collect();
             let listed = |value: &Value| value.as_array().is_some_and(|list| list.iter().all(Value::is_string));
             let typed = kind != UI_ROUTES || row.get("permissions").is_none_or(|v| v.is_null() || listed(v));
-            let passes = typed && validate(&resources, base, schema, &Value::Object(item)).is_empty();
+            let passes = typed && validate(resources, base, schema, &Value::Object(item)).is_empty();
             if !passes {
                 tracing::warn!(
                     kind,
@@ -340,6 +355,13 @@ pub struct MenuRows<'a> {
     /// Whether the caller may read a collection.
     pub readable: &'a dyn Fn(&str) -> bool,
 }
+
+/// The `collections` fields the menus read: [`label`], the active state and the system flag.
+pub const COLLECTION_FIELDS: &[&str] = &["name", "displayName", "active", "systemCollection"];
+
+/// The `components` fields the manifest reads: the key, the setup rule's `surface` and `bundle`
+/// ([`setup_keys`]) and the prop descriptors ([`collection_props`]).
+pub const COMPONENT_FIELDS: &[&str] = &["key", "surface", "bundle", "propsSchema"];
 
 /// Whether a component's prop holds a collection's name: its descriptor says so, so no collection
 /// name or block key is written here.
@@ -825,9 +847,66 @@ pub fn with_attributes(mut body: Value, extra: Map<String, Value>) -> Value {
     attributes.remove("version");
     attributes.extend(extra);
     body["data"]["attributes"] = Value::Object(attributes);
-    let version = stamp(&body);
+    let version = stamp_in_place(&body);
     body["data"]["attributes"]["version"] = json!(version);
     body
+}
+
+/// [`stamp`] of `body` without copying it: the canonical text is written with the members the
+/// stamp leaves out skipped, never removed, so the body's own member order is untouched.
+fn stamp_in_place(body: &Value) -> String {
+    canonical::sha256_hex(stamped_text(body).as_bytes())
+}
+
+/// The canonical text [`stamp`] hashes: `value`'s canonical form without its top-level `links`,
+/// `data.links`, `data.attributes.version` (and `data.attributes` when that leaves it empty), and
+/// each `included` resource's `links`.
+fn stamped_text(body: &Value) -> String {
+    fn object(map: &Map<String, Value>, member: impl Fn(&str, &Value) -> Option<String>) -> String {
+        let mut members: Vec<(&String, String)> = map
+            .iter()
+            .filter_map(|(key, value)| member(key, value).map(|text| (key, text)))
+            .collect();
+        members.sort_by(|a, b| a.0.cmp(b.0));
+        let members: Vec<String> = members
+            .into_iter()
+            .map(|(key, text)| format!("{}:{text}", canonical::to_canonical_string(&Value::String(key.clone()))))
+            .collect();
+        format!("{{{}}}", members.join(","))
+    }
+    let unlinked = |value: &Value| match value {
+        Value::Object(map) => object(map, |key, member| {
+            (key != "links").then(|| canonical::to_canonical_string(member))
+        }),
+        other => canonical::to_canonical_string(other),
+    };
+    let data = |value: &Value| match value {
+        Value::Object(map) => object(map, |key, member| match (key, member) {
+            ("links", _) => None,
+            ("attributes", Value::Object(attributes)) => {
+                let kept = attributes.keys().any(|name| name != "version");
+                kept.then(|| {
+                    object(attributes, |name, attribute| {
+                        (name != "version").then(|| canonical::to_canonical_string(attribute))
+                    })
+                })
+            }
+            _ => Some(canonical::to_canonical_string(member)),
+        }),
+        other => canonical::to_canonical_string(other),
+    };
+    match body {
+        Value::Object(map) => object(map, |key, member| match (key, member) {
+            ("links", _) => None,
+            ("data", _) => Some(data(member)),
+            ("included", Value::Array(resources)) => Some(format!(
+                "[{}]",
+                resources.iter().map(unlinked).collect::<Vec<_>>().join(",")
+            )),
+            _ => Some(canonical::to_canonical_string(member)),
+        }),
+        other => canonical::to_canonical_string(other),
+    }
 }
 
 /// The stamp of a document (spec p2/33 R25): the lowercase hex SHA-256 of its canonical form

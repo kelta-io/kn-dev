@@ -20,6 +20,9 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [dependencies]
+# The global allocator (spec p1/10 Q13, ops/request-latency Part I): musl's own serialises every
+# allocation behind one lock.
+mimalloc.workspace = true
 # The health-only listener of KN_EDGE_HEALTH_PORT (kn-service's health router).
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 # `kn config approve`: the PKCE challenge (spec p2/31 R46).

@@ -210,7 +210,7 @@ function fixedDiagnostics(transport) {
 	}
 }
 var manifest_default = {
-	sourceCommit: "f15d52e8cae0b7ad9ffc11742c46ccc0245e7d8f",
+	sourceCommit: "9deb5e45712ce4e8a92e7988139ff1fb44a50087",
 	engineVersion: "1.0.0",
 	tzdbVersion: "2026e",
 	rustc: "rustc 1.99.1 (58cf8f9c3 2026-10-13)",

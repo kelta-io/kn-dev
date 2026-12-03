@@ -1990,7 +1990,8 @@ below remain the Phase1 record; final source-candidate runtime acceptance is sti
     workspace (`v0.2.0` to `v0.4.0`); drop the hold there, then `cargo update -p tokio` in `kn`, so
     M1's `kn` guard runs on current tokio.
 13. **The allocator** (Q13, finding 30): `kn` keeps musl's default until the bench's result is
-    recorded in kn-dev.
+    recorded in kn-dev. *Done 2026-12-02:* the bench is in spec ops/request-latency Part I;
+    `kn` and `kn-core` use mimalloc, and each other split binary follows in its own PR.
 14. (fix 2026-11-01) **A route `maxBodyBytes` above the setting** passes the edge but not the
     upstream's kn-service limit. The slice that adds the first such route gives that service a
     `BodyLimit::per_request` that reads the route's value.
