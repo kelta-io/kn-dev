@@ -1,7 +1,7 @@
 # P8.10 — kn-mcp saved views and record pages: views an admin defines, shown by name in the agent's client
 
-> **Status:** 🟡 Built, in review (implementer, 2026-12-03; §5 Q1–Q4 are built to the
-> recommendations and still need Craig's answers; §10 lists the departures). **Security slice:** it changes core-authz's view
+> **Status:** 🟡 Built, in review (implementer, 2026-12-03; §5 Q1–Q4 decided by Craig,
+> 2026-12-03, as recommended and as built; §10 lists the departures). **Security slice:** it changes core-authz's view
 > admission for a delegated request (spec p5/01 C11, for three new read routes only), adds a
 > read-only session to `kn-ui-core` that the view app relies on to never write, and widens what
 > kn-mcp's view app draws and opens. Craig reviews this spec, and its code PRs never auto-merge
@@ -206,7 +206,8 @@ New black-box cases are `acceptance/platform-modules/tests/mcp-saved-views.spec.
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+For Craig. Each with the extractor's recommendation. **All four decided (Craig, 2026-12-03:
+"agree all"): each recommendation stands.**
 
 - **Q1. `requiredPermission` on the caller's side only?** R5 checks a view's `requiredPermission`
   on the caller's own profile and lets `offeredToAgents` stand for the delegation side. This
@@ -215,16 +216,20 @@ For Craig. Each with the extractor's recommendation.
   (`holds_for_read`), refuses every view gated by a tenant's own permission, because kn-mcp's
   delegation profile is fixed by its package and can never hold one. The view's data is still
   read on the meet.
+  **Decided (Craig, 2026-12-03):** yes, as R5.
 - **Q2. Record pages without a flag?** R8 shows a collection's `detail.page` view whether or not it
   is offered. *Recommendation:* yes (D3). An admin who wants a record page hidden from agents can
   leave the collection out of what the person may read.
+  **Decided (Craig, 2026-12-03):** yes (D3).
 - **Q3. More writing blocks in the View?** With R14's guard, `kn.record-list`, `kn.stage-path` and
   `kn.tree` could draw read-only too. *Recommendation:* not in this slice. Each emits different
   writes, and each deserves its own `read_only_*_has_no_write_controls` test; one small amendment
   per block when a tenant asks.
+  **Decided (Craig, 2026-12-03):** not in this slice.
 - **Q4. Workspace links in model-written views?** R18 gives routes only to admin-written pages.
   *Recommendation:* keep it so. A model-written link is a model-chosen URL into the workspace; the
   record page already gives the person the links they need.
+  **Decided (Craig, 2026-12-03):** keep it so: links on admin-written pages only.
 
 ## 6. Test map
 
@@ -293,10 +298,9 @@ None yet.
 Written by the implementer: §0.1's measured run (tool calls and seconds, before and after, on a
 staging tenant named only in the PR), and any departure from the text above.
 
-**Open questions.** §5 Q1–Q4 have no recorded answer. The build follows each recommendation (Q1:
-`requiredPermission` on the caller's own profile; Q2: record pages need no flag; Q3: no other
-writing block; Q4: no workspace links in a model-written view); Craig confirms or changes them in
-review.
+**Open questions.** §5 Q1–Q4 are decided (Craig, 2026-12-03: "agree all"), each as recommended,
+which is what the build does (Q1: `requiredPermission` on the caller's own profile; Q2: record
+pages need no flag; Q3: no other writing block; Q4: no workspace links in a model-written view).
 
 **Measured run.** See the PR description: the "before" path was measured on staging before this
 build; the "after" numbers are recorded once the build is deployed there.
