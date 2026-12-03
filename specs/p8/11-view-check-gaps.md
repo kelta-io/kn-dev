@@ -1,6 +1,6 @@
 # P8.11 — View check gaps: three definitions the validator passes and the runtime cannot draw
 
-> **Status:** ⚪ Draft (extractor, 2026-12-03). Not a security slice by itself: it adds refusals to
+> **Status:** 🟡 Built, in review (implementer, 2026-12-03; spec by the extractor, 2026-12-03). Not a security slice by itself: it adds refusals to
 > kn-core's `core-views` validator, which is not a security path. It lands in kn-mcp unchanged,
 > because kn-mcp's `show_view` runs the same validator (p8/08 R3). It ships with or before
 > [p8/10](10-mcp-saved-views.md), whose PR carries it.
@@ -122,5 +122,51 @@ None yet.
 
 ## 10. Implementation notes
 
-Written by the implementer: Q1's list of staging views that fail, and any departure from the text
-above.
+Written by the implementer, 2026-12-03.
+
+**Q1, staging.** Q1 has no recorded answer, so it follows its recommendation: no migration. The
+three rules were run once over the published `ui-views` of the staging tenant the `kn-mcp`
+connector reaches: 195 tenant-provenance views, all published. **None fails.** No view binds a
+`record` or `query` source's attribute path, so R1's field check had nothing to judge there. The
+packaged views (core's seed and the distribution modules' packages) pass too:
+`core_views::tests::seeded_views_are_valid` and a scan of every view definition in the repository.
+
+**Where the code is.** `core-views`: R1 is `binding::result_shape`, run for a declared source once
+every segment is safe (`SourceFacts` keeps the source's `kind`); R2 is `record::placement`, a walk
+of its own over every node, so a record block inside a top-level `kn.record-form` is refused too;
+R3 is `definition::bounded_range`, run when `timeBucket` is a valid unit or a binding and `groupBy`
+is well formed. `record_collections` now also names a `record` or `query` source's literal
+`collection`, so core-authz's view catalog loads its fields for R1's attribute check (it already
+loaded an `aggregate` source's).
+
+**Departures and findings.**
+
+- **kn-ui-core runs core-views itself.** `check.rs` is not a mirror: kn-ui-core's `admission`
+  calls `core_views::validate` (p2/46 R3), so R1 and R3 reach it with no code there, and
+  `admission::tests::view_corpus` runs the new cases. A consequence for K2: the server's render
+  route still never validates, but the client's admission now refuses, as a whole, a stored view
+  whose R1 error is outside props (a `visible` or a source input) or that breaks R3. Those parts
+  drew nothing before (an unbounded bucket always answered `400`). An R1 error in props and R2
+  (`VIEW_COMPONENT_PLACEMENT`, node-local) are left to the node, as before. Q1 found no stored view
+  on staging that this reaches. The committed WASM (`@kn/ui-core`'s `wasm/`) and the view app's
+  build (`@kn/mcp-view`'s `built/`) are rebuilt for it.
+- **`@kn/sdk` `check.ts`** holds R1's shape and R3, and R2 too (it walks ancestors in
+  `catalogProblems`), so only R1's unknown-attribute case is `serverOnly`. The test is
+  `corpus.test.ts › view-corpus.v1`, not `check.test.ts › corpus`.
+- **The corpus** gains 13 cases and the five record-page blocks in its catalog; its `tickets`
+  fields (`status`, `amount`, `openedAt`, `dueOn`, `team`) are now the validator fixture's fields
+  as well as their types. The case `aggregate-source-time-bucket` gains a bounded range, since it
+  had none. kn-protocol's render fixture `models/kn.chart.axes.json` had an unbounded `daily`
+  source; it gains one and its effects were re-recorded (`KN_WRITE_CORE_FIXTURES=1`): only the two
+  filter parameters of its `_aggregate` request changed.
+- **R5.** `kn://docs/view-app`'s first example (a chart by month) had no range, so it did not
+  pass: it gains literal bounds. The doc names the three refusals.
+- **R1's paths.** `links` and `relationships` stay refused as path segments (p2/29's rule), so
+  R1's `links` member is never reached. An `aggregate` or `metric` source's attributes are its
+  answer's and are never checked against the collection.
+- **Test names.** `core_views::tests::corpus` is the existing
+  `view_validate_budgets_and_pointer_corpus`. `acceptance/api/tests/views/validation.spec.ts` does
+  not exist; the API cases are `acceptance/api/tests/view-check-gaps.spec.ts` (`› an unbounded
+  timeBucket is refused at publish` and two validation cases), `forSlice('p8/11')`. The kn-mcp
+  unit test is `view::tests::the_view_check_refuses_what_would_draw_nothing`. The black-box cases
+  are written and have not run against a stack.

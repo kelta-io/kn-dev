@@ -21,7 +21,7 @@ phase: 2
 topologies: [all-in-one, split]
 env: { KN_PHASE: "2" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 suites:                                # in run order
-  - { id: kn-api,      dir: acceptance/api,      cases: 677, timeout: 2400 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 680, timeout: 2400 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 88,  timeout: 1200 }
   - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 181, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one

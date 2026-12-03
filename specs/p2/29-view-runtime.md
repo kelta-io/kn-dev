@@ -1,6 +1,7 @@
 # P2.29 — Authorized declarative view runtime
 
 > **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; implemented; acceptance passes on local all-in-one and split stacks (§8). Not Built: no gate run, and the G01–G20 proof is partial (§8).
+> **Later refusals:** [p8/11](../p8/11-view-check-gaps.md) adds three: a `$source` path that misses its source's result shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail`, and an unbounded `timeBucket`.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
 > **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent SPEC review closed; runtime proof pending.
 > **Amended by [p2/41](41-admin-as-views.md) (2026-11-06):** admin screens are views. It adds `area`, setup access in admission, `view` targets in the setup area with literal `params`, the `$message` binding, and blocks with `bundle: setup` in a `view` placement. Views of area `setup` take narrower watch rules (annex §5). Its security review covers these additions; the review closed above predates them.

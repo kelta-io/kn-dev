@@ -28,6 +28,19 @@ under `/definition`) when it has:
   collections, as `list_collections` names them;
 - a block the view app does not draw (`VIEW_COMPONENT_UNKNOWN`).
 
+A definition is also refused when it would draw nothing (kn-dev spec p8/11):
+
+- a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID` at the segment).
+  A path starts at the source's whole result, a JSON:API document: `["data", "attributes",
+  "<field>"]` for a `record`, `aggregate` or `metric` source, `["data", 0, "attributes",
+  "<field>"]` for a `query` source (`meta` and `error` work too). A field the collection does not
+  have is `VIEW_SOURCE_UNRESOLVED`. A `kn.data-table` column's `path` starts at its row instead;
+- `kn.record-field`, `kn.record-header` or `kn.related-list` outside a `kn.record-detail`
+  (`VIEW_COMPONENT_PLACEMENT`): they show the record of the `kn.record-detail` around them;
+- an `aggregate` source with `timeBucket` and no bounded range (`VIEW_SOURCE_INVALID` at its
+  `filter`): give the first `groupBy` field a lower bound (`gte` or `gt`) and an upper bound (`lt`
+  or `lte`) in `filter`, literal or bound to a `kn.date-range-input`'s states.
+
 The view app draws `show_view`'s listed blocks (its description names them). It does not draw
 blocks that upload, scan, locate, show remote images or maps, write or navigate:
 `kn.upload-button`, `kn.signature-input`, `kn.scan-input`, `kn.map`, `kn.image`,
@@ -42,14 +55,14 @@ only when the person asks it to; ask again for fresh numbers.
 
 Replace `orders` and its fields with a collection and fields of `describe_collection`.
 
-A chart of a sum by month, an `aggregate` source with `timeBucket`:
+A chart of a sum by month over one year, an `aggregate` source with `timeBucket` and its range:
 
 ```json
 {
   "schemaVersion": 1,
   "state": {},
   "sources": {
-    "byMonth": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"], "timeBucket": "month", "sumOf": ["amount"]}
+    "byMonth": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"], "timeBucket": "month", "sumOf": ["amount"], "filter": {"closedAt": {"gte": "2026-01-01T00:00:00Z", "lt": "2027-01-01T00:00:00Z"}}}
   },
   "actions": {},
   "nodes": [

@@ -90,8 +90,8 @@ pub fn is_record_page(definition: &Value, block: &str, collection: &str) -> bool
     })
 }
 
-/// The literal collections the record blocks of `definition` name: what a caller loads into its
-/// [`Catalog`] before [`crate::validate`].
+/// The literal collections the record blocks and the `record`, `query` and `aggregate` sources of
+/// `definition` name: what a caller loads into its [`Catalog`] before [`crate::validate`].
 pub fn record_collections(definition: &Value) -> BTreeSet<String> {
     fn walk(node: &Value, out: &mut BTreeSet<String>) {
         if matches!(component(node), Some(RECORD_DETAIL | RECORD_FORM | RELATED_LIST))
@@ -114,8 +114,11 @@ pub fn record_collections(definition: &Value) -> BTreeSet<String> {
         .into_iter()
         .flat_map(|map| map.values())
     {
-        if source.get("kind").and_then(Value::as_str) == Some("aggregate")
-            && let Some(collection) = source.get("collection").and_then(Value::as_str)
+        // A record or query source's path names its fields too (kn-dev spec p8/11 R1).
+        if matches!(
+            source.get("kind").and_then(Value::as_str),
+            Some("aggregate" | "record" | "query")
+        ) && let Some(collection) = source.get("collection").and_then(Value::as_str)
         {
             out.insert(collection.to_owned());
         }
@@ -264,6 +267,26 @@ pub(crate) fn check<'a>(nodes: &'a [Value], at: &str, walk: &mut Walk<'a>) {
     for (index, node) in nodes.iter().enumerate() {
         let pointer = format!("{at}/{index}");
         visit(node, &pointer, walk);
+        placement(node, &pointer, false, walk);
+    }
+}
+
+/// Kn-dev spec p8/11 R2: a field, a header and a related list show the record of their nearest
+/// `kn.record-detail` (kn-ui-core `record_page.rs` `detail_of`), so each needs one as an ancestor,
+/// through nodes or slots. `kn.record-section` is a container and is not refused itself, and
+/// `kn.record-control` keeps its own rule (an input outside a `kn.record-form`).
+fn placement(node: &Value, at: &str, in_detail: bool, walk: &mut Walk<'_>) {
+    let key = component(node);
+    if !in_detail && matches!(key, Some(RECORD_FIELD | RECORD_HEADER | RELATED_LIST)) {
+        walk.report.error(
+            "VIEW_COMPONENT_PLACEMENT",
+            at,
+            "This block shows the record of an enclosing kn.record-detail",
+        );
+    }
+    let in_detail = in_detail || key == Some(RECORD_DETAIL);
+    for (inner, pointer) in children(node, at) {
+        placement(inner, &pointer, in_detail, walk);
     }
 }
 
