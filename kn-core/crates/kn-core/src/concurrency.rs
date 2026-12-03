@@ -1,15 +1,18 @@
-//! Per-process tenant request concurrency (spec p2/06 R12/C12).
+//! Per-process tenant request concurrency (spec p2/06 R12, C12, C12a).
 //!
-//! Only verified tenant API requests enter the counter. A permit follows the response body,
-//! rather than the handler future, so streaming responses and cancelled requests release it.
+//! Only verified tenant API requests enter the counter. A request over the cap waits in its
+//! tenant's first-in, first-out line for up to `tenancy.request-concurrency-wait-ms`; a freed slot
+//! is handed to the oldest waiter still waiting. A permit follows the response body, rather than
+//! the handler future, so streaming responses and cancelled requests release it.
 
 #[cfg(test)]
 mod it;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
@@ -24,15 +27,57 @@ use kn_routes::{Auth, Pattern, RoutesFile};
 use kn_service::RequestId;
 use kn_settings::Settings;
 use opentelemetry::metrics::Counter;
+use tokio::sync::oneshot;
 
 const KEY: &str = "tenancy.request-concurrency";
 const DEFAULT: u64 = 10;
+/// How long a request over the cap waits for a slot (spec p2/06 C12a); `0` refuses at once.
+const WAIT_KEY: &str = "tenancy.request-concurrency-wait-ms";
+const WAIT_DEFAULT: Duration = Duration::from_millis(2000);
 /// Guests' own counter (spec p2/25 → Budget), so they never spend members' slots.
 const GUEST_KEY: &str = "quota.guest-max-concurrent";
 const GUEST_DEFAULT: u64 = 4;
 /// The tenant, and whether the assertion has no user.
 type Identify = dyn Fn(&RequestHead) -> Option<(TenantId, bool)> + Send + Sync;
-type Counts = Arc<Mutex<HashMap<TenantId, u64>>>;
+type Counts = Arc<Mutex<HashMap<TenantId, Line>>>;
+
+/// One tenant's slots: the requests in flight and the requests waiting for one, oldest first.
+#[derive(Debug, Default)]
+struct Line {
+    in_flight: u64,
+    /// The limit the last admission read; a release hands slots off under it.
+    limit: u64,
+    /// A waiter's slot is granted by sending on its channel, already counted in `in_flight`.
+    waiters: VecDeque<oneshot::Sender<()>>,
+}
+
+impl Line {
+    /// Hands each free slot to the oldest waiter still waiting; a waiter that left is skipped.
+    fn hand_off(&mut self) {
+        while self.in_flight < self.limit {
+            let Some(waiter) = self.waiters.pop_front() else {
+                break;
+            };
+            if waiter.send(()).is_ok() {
+                self.in_flight += 1;
+            }
+        }
+    }
+
+    fn idle(&self) -> bool {
+        self.in_flight == 0 && self.waiters.is_empty()
+    }
+}
+
+/// What a request gets at the door.
+enum Admission {
+    /// A slot now.
+    Now(Permit),
+    /// A place in the line.
+    Wait(Waiter),
+    /// No slot, and no wait allowed.
+    Refused,
+}
 
 #[derive(Clone)]
 pub(crate) struct Concurrency {
@@ -42,6 +87,7 @@ pub(crate) struct Concurrency {
     guest_counts: Counts,
     routes: Arc<[(Pattern, bool)]>,
     rejected: Counter<u64>,
+    queued: Counter<u64>,
 }
 
 /// Core's package routes, each with whether it is a `guest` route: the assertion carries no route.
@@ -91,18 +137,39 @@ impl Concurrency {
                 .u64_counter("kn_core_tenant_concurrency_rejected_total")
                 .with_description("Tenant API requests refused at the live in-flight limit.")
                 .build(),
+            queued: opentelemetry::global::meter("kn-core")
+                .u64_counter("kn_core_tenant_concurrency_queued_total")
+                .with_description("Tenant API requests that waited for a slot at the live in-flight limit.")
+                .build(),
         }
     }
 
-    fn acquire(&self, counts: &Counts, tenant: TenantId, limit: u64) -> Option<Permit> {
+    /// A slot now when one is free and nobody waits; else a place at the back of the line, or a
+    /// refusal when `may_wait` is false. A raised limit first lets waiters in.
+    fn admit(&self, counts: &Counts, tenant: TenantId, limit: u64, may_wait: bool) -> Admission {
         let owner = counts.clone();
         let mut counts = counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = counts.get(&tenant).copied().unwrap_or(0);
-        if count >= limit {
-            return None;
+        let line = counts.entry(tenant).or_default();
+        line.limit = limit;
+        line.waiters.retain(|waiter| !waiter.is_closed());
+        line.hand_off();
+        if line.in_flight < limit && line.waiters.is_empty() {
+            line.in_flight += 1;
+            return Admission::Now(Permit { counts: owner, tenant });
         }
-        counts.insert(tenant, count + 1);
-        Some(Permit { counts: owner, tenant })
+        if !may_wait {
+            if line.idle() {
+                counts.remove(&tenant);
+            }
+            return Admission::Refused;
+        }
+        let (sender, receiver) = oneshot::channel();
+        line.waiters.push_back(sender);
+        Admission::Wait(Waiter {
+            receiver,
+            counts: owner,
+            tenant,
+        })
     }
 }
 
@@ -114,11 +181,51 @@ struct Permit {
 impl Drop for Permit {
     fn drop(&mut self) {
         let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = counts.get_mut(&self.tenant) {
-            *count -= 1;
-            if *count == 0 {
+        if let Some(line) = counts.get_mut(&self.tenant) {
+            line.in_flight = line.in_flight.saturating_sub(1);
+            line.hand_off();
+            if line.idle() {
                 counts.remove(&self.tenant);
             }
+        }
+    }
+}
+
+/// A request's place in its tenant's line. Dropped (the client went away, or the wait ended), it
+/// leaves the line; a slot handed to it as it left is released, so it passes to the next waiter.
+struct Waiter {
+    receiver: oneshot::Receiver<()>,
+    counts: Counts,
+    tenant: TenantId,
+}
+
+impl Waiter {
+    /// The slot, when one is handed over within `wait`.
+    async fn wait(mut self, wait: Duration) -> Option<Permit> {
+        let granted = matches!(tokio::time::timeout(wait, &mut self.receiver).await, Ok(Ok(())));
+        // A slot sent just as the wait ended is still this request's.
+        (granted || self.take()).then(|| self.permit())
+    }
+
+    /// Closes the channel; `true` when a slot was sent before it closed.
+    fn take(&mut self) -> bool {
+        self.receiver.close();
+        self.receiver.try_recv().is_ok()
+    }
+
+    fn permit(&self) -> Permit {
+        Permit {
+            counts: self.counts.clone(),
+            tenant: self.tenant,
+        }
+    }
+}
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        // A received slot is already the request's permit; `take` is false then.
+        if self.take() {
+            drop(self.permit());
         }
     }
 }
@@ -156,10 +263,19 @@ pub(crate) async fn limit(State(state): State<Concurrency>, request: Request, ne
         }
     };
     let guest = subjectless && on_guest_route(&state.routes, request.uri().path());
-    let acquired = if guest {
-        state.acquire(&state.guest_counts, tenant, view.u64_or(GUEST_KEY, GUEST_DEFAULT))
+    let (counts, limit) = if guest {
+        (&state.guest_counts, view.u64_or(GUEST_KEY, GUEST_DEFAULT))
     } else {
-        state.acquire(&state.counts, tenant, view.u64_or(KEY, DEFAULT))
+        (&state.counts, view.u64_or(KEY, DEFAULT))
+    };
+    let wait = view.millis_or(WAIT_KEY, WAIT_DEFAULT);
+    let acquired = match state.admit(counts, tenant, limit, !wait.is_zero()) {
+        Admission::Now(permit) => Some(permit),
+        Admission::Refused => None,
+        Admission::Wait(waiter) => {
+            state.queued.add(1, &[]);
+            waiter.wait(wait).await
+        }
     };
     let Some(permit) = acquired else {
         state.rejected.add(1, &[]);

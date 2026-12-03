@@ -514,6 +514,8 @@ mod tests {
         // Kn-dev spec p4/13 C20.
         ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
+        // Spec p2/06 C12a.
+        ("tenancy.request-concurrency-wait-ms", r#"2000"#, "P T N", "admin", true),
         ("audit.retention-days", r#"365"#, "P T N", "admin", false),
         ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),
         (

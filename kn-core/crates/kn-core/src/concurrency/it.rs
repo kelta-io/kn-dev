@@ -1,4 +1,4 @@
-//! Router-level checks for p2/06 R12/C12, without a database or timing sleeps.
+//! Router-level checks for p2/06 R12, C12 and C12a, without a database or timing sleeps.
 #![allow(clippy::unwrap_used)]
 
 use super::*;
@@ -12,7 +12,8 @@ use kn_nats::testing::reloaded_delivery;
 use kn_settings::testing::StaticLayers;
 use kn_settings::{PlatformValue, Scope, TenantLayer, TenantValue};
 use serde_json::{Value, json};
-use tokio::sync::Notify;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::{Notify, Semaphore};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
@@ -26,16 +27,34 @@ struct Fixture {
     a: TenantId,
     b: TenantId,
     started: Arc<Notify>,
+    /// `/{slug}/api/gate` answers once it takes a permit from here (none at first).
+    gate: Arc<Semaphore>,
+    /// The most `/{slug}/api/gate` requests ever in their handler at once.
+    peak: Arc<AtomicUsize>,
+    /// The order `/{slug}/api/mark/{n}` requests reached their handler.
+    marks: Arc<Mutex<Vec<u32>>>,
 }
 
 impl Fixture {
+    /// `maximum` in flight, refused at once (`tenancy.request-concurrency-wait-ms` `0`).
     async fn new(maximum: u64) -> Self {
+        Self::waiting(maximum, 0).await
+    }
+
+    /// `maximum` in flight, then a wait of `wait_ms` for a slot.
+    async fn waiting(maximum: u64, wait_ms: u64) -> Self {
         let mut layers = core_settings::definitions::fallback_registry().to_layers(&[]);
         layers.values.push(PlatformValue {
             scope: Scope::Platform,
             tier_id: None,
             key: KEY.into(),
             value: json!(maximum),
+        });
+        layers.values.push(PlatformValue {
+            scope: Scope::Platform,
+            tier_id: None,
+            key: WAIT_KEY.into(),
+            value: json!(wait_ms),
         });
         let source = Arc::new(StaticLayers::new(layers));
         let settings = Settings::new(source.clone(), core_settings::definitions::fallback_registry());
@@ -61,6 +80,11 @@ impl Fixture {
         );
         let started = Arc::new(Notify::new());
         let signal = started.clone();
+        let gate = Arc::new(Semaphore::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let marks = Arc::new(Mutex::new(Vec::new()));
+        let (gated, inside, highest) = (gate.clone(), Arc::new(AtomicUsize::new(0)), peak.clone());
+        let marked = marks.clone();
         let router = Router::new()
             .route(
                 "/{slug}/api/hold",
@@ -88,6 +112,29 @@ impl Fixture {
                     }
                 }),
             )
+            .route(
+                "/{slug}/api/gate",
+                get(move || {
+                    let (gated, inside, highest) = (gated.clone(), inside.clone(), highest.clone());
+                    async move {
+                        let now = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                        highest.fetch_max(now, Ordering::SeqCst);
+                        gated.acquire().await.unwrap().forget();
+                        inside.fetch_sub(1, Ordering::SeqCst);
+                        "gate"
+                    }
+                }),
+            )
+            .route(
+                "/{slug}/api/mark/{n}",
+                get(move |axum::extract::Path((_, n)): axum::extract::Path<(String, u32)>| {
+                    let marked = marked.clone();
+                    async move {
+                        marked.lock().unwrap().push(n);
+                        "marked"
+                    }
+                }),
+            )
             .route("/internal/check", get(|| async { "internal" }))
             .route("/actuator/health", get(|| async { "health" }))
             .route("/{slug}/ws/realtime", get(|| async { "socket" }))
@@ -99,6 +146,37 @@ impl Fixture {
             a,
             b,
             started,
+            gate,
+            peak,
+            marks,
+        }
+    }
+
+    /// Sends `path` on its own task, as a client that keeps the connection would.
+    fn spawn(&self, path: &str) -> tokio::task::JoinHandle<Response> {
+        let (router, path) = (self.router.clone(), path.to_owned());
+        tokio::spawn(async move {
+            router
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        })
+    }
+
+    /// The requests of tenant `a` waiting in its line (closed places included until pruned).
+    fn waiting_count(&self) -> usize {
+        self.state
+            .counts
+            .lock()
+            .unwrap()
+            .get(&self.a)
+            .map_or(0, |line| line.waiters.iter().filter(|w| !w.is_closed()).count())
+    }
+
+    /// Yields until `n` requests of tenant `a` wait for a slot.
+    async fn until_waiting(&self, n: usize) {
+        while self.waiting_count() < n {
+            tokio::task::yield_now().await;
         }
     }
 
@@ -122,6 +200,12 @@ impl Fixture {
     async fn set_limit(&self, limit: u64) {
         self.source
             .update_platform(|layers| layers.values[0].value = json!(limit));
+        self.state.settings.apply(&reloaded_delivery()).await.unwrap();
+    }
+
+    async fn set_wait(&self, wait_ms: u64) {
+        self.source
+            .update_platform(|layers| layers.values[1].value = json!(wait_ms));
         self.state.settings.apply(&reloaded_delivery()).await.unwrap();
     }
 }
@@ -317,7 +401,7 @@ async fn concurrent_requests_never_exceed_limit() {
             .count(),
         15
     );
-    assert_eq!(f.state.counts.lock().unwrap()[&f.a], 5);
+    assert_eq!(f.state.counts.lock().unwrap()[&f.a].in_flight, 5);
     drop(responses);
     assert_eq!(f.active(), 0);
 }
@@ -325,7 +409,9 @@ async fn concurrent_requests_never_exceed_limit() {
 #[tokio::test]
 async fn default_limit_is_ten() {
     let f = Fixture::new(1).await;
-    f.source.update_platform(|layers| layers.values.clear());
+    // The wait stays `0`: only the limit falls back to its default.
+    f.source
+        .update_platform(|layers| layers.values.retain(|value| value.key == WAIT_KEY));
     f.state.settings.apply(&reloaded_delivery()).await.unwrap();
     let mut held = Vec::new();
     for _ in 0..10 {
@@ -335,4 +421,142 @@ async fn default_limit_is_ten() {
     assert_eq!(f.request("/a/api/done").await.status(), StatusCode::SERVICE_UNAVAILABLE);
     drop(held);
     assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/06 C12a: a burst bigger than the cap (a record page's API calls) waits for slots and
+/// every request passes, while no more than the cap are ever in their handlers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_burst_over_the_limit_waits_and_all_pass() {
+    let f = Fixture::waiting(2, 30_000).await;
+    // Each client reads its whole answer, as a browser does: the slot is held until it has.
+    let tasks: Vec<_> = (0..12)
+        .map(|_| {
+            let response = f.spawn("/a/api/gate");
+            tokio::spawn(async move {
+                let response = response.await.unwrap();
+                (response.status(), to_bytes(response.into_body(), 100).await.unwrap())
+            })
+        })
+        .collect();
+    f.until_waiting(10).await;
+    f.gate.add_permits(12);
+    for task in tasks {
+        assert_eq!(task.await.unwrap(), (StatusCode::OK, Bytes::from_static(b"gate")));
+    }
+    assert_eq!(
+        f.peak.load(Ordering::SeqCst),
+        2,
+        "the cap still bounds the work in flight"
+    );
+    assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/06 C12a: a request still waiting when the wait ends is the `503` of R12.
+#[tokio::test]
+async fn a_waiter_past_the_wait_is_503() {
+    let f = Fixture::waiting(1, 50).await;
+    let held = f.request("/a/api/hold").await;
+    let started = std::time::Instant::now();
+    let response = f.request("/a/api/done").await;
+    assert!(started.elapsed() >= Duration::from_millis(50), "it waited first");
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 10000).await.unwrap()).unwrap();
+    assert_eq!(body["errors"][0]["code"], "TENANT_CONCURRENCY_LIMIT");
+    assert_eq!(f.waiting_count(), 0, "the refused request left the line");
+    drop(held);
+    assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/06 C12a: a freed slot goes to the oldest waiter, and a newcomer queues behind the line
+/// even when it arrives as a slot frees.
+#[tokio::test]
+async fn slots_go_to_the_oldest_waiter() {
+    let f = Fixture::waiting(1, 30_000).await;
+    let held = f.request("/a/api/hold").await;
+    let first = f.spawn("/a/api/mark/1");
+    f.until_waiting(1).await;
+    let second = f.spawn("/a/api/mark/2");
+    f.until_waiting(2).await;
+    drop(held);
+    let third = f.spawn("/a/api/mark/3");
+    for task in [first, second, third] {
+        assert_eq!(task.await.unwrap().status(), StatusCode::OK);
+    }
+    assert_eq!(*f.marks.lock().unwrap(), [1, 2, 3]);
+    assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/06 C12a: a waiter whose client goes away leaves the line, and a slot handed to it as it
+/// left passes on; nothing leaks.
+#[tokio::test]
+async fn a_dropped_waiter_leaves_the_line() {
+    let f = Fixture::waiting(1, 30_000).await;
+    let held = f.request("/a/api/hold").await;
+    let gone = f.spawn("/a/api/done");
+    f.until_waiting(1).await;
+    gone.abort();
+    assert!(gone.await.unwrap_err().is_cancelled());
+    assert_eq!(f.waiting_count(), 0);
+    drop(held);
+    assert_eq!(f.active(), 0, "a closed place is skipped, not handed a slot");
+
+    // The slot reaches a waiter that never takes it: dropping the place releases it.
+    let held = f.request("/a/api/hold").await;
+    let Admission::Wait(place) = f.state.admit(&f.state.counts, f.a, 1, true) else {
+        panic!("the cap is held: a place in the line");
+    };
+    drop(held);
+    assert_eq!(f.state.counts.lock().unwrap()[&f.a].in_flight, 1, "handed to the place");
+    drop(place);
+    assert_eq!(f.active(), 0);
+    assert_eq!(f.request("/a/api/done").await.status(), StatusCode::OK);
+}
+
+/// Spec p2/06 C12, C12a: a raised limit lets the line in at the next admission.
+#[tokio::test]
+async fn a_raised_limit_admits_waiters() {
+    let f = Fixture::waiting(1, 30_000).await;
+    let held = f.request("/a/api/hold").await;
+    let waiter = f.spawn("/a/api/gate");
+    f.until_waiting(1).await;
+    f.set_limit(3).await;
+    let newcomer = f.request("/a/api/hold").await;
+    assert_eq!(newcomer.status(), StatusCode::OK);
+    while f.peak.load(Ordering::SeqCst) < 1 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        f.state.counts.lock().unwrap()[&f.a].in_flight,
+        3,
+        "the waiter went in first"
+    );
+    f.gate.add_permits(1);
+    assert_eq!(waiter.await.unwrap().status(), StatusCode::OK);
+    drop((held, newcomer));
+    assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/06 C12a: `0` refuses at once (R12 as built before), and the wait is a live setting.
+#[tokio::test]
+async fn zero_wait_refuses_at_once() {
+    let f = Fixture::waiting(1, 30_000).await;
+    let held = f.request("/a/api/hold").await;
+    f.set_wait(0).await;
+    assert_eq!(f.request("/a/api/done").await.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(f.waiting_count(), 0, "nothing queued");
+    drop(held);
+    assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/06 C12a: the default wait is two seconds.
+#[tokio::test]
+async fn default_wait_is_two_seconds() {
+    let f = Fixture::new(1).await;
+    f.source
+        .update_platform(|layers| layers.values.retain(|value| value.key == KEY));
+    f.state.settings.apply(&reloaded_delivery()).await.unwrap();
+    let view = f.state.settings.tenant(f.a).await.unwrap();
+    assert_eq!(view.millis_or(WAIT_KEY, Duration::ZERO), WAIT_DEFAULT);
+    assert_eq!(WAIT_DEFAULT, Duration::from_millis(2000));
 }

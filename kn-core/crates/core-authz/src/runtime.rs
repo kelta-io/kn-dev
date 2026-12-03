@@ -364,9 +364,17 @@ impl TenantAuthorization {
 
     /// Closes the affected tenant synchronously before SQL work in any config handler.
     /// Malformed authorization notifications close the follower and cannot reopen it.
+    ///
+    /// A `reloaded` delivery closes nothing while the follower is ready (spec p2/14 → The
+    /// backstop refreshes in place): every observed loss (a reconnect, a replay gap, a failed
+    /// delivery, a failed backstop) has already closed the follower through the subscription's
+    /// invalidation hook before its `reloaded` arrives, so a ready follower's `reloaded` is the
+    /// periodic backstop, and [`Self::load_all`] refreshes each bundle in place.
     pub fn observe(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
         if delivery.is_reloaded() {
-            self.follower_lost();
+            if !self.snapshots.is_ready() {
+                self.follower_lost();
+            }
             return Ok(());
         }
         match target(delivery) {
@@ -391,11 +399,74 @@ impl TenantAuthorization {
     /// resynchronization: that observation's own handler rebuilds it, and the final sweep rebuilds
     /// any tenant still closed when the loop ends. Failing it instead would restart the consumer
     /// and the whole resynchronization, which under a stream of events never completes.
+    ///
+    /// On a ready follower (no loss observed: the backstop) it refreshes instead: each tenant's
+    /// bundle stays usable while its replacement compiles, and the replacement publishes only if
+    /// nothing closed the tenant meanwhile ([`Self::refresh_all`]).
     pub async fn load_all(&self) -> Result<(), Refused> {
+        if self.snapshots.is_ready() {
+            return self.refresh_all().await;
+        }
         self.resyncing.store(true, std::sync::atomic::Ordering::SeqCst);
         let outcome = self.resynchronize().await;
         self.resyncing.store(false, std::sync::atomic::Ordering::SeqCst);
         outcome
+    }
+
+    /// The backstop on a ready follower (spec p2/14 → The backstop refreshes in place): every
+    /// routable tenant is compiled again from authoritative SQL, as a resynchronization does,
+    /// but no tenant is closed first. The bundle being served stays usable until its replacement
+    /// publishes; an identical replacement keeps its stamp, so evidence taken before it stays
+    /// current. A build that an event's invalidation superseded is not published (its ticket's
+    /// tenant epoch moved), and that event's own handler rebuilds the tenant. A loss observed
+    /// during the refresh closes the follower and fails the refresh, which the subscription
+    /// answers with a full resynchronization. A tenant no longer routable is closed.
+    async fn refresh_all(&self) -> Result<(), Refused> {
+        let ticket = self
+            .snapshots
+            .recovery_ticket()
+            .ok_or_else(|| refused("authorization follower exhausted"))?;
+        if !self.nats.is_connected() {
+            self.follower_lost();
+            return Err(refused("authorization transport disconnected"));
+        }
+        let mut tx = self.db.begin_platform("authz-refresh").await.map_err(refused)?;
+        let tenants = core_tenancy::registry::read_all(&mut tx).await.map_err(refused)?;
+        tx.commit().await.map_err(refused)?;
+        for tenant in &tenants {
+            if !tenant.is_routable() {
+                self.invalidate(tenant.id, Generation::default());
+                continue;
+            }
+            self.refresh(&tenant.scope()).await?;
+            if !self.snapshots.recovery_holds(ticket) {
+                return Err(refused("authorization follower lost during the backstop refresh"));
+            }
+        }
+        Ok(())
+    }
+
+    /// One tenant of [`Self::refresh_all`]: built under a ticket taken on the open bundle, never
+    /// closing it. A tenant this replica holds no entry for (created since the last
+    /// resynchronization) has nothing open to keep, so it is closed and built as a rebuild is.
+    /// A refresh that fails (its load or compile) closes the tenant, as a failed rebuild leaves it
+    /// closed: the bundle stays open only while its replacement may still publish. `true` when
+    /// the new bundle published.
+    pub async fn refresh(&self, scope: &TenantScope) -> Result<bool, Refused> {
+        let ticket = match self.snapshots.begin_build(scope.id()) {
+            Some(ticket) => ticket,
+            None => {
+                self.invalidate(scope.id(), Generation::default());
+                self.snapshots
+                    .begin_build(scope.id())
+                    .ok_or_else(|| refused("authorization follower unavailable"))?
+            }
+        };
+        let built = self.build(scope, ticket).await;
+        if built.is_err() {
+            self.invalidate(scope.id(), Generation::default());
+        }
+        built
     }
 
     async fn resynchronize(&self) -> Result<(), Refused> {
@@ -526,6 +597,13 @@ impl TenantAuthorization {
             .snapshots
             .begin_build(scope.id())
             .ok_or_else(|| refused("authorization follower unavailable"))?;
+        self.build(scope, ticket).await
+    }
+
+    /// Loads, compiles and publishes one complete bundle under `ticket`: [`Self::rebuild`]'s on
+    /// a closed tenant, [`Self::refresh`]'s on an open one. `false` when the ticket went stale
+    /// (an invalidation or a loss since) or the tenant is not routable.
+    async fn build(&self, scope: &TenantScope, ticket: crate::snapshot::BuildTicket) -> Result<bool, Refused> {
         #[cfg(any(test, feature = "testing"))]
         {
             let hook = self.mid_build.lock().ok().and_then(|slot| slot.clone());
@@ -542,6 +620,8 @@ impl TenantAuthorization {
         }
         let loaded = crate::loader::load(&self.db, scope, &self.registry).await?;
         if !loaded.status.is_routable() {
+            // Closed for a rebuild already; a refresh must not leave the old bundle open.
+            self.invalidate(scope.id(), Generation::default());
             return Ok(false);
         }
         let mut input = loaded.input;

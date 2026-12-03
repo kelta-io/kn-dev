@@ -2,6 +2,8 @@
 
 > **Delivery update (2026-11-02):** Quotas/tiers (kn-core#61) and request concurrency (kn-core#62) are merged. The limiter pins released Rust SDK `v0.15.2` (middleware from kn-sdk-rust#27/#28, connection-wait fix from #29). Core release, compatible service/kn pins, distribution integration and full slice acceptance remain.
 >
+> **Update (2026-12-02):** C12a: a request over `tenancy.request-concurrency` waits for a slot (`tenancy.request-concurrency-wait-ms`) before the `503`.
+>
 > **Status:** Implementation merged; release integration and full slice acceptance remain. Extracted 2026-11-02. §5 holds three
 > product questions with recommendations.
 > **Repos:** kn-core (settings, write pipeline, tenancy), kn-protocol; tests in kn-dev
@@ -119,11 +121,12 @@ fallback tier (spec p1/04 R5). Tier values are seed content (below).
 | `quota.max-fields-per-collection` | `count` `fields` where `active` ∈ [`true`], per `collectionId` | 500 | 50 | 500 | 1000 | `null` | `maxFieldsPerCollection` (`W/listener/FieldQuotaEnforcementHook.java:50-78`) |
 | `quota.api-calls-per-day` | `period` `day` | `null` | `null` | `null` | `null` | `null` | `apiCallsPerDay` (`G/ratelimit/RateLimitFilter.java:38-39`) |
 
-One more definition, not a quota:
+Two more definitions, not quotas:
 
 | Key | Schema | Default | Scopes | Exposure | Read by | Today |
 |---|---|---|---|---|---|---|
 | `tenancy.request-concurrency` | integer 1–10000 | 10 | P T N, protected | admin | core's concurrency layer (Request concurrency) | `kelta.worker.tenant-concurrency-limit` (`W/service/TenantConcurrencyLimiter.java:36`); spec p1/04 Appendix A.6 |
+| `tenancy.request-concurrency-wait-ms` | integer 0–30000 | 2000 | P T N, protected | admin | core's concurrency layer (Request concurrency): how long a request over the cap waits for a slot | new (2026-12-02): today refuses at once |
 
 ### Seed content
 
@@ -308,13 +311,26 @@ with the live setting `tenancy.request-concurrency`:
 - One tower layer in core's router, on every `/api/**` route, after the caller's tenant is bound;
   `/internal/**` and the health routes are exempt (today: `/actuator/**`, `/internal/**`).
 - Per process: an in-flight counter per tenant. A request whose tenant already has as many in
-  flight as the tenant's effective value is refused at once, never queued: `503`
-  `TENANT_CONCURRENCY_LIMIT`, title `Too many concurrent requests`, `Retry-After: 1`, spec 40's
-  error document. The counter is released when the response body ends or the request is dropped.
-- The limit is read at each request from the settings snapshot, so a change applies to the next
-  request with no restart (C12). A tenant's counter entry is dropped when it reaches zero.
+  flight as the tenant's effective value waits in a first-in, first-out line for a slot, for at
+  most `tenancy.request-concurrency-wait-ms` (C12a). A slot that frees goes to the oldest waiter
+  still waiting, never to a newer request. A request still waiting at the end of that time is
+  refused: `503` `TENANT_CONCURRENCY_LIMIT`, title `Too many concurrent requests`,
+  `Retry-After: 1`, spec 40's error document. `0` refuses at once, as today. The counter is
+  released when the response body ends or the request is dropped; a waiter that is dropped
+  (its client went away) leaves the line, and a slot handed to it as it left is passed on.
+- The cap still bounds the work in flight, so one tenant still cannot hold the connection pool: a
+  waiting request holds no connection and has read nothing but its assertion. The wait only
+  spares a normal burst (a record page sends more API calls at once than the default cap) the
+  `503`s that it would otherwise meet whenever handlers are slower than usual, as on a pod that
+  has just started. Today's Kelta refuses at once; its shell retried, and the user saw failed
+  requests in the console.
+- The limit and the wait are read at each request from the settings snapshot, so a change applies
+  to the next request with no restart (C12). A raised limit lets waiters in at the next admission
+  or release. A tenant's counter entry is dropped when nothing is in flight and nobody waits.
 - A rejection increments the metric `kn_core_tenant_concurrency_rejected_total` (no tenant label:
   the tenant id goes in the `info` log line, as today's comment suggests for high tenant counts).
+  A request that had to wait increments `kn_core_tenant_concurrency_queued_total` (no labels),
+  whether it was admitted or refused.
 
 ### Migration (Phase 7)
 
@@ -339,7 +355,7 @@ limit imports unchanged: the converter writes as `Actor::Platform`.
 | R9 | The permission check of a limit or tier write runs before the body is read. | `W/controller/GovernorLimitsController.java:98-99` |
 | R10 | The tier values are today's table (spec p1/04 Appendix B.3 for the core keys), but for `quota.api-calls-per-day`, which is unlimited with no tier values (spec p2/18). | `W/service/TenantTierQuotas.java:62-141` |
 | R11 | A limit or tier change is visible on every process at the next read (spec p1/04 R8, C9, C10). | `W/controller/GovernorLimitsController.java:216`, `:241-248` |
-| R12 | A tenant has at most N requests in flight per process (default 10); one more answers `503` `TENANT_CONCURRENCY_LIMIT` with `Retry-After: 1`; health and internal routes are exempt. | `W/filter/TenantConcurrencyFilter.java:40-75`; `W/service/TenantConcurrencyLimiter.java:36` |
+| R12 | A tenant has at most N requests in flight per process (default 10); one more answers `503` `TENANT_CONCURRENCY_LIMIT` with `Retry-After: 1` (since C12a, after waiting for a slot); health and internal routes are exempt. | `W/filter/TenantConcurrencyFilter.java:40-75`; `W/service/TenantConcurrencyLimiter.java:36` |
 | R13 | API-call usage is counted per tenant per UTC day. | `G/ratelimit/RedisRateLimiter.java:145-150` |
 | R14 | The tier write is trimmed and case-insensitive (spec p1/04 R6, now on `edition`). | `W/controller/GovernorLimitsController.java:202` |
 | R15 | Lowering a limit below usage removes nothing; only new creates are refused. | the hooks run on create only (`beforeCreate`) |
@@ -360,6 +376,7 @@ limit imports unchanged: the converter writes as `Actor::Platform`.
 | C10 | The field quota counts active fields. Today it counts every field row of the collection. | yes (rarely) | A removed field holds no capacity |
 | C11 | A count that fails fails the write. Today the field hook allows the write when its count throws, and the resolver falls back to `PROFESSIONAL` defaults on any error. | no | Fail closed |
 | C12 | `tenancy.request-concurrency` is a live setting at scopes P T N, protected, read per request. Today it is one startup property for every tenant. | operators: yes | Rule 1; a tenant on a bigger plan may need more |
+| C12a | A request over the cap waits first-in, first-out for a slot up to `tenancy.request-concurrency-wait-ms` (default 2000 ms) before the `503`. Today it is refused at once, and a record page's burst of API calls meets `503`s whenever handlers are slow (staging, 2026-12-02: 10 to 24 in every 5-minute window from 12:00 to 16:00, from one user's record-page loads; 16 in the two minutes after a rollout). | operators: yes | Same job (one tenant cannot hold the pool), without failing an ordinary page load |
 | C13 | API-call usage lives in `quota_usage` (Postgres), reported by the edge in batches. Today it is a Redis key per day. | no | Redis is gone (ROADMAP → Redis) |
 | C14 | A tenant admin cannot change its own quotas even downwards (`protected`). Today the same, through `MANAGE_TENANTS`. | no | §5 Q2 |
 
@@ -442,6 +459,7 @@ gate case, skipped until the stack has built the slice. The platform-admin cases
 | C9 | `tiers.spec.ts › a tier is created, renamed and deleted`, `› a duplicate or malformed code is refused`, `› a tier in use cannot be deleted`, `› a new tier's values apply to its tenants` | `acceptance/platform/` |
 | C9 (seed) | `core_metadata::loader::tests::seed_content_created_once`, `::seed_content_never_updated_or_recreated`, `::seed_value_of_missing_tier_skipped`; `kn_core::schema::tests::phase1_tiers_become_seeded` | kn-core integration |
 | R12, C12 | `kn_core::concurrency::it::over_the_limit_is_503_with_retry_after`, `::limit_change_applies_to_next_request`, `::internal_and_health_are_exempt`, `::slot_released_when_client_disconnects`; `quotas.spec.ts › request concurrency is a protected tenancy setting` | kn-core integration; `acceptance/platform/` |
+| C12a | `kn_core::concurrency::it::a_burst_over_the_limit_waits_and_all_pass`, `::a_waiter_past_the_wait_is_503`, `::slots_go_to_the_oldest_waiter`, `::a_dropped_waiter_leaves_the_line`, `::a_raised_limit_admits_waiters`, `::zero_wait_refuses_at_once` | kn-core integration |
 | R13, C13, D8 | `kn_core::quota::it::record_adds_per_utc_day`, `::consume_refuses_past_the_limit`, `::internal_report_records_per_tenant`, `::internal_report_refuses_a_bad_entry_whole`, `::internal_report_skips_unknown_tenant`, `::internal_report_requires_internal_auth` | kn-core integration |
 
 ## 7. Contracts touched

@@ -488,7 +488,9 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
         (before.generation, before.input_hash),
         (after.generation, after.input_hash)
     );
-    assert!(after.follower_epoch > before.follower_epoch);
+    // Spec p2/14 → The backstop refreshes in place: a ready follower keeps its epoch, so the
+    // unchanged tenant keeps its stamp and evidence issued before the reload stays current.
+    assert_eq!(after, before, "an in-place refresh of unchanged inputs keeps the stamp");
     assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
 }
 
@@ -899,4 +901,168 @@ async fn a_burst_of_events_reloads_a_tenant_once(pool: PgPoolOptions, connect: P
             .unwrap();
     }
     assert_eq!(collections.tenant_reads(), 2, "a later commit is not the same burst");
+}
+
+/// Spec p2/14 → The backstop refreshes in place: the periodic `reloaded` on a ready follower
+/// compiles every tenant again without closing it. Ordinary reads through the production process
+/// keep answering `200` at once while backstops run, the bundle is usable during each build, and
+/// an unchanged tenant keeps its stamp (staging, 2026-12-02: each 10-minute backstop closed every
+/// bundle for about a second, so requests waited, filled the tenant's slots and the next ones met
+/// `503`).
+#[sqlx::test(migrations = false)]
+async fn a_backstop_reload_under_steady_reads_answers_no_503_and_no_stall(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use std::sync::atomic::AtomicBool;
+    let h = Harness::new(pool, connect).await;
+    let follower = Arc::clone(&h.running.authorization);
+    let tenant = h.b.id;
+    assert!(follower.settled(tenant, Duration::from_secs(10)).await);
+    let stamp = follower.snapshot(tenant).unwrap().version;
+    let builds = follower.full_build_count(tenant);
+    let closed_during_build = Arc::new(AtomicBool::new(false));
+    {
+        let (weak, closed) = (Arc::downgrade(&follower), Arc::clone(&closed_during_build));
+        follower.on_build(move |built| {
+            if built == tenant
+                && let Some(follower) = weak.upgrade()
+                && follower.with_input(tenant, |_| ()).is_none()
+            {
+                closed.store(true, Ordering::SeqCst);
+            }
+        });
+    }
+    let stop = CancellationToken::new();
+    let reads = {
+        let stop = stop.clone();
+        let paths = [
+            format!("/{}/api/collection-definitions/users", h.b.slug),
+            format!("/{}/api/users", h.b.slug),
+            format!("/{}/api/me/ui-menus", h.b.slug),
+        ];
+        let h = &h;
+        async move {
+            let mut answers = Vec::new();
+            while !stop.is_cancelled() {
+                for path in &paths {
+                    let started = std::time::Instant::now();
+                    let (status, _) = h.get(path, &h.b, h.b.admin).await;
+                    answers.push((path.clone(), status, started.elapsed()));
+                }
+            }
+            answers
+        }
+    };
+    let backstops = async {
+        for _ in 0..5 {
+            let reloaded = kn_nats::testing::reloaded_delivery();
+            follower.observe(&reloaded).unwrap();
+            assert!(
+                follower.with_input(tenant, |_| ()).is_some(),
+                "observing the backstop closes nothing"
+            );
+            follower.apply(&reloaded).await.unwrap();
+        }
+        stop.cancel();
+    };
+    let (answers, ()) = tokio::join!(reads, backstops);
+    assert!(
+        follower.full_build_count(tenant) >= builds + 5,
+        "each backstop compiled the tenant"
+    );
+    assert!(
+        !closed_during_build.load(Ordering::SeqCst),
+        "the bundle stayed usable while its replacement compiled"
+    );
+    assert_eq!(
+        follower.snapshot(tenant).unwrap().version,
+        stamp,
+        "unchanged inputs keep the stamp"
+    );
+    assert!(!answers.is_empty());
+    for (path, status, took) in &answers {
+        assert_eq!(*status, StatusCode::OK, "{path}");
+        // A closed bundle made each read wait out the rebuild; an open one costs a read.
+        assert!(*took < Duration::from_secs(1), "{path} took {took:?}");
+    }
+    assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
+}
+
+/// Spec p2/14 → The backstop refreshes in place: a config event observed while the refresh
+/// compiles closes the tenant, and the refresh's older build never reopens it; the event's own
+/// rebuild does.
+#[sqlx::test(migrations = false)]
+async fn a_change_during_a_backstop_refresh_is_not_published_over(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::sync::atomic::AtomicBool;
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let scope = h.scope(&h.b).await;
+    let tenant = scope.id();
+    assert!(replica.settled(tenant, Duration::ZERO).await);
+    let armed = Arc::new(AtomicBool::new(true));
+    {
+        let (weak, armed) = (Arc::downgrade(&replica), Arc::clone(&armed));
+        replica.on_build(move |built| {
+            if built == tenant
+                && armed.swap(false, Ordering::SeqCst)
+                && let Some(replica) = weak.upgrade()
+            {
+                // What `observe` does for an event on a compiler input of this tenant.
+                replica.invalidate(tenant, core_authz::snapshot::Generation::default());
+            }
+        });
+    }
+    assert!(
+        !replica.refresh(&scope).await.unwrap(),
+        "a superseded refresh publishes nothing"
+    );
+    assert!(
+        !replica.settled(tenant, Duration::ZERO).await,
+        "the event's close stands over the older build"
+    );
+    // The backstop as a whole does not fail: the event's own handler owns the tenant.
+    replica.load_all().await.unwrap();
+    assert!(replica.settled(tenant, Duration::ZERO).await);
+    replica.invalidate(tenant, core_authz::snapshot::Generation::default());
+    assert!(replica.rebuild(&scope).await.unwrap());
+    assert!(replica.settled(tenant, Duration::ZERO).await);
+}
+
+/// Spec p2/14 → Follower loss/gap: after an observed loss the follower is not ready, so its
+/// `reloaded` still closes every tenant and resynchronizes into a new follower epoch; only the
+/// ready follower's backstop refreshes in place.
+#[sqlx::test(migrations = false)]
+async fn a_reloaded_after_an_observed_loss_still_closes_and_resynchronizes(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let tenant = h.b.id;
+    let before = replica.snapshot(tenant).unwrap().version;
+    replica.follower_lost();
+    let reloaded = kn_nats::testing::reloaded_delivery();
+    replica.observe(&reloaded).unwrap();
+    assert!(
+        !replica.settled(tenant, Duration::ZERO).await,
+        "a lost follower stays closed"
+    );
+    replica.apply(&reloaded).await.unwrap();
+    assert!(replica.settled(tenant, Duration::ZERO).await);
+    let after = replica.snapshot(tenant).unwrap().version;
+    assert!(
+        after.follower_epoch > before.follower_epoch,
+        "recovery never reuses a pre-loss stamp"
+    );
 }
