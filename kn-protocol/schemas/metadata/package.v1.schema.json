@@ -35448,6 +35448,18 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.offeredToAgents",
+          "locale": "en",
+          "text": "Agents may show this view"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.offeredToAgentsHelp",
+          "locale": "en",
+          "text": "Lets an AI agent show this view by name to anyone who may open it. App and portal views only."
+        },
+        {
+          "area": "setup",
           "key": "core.builder.open",
           "locale": "en",
           "text": "Open"
