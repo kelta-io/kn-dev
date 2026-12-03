@@ -1,6 +1,7 @@
 # P8.10 — kn-mcp saved views and record pages: views an admin defines, shown by name in the agent's client
 
-> **Status:** ⚪ Draft (extractor, 2026-12-03). **Security slice:** it changes core-authz's view
+> **Status:** 🟡 Built, in review (implementer, 2026-12-03; §5 Q1–Q4 are built to the
+> recommendations and still need Craig's answers; §10 lists the departures). **Security slice:** it changes core-authz's view
 > admission for a delegated request (spec p5/01 C11, for three new read routes only), adds a
 > read-only session to `kn-ui-core` that the view app relies on to never write, and widens what
 > kn-mcp's view app draws and opens. Craig reviews this spec, and its code PRs never auto-merge
@@ -291,3 +292,59 @@ None yet.
 
 Written by the implementer: §0.1's measured run (tool calls and seconds, before and after, on a
 staging tenant named only in the PR), and any departure from the text above.
+
+**Open questions.** §5 Q1–Q4 have no recorded answer. The build follows each recommendation (Q1:
+`requiredPermission` on the caller's own profile; Q2: record pages need no flag; Q3: no other
+writing block; Q4: no workspace links in a model-written view); Craig confirms or changes them in
+review.
+
+**Measured run.** See the PR description: the "before" path was measured on staging before this
+build; the "after" numbers are recorded once the build is deployed there.
+
+**Departures and choices the text left open.**
+
+- **R1.** The view builder's settings panel is kn-shell's (`mfe/setup/src/blocks/builder/PageDrawer.tsx`),
+  not `@kn/blocks`': the toggle and its copy (`core.builder.offeredToAgents`, `…Help`) are there.
+  The field catalog's label and help are the field's `description` and those messages. R1's unit
+  test `core_metadata::views::tests::offered_change_publishes_config_changed` is the DB test
+  `kn_core::authz_it::agent_views::offered_change_publishes_config_changed`: the `ui-views` hooks are
+  core-authz's, and the event needs the pipeline and the outbox.
+- **R2.** The check runs first in the `ui-views` validator `view-definition` (`views::offer_problem`),
+  before the definition check, so a watch view is `VIEW_NOT_OFFERABLE` rather than a renderer error.
+- **R4.** `$8` of `PROOF` is "also every offered view" (`v.name = ANY($3) OR ($8 AND
+  v.offered_to_agents)`): the list's batch. `false` on every other path, so the render's statement
+  is unchanged. The offer, area and form factor are read in the same statement and decided by
+  `Proof::visible_for_agent`.
+- **R5.** The builder's portal preview (`VIEW_SETUP` opens a `portal` view to an `INTERNAL`
+  caller) never opens an agent view, for a person or their agent: a `portal` view opens to a
+  `PORTAL` caller only, so a person's list is their agent's.
+- **R8.** The default page's `componentVersion`s are the tenant's `components` rows for `kn.page`
+  and `kn.record-detail` (never copied into code); a missing `core.app.record` row gives a
+  `kn.record-detail` with no `routes`, `actions` or `slots`. A record page's `routes` are area
+  `app`'s.
+- **R9.** `show_view {view}` reads `getAgentView` only, not the list: core decides the name on the
+  live row, and the enum only guides the model. The case "a failed list read leaves tools/list
+  working" is kn-mcp's unit test `view::tests::list_read_only_for_tools_list_and_show_view`: no
+  stack switch makes core's list fail alone.
+- **R10.** `show_view`'s input has no top-level `oneOf` (not every client draws a combinator):
+  `definition` and `view` are both optional properties and "both or neither" is
+  `INVALID_ARGUMENT` at the call. kn-protocol `view-result.v1` holds the exact shape
+  (`$defs/showViewInput`, `$defs/showRecordInput`); its `routes` are inline, since kn-mcp embeds
+  the file alone.
+- **R14.** An own-preference write is refused by kn-ui-core's guard; the View's host answer to a
+  non-`GET` stays as a fallback. kn-protocol's `kn.record-detail` render model gains `open`.
+- **R17.** The record blocks also read through `@kn/sdk` (history, activity, reference labels):
+  the View gives them an `ApiProvider` whose `fetch` is `relayFetch`, a `GET` of `/{slug}/api/…`
+  through `view_request` and a `403` for anything else, and a `BlocksProvider` with the result's
+  permissions. So every read, the core's and the blocks', is a relay.
+- **R18.** `@kn/blocks`' `BlocksNavigation` gains the generic `opensOutside`: a `RouteLink` then
+  shows an "Open in Kelta" icon and name and always calls `navigate`. The View's navigation fills
+  a listed route's path into the workspace URL.
+- **R20.** The parity check is `kn-protocol/scripts/agent-surface.mjs --check` (there is no
+  `scripts/agent_parity.py`); the three operations are tagged `tool` `read` with no toolset.
+- **R22.** kn-mcp 1.10.0. The consent `description` is at its 1000-character bound, so three of its
+  sentences are shortened with the new phrase.
+- **K3.** The delegated `renderUiView` case is in `platform-modules`' `mcp-saved-views.spec.ts`
+  (it needs the module fixture's delegated token), not in `api`'s `agent-views.spec.ts`.
+- **Size.** The View's document is about 5.24 MB raw with the record page (p8/08 R7's bound is
+  5 MiB raw, 1.6 MiB brotli; brotli is about 1.32 MB).

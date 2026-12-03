@@ -5428,10 +5428,13 @@
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-view.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-view-ui.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-saved-views.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-saved-views-ui.spec.ts"
+    - "kn-dev:acceptance/api/tests/views/agent-views.spec.ts"
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
-    deferred: saved views by name wait for a delegated `renderUiView` (§5 Q1).
+    built: slice p8/10 (spec specs/p8/10-mcp-saved-views.md): saved views by name and record pages. kn-core `ui-views.offeredToAgents` (migration 0120), core-authz `agent_views` (`GET /api/agent-views`, `/{name}`, `/api/agent-record-pages/{collection}`) on `views::Views::admit_for_agent`, core-api `ui_manifest::{record_page_candidates, record_page_winner, opened_routes}`; kn-protocol `openapi/core/agent-views.yaml`, `schemas/ui/agent-view.v1`, `view-result.v1` contract version 2; kn-ui-core's read-only session (`read_only.rs`); kn-mcp 1.10.0 `show_view {view}`, `show_record`, the setting `max-listed-views`; `@kn/mcp-view` draws `kn.record-detail` and links into the workspace through `ui/open-link`; the view builder's toggle. Black-box (written, not yet run against a stack): `api` `tests/views/agent-views.spec.ts`, `platform-modules` `mcp-saved-views.spec.ts`, `mcp-saved-views-ui.spec.ts`.
 
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
@@ -5448,7 +5451,7 @@
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
   notes: |
-    built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags.
+    built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags. Slice p8/10 tags `listAgentViews`, `getAgentView` and `getAgentRecordPage` (`tool`, `read`), claimed by kn-mcp's `show_view` and `show_record` and never relayable.
     slice p8/08: `show_view` and `view_request` add no operation or collection to the surface; `view_request` relays only `GET`s of tier `read` that the caller's own tools serve, refusing the security areas (spec specs/p8/08-mcp-view-app.md R14).
     p8/05 adds `gate`, `toolset` and `destructive` to the tag, the toolset list `schemas/agent/toolsets.json` and `generated/agent-tools.json`; the report gains a Toolset column (row `mcp.operation-tools`).
     p8/06 serves the "→ p8/06" rows: the security-administration reads are generated read tools, every plan-tier operation a `draft_` tool, and `mintClaimLink` is `never` (`secret`); the lint's R16 rule refuses a secret member in a plan-tier operation.
