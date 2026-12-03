@@ -1,7 +1,7 @@
 # P5.02 — Sign-in methods and tenant sign-in pages (security)
 
-> **Status:** 🔵 Building (2026-11-15: code PRs are open in kn-protocol, kn-core, kn-identity and kn-notify; none
-> is merged, released or pinned yet). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). Security slice. The reviewer bot reviewed it (kn-dev#569, 22 findings, all accepted and fixed: §9).
+> **Status:** ✅ Built (2026-11-16: kelta-io/kn-protocol#230 and #231, kelta-io/kn-sdk-rust#90, kelta-io/kn-core#266,
+> kelta-io/kn-identity#89, merged before the monorepo move). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). Security slice. The reviewer bot reviewed it (kn-dev#569, 22 findings, all accepted and fixed: §9).
 > Its code PRs need Craig's review and never auto-merge (README → Q5).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-notify (C17 only, Q1), kn-dev ·
 > **Extractor session:** p5/02 extraction, 2026-11-14 · **Implementer session:** the p5/02 implementer session, 2026-11-15

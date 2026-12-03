@@ -1,6 +1,6 @@
 # P5.13 — Suppression, one-click unsubscribe and SES bounce feedback
 
-> **Status:** 🔵 Building (one kn-dev PR, 2026-11-17; implementer design calls D8–D19 below).
+> **Status:** ✅ Built (2026-11-17, [#637](https://github.com/kelta-io/kn-dev/pull/637); implementer design calls D8–D19 below).
 > Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted 2026-11-14). Q1
 > and Q2 are decided as recommended (§5).
 > **Security slice in part** (`specs/p5/README.md` → Security slices: the reviewer bot reviews this

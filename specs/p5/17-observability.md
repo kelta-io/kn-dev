@@ -3,7 +3,7 @@
 > **Amended by [p4/16](../p4/16-retire-module-code-ui.md) C10** (C21, C22, C26): the pages are
 > views of catalog parts; no UI bundle.
 >
-> **Status:** 🔵 Building (implementer, 2026-11-17: built, in review). Spec reviewed (Craig,
+> **Status:** ✅ Built (2026-11-17, [#643](https://github.com/kelta-io/kn-dev/pull/643)). Spec reviewed (Craig,
 > 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). The
 > reviewer bot's 15 findings are answered in §9. **Built in the monorepo:** kn-observability is the
 > directory `kn-observability/` of kn-dev (spec ops/monorepo), not a repo of its own, so C27's repo,

@@ -1,6 +1,6 @@
 # P5.19 — kn-cli foundation: sign-in, profiles, the token store, `api`, binaries and self-update
 
-> **Status:** 🔵 Building (since 2026-11-15). 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> **Status:** ✅ Built (2026-11-15: kelta-io/kn-cli#1, kelta-io/kn-sdk-rust#92, kelta-io/kn-core#267, kelta-io/kn-dev#593). 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
 > 2026-11-14). Q1 is decided as recommended (§5). Security review: the CLI's token store. The reviewer bot reviewed this spec before Craig;
 > its 21 findings and their answers are in §9. **Amended 2026-11-19** (Phase 5 gate diagnostic run
 > 44630620541: the pinned image served `0.0.0-dev+<commit>`, which `kelta update` refuses): kn-cli

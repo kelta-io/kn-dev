@@ -6,9 +6,9 @@ rows are the 47 `target.phase: 5` rows of `inventory/features.yaml`. Each maps t
 below, or is moved out with its reason (→ Rows moved out). Each row's `planned: slice p5/<n>`
 note names its slice. The two rows moved out (Q2, Q3) are `later` rows.
 
-**Status (2026-11-17):** 🔵 Building. Slice list approved by Craig (2026-11-14), with Q1–Q6
-decided as recommended (→ Decisions). Built and merged: 01, 02, 04, 06, 08, 12, 13, 17 and 19.
-Building: 03, 07, 14, 20 and 21. Spec reviewed, not built: 10. Craig's instruction of 2026-11-17,
+**Status (2026-12-03):** 🔵 Slices 01–22 are built and merged; 23, the gate, is built and has no
+passing run yet. Slice list approved by Craig (2026-11-14), with Q1–Q6 decided as recommended
+(→ Decisions). Craig's instruction of 2026-11-17,
 "approve everything and continue on the plan", approves the Phase 5 specs as they are written
 (each spec's status line quotes it). Security PRs still follow rule 10 as written (Q5): Craig's
 GitHub review, never auto-merge. Legend of the Spec column: ⚪ not specced, 🟡 spec reviewed,
