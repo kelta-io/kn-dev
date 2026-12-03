@@ -8,13 +8,13 @@
     "view.html": "55f3e1558088b8e7c94c647148d9adeba41bb22e6a7f1ea10c56bc3d4e9b29a3"
   },
   "sizes": {
-    "brotliBytes": 1292579,
+    "brotliBytes": 1292594,
     "rawBytes": 5133266,
     "scriptRawBytes": 829555,
     "styleRawBytes": 62100,
     "wasmBase64BrotliBytes": 1074513,
     "wasmBase64RawBytes": 4241028
   },
-  "sourceCommit": "b6b190f43c0d29bc7c867216c45efdd2dee80a32",
+  "sourceCommit": "658970d48f91df60cca828f13c5ca2ec72fc7c28",
   "uiCoreWasm": "65e821a3b66e0dbcbd3fd96aa3c9cd6516838ae575f175e42b0458c81c5f3634"
 }
