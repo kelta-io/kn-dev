@@ -1,6 +1,6 @@
 # P8.09 — Metrics: named measures an agent and a view ask for by name
 
-> **Status:** 🟡 Built, in review (implementer, 2026-12-01: §10). Was ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** the
+> **Status:** ✅ Built ([#928](https://github.com/kelta-io/kn-dev/pull/928), merged 2026-12-02; implementer, 2026-12-01: §10). Was ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** the
 > results read records through the collection's read scope and field security (the access stage of
 > p2/03's aggregates), and the slice adds a toolset to kn-protocol's `schemas/agent/toolsets.json`
 > and tags to `x-kn-agent`, which decide what kn-mcp generates (security paths, p8/05). Craig

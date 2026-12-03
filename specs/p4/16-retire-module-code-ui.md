@@ -1,7 +1,7 @@
 # P4.16 — Retire module code UI: a module's UI is catalog views only (security)
 
-> **Status:** 🟡 In progress, 2026-11-28: PR 1 (G1, G2, G6–G9) merged as #864; the rest (C1–C21,
-> D2) is one PR (§5 Q2). §5 answered by Craig (2026-11-27). A security slice (every
+> **Status:** ✅ Built, 2026-11-28: PR 1 (G1, G2, G6–G9) merged as #864; the rest (C1–C21,
+> D2), one PR (§5 Q2), merged as [#875](https://github.com/kelta-io/kn-dev/pull/875). §5 answered by Craig (2026-11-27). A security slice (every
 > part it deletes is on a rule 10 path): each PR waits for Craig's review and the reviewer bot.
 > **Decision (Craig, 2026-11-27):** module-supplied UI code goes, both same-origin module bundles
 > (spec p4/08) and isolated module frames (spec p4/14), so the same metadata can render on the web

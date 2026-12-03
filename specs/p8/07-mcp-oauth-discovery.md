@@ -1,6 +1,6 @@
 # P8.07 — MCP OAuth discovery: protected-resource metadata, client ID metadata documents, resource-bound tokens (security)
 
-> **Status:** 🟡 Built, in review (drafted 2026-12-01; Craig, 2026-12-01: "Accept your
+> **Status:** ✅ Built ([#919](https://github.com/kelta-io/kn-dev/pull/919), merged 2026-12-01; drafted 2026-12-01; Craig, 2026-12-01: "Accept your
 > recommendations on Q1–Q5"; Q6 and Q7 decided as recommended, Craig, 2026-12-01). The reviewer
 > bot's review (kelta-io/kn-dev#907) is answered in §9. Built in one PR in the C22 order; where the
 > build departs from the text above, §10 says so and wins. **Amended 2026-12-02**, built in one PR

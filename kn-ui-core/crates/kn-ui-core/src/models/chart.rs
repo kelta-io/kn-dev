@@ -74,14 +74,29 @@ fn numeric_input(value: Option<&Value>) -> Value {
     }
 }
 
-/// Epoch milliseconds of an x on a time axis: a number as given, an RFC 3339 instant parsed.
-fn instant_ms(key: &Value) -> Option<f64> {
+/// A `DATE` key (`YYYY-MM-DD`, spec p2/43 R12): a calendar date with no zone.
+fn date_key(key: &Value) -> Option<jiff::civil::Date> {
+    key.as_str()
+        .filter(|text| text.len() == 10)
+        .and_then(|text| text.parse::<jiff::civil::Date>().ok())
+}
+
+/// Epoch milliseconds of an x on a time axis: a number as given, an RFC 3339 instant parsed, a
+/// `DATE` key at its midnight in the view's zone (spec p2/43 R16), so its ticks and labels name
+/// that date.
+fn instant_ms(key: &Value, zone: &jiff::tz::TimeZone) -> Option<f64> {
     match key {
         Value::Number(_) => as_f64(key).filter(|ms| ms.is_finite()),
-        Value::String(_) => instant_of(key).map(|instant| {
-            // Milliseconds since the epoch fit an f64 exactly inside jiff's range.
-            instant.as_millisecond() as f64
-        }),
+        Value::String(_) => instant_of(key)
+            .or_else(|| {
+                date_key(key)
+                    .and_then(|day| day.to_zoned(zone.clone()).ok())
+                    .map(|zoned| zoned.timestamp())
+            })
+            .map(|instant| {
+                // Milliseconds since the epoch fit an f64 exactly inside jiff's range.
+                instant.as_millisecond() as f64
+            }),
         _ => None,
     }
 }
@@ -105,6 +120,7 @@ struct Axis<'a> {
     x: &'a [Value],
     x_label: Option<&'a [Value]>,
     time: bool,
+    zone: jiff::tz::TimeZone,
     xs: BTreeMap<String, XEntry>,
 }
 
@@ -116,7 +132,10 @@ impl Axis<'_> {
         };
         let (id, time) = if self.time {
             // A time axis places only instants.
-            let Some(ms) = (!key.is_null()).then(|| instant_ms(&key)).flatten() else {
+            let Some(ms) = (!key.is_null())
+                .then(|| instant_ms(&key, &self.zone))
+                .flatten()
+            else {
                 return;
             };
             (format!("t:{}", crate::json::js_float(ms)), Some(ms))
@@ -158,8 +177,9 @@ fn text_member(value: &Value, name: &str) -> Value {
 
 /// The series of `result` under `props` (R15): series in first-appearance order, x values in source
 /// order on a category axis and ascending on a time axis, at most `maxSeries` series and
-/// `maxPoints` x values (the first ones). The first value of a series at an x wins.
-pub(crate) fn chart_series(result: &Value, props: &Value) -> Value {
+/// `maxPoints` x values (the first ones). The first value of a series at an x wins. `zone` places a
+/// `DATE` key on a time axis; an unknown zone is UTC.
+pub(crate) fn chart_series(result: &Value, props: &Value, zone: &str) -> Value {
     let rows: &[Value] = path_of(props.get("rows"))
         .and_then(|path| path_value(result, path))
         .and_then(Value::as_array)
@@ -169,6 +189,7 @@ pub(crate) fn chart_series(result: &Value, props: &Value) -> Value {
         x: path_of(props.get("x")).unwrap_or(&[]),
         x_label: path_of(props.get("xLabel")),
         time: props.get("xType").and_then(Value::as_str) == Some("time"),
+        zone: crate::daterange::time_zone(zone).unwrap_or(jiff::tz::TimeZone::UTC),
         xs: BTreeMap::new(),
     };
     let series_label = path_of(props.get("seriesLabel"));
@@ -374,7 +395,7 @@ pub(crate) fn chart_model(
         SourceData::Ready(result) => result,
     };
     let props = Value::Object(props.clone());
-    let mut model = chart_series(result, &props);
+    let mut model = chart_series(result, &props, time_zone);
     let empty = chart_is_empty(&model);
     let kind = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
     let summary = chart_summary(&model, kind);
@@ -428,7 +449,8 @@ mod tests {
     #[test]
     fn series_vectors() {
         for case in vectors("chart/series.json") {
-            let model = chart_series(&case["result"], &case["props"]);
+            let zone = case["timeZone"].as_str().unwrap_or("UTC");
+            let model = chart_series(&case["result"], &case["props"], zone);
             assert!(
                 same_json(&model, &case["expected"]),
                 "{}\n got: {model}\nwant: {}",
@@ -438,11 +460,35 @@ mod tests {
         }
     }
 
+    /// Spec p2/43 R16: a `DATE` key on a time axis is placed at its midnight in the view's zone,
+    /// so its tick names that date; a zone behind UTC never shows the day before.
+    #[test]
+    fn a_date_key_on_a_time_axis_ticks_on_its_date() {
+        let props: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "rows": ["rows"], "x": ["day"], "xType": "time",
+            "measures": [{"value": ["v"], "label": "V"}]
+        }))
+        .unwrap();
+        let result = serde_json::json!({"rows": [{"day": "2026-11-01", "v": 3}]});
+        let zone = "America/Denver";
+        let locale = crate::format::FixtureLocale;
+        let mut model = chart_model(&props, SourceData::Ready(&result), zone, &locale);
+        assert_eq!(model["empty"], false);
+        assert_eq!(model["xValues"][0]["time"], 1_793_512_800_000_i64);
+        crate::models::chart_axes::with_axes(&mut model, &props, Some("month"), &[], zone, &locale);
+        let tick = model["xAxis"]["labels"][0].as_str().unwrap().to_owned();
+        assert!(
+            tick.contains("2026-11-01T06:00:00Z") && tick.contains("monthYear"),
+            "{tick}"
+        );
+    }
+
     #[test]
     fn empty_and_summary() {
         let model = chart_series(
             &serde_json::json!({"rows": [{"k": "a", "v": null}]}),
             &serde_json::json!({"rows": ["rows"], "x": ["k"], "measures": [{"value": ["v"], "label": "V"}], "nulls": "zero"}),
+            "UTC",
         );
         assert!(chart_is_empty(&model));
         let summary = chart_summary(&model, "bar");

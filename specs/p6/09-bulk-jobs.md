@@ -1,6 +1,6 @@
 # P6.09 — Bulk record jobs: `bulk-jobs`, per-row results and the `core.records.bulk` queue kind (security)
 
-> **Status:** 🔵 Building 2026-11-23: the implementation PR waits for Craig's review (§10 lists
+> **Status:** ✅ Built 2026-11-23: [#819](https://github.com/kelta-io/kn-dev/pull/819), merged after Craig's review (§10 lists
 > what the build left out). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
 > Phase 6 although no tenant due to move uses them (`README.md` → Decisions, Q1 had left them
 > `later`). §5 holds this slice's product questions. **Security slice**: the reviewer bot reviews

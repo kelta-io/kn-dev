@@ -1,6 +1,6 @@
 # P8.08 — kn-mcp view app: Kelta views drawn inside the agent's client (MCP Apps)
 
-> **Status:** 🟡 Built, waiting for Craig's review (implementer, 2026-12-01: R1–R23 built; R6a passed on Claude Desktop, claude.ai not yet run; the black-box cases are written and not yet run against a stack, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
+> **Status:** 🟡 Built and merged ([#926](https://github.com/kelta-io/kn-dev/pull/926), 2026-12-01, after Craig's review: R1–R23 built; R6a passed on Claude Desktop, claude.ai not yet run; the black-box cases are written and not yet run against a stack, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
 > three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** kn-mcp's crates are
 > a security path whole (spec p5/14 C24), the new `@kn/mcp-view` package decides which effect of
 > the UI core reaches which capability of a third-party host, and R15 adds a call to kn-sdk-rust's

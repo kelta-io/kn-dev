@@ -1,6 +1,6 @@
 # P8.06 — kn-mcp admin read and plan: security administration an agent reads, and changes a person approves
 
-> **Status:** 🟡 Built (implementer, 2026-12-01): one code PR, which waits for Craig (rule 10). §5
+> **Status:** 🟡 Built except R7 (§10 D4, with p8/05 C9): [#922](https://github.com/kelta-io/kn-dev/pull/922), merged 2026-12-02 after Craig's review. §5
 > answered (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
 > kelta-io/kn-dev#909, §9). §10 lists where the build differs from this text and why. **Security
 > slice:** it changes kn-mcp's delegated grant, core-authz's two-sided decision, kn-identity's and
