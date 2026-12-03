@@ -4,8 +4,8 @@
 import { expect, test } from '@playwright/test';
 import {
   admin, call, createCollection, createProfile, grantSystem, grantObject, post, resourceOf,
-  userOn, eventually, moveUser, deactivateUser, profileId, remove, deleteCollection, show,
-  isRecord, type Client,
+  userOn, eventually, moveUser, deactivateUser, remove, deleteCollection, show,
+  isRecord, resourcesOf, type ApiResult, type Client,
 } from '../support/authz';
 import { forSlice } from '../support/slices';
 import { Socket } from '../../platform/support/realtime';
@@ -14,6 +14,22 @@ import {
   NATS_KILL_CMD, NATS_RECOVER_CMD, waitForNats, RECOVER_TIMEOUT_MS,
   pauseRelay, sql,
 } from '../support/faults';
+
+/**
+ * One cleanup step on a stack that may still converge after the broker outage. A `503` wrote
+ * nothing and asks for a retry (as createProfile's does), so the step is asked again until it
+ * answers otherwise, within the outage's recovery bound. Gate run 46718814366 threw here and handed
+ * the next suite a stack still converging.
+ */
+async function settled(what: string, step: () => Promise<ApiResult>): Promise<ApiResult> {
+  const deadline = Date.now() + RECOVER_TIMEOUT_MS;
+  for (;;) {
+    const answer = await step();
+    if (answer.status !== 503) return answer;
+    if (Date.now() > deadline) throw new Error(`${what}: still 503 after ${RECOVER_TIMEOUT_MS} ms: ${show(answer)}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
 
 test('P2.14 paired replicas refuse observed loss before revoke and never leak the queued record after resync', forSlice('p2/14'), async ({ playwright, request }, info) => {
   const bases = (process.env.AUTHZ_REPLICA_URLS ?? '').split(',').filter(Boolean);
@@ -128,10 +144,20 @@ test('P2.14 paired replicas refuse observed loss before revoke and never leak th
     for (const socket of sockets) socket.close();
     for (const result of cleanup) expect(result.status, 'relay locks release and NATS recovery cleanup').toBe('fulfilled');
     if (userId) {
-      await moveUser(request, userId, await profileId(request, 'Minimum Access'));
-      await deactivateUser(request, userId);
+      const id = userId;
+      const minimum = await settled('the Minimum Access profile', () =>
+        call(request, admin, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent('Minimum Access')}`));
+      const rows = resourcesOf(minimum);
+      expect(rows, `one profile named Minimum Access: ${show(minimum)}`).toHaveLength(1);
+      await settled('moving the caller to Minimum Access', () => moveUser(request, id, rows[0].id));
+      await settled('deactivating the caller', () => deactivateUser(request, id));
     }
-    await remove(request, admin, 'profiles', profile);
-    await deleteCollection(request, data.id);
+    await settled('removing the profile', () => remove(request, admin, 'profiles', profile));
+    await settled('deleting the collection', () => deleteCollection(request, data.id));
+    // The next suite starts on a converged stack: each paired path serves the admin again.
+    for (const base of bases) {
+      const served = await settled(`${base} serves the admin again`, () => call(request, { ...admin, base }, 'GET', '/api/profiles?page[size]=1'));
+      expect(served.status, show(served)).toBe(200);
+    }
   }
 });

@@ -63,7 +63,13 @@ case "$1" in
   inspect)
     jq -n --arg image "$KN_CORE_IMAGE" \
       '[{Name: "/stub-kn-core-1", Config: {Image: $image, Labels: {"com.docker.compose.service": "kn-core"}}, Image: ("sha256:" + ("a" * 64))}]' ;;
+  pull)
+    [[ "${2:-}" != -q || "${3:-}" != "${STUB_IMAGE_GONE:-}" ]] || touch "$STUB_LOG.pulled-back" ;;
   image)
+    # STUB_IMAGE_GONE: the daemon lost that image until it is pulled again.
+    if [[ -n "${STUB_IMAGE_GONE:-}" && "$all" == *" inspect -f {{.Id}} $STUB_IMAGE_GONE "* && ! -e "$STUB_LOG.pulled-back" ]]; then
+      exit 1
+    fi
     [[ -n "${STUB_BAD_DIGEST:-}" ]] && digest="sha256:$(printf 'b%.0s' {1..64})"
     printf '["ghcr.io/kelta-io/kn-core@%s"]\n' "$digest" ;;
   logs) echo "loopback: listening on 127.0.0.1:8080, forwarding to kn-edge:8080" ;;
@@ -139,7 +145,7 @@ EOF
 # gate <args…>: runs gate.sh with the stubs; sets CODE, and LOG to the calls.
 gate() {
   : >"$T/log"
-  rm -f "$T/log.down-count" "$T/log.ca-up" "$T/log.ca-run"
+  rm -f "$T/log.down-count" "$T/log.ca-up" "$T/log.ca-run" "$T/log.pulled-back"
   CODE=0
   env -i PATH="$T/bin:$PATH" HOME="$HOME" STUB_LOG="$T/log" STUB_PLAN="$T/plan.json" \
     ${STUB_ENV:-} \
@@ -214,6 +220,18 @@ check "images.json has the container's pinned digest" json_ok "$T/out/split/run-
 
 gate run all-in-one 2
 check "all-in-one: the all-in-one gate stack (R10), forwarding to kn" bash -c 'grep -q -- "-f $1/compose.yaml -f $1/compose.test.yaml -f $1/compose.gate.yaml" <<<"$0" && grep -q "loopback.mjs --target kn:8080" <<<"$0"' "$LOG" "$ROOT"
+
+gone="$(grep -o 'ghcr.io/kelta-io/kn-core@sha256:[0-9a-f]*' "$T/distribution.yaml" | head -n 1)"
+check "  every step finds its pinned images in the daemon first" has "image inspect -f {{.Id}} $gone"
+check "  and pulls nothing again when they are there" lacks "again: it left the daemon"
+
+STUB_ENV="STUB_IMAGE_GONE=$gone" gate run split 1
+check "a pinned image that left the daemon mid-run is pulled again by the host" has "docker[timeout] pull -q $gone"
+check "  and says so" grep -qF "gate: pull $gone again: it left the daemon" "$T/stderr"
+check "  before the next step, not again after" bash -c '[[ $(grep -c "^docker\[timeout\] pull -q $1" <<<"$0") == 1 ]]' "$LOG" "$gone"
+check "  under a timeout (R21)" all_timed
+EXTRA="KN_GATE_LOCAL_IMAGES=1" STUB_ENV="STUB_IMAGE_GONE=$gone" gate run split 1
+check "a run on local images pulls nothing again" lacks "pull -q"
 
 STUB_ENV="STUB_BAD_DIGEST=1" gate run split 1
 check "a running digest other than the pin fails the run (R12)" code_is 1
