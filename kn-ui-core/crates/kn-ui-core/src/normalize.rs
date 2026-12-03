@@ -1,19 +1,20 @@
 //! A source's answer as a binding reads it, where the runtime adds to what the server sent.
 //!
-//! A `metric` source (kn-dev spec p8/09 R14, R18): the server labels every key of a
-//! `metric-results` group but a time bucket's, so the runtime adds `label.<timeField>` to each
-//! group of a bucketed result, by spec p2/43 R12's date rule: the bucket's start in the runtime's
-//! zone and locale, formatted for its unit. It adds no other label and reads nothing.
+//! A bucketed `metric` source (kn-dev spec p8/09 R14, R18) or `aggregate` source (spec p2/43
+//! R12): the runtime adds `label.<field>` for the bucketed field (`groupBy`'s first member) to each
+//! group, by R12's date rule: the bucket's start in the runtime's zone and locale, formatted for
+//! its unit. The server labels a metric's other keys; an aggregate's picklist, reference, boolean
+//! and null keys are not labelled here. It reads nothing.
 
 use serde_json::{Map, Value};
 
 use crate::format::{Locale, instant_of};
 use crate::json::object;
 
-/// The answer `data` of a `metric` source with each bucket labelled. The time field is
-/// `groupBy`'s first member when the attributes name a `timeBucket` (the server buckets
-/// `timeField` first, before the dimensions); without one, `data` stays as it came.
-pub(crate) fn metric_labels(data: &mut Value, zone: &str, locale: &dyn Locale) {
+/// The answer `data` of a `metric` or `aggregate` source with each bucket labelled. The time
+/// field is `groupBy`'s first member when the attributes name a `timeBucket` (the server buckets
+/// it first); without one, `data` stays as it came.
+pub(crate) fn bucket_labels(data: &mut Value, zone: &str, locale: &dyn Locale) {
     let Some(attributes) = data.get_mut("attributes").and_then(Value::as_object_mut) else {
         return;
     };
@@ -105,7 +106,7 @@ fn date(value: &str, style: Option<&str>, locale: &dyn Locale) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{bucket_label, metric_labels};
+    use super::{bucket_label, bucket_labels};
     use crate::format::FixtureLocale;
 
     /// Kn-dev spec p8/09 R18: each group of a bucketed metric result gains `label.<timeField>`,
@@ -127,7 +128,7 @@ mod tests {
                 ]
             }
         });
-        metric_labels(&mut data, "Europe/Berlin", &FixtureLocale);
+        bucket_labels(&mut data, "Europe/Berlin", &FixtureLocale);
         let groups = &data["attributes"]["groups"];
         assert_eq!(
             groups[0]["label"],
@@ -141,7 +142,7 @@ mod tests {
             {"key": {"team": "a"}, "label": {"team": "Platform"}, "value": "3"}
         ]}});
         let before = flat.clone();
-        metric_labels(&mut flat, "Europe/Berlin", &FixtureLocale);
+        bucket_labels(&mut flat, "Europe/Berlin", &FixtureLocale);
         assert_eq!(flat, before);
         // Each unit's rule, an instant in the zone and a `DATE` key alike.
         let zone = "Europe/Berlin";
@@ -162,5 +163,28 @@ mod tests {
             "⟦datetime:2026-03-29T10:00:00Z|timeZone=Europe/Berlin⟧"
         );
         assert_eq!(bucket_label("soon", "day", zone, &FixtureLocale), "soon");
+    }
+
+    /// Spec p2/43 R12: a bucketed `aggregate` answer on a `DATE` field (its `timeZone` is null)
+    /// labels each group's bucket as its month, with no zone shift; a null key gains no label.
+    #[test]
+    fn aggregate_date_bucket_gets_a_month_label() {
+        let mut data = json!({
+            "type": "record-aggregates",
+            "attributes": {
+                "groupBy": ["issued"], "timeBucket": "month", "timeZone": null,
+                "groups": [
+                    {"key": {"issued": "2026-11-01"}, "count": 1},
+                    {"key": {"issued": null}, "count": 2}
+                ]
+            }
+        });
+        bucket_labels(&mut data, "America/Denver", &FixtureLocale);
+        let groups = &data["attributes"]["groups"];
+        assert_eq!(
+            groups[0]["label"],
+            json!({"issued": "⟦date:2026-11-01|style=monthYear⟧"})
+        );
+        assert!(groups[1].get("label").is_none());
     }
 }

@@ -313,19 +313,22 @@ pub(crate) fn event(
         "kn.wizard" => wizard::event(controller, io, env, node, name),
         "kn.split-view" => split_view::event(controller, io, env, node, props, name, payload),
         "kn.chart" if name == "toggleSeries" => {
-            let ids: Vec<String> = match crate::project::source_data(controller, props.get("source"))
-            {
-                crate::models::chart::SourceData::Ready(result) => {
-                    crate::models::chart::chart_series(result, &Value::Object(props.clone()))
-                        ["series"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|one| one["id"].as_str().map(str::to_owned))
-                        .collect()
-                }
-                _ => return true,
-            };
+            let ids: Vec<String> =
+                match crate::project::source_data(controller, props.get("source")) {
+                    crate::models::chart::SourceData::Ready(result) => {
+                        crate::models::chart::chart_series(
+                            result,
+                            &Value::Object(props.clone()),
+                            env.time_zone,
+                        )["series"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|one| one["id"].as_str().map(str::to_owned))
+                            .collect()
+                    }
+                    _ => return true,
+                };
             let hidden = crate::models::chart_axes::hidden_of(controller.local(node, "hidden"));
             let id = payload
                 .get("id")

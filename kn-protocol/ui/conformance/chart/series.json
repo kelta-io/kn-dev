@@ -1,5 +1,5 @@
 {
-  "description": "chartSeries(result, props) → {series, xValues, truncated} (kn-dev spec p2/43 R13–R15). Paths are arrays of keys and indexes; `rows` starts at the result root, `x`, `xLabel`, `seriesBy`, `seriesLabel` and measure paths are relative to a row, or to a point with `points`. Series keep first-appearance order; x values keep source order on a category axis and ascend on a time axis (`time` is epoch ms; a value that is not an RFC 3339 instant is skipped there). `values` are plotted (null a gap, 0 with nulls: zero); `raw` keeps the number or decimal string as given. A null key has `empty: true` and, without a label path, `label: null`. At most maxSeries (default 8, at most 12) series and maxPoints (default 500, at most 1000) x values, the first ones; `truncated` gives shown and total counts.",
+  "description": "chartSeries(result, props) → {series, xValues, truncated} (kn-dev spec p2/43 R13–R15). Paths are arrays of keys and indexes; `rows` starts at the result root, `x`, `xLabel`, `seriesBy`, `seriesLabel` and measure paths are relative to a row, or to a point with `points`. Series keep first-appearance order; x values keep source order on a category axis and ascend on a time axis (`time` is epoch ms; a value that is neither an RFC 3339 instant nor a `DATE` key is skipped there). `values` are plotted (null a gap, 0 with nulls: zero); `raw` keeps the number or decimal string as given. A null key has `empty: true` and, without a label path, `label: null`. At most maxSeries (default 8, at most 12) series and maxPoints (default 500, at most 1000) x values, the first ones; `truncated` gives shown and total counts. A case's optional `timeZone` (default `UTC`) is the view's zone, which places a `DATE` key (`YYYY-MM-DD`) on a time axis at its local midnight.",
   "cases": [
     {
       "name": "long rows: one series per measure, category keeps source order, labels from xLabel",
@@ -1331,6 +1331,99 @@
           }
         ],
         "xValues": [],
+        "truncated": null
+      }
+    },
+    {
+      "name": "a time axis places a DATE key at its midnight in the view's zone (spec p2/43 R16)",
+      "timeZone": "America/Denver",
+      "result": {
+        "data": {
+          "type": "record-aggregates",
+          "id": "00000000000000000000000000000000",
+          "attributes": {
+            "groupBy": [
+              "issued"
+            ],
+            "timeBucket": "month",
+            "timeZone": null,
+            "total": 1,
+            "groups": [
+              {
+                "key": {
+                  "issued": "2026-11-01"
+                },
+                "count": 1,
+                "sum": {
+                  "total_due": 6085.81
+                }
+              },
+              {
+                "key": {
+                  "issued": "2026-10-01"
+                },
+                "count": 0,
+                "sum": {
+                  "total_due": null
+                }
+              }
+            ]
+          }
+        }
+      },
+      "props": {
+        "rows": [
+          "data",
+          "attributes",
+          "groups"
+        ],
+        "x": [
+          "key",
+          "issued"
+        ],
+        "xType": "time",
+        "measures": [
+          {
+            "value": [
+              "sum",
+              "total_due"
+            ],
+            "label": "Total due"
+          }
+        ],
+        "kind": "bar"
+      },
+      "expected": {
+        "series": [
+          {
+            "id": "m0",
+            "label": "Total due",
+            "empty": false,
+            "measure": 0,
+            "values": [
+              null,
+              6085.81
+            ],
+            "raw": [
+              null,
+              6085.81
+            ]
+          }
+        ],
+        "xValues": [
+          {
+            "key": "2026-10-01",
+            "label": "2026-10-01",
+            "empty": false,
+            "time": 1790834400000
+          },
+          {
+            "key": "2026-11-01",
+            "label": "2026-11-01",
+            "empty": false,
+            "time": 1793512800000
+          }
+        ],
         "truncated": null
       }
     }

@@ -304,9 +304,12 @@ pub(crate) fn with_axes(
         .filter(|format| format.is_object())
         .cloned()
         .unwrap_or_else(|| object([("kind", Value::from("number"))]));
+    // An `integer` axis ticks on whole numbers only: a step below 1 would label two ticks alike.
+    let whole = format["kind"] == "integer";
     let scales: Vec<Value> = (2..=8)
         .map(|ticks| {
             let step = nice_step(high - low, ticks);
+            let step = if whole { step.max(1.0) } else { step };
             let y_min = clean((low / step).floor() * step);
             let y_max = clean((high / step).ceil() * step);
             let from = (y_min / step).round() as i64;
@@ -377,6 +380,46 @@ mod tests {
         // After 2026-03-29T02:00 the wall clock is an hour ahead: 07:00, 13:00, 19:00, 01:00.
         assert_eq!(steps[1], vec![0, 1, 2, 3, 4]);
         assert_eq!(steps.last(), Some(&vec![0, 4]));
+    }
+
+    /// An `integer` axis never ticks below a whole step, so no two ticks share a label: a count
+    /// of 1 ticks 0 and 1, never 0, 0.5 (shown "1") and 1.
+    #[test]
+    fn an_integer_axis_ticks_on_whole_numbers() {
+        let props: Map<String, Value> =
+            serde_json::from_value(serde_json::json!({"kind": "bar"})).unwrap();
+        let mut model = serde_json::json!({
+            "xValues": [{"key": "a", "time": null, "text": "a"}],
+            "series": [{"id": "m0", "values": [1], "format": {"kind": "integer"}}]
+        });
+        with_axes(
+            &mut model,
+            &props,
+            None,
+            &[],
+            "UTC",
+            &crate::format::FixtureLocale,
+        );
+        for scale in model["yScales"].as_array().unwrap() {
+            let values: Vec<f64> = scale["ticks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tick| tick["value"].as_f64().unwrap())
+                .collect();
+            assert_eq!(values, vec![0.0, 1.0], "{scale}");
+        }
+        // A number axis keeps its fine steps.
+        model["series"][0]["format"] = serde_json::json!({"kind": "number"});
+        with_axes(
+            &mut model,
+            &props,
+            None,
+            &[],
+            "UTC",
+            &crate::format::FixtureLocale,
+        );
+        assert_eq!(model["yScales"][0]["ticks"].as_array().unwrap().len(), 3);
     }
 
     #[test]
