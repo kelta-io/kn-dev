@@ -498,6 +498,9 @@
       "kind": "config",
       "name": "metrics",
       "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "source": "collections/metrics.json"
     },
     {

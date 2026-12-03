@@ -1,4 +1,4 @@
--- Kn-dev spec p8/06: admin reads and operation plans.
+-- Kelta Next core schema 0119 (kn-dev spec p8/06): admin reads and operation plans.
 
 -- R3: whether a module may use the permission for a caller on reads only
 -- (`permissions.delegated.readOnlySystem`). Each decision filters a delegation profile's
@@ -20,7 +20,7 @@ ALTER TABLE profile ADD CONSTRAINT profile_read_only_system_shape
 -- collection: its writer is closed (core-plans). The body is the operation's request, which no
 -- plan-tier operation lets carry a secret (R16).
 CREATE TABLE operation_plan (
-    tenant_id uuid NOT NULL REFERENCES tenant (id),
+    tenant_id uuid NOT NULL REFERENCES tenant (id) ON DELETE RESTRICT,
     id uuid NOT NULL,
     operation text NOT NULL CHECK (length(operation) BETWEEN 1 AND 128),
     method text NOT NULL CHECK (method IN ('POST', 'PATCH', 'PUT', 'DELETE')),

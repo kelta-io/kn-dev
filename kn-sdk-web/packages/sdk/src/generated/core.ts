@@ -24,11 +24,11 @@
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
  * metrics: 2a7be64818eef5ab2b7cac394af80db3f43c7723b422bd4d188e49aeb80eca0b
  * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
- * permissions: c10228824b1dfb267bd4a524e4f77f3f73ed9630867534e4209a5c7014ae4edb
+ * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
- * profiles: da3b4edc20c5f0b060074dc7bd15d73460e8f041524a42e0f6df269bcf3677d3
+ * profiles: 3846e531f458a3290bf6e28efacdb153489a01324d639dc4e8d4645749562459
  * scheduled-jobs: 591140c4c11c75997c0a0d4a460ae9c124b769c4da421e3bffa1a3cd49b2bd2f
  * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
@@ -4958,6 +4958,12 @@ export interface PermissionsAttributes {
    * @default true
    */
   readonly delegationGrantable: boolean | null;
+  /**
+   * delegationReadable
+   * True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write (kn-dev spec p8/06 R3). True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision.
+   * @default false
+   */
+  readonly delegationReadable: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -5257,6 +5263,12 @@ export interface ProfilesAttributes {
    * @default false
    */
   readonly delegatedDirectActions: boolean | null;
+  /**
+   * delegatedReadOnlySystem
+   * On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.
+   * @readOnly true
+   */
+  readonly delegatedReadOnlySystem: NonNullable<JsonValue> | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
