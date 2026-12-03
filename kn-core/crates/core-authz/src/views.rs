@@ -143,7 +143,8 @@ macro_rules! setup_access {
 
 /// Every fact an admission decides on, in one statement of the narrowed transaction: `$1` tenant,
 /// `$2` subject, `$3` view name, `$4` setup-grade names, `$5` the observed grant, `$6` the fixed
-/// keys, `$7` an extra permission the caller needs.
+/// keys, `$7` an extra permission the caller needs, `$8` also every view offered to agents (kn-dev
+/// spec p8/10 R7's batch: false on every other path, so the statement is the render's).
 const PROOF: &str = concat!(
     // The caller facts are independent of the requested view. Materialization prevents
     // PostgreSQL from re-running the setup-route check for every view in a manifest batch.
@@ -169,13 +170,14 @@ const PROOF: &str = concat!(
      LEFT JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
      WHERE t.id = $1) \
      SELECT caller.*, v.name AS view_name, v.id AS view_id, v.active, v.published, v.area, v.required_permission, \
+     v.offered_to_agents, v.form_factor, \
      (SELECT max(r.version_number) FROM record_version r WHERE r.tenant_id = caller.tenant_id AND r.record_id = v.id) AS version, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
        WHERE s.tenant_id = caller.tenant_id AND s.profile_id = caller.profile_id AND s.permission_name = v.required_permission) \
        AS permission_held \
      FROM caller \
-     LEFT JOIN ui_view v ON v.tenant_id = caller.tenant_id AND v.name = ANY($3)"
+     LEFT JOIN ui_view v ON v.tenant_id = caller.tenant_id AND (v.name = ANY($3) OR ($8 AND v.offered_to_agents))"
 );
 
 /// The caller facts the message catalog needs (spec p2/41 → Copy), in the caller's `TenantTx`:
@@ -396,6 +398,10 @@ struct Header {
     required_permission: Option<String>,
     version: i32,
     permission_held: bool,
+    /// Kn-dev spec p8/10 R1: the row's `offeredToAgents`.
+    offered: bool,
+    /// Kn-dev spec p8/02 W3: the row's `formFactor`.
+    form_factor: String,
 }
 
 /// One proof statement's facts.
@@ -441,6 +447,215 @@ impl Proof {
     }
 }
 
+impl Proof {
+    /// Kn-dev spec p8/10 R4, R5: the render's facts, plus the agent conditions. `granted` is the
+    /// observed grant for a person and `false` for a delegated request; the setup bit and the
+    /// builder's portal preview never open a view here. A `portal` view opens only to a `PORTAL`
+    /// caller, an `app` view to any other. `rule` adds `offeredToAgents` for an offered view.
+    fn visible_for_agent(&self, granted: bool, rule: AgentRule) -> Option<&Header> {
+        let header = self.header.as_ref()?;
+        if !header.active || !header.published || header.form_factor != "standard" {
+            return None;
+        }
+        if rule == AgentRule::Offered && !header.offered {
+            return None;
+        }
+        let permitted = match header.required_permission.as_deref() {
+            None => true,
+            Some(MANAGE_TENANTS) => granted,
+            Some(_) => header.permission_held,
+        };
+        let opened = match (self.user_type.as_deref(), area_of(&header.area)) {
+            (Some("PORTAL"), area) => area == Area::Portal,
+            (_, area) => area == Area::App,
+        };
+        (permitted && opened).then_some(header)
+    }
+}
+
+/// What an agent read requires of a view on top of the render's proof (kn-dev spec p8/10 R4, R8).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentRule {
+    /// A saved view shown by name: `offeredToAgents` too (R4).
+    Offered,
+    /// A record page or a route's view target: R4 without `offeredToAgents` (R8, R18).
+    Page,
+}
+
+/// One admitted view of an agent read: its header, without the definition.
+#[derive(Clone, Debug)]
+pub struct AgentAdmitted {
+    /// The view's name.
+    pub name: String,
+    /// The view's id.
+    pub id: Uuid,
+    /// `app` or `portal`.
+    pub area: &'static str,
+    /// The row's latest config version.
+    pub version: i32,
+}
+
+/// One admitted view's stored row, read under the admission's fences.
+#[derive(Clone, Debug)]
+pub struct AgentDefinition {
+    /// The admitted header.
+    pub admitted: AgentAdmitted,
+    /// The authors' label.
+    pub display_name: String,
+    /// What the view is for.
+    pub description: Option<String>,
+    /// The stored definition, as the render serves it.
+    pub definition: Value,
+    /// Its canonical SHA-256.
+    pub content_hash: String,
+}
+
+/// The admitted rows of an agent read (kn-dev spec p8/10 R6, R7): the render's [`DEFINITION`]
+/// columns for a batch of ids, with the labels.
+const AGENT_DEFINITIONS: &str = "SELECT id, display_name, description, active, published, area, required_permission, \
+     offered_to_agents, form_factor, \
+     octet_length(definition::text) > $3 AS over, \
+     CASE WHEN octet_length(definition::text) <= $3 THEN definition END AS definition \
+     FROM ui_view WHERE tenant_id = $1 AND id = ANY($2)";
+
+/// An agent read's one transaction (kn-dev spec p8/10 R4): the render's fences, observation and
+/// ticket, held from the first proof to the commit. Every read of the answer runs on it.
+pub struct AgentSession<'v> {
+    views: &'v Views,
+    subject: Subject,
+    tx: TenantTx<'v>,
+    ticket: ViewTicket,
+    granted: bool,
+    max_bytes: i64,
+    headers: BTreeMap<String, Header>,
+}
+
+impl std::fmt::Debug for AgentSession<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentSession").finish_non_exhaustive()
+    }
+}
+
+impl<'v> AgentSession<'v> {
+    /// The narrowed transaction, for the answer's other reads (routes, slot rows).
+    pub fn tx(&mut self) -> &mut TenantTx<'v> {
+        &mut self.tx
+    }
+
+    /// The views among `names` (and, with `all_offered`, every offered view) that `rule` admits,
+    /// sorted by name, in one proof statement of this session. A view it does not admit is
+    /// simply absent: the caller answers the one uniform `404`.
+    pub async fn admit(
+        &mut self,
+        names: &[&str],
+        all_offered: bool,
+        rule: AgentRule,
+    ) -> Result<Vec<AgentAdmitted>, ApiError> {
+        let rows = proof_rows(
+            &mut self.tx,
+            &self.subject,
+            names,
+            all_offered,
+            self.granted,
+            AUTHOR,
+            self.views.authorization.registry().setup_grade(),
+        )
+        .await?;
+        let mut admitted = BTreeMap::new();
+        for row in &rows {
+            let proof = decode_proof(row)?;
+            let Some(header) = proof.visible_for_agent(self.granted, rule) else {
+                continue;
+            };
+            let name: String = row.try_get("view_name").map_err(|e| ApiError::busy(&e))?;
+            let entry = AgentAdmitted {
+                name: name.clone(),
+                id: header.id,
+                area: area_name(area_of(&header.area)),
+                version: header.version,
+            };
+            self.headers.insert(name.clone(), clone_header(header));
+            admitted.insert(name, entry);
+        }
+        Ok(admitted.into_values().collect())
+    }
+
+    /// The stored rows of `admitted`, read from the live table with the render's byte limit; a
+    /// header that moved under the fence, or a definition over the limit, fails the proof.
+    pub async fn definitions(&mut self, admitted: &[AgentAdmitted]) -> Result<Vec<AgentDefinition>, ApiError> {
+        if admitted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<Uuid> = admitted.iter().map(|view| view.id).collect();
+        let rows = sqlx::query(AGENT_DEFINITIONS)
+            .bind(self.subject.tenant.as_uuid())
+            .bind(&ids)
+            .bind(self.max_bytes)
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
+        let read = |e: sqlx::Error| ApiError::busy(&e);
+        let mut by_id = BTreeMap::new();
+        for row in rows {
+            let id: Uuid = row.try_get("id").map_err(read)?;
+            by_id.insert(id, row);
+        }
+        let mut out = Vec::with_capacity(admitted.len());
+        for view in admitted {
+            let row = by_id
+                .get(&view.id)
+                .ok_or_else(|| broken("the view row left under the fence"))?;
+            let header = self
+                .headers
+                .get(&view.name)
+                .ok_or_else(|| broken("a view was not admitted in this session"))?;
+            let same = row.try_get::<bool, _>("active").map_err(read)? == header.active
+                && row.try_get::<bool, _>("published").map_err(read)? == header.published
+                && row.try_get::<String, _>("area").map_err(read)? == header.area
+                && row.try_get::<Option<String>, _>("required_permission").map_err(read)? == header.required_permission
+                && row.try_get::<bool, _>("offered_to_agents").map_err(read)? == header.offered
+                && row.try_get::<String, _>("form_factor").map_err(read)? == header.form_factor;
+            if !same {
+                return Err(broken("the view header moved under the fence"));
+            }
+            if row.try_get::<bool, _>("over").map_err(read)? {
+                return Err(broken("the stored definition is over the limit"));
+            }
+            let definition: Value = row.try_get("definition").map_err(read)?;
+            let content_hash = sha256_hex(to_canonical_string(&definition).as_bytes());
+            out.push(AgentDefinition {
+                admitted: view.clone(),
+                display_name: row.try_get("display_name").map_err(read)?,
+                description: row.try_get("description").map_err(read)?,
+                definition,
+                content_hash,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The bundle check before and after the commit, as the render's.
+    pub async fn finish(self) -> Result<(), ApiError> {
+        self.views.still_holds(&self.subject, &self.ticket)?;
+        self.tx.commit().await.map_err(|e| ApiError::busy(&e))?;
+        self.views.still_holds(&self.subject, &self.ticket)
+    }
+}
+
+fn clone_header(header: &Header) -> Header {
+    Header {
+        id: header.id,
+        active: header.active,
+        published: header.published,
+        area: header.area.clone(),
+        required_permission: header.required_permission.clone(),
+        version: header.version,
+        permission_held: header.permission_held,
+        offered: header.offered,
+        form_factor: header.form_factor.clone(),
+    }
+}
+
 async fn prove(
     tx: &mut TenantTx<'_>,
     subject: &Subject,
@@ -449,7 +664,7 @@ async fn prove(
     extra: &str,
     setup_grade: &[String],
 ) -> Result<Proof, ApiError> {
-    let rows = proof_rows(tx, subject, &[name], granted, extra, setup_grade).await?;
+    let rows = proof_rows(tx, subject, &[name], false, granted, extra, setup_grade).await?;
     decode_proof(&rows[0])
 }
 
@@ -458,6 +673,7 @@ async fn proof_rows(
     tx: &mut TenantTx<'_>,
     subject: &Subject,
     names: &[&str],
+    offered: bool,
     granted: bool,
     extra: &str,
     setup_grade: &[String],
@@ -471,6 +687,7 @@ async fn proof_rows(
         .bind(granted)
         .bind(keys)
         .bind(extra)
+        .bind(offered)
         .fetch_all(tx.conn())
         .await
         .map_err(|e| ApiError::busy(&e))?;
@@ -493,6 +710,8 @@ fn decode_proof(row: &sqlx::postgres::PgRow) -> Result<Proof, ApiError> {
             required_permission: row.try_get("required_permission").map_err(read)?,
             version: row.try_get::<Option<i32>, _>("version").map_err(read)?.unwrap_or(0),
             permission_held: row.try_get("permission_held").map_err(read)?,
+            offered: row.try_get("offered_to_agents").map_err(read)?,
+            form_factor: row.try_get("form_factor").map_err(read)?,
         }),
     };
     Ok(Proof {
@@ -683,6 +902,42 @@ impl Views {
         Ok(admission)
     }
 
+    /// Kn-dev spec p8/10 R4, R5: opens an agent read for `subject`. The render's fences,
+    /// observation, proof and checks (tenant, user, `API_ACCESS`, the bundle revision); a
+    /// `delegated` request takes the platform-admin grant as `false`. The returned session admits
+    /// views with [`AgentSession::admit`] and is committed with [`AgentSession::finish`].
+    pub async fn admit_for_agent(
+        &self,
+        subject: &Subject,
+        delegated: bool,
+        deadline: Instant,
+    ) -> Result<AgentSession<'_>, ApiError> {
+        let (mut tx, observation) = self.open(subject, deadline).await?;
+        let granted = observation.granted && !delegated;
+        // The caller facts alone (no view name): the same statement every admission runs.
+        let proof = prove(
+            &mut tx,
+            subject,
+            "",
+            granted,
+            AUTHOR,
+            self.authorization.registry().setup_grade(),
+        )
+        .await?;
+        let ticket = self.check(subject, &proof)?;
+        let bounds = effective(&observation.ceilings, &proof.requests).map_err(|e| broken(&e))?;
+        let max_bytes = i64::try_from(bounds.limits.max_bytes).map_err(|_| broken("limit range"))?;
+        Ok(AgentSession {
+            views: self,
+            subject: subject.clone(),
+            tx,
+            ticket,
+            granted,
+            max_bytes,
+            headers: BTreeMap::new(),
+        })
+    }
+
     /// Safe mode's render (spec p2/41 R23): the packaged view `row` (stored form, from the embedded
     /// package) under the render's fences, observation and ticket, without reading the tenant's
     /// `ui_view` or `ui_route` rows. `setup_access` is computed over the embedded routes by the
@@ -737,6 +992,8 @@ impl Views {
                 required_permission,
                 version: 0,
                 permission_held: found.try_get("permission_held").map_err(read)?,
+                offered: flag("offeredToAgents"),
+                form_factor: text("formFactor").unwrap_or_else(|| "standard".to_owned()),
             }),
         };
         let ticket = self.check(subject, &proof)?;
@@ -1426,6 +1683,15 @@ impl ValidatorHook for ViewDefinition {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
+            // Kn-dev spec p8/10 R2: only an `app` or `portal` view of form factor `standard` may be
+            // offered to agents. Nothing else of the definition is checked here: kn-mcp's catalog
+            // checks it at show time.
+            if let Some(error) = offer_problem(after) {
+                return Err(WriteError::View {
+                    status: 422,
+                    errors: vec![error],
+                });
+            }
             let ceilings = write_ceilings(&context, tx).await?;
             let bounds = effective(&ceilings, &requests(tx).await?).map_err(WriteError::Internal)?;
             let null = Value::Null;
@@ -1509,9 +1775,46 @@ impl ValidatorHook for ViewDefinition {
         StoredRead::each(
             &Trigger::AnyUpdate,
             UI_VIEWS,
-            &["definition", "published", "area", "name", "formFactor"],
+            &[
+                "definition",
+                "published",
+                "area",
+                "name",
+                "formFactor",
+                "offeredToAgents",
+            ],
         )
     }
+}
+
+/// The code of an offer R2 refuses (kn-dev spec p8/10).
+pub const VIEW_NOT_OFFERABLE: &str = "VIEW_NOT_OFFERABLE";
+
+/// Kn-dev spec p8/10 R2: a row offered to agents must be of area `app` or `portal` (any other
+/// stored value reads as setup) and of form factor `standard` (absent counts).
+pub(crate) fn offer_problem(after: &Record) -> Option<FieldError> {
+    if after.get("offeredToAgents").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
+    let standard = after
+        .get("formFactor")
+        .and_then(Value::as_str)
+        .is_none_or(|value| value == "standard");
+    if area == Area::Setup {
+        return Some(FieldError::new(
+            "offeredToAgents",
+            VIEW_NOT_OFFERABLE,
+            "Only a view of area app or portal may be offered to agents",
+        ));
+    }
+    (!standard).then(|| {
+        FieldError::new(
+            "offeredToAgents",
+            VIEW_NOT_OFFERABLE,
+            "A watch view cannot be offered to agents",
+        )
+    })
 }
 
 /// `ui-views` names under `core.` or an embedded module's prefix (spec p2/41 R29): only a package
@@ -1692,6 +1995,7 @@ pub(crate) async fn filter_manifest_targets<const N: usize>(
         &mut tx,
         &subject,
         &refs,
+        false,
         observation.granted,
         AUTHOR,
         views.authorization.registry().setup_grade(),

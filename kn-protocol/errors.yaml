@@ -78,6 +78,13 @@ codes:
     detail: "No such view"
     since: p2/29
     description: The one answer of an unknown, unpublished, inactive, foreign or denied view (spec p2/29 R2). Nothing in it distinguishes them.
+  - code: VIEW_NOT_OFFERABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "This view cannot be offered to agents"
+    source: pointer
+    since: p8/10
+    description: "A `ui-views` write with `offeredToAgents: true` on a view of area `setup` (any stored area but `app` or `portal`) or of `formFactor` `watch` (kn-dev spec p8/10 R2). Pointer is `/data/attributes/offeredToAgents`; nothing is written."
   - code: VIEW_SETUP_CODE
     status: 422
     title: Unprocessable Content

@@ -902,3 +902,37 @@ fn the_stamp_in_place_equals_the_copied_stamp() {
     let document = manifest(&["VIEW_SETUP"]);
     assert_eq!(stamp_in_place(&document), stamp(&document));
 }
+
+/// Kn-dev spec p8/10 R8: an agent's record page is the manifest's `detail.page` winner for the
+/// same caller, every time: the same rows, the same lost views, the same winner.
+#[test]
+fn record_page_and_manifest_share_resolution() {
+    let mut other = slot("tenant.orders", "detail.page", Some("Member"), 0);
+    other.insert("collection".into(), json!("orders"));
+    let mut off = slot("tenant.off", "detail.page", Some("Member"), 0);
+    off.insert("active".into(), json!(false));
+    let rows = vec![
+        slot("tenant.general", "detail.page", None, 0),
+        slot("tenant.mine", "detail.page", Some("Member"), 9),
+        slot("tenant.theirs", "detail.page", Some("Other"), 0),
+        slot("tenant.tab", "detail.tab", None, 0),
+        other,
+        off,
+    ];
+    for profile in [Some("Member"), Some("Other"), Some("Nobody"), None] {
+        for lost in [None, Some("tenant.mine")] {
+            let admitted = |rows: Vec<Row>| -> Vec<Row> {
+                rows.into_iter()
+                    .filter(|row| Some(row["name"].as_str().unwrap()) != lost)
+                    .collect()
+            };
+            let manifest = resolve(admitted(applicable(rows.clone(), profile, false)));
+            let expected = manifest
+                .iter()
+                .find(|row| row["slot"] == "detail.page" && row["collection"] == "tickets")
+                .map(|row| row["name"].clone());
+            let page = record_page_winner(admitted(record_page_candidates(rows.clone(), profile, "tickets")));
+            assert_eq!(page.map(|row| row["name"].clone()), expected, "{profile:?} {lost:?}");
+        }
+    }
+}

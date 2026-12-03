@@ -7,7 +7,9 @@ WASM, Apple through uniffi). Paths below are relative to `kn-ui-core/`; run carg
 root.
 
 **Security paths** (rule 10, `.github/security-paths.yaml`): `crates/kn-ui-core-ffi/`,
-`crates/kn-ui-core-wasm/` and `crates/kn-ui-core/src/egress/` (R60). The rest of the core decides
+`crates/kn-ui-core-wasm/`, `crates/kn-ui-core/src/egress/` (R60) and
+`crates/kn-ui-core/src/read_only.rs` (kn-dev spec p8/10 R23: the guard the MCP view app's no-write
+rests on). The rest of the core decides
 what a page shows from data the server already authorized; it is not one.
 
 ## Crates
@@ -44,7 +46,19 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   targets have no render read, no watch and no `view.unsubscribe`; `view.name` and `contentHash`
   stay null.
 - **Open options**: `area` (`app` or `setup`; a target's own `area` wins), `preview` (a
-  `navigate`, `submitForm` or `invoke` becomes an `inert` effect) and `sizeClass`.
+  `navigate`, `submitForm` or `invoke` becomes an `inert` effect), `readOnly` and `sizeClass`.
+- **The read-only session** (`readOnly: true`, kn-dev spec p8/10 R14; `read_only.rs`, a security
+  path): set by the host alone (the MCP view app opens every session so). `Env.read_only` makes
+  `fields::object_permission` report no `create`, `edit` or `delete` and `fields::is_editable`
+  false, so no block draws a write control; `kn.record-detail`'s `menu` and `actions` are empty, its
+  `favorite` null and its record's own `detail` link is `open` (the header's "Open in Kelta"); a
+  record action, `submitForm` and `invoke` are `inert`, `navigate` runs. The guard is in
+  `Io::http` and `Io::upload` (`Io::refuses`, `Io::refuse`): any method but `GET` of a read-only
+  session is never emitted and gets no guard timer; the settle loop answers it locally as `403
+  VIEW_REQUEST_REFUSED` with `meta.reason` `read-only` (`read_only::refusal`), an own-preference
+  write included. Tests: `read_only::tests`, `models::tests::only_excluded_blocks_write_or_use_ports`
+  (every kept block of the view app's catalog, read-only, no admitted case) and
+  `read_only_record_detail_has_no_write_controls`.
 - **The manifest.** `UiCore::new` and the `manifest` input take a `GET /api/ui/manifest`
   document and flatten it (`core::runtime_manifest`: routes, settings, principal, theme,
   messages); an already flat one stays as it is, keeping the installed `messages` unless it has

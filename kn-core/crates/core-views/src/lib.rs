@@ -14,6 +14,7 @@ mod chrome;
 mod definition;
 mod graph;
 mod metadata;
+mod params;
 pub mod portability;
 mod record;
 mod state;
@@ -25,6 +26,7 @@ pub use definition::{
     Area, FLOW_ADAPTER, FLOW_LAUNCH, Input, MODULE_ADAPTER, flow_launches, metric_sources, module_invokes,
     module_route_sources, validate,
 };
+pub use params::route_params;
 pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections};
 
 use serde::Serialize;
