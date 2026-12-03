@@ -1400,6 +1400,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
+      # The runners borrow objects from the node's git mirror (GIT_ALTERNATE_OBJECT_DIRECTORIES), so
+      # the checkout's .git can lack HEAD's own objects. A build that copies .git (kn-cli's version
+      # stamp runs `git show HEAD`) has neither the variable nor the mirror: copy what is borrowed
+      # into this .git first. The checkout is depth 1, so that is one commit and its tree.
+      - name: Make .git self-contained
+        timeout-minutes: 5
+        run: git repack -a -d -q
       - id: build
         name: Build
         timeout-minutes: 50

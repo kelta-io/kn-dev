@@ -136,7 +136,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   commit (`docker buildx imagetools create`), so every main commit has a complete set. Main runs
   are not serialized, so it first waits up to 70 minutes for the previous commit's tag (that run
   may still be building or re-tagging); only then is a missing tag an error. Only these jobs get
-  `packages: write`.
+  `packages: write`. Before the build, `git repack -a -d` copies into the checkout's `.git` the
+  objects it borrows from the runner node's git mirror (`GIT_ALTERNATE_OBJECT_DIRECTORIES`): the
+  Docker build sees neither the variable nor the mirror, and kn-cli's image runs `git show HEAD`.
 - **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript`, `Browser` or `Apple` that
   passes uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the
   key hashes the unit's inputs (`affected.py --markers`; for `Cargo.lock`, the packages it
