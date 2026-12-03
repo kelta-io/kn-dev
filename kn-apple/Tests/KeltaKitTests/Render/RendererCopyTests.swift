@@ -31,6 +31,22 @@ import Testing
         #expect(RendererCopy.bundled["blocks.htmlDocument.remoteImages"]?["other"]?.string == "{count} remote images are blocked.")
     }
 
+    /// The generated messages reach the core whole: a record detail's labels were its keys while
+    /// the app carried a hand copy of half of them.
+    @Test func theBundledCopyIsTheWebsMessages() {
+        for key in ["blocks.detail.edit", "blocks.detail.tabs", "blocks.detail.details", "blocks.history.tab", "ui.combobox.noResults"] {
+            #expect(RendererCopy.bundled[key]?.string?.isEmpty == false, "\(key) is not bundled")
+        }
+        #expect(RendererCopy.bundled["blocks.list.groupCount"] == .object(["one": .string("{count} record"), "other": .string("{count} records")]))
+        #expect(RendererCopy().text("blocks.detail.edit") == "Edit")
+    }
+
+    @Test func theAppsOwnKeysAreBundledToo() {
+        #expect(RendererCopy().text("blocks.native.openWindow") == "Open in New Window")
+        #expect(RendererCopy().text("shell.notFound.page") == "Page not found")
+        #expect(RendererCopy().text("no.such.key") == "no.such.key")
+    }
+
     @Test func formatPutsInItsArguments() {
         #expect(RendererCopy().format("blocks.tree.more", [:]) == "Show more")
         #expect(RendererCopy(server: ["x": .string("{a} and {b}")]).format("x", ["a": "1", "b": "2"]) == "1 and 2")

@@ -2,7 +2,32 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CATALOGS, COMPILED_VIEW_PATH, canonicalPretty, catalogJson, compiledViewJson, sortedDeep } from './catalog.ts';
+import { blocksMessages } from '../packages/blocks/src/messages.ts';
+import { uiMessages } from '../packages/ui/src/messages.ts';
+import {
+  CATALOGS,
+  COMPILED_VIEW_PATH,
+  canonicalPretty,
+  catalogJson,
+  compiledViewJson,
+  MESSAGES_PATH,
+  messagesJson,
+  sortedDeep,
+} from './catalog.ts';
+
+describe('the components’ messages', () => {
+  it('are what the packages hold (kn-dev spec p8/02 R36)', () => {
+    const committed = readFileSync(join(import.meta.dirname, '..', MESSAGES_PATH), 'utf8');
+    expect(committed, 'run `pnpm run catalog` and commit the file').toBe(messagesJson());
+  });
+
+  it('hold every key of both packages, a plural as its forms', () => {
+    const messages = JSON.parse(messagesJson()) as Record<string, unknown>;
+    expect(Object.keys(messages).sort()).toEqual(Object.keys({ ...uiMessages, ...blocksMessages }).sort());
+    expect(messages['blocks.detail.edit']).toBe(blocksMessages['blocks.detail.edit']);
+    expect(messages['blocks.list.groupCount']).toEqual({ one: '{count} record', other: '{count} records' });
+  });
+});
 
 describe('catalog.json', () => {
   for (const catalog of CATALOGS) {

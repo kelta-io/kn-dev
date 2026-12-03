@@ -1,6 +1,7 @@
 # Every symlink in the tree (kn-dev spec ops/monorepo D6, Symlink rule): it resolves inside the
 # repository, never through a directory that holds a symlink, and is listed here. One path per line.
 kn-apple/Sources/KeltaKit/Resources/catalog-blocks.json
+kn-apple/Sources/KeltaKit/Resources/catalog-messages.json
 kn-apple/Sources/KeltaKit/Resources/catalog-shell.json
 kn-cli/src/commands/agent-tools.json
 kn-cli/src/commands/mcp/mcp-clients.json

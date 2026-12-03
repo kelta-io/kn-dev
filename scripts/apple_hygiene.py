@@ -17,6 +17,8 @@
   named `access_token`, `refresh_token` or `code_verifier`.
 - p8/03 R41: `KN_UI_TEST_AUTH` and `import KeltaKitTesting` only inside an `#if DEBUG` block of
   the app, so a Release build cannot be put in test mode.
+- R36: the components' English comes from the generated `catalog-messages.json` only:
+  `Renderer.strings` repeats none of its keys.
 
     python3 scripts/apple_hygiene.py [kn-apple directory]
 
@@ -24,6 +26,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -188,8 +191,39 @@ def source_problems(base: Path) -> List[str]:
     return problems
 
 
+RENDERER_STRINGS = 'Sources/KeltaKit/Resources/en.lproj/Renderer.strings'
+BUNDLED_MESSAGES = 'Sources/KeltaKit/Resources/catalog-messages.json'
+PLURAL_CATEGORIES = ('zero', 'one', 'two', 'few', 'many', 'other')
+
+
+def copy_problems(base: Path) -> List[str]:
+    """R36: the renderer's copy has one source. `@kn/ui`'s and `@kn/blocks`' messages reach the
+    app only through the generated `catalog-messages.json`; `Renderer.strings` holds the keys no
+    web package has, so it never repeats one of them (a plural as `<key>.<category>` either)."""
+    strings = base / RENDERER_STRINGS
+    if not strings.is_file():
+        return []
+    messages = base / BUNDLED_MESSAGES
+    if not messages.is_file():
+        return [f'R36: {BUNDLED_MESSAGES} is missing; Renderer.strings holds only the app\'s own keys']
+    known = json.loads(messages.read_text())
+    problems: List[str] = []
+    for key in re.findall(r'^\s*"((?:[^"\\]|\\.)+)"\s*=', strings.read_text(), re.M):
+        stem, _, category = key.rpartition('.')
+        if key in known or (category in PLURAL_CATEGORIES and isinstance(known.get(stem), dict)):
+            problems.append(f'R36: {RENDERER_STRINGS} repeats {key}, which {BUNDLED_MESSAGES} holds')
+    return problems
+
+
 def check(base: Path) -> List[str]:
-    return setting_problems(base) + material_problems(base) + entitlement_problems(base) + deployment_problems(base) + source_problems(base)
+    return (
+        setting_problems(base)
+        + material_problems(base)
+        + entitlement_problems(base)
+        + deployment_problems(base)
+        + source_problems(base)
+        + copy_problems(base)
+    )
 
 
 def main(argv: List[str]) -> int:
@@ -199,7 +233,7 @@ def main(argv: List[str]) -> int:
         print(f'apple-hygiene: {problem}', file=sys.stderr)
     if problems:
         return 1
-    print('apple-hygiene: R3, R4, R7, R55, R63 and p8/03 R39, R41 pass')
+    print('apple-hygiene: R3, R4, R7, R36, R55, R63 and p8/03 R39, R41 pass')
     return 0
 
 
