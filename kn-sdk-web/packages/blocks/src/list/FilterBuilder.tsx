@@ -63,10 +63,18 @@ export function FilterBuilder({
     });
   const [rows, setRows] = useState<Row[]>(() => toRows(value));
   const emitted = useRef<readonly Condition[]>(value);
+  // The last value from outside, by content: a parent may hand an equal value as a new array on
+  // every render, and while its debounce runs that value lags what the rows emitted. Only a value
+  // that changed replaces the rows (gate run 46718814366).
+  const seen = useRef<readonly Condition[]>(value);
 
   // A new value from outside (another view, a link) replaces the rows.
   // biome-ignore lint/correctness/useExhaustiveDependencies: toRows only numbers the rows
   useEffect(() => {
+    if (same(value, seen.current)) {
+      return;
+    }
+    seen.current = value;
     if (!same(value, emitted.current)) {
       emitted.current = value;
       setRows(toRows(value));

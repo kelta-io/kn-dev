@@ -94,7 +94,9 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   fails before the fixtures), then one runner container on the stack's network: the stack files
   copied in (`docker cp`), `loopback.mjs` to the edge, `fixtures.sh`, every step of `verdict.mjs
   plan` through `env.sh` (each Playwright suite listed first, then `resolve`, then run with its
-  arguments, `--retries=0` among them; each probe's `.out`/`.err`/`.rc`), `verdict`, the
+  arguments, `--retries=0` among them; each probe's `.out`/`.err`/`.rc`; before each step the
+  host pulls back any pinned image that left the node's shared daemon, since the runner
+  container has no registry login), `verdict`, the
   containers' logs, `scan-secrets.sh` (a hit fails the run and drops the file; when the fixtures
   failed before writing their file it searches for what they registered, `$SECRETS.minted`, so
   the failure's log leaves), the copy out,

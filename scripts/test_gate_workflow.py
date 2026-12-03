@@ -153,6 +153,16 @@ class GatePlanTest(unittest.TestCase):
                 self.assertNotEqual(self.plan(phase)[0].returncode, 0)
 
 
+
+class GateReportCheckoutTest(unittest.TestCase):
+    """The report job's merge checks platform.commit against this checkout's history (run 46718814366)."""
+
+    def test_report_and_topology_check_out_the_whole_history(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/gate.yml').read_text())['jobs']
+        for name in ('topology', 'report'):
+            checkout = next(s for s in jobs[name]['steps'] if str(s.get('uses', '')).startswith('actions/checkout@'))
+            self.assertEqual(checkout.get('with', {}).get('fetch-depth'), 0, name)
+
 if __name__ == '__main__':
     unittest.main()
 
