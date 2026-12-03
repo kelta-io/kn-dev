@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-256 operations, 62 system collections.
+259 operations, 62 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 77 |
+| tool read | 80 |
 | never (platform) | 41 |
 | tool plan | 25 |
 | never (caller-credential) | 24 |
@@ -31,6 +31,14 @@ tool serves it.
 | never (human-approval) | 1 |
 
 ## Operations
+
+### core/agent-views
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/agent-record-pages/{collection}` | getAgentRecordPage | tool read |  |  |
+| GET | `/api/agent-views` | listAgentViews | tool read |  |  |
+| GET | `/api/agent-views/{name}` | getAgentView | tool read |  |  |
 
 ### core/approvals
 
@@ -413,7 +421,7 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | POST | `/api/ui-view-validations` | createUiViewValidation | never (refused) |  | Kn-dev spec p5/01 C11: the view writer's proofs read the caller's own profile, so a delegated request is refused. |
-| GET | `/api/ui-views/{name}/render` | renderUiView | never (refused) |  | Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. |
+| GET | `/api/ui-views/{name}/render` | renderUiView | never (refused) |  | Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. An agent shows a saved view or a record page through getAgentView and getAgentRecordPage (kn-dev spec p8/10). |
 
 ### identity/account
 

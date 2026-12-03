@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json",
   "title": "MCP view app v1 (kn-mcp's show_view and view_request)",
-  "description": "kn-dev spec p8/08. The root is `show_view`'s `structuredContent` (R4): one checked `view.v1` definition and the caller's permissions, never record data. `$defs/relayInput` is `view_request`'s input (R13) and `$defs/relayResult` its `structuredContent` (R15): one platform `GET` as the caller, with the status and the three headers a UI core's answer admits (`core-input.v1` `$defs/answer`). kn-mcp, the view app (`@kn/mcp-view`) and the acceptance cases read this one file (rule 9).",
+  "description": "kn-dev spec p8/08. The root is `show_view`'s and `show_record`'s `structuredContent` (R4; kn-dev spec p8/10 R10, R12): one checked `view.v1` definition and the caller's permissions, never record data. `$defs/relayInput` is `view_request`'s input (R13) and `$defs/relayResult` its `structuredContent` (R15): one platform `GET` as the caller, with the status and the three headers a UI core's answer admits (`core-input.v1` `$defs/answer`). kn-mcp, the view app (`@kn/mcp-view`) and the acceptance cases read this one file (rule 9).",
   "$ref": "#/$defs/viewResult",
   "$defs": {
     "viewResult": {
@@ -11,7 +11,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "kn-view" },
-        "contractVersion": { "const": 1 },
+        "contractVersion": { "enum": [1, 2], "description": "1 is p8/08's; 2 (kn-dev spec p8/10 R10) adds `origin`, `view`, `routes` and `readOnly`. kn-mcp sends 2; the View accepts both." },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "definition": {
           "type": "object",
@@ -34,7 +34,62 @@
         "permissions": {
           "type": "object",
           "description": "The caller's `GET /api/me/permissions` document (`principal-permissions.v1`): the meet of the caller's profile and the install's consent, which the catalog read already holds."
+        },
+        "origin": {
+          "enum": ["agent", "saved", "record"],
+          "description": "Who wrote the definition (kn-dev spec p8/10 R10): the model (`show_view {definition}`), an admin's offered view (`show_view {view}`) or the collection's record page (`show_record`)."
+        },
+        "view": { "type": ["string", "null"], "description": "The saved view's name, or the assigned record page's; null for `agent` and the default record page." },
+        "routes": { "$ref": "#/$defs/routes" },
+        "readOnly": { "const": true, "description": "The View opens a read-only `kn-ui-core` session (kn-dev spec p8/10 R14)." }
+      },
+      "allOf": [
+        { "if": { "properties": { "contractVersion": { "const": 2 } } }, "then": { "required": ["origin", "view", "routes", "readOnly"] } }
+      ]
+    },
+    "routes": {
+      "type": "array",
+      "description": "Kn-dev spec p8/10 R18: the routes the View may link into the workspace, as core's agent render answers them (`agent-view.v1` `$defs/routes`); `[]` for `agent`.",
+      "items": {
+        "type": "object",
+        "required": ["name", "path"],
+        "additionalProperties": false,
+        "properties": { "name": { "type": "string", "minLength": 1 }, "path": { "type": "string", "pattern": "^/" } }
+      }
+    },
+    "viewKey": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "description": "A saved view's name (`view.v1` `$defs/key`)." },
+    "showViewInput": {
+      "description": "`show_view`'s input (kn-dev spec p8/10 R10): p8/08's `{definition, title?, params?}` or `{view, params?}`, never both. kn-mcp builds the listed schema per caller (R9: `view`'s enum).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["definition"],
+          "additionalProperties": false,
+          "properties": {
+            "definition": { "type": "object" },
+            "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "params": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["view"],
+          "additionalProperties": false,
+          "properties": {
+            "view": { "$ref": "#/$defs/viewKey" },
+            "params": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
         }
+      ]
+    },
+    "showRecordInput": {
+      "type": "object",
+      "required": ["collection", "id"],
+      "additionalProperties": false,
+      "description": "`show_record`'s input (kn-dev spec p8/10 R12); kn-mcp sets `collection`'s enum to the caller's non-system readable collections.",
+      "properties": {
+        "collection": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     },
     "relayInput": {

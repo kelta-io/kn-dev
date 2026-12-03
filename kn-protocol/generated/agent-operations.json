@@ -1123,6 +1123,45 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/agent-record-pages/{collection}",
+      "operationId": "getAgentRecordPage",
+      "caller": "member",
+      "file": "openapi/core/agent-views.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/agent-views",
+      "operationId": "listAgentViews",
+      "caller": "member",
+      "file": "openapi/core/agent-views.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/agent-views/{name}",
+      "operationId": "getAgentView",
+      "caller": "member",
+      "file": "openapi/core/agent-views.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/approval-assignments",
       "operationId": "listApprovalAssignments",
       "caller": "member",
@@ -2752,7 +2791,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused."
+        "detail": "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. An agent shows a saved view or a record page through getAgentView and getAgentRecordPage (kn-dev spec p8/10)."
       }
     },
     {

@@ -1,0 +1,155 @@
+# Agent views (kn-dev spec p8/10 R3–R8, R18, R20): the saved views an admin offers to agents and a
+# collection's record page, as an agent shows them. A security path (rule 10): these three reads
+# admit a delegated request to view admission. Documents are `schemas/ui/agent-view.v1.schema.json`;
+# codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next agent views
+  version: 1.0.0
+  description: |
+    Three reads for a module acting as the caller (kn-mcp's `show_view {view}` and `show_record`)
+    and for every other signed-in member alike. `renderUiView` stays the shell's and keeps
+    refusing a delegated request (spec p5/01 C11).
+
+    **Admission (R4, R5).** One proof statement, the render's (`renderUiView`): the tenant, the
+    user, `API_ACCESS`, published, active and the bundle revision; on top of it the row's
+    `offeredToAgents` is `true`, its `area` is `app` or `portal` and its `formFactor` is
+    `standard`. A `portal` view opens only to a `PORTAL` caller. For a delegated request the
+    platform-admin grant and the setup bit are `false`, and a view's `requiredPermission` is held
+    by the caller's own profile: `offeredToAgents` is the admin's consent for that view (spec
+    p8/10 §5 Q1). A view holds no data: every source is read on the meet.
+
+    **Routes (R18).** Each answer carries `routes`: the name and path of every enabled route of
+    the view's area that the caller's manifest lists (`getUiManifest`'s route filter, decided on
+    the meet). Paths are not secrets.
+
+    Every answer, errors included, is `Cache-Control: private, no-store`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/agent-views:
+    get:
+      operationId: listAgentViews
+      x-kn-agent: {expose: tool, tier: read, gate: none}
+      x-kn-caller: member
+      summary: The saved views offered to agents that you may open.
+      description: |
+        R7: the views R4 admits for this caller, in one proof statement, without their
+        definitions: `displayName`, `description` and `params` (the `$route` keys each binds),
+        sorted by `displayName`, then `id`. Pages by `page[size]` (1–200, default 50) and
+        `page[after]` (the last `id` of the previous page), with `links.next` while more follow.
+        A tenant with no offered view answers an empty `data`.
+      parameters:
+        - name: page[size]
+          in: query
+          required: false
+          description: 1–200, default 50. Anything else is `400 INVALID_QUERY`.
+          schema: { type: string, default: '50' }
+        - name: page[after]
+          in: query
+          required: false
+          description: The last `id` of the previous page (`links.next` carries it).
+          schema: { $ref: '../../schemas/ui/view.v1.schema.json#/$defs/key' }
+      responses:
+        '200':
+          description: One page of `agent-views` resources.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+                  - { $ref: '../../schemas/ui/agent-view.v1.schema.json#/$defs/listDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/agent-views/{name}:
+    get:
+      operationId: getAgentView
+      x-kn-agent: {expose: tool, tier: read, gate: none}
+      x-kn-caller: member
+      summary: One saved view offered to agents, with its definition and links.
+      description: |
+        R6: one `agent-views` resource: `contractVersion` 1, `displayName`, `description`,
+        `area`, `viewVersion`, `contentHash`, `definition` (as `renderUiView` serves it),
+        `params` and `routes`. A view R4 does not admit (unknown, unpublished, inactive, not
+        offered, foreign or denied) is the same `404 VIEW_NOT_FOUND` (K4). A failed proof is
+        `503`. Admits no query parameter: any one is `400`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { $ref: '../../schemas/ui/view.v1.schema.json#/$defs/key' }
+      responses:
+        '200':
+          description: The `agent-views` resource.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/agent-view.v1.schema.json#/$defs/viewDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/agent-record-pages/{collection}:
+    get:
+      operationId: getAgentRecordPage
+      x-kn-agent: {expose: tool, tier: read, gate: none}
+      x-kn-caller: member
+      summary: A collection's record page, as the app resolves it for you.
+      description: |
+        R8: the caller's record page of `collection`, resolved as the manifest resolves
+        `detail.page`: the applicable assignments (active, the caller's profile or none, area
+        `app`), admitted by R4 without the `offeredToAgents` condition, then the profile's
+        assignment before the general one. `page` `assigned` names the view; `page` `default` is
+        one `kn.page` holding one `kn.record-detail` of the collection, `id` bound to
+        `{"$route": "id"}`, with the seeded `core.app.record` route's `routes`, `actions` and
+        `slots`. `params` is `["id"]`. A collection the caller cannot read, or a system
+        collection, is `404 COLLECTION_NOT_FOUND`. Admits no query parameter.
+      parameters:
+        - name: collection
+          in: path
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: The `agent-record-pages` resource.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/agent-view.v1.schema.json#/$defs/recordPageDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
