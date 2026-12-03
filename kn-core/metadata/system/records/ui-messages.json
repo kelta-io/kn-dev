@@ -156,6 +156,8 @@
     {"key":"core.builder.name","locale":"en","area":"setup","text":"Name"},
     {"key":"core.builder.noChange","locale":"en","area":"setup","text":"No change"},
     {"key":"core.builder.nothingSelected","locale":"en","area":"setup","text":"Select a component to edit it"},
+    {"key":"core.builder.offeredToAgents","locale":"en","area":"setup","text":"Agents may show this view"},
+    {"key":"core.builder.offeredToAgentsHelp","locale":"en","area":"setup","text":"Lets an AI agent show this view by name to anyone who may open it. App and portal views only."},
     {"key":"core.builder.open","locale":"en","area":"setup","text":"Open"},
     {"key":"core.builder.pageSettings","locale":"en","area":"setup","text":"Page settings"},
     {"key":"core.builder.pageSize","locale":"en","area":"setup","text":"Page size"},

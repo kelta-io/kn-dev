@@ -4,7 +4,15 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { type Bridge, BridgeError } from './bridge.ts';
-import { createViewHost, guardBridge, VIEW_NOTIFICATIONS, VIEW_REQUESTS } from './host.ts';
+import {
+  createViewHost,
+  guardBridge,
+  relayFetch,
+  VIEW_NOTIFICATIONS,
+  VIEW_REQUESTS,
+  type ViewLinks,
+  workspaceUrl,
+} from './host.ts';
 import { fakeHost, mountView, node, relayed, settle, text, viewResult } from './testing.tsx';
 
 function recording(answer: (method: string, params: unknown) => Promise<unknown> = () => Promise.resolve({})) {
@@ -36,6 +44,82 @@ function http(method: HttpEffect['method'], path: string, query: [string, string
 
 const signal = () => new AbortController().signal;
 
+const LINKS: ViewLinks = {
+  workspace: { origin: 'https://kelta.example', slug: 'acme' },
+  routes: [
+    { name: 'core.app.record', path: '/app/o/:collection/:id' },
+    { name: 'core.app.records', path: '/app/o/:collection' },
+  ],
+  openLinks: true,
+};
+
+/** Kn-dev spec p8/10 R18: the workspace links of an admin-written page. */
+describe('workspace links', () => {
+  it('navigate opens the workspace URL through ui/open-link', () => {
+    const { bridge, requests } = recording();
+    const host = createViewHost(bridge, ui(), LINKS);
+    host.navigate('core.app.record', { collection: 'orders', id: 'r1' }, false);
+    expect(requests).toEqual([
+      { method: 'ui/open-link', params: { url: 'https://kelta.example/acme/app/o/orders/r1' } },
+    ]);
+    host.navigate('core.setup.home', {}, false);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('a param is encoded once', () => {
+    expect(workspaceUrl(LINKS, 'core.app.record', { collection: 'orders', id: 'a/b c%' })).toBe(
+      'https://kelta.example/acme/app/o/orders/a%2Fb%20c%25',
+    );
+  });
+
+  it('an unfilled param opens nothing', () => {
+    const { bridge, requests } = recording();
+    const host = createViewHost(bridge, ui(), LINKS);
+    host.navigate('core.app.record', { collection: 'orders' }, false);
+    expect(workspaceUrl(LINKS, 'core.app.record', { collection: 'orders', id: 7 as unknown as string })).toBeNull();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('without openLinks a link is text', () => {
+    const { bridge, requests } = recording();
+    const host = createViewHost(bridge, ui(), { ...LINKS, openLinks: false });
+    host.navigate('core.app.record', { collection: 'orders', id: 'r1' }, false);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('a read-only inert action reaches the frame', () => {
+    const { bridge } = recording();
+    const frame = { ...ui(), inert: vi.fn() };
+    createViewHost(bridge, frame, LINKS).inert?.('s1', 'invoke');
+    expect(frame.inert).toHaveBeenCalledWith('s1', 'invoke');
+  });
+});
+
+/** Kn-dev spec p8/10 R17: the record blocks' own reads go through view_request. */
+describe('relayFetch', () => {
+  it('sends a workspace GET through view_request and refuses anything else', async () => {
+    const { bridge, requests } = recording(() =>
+      Promise.resolve({ structuredContent: { status: 200, headers: {}, body: { data: [] } } }),
+    );
+    const fetch = relayFetch(bridge, 'acme');
+    const answer = await fetch('https://kelta.example/acme/api/orders/r1/_history?page%5Bsize%5D=5');
+    expect(answer.status).toBe(200);
+    await expect(answer.json()).resolves.toEqual({ data: [] });
+    expect(requests).toEqual([
+      {
+        method: 'tools/call',
+        params: {
+          name: 'view_request',
+          arguments: { method: 'GET', path: '/api/orders/r1/_history', query: [['page[size]', '5']] },
+        },
+      },
+    ]);
+    const write = await fetch('https://kelta.example/acme/api/orders', { method: 'POST', body: '{}' });
+    expect(write.status).toBe(403);
+    expect(requests).toHaveLength(1);
+  });
+});
+
 describe('the View host', () => {
   it('every Host member has its stated answer', async () => {
     const { bridge, requests } = recording();
@@ -46,6 +130,7 @@ describe('the View host', () => {
         'applyTheme',
         'confirm',
         'http',
+        'inert',
         'navigate',
         'openExternal',
         'pickFiles',
@@ -56,7 +141,7 @@ describe('the View host', () => {
         'upload',
       ].sort(),
     );
-    for (const absent of ['renderInk', 'scan', 'locate', 'recordAction', 'focus', 'inert']) {
+    for (const absent of ['renderInk', 'scan', 'locate', 'recordAction', 'focus']) {
       expect(host).not.toHaveProperty(absent);
     }
     host.navigate('somewhere', {}, false);

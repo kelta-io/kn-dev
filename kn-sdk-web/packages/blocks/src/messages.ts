@@ -207,6 +207,8 @@ export const blocksMessages: Messages = {
   'blocks.views.unavailable': "This view's filters cannot be applied, so no records are shown",
   'blocks.detail.edit': 'Edit',
   'blocks.detail.moreActions': 'More actions',
+  'blocks.detail.openInKelta': 'Open in Kelta',
+  'blocks.link.openInKelta': '(opens in Kelta)',
   'blocks.detail.delete': 'Delete',
   'blocks.detail.editField': 'Edit {field}',
   'blocks.detail.loading': 'Loading record',

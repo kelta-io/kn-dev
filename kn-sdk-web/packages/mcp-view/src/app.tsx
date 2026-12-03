@@ -1,19 +1,26 @@
 /**
- * The view app (kn-dev spec p8/08 R8, R11, R12): boots on the host channel, waits for
- * `show_view`'s result, compiles the UI core and draws one session of the definition inside a
- * fixed frame whose caption no definition can change or hide. A refresh closes and re-opens the
+ * The view app (kn-dev spec p8/08 R8, R11, R12; p8/10 R10, R14–R19): boots on the host channel,
+ * waits for `show_view`'s or `show_record`'s result, compiles the UI core and draws one read-only
+ * session of the definition inside a fixed frame whose caption no definition can change or hide.
+ * An admin-written page links into the workspace through the host (R18); its record blocks read
+ * through `view_request` as the caller, the core's reads and `@kn/sdk`'s alike (R17). A refresh closes and re-opens the
  * session; a host context change re-opens it with the new theme, locale, zone and size class.
  * Nothing polls, and nothing is kept in browser storage.
  */
 import { blocksMessages } from '@kn/blocks';
 import { CoreRuntimeContext, CoreView } from '@kn/blocks/view-runtime';
+import { createApiClient } from '@kn/sdk';
+import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, uiMessages } from '@kn/ui';
 import { CoreRuntime, intlLocale, loadUiCore } from '@kn/ui-core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type BlocksNavigation, BlocksProvider } from '../../blocks/src/context.tsx';
+import { NO_FILES } from '../../blocks/src/files.ts';
 import type { Bridge } from './bridge.ts';
 import { coreCatalog } from './catalog.ts';
-import { createViewHost, guardBridge } from './host.ts';
-import { viewManifest } from './manifest.ts';
+import { createViewHost, guardBridge, relayFetch, type ViewLinks, workspaceUrl } from './host.ts';
+import { permissionMaps, type ViewRoute, viewManifest, viewRoutes } from './manifest.ts';
 import { createViewRegistry } from './registry.tsx';
 
 const MESSAGES = { ...uiMessages, ...blocksMessages };
@@ -24,6 +31,13 @@ const REGISTRY = createViewRegistry();
 /** The View's own copy (R8, R11, R6a): never a definition's. */
 export const COPY = {
   caption: 'Drawn by your agent from your Kelta data',
+  /** Kn-dev spec p8/10 R19: an admin's saved view or a record page. */
+  workspaceCaption: 'From your Kelta workspace',
+  /** Kn-dev spec p8/10 R15. */
+  readOnly: 'This view only reads here. Open it in Kelta to make changes.',
+  openInKelta: 'Open in Kelta',
+  denied: 'You cannot open this here',
+  notFound: 'Not found',
   waiting: 'Waiting for the view…',
   notAView: 'This result is not a Kelta view',
   cannotDraw: 'This client cannot draw Kelta views yet',
@@ -33,33 +47,78 @@ export const COPY = {
   cancel: 'Cancel',
 } as const;
 
-/** `show_view`'s `structuredContent` (`view-result.v1`), as the View reads it. */
+/** Who wrote what the View draws (kn-dev spec p8/10 R10). */
+export type ViewOrigin = 'agent' | 'saved' | 'record';
+
+/**
+ * `show_view`'s or `show_record`'s `structuredContent` (`view-result.v1`), as the View reads it.
+ * Contract version 1 is p8/08's: a model-written view with no routes.
+ */
 export interface ViewResult {
   readonly kind: 'kn-view';
-  readonly contractVersion: 1;
+  readonly contractVersion: 1 | 2;
   readonly title: string;
   readonly definition: Readonly<Record<string, unknown>>;
   readonly params: Readonly<Record<string, string>>;
   readonly workspace: { readonly origin: string; readonly slug: string };
   readonly permissions: unknown;
+  readonly origin: ViewOrigin;
+  readonly view: string | null;
+  readonly routes: readonly ViewRoute[];
 }
 
 /** Whether a tool result's `structuredContent` is a Kelta view this View draws. */
 export function viewResultOf(params: unknown): ViewResult | null {
   const structured = (params as { structuredContent?: unknown } | null)?.structuredContent;
   if (structured === null || typeof structured !== 'object') return null;
-  const result = structured as Partial<ViewResult>;
-  if (result.kind !== 'kn-view' || result.contractVersion !== 1) return null;
+  const result = structured as Partial<Omit<ViewResult, 'routes'>> & { routes?: unknown };
+  if (result.kind !== 'kn-view' || (result.contractVersion !== 1 && result.contractVersion !== 2)) return null;
   if (result.definition === null || typeof result.definition !== 'object') return null;
   if (typeof result.workspace?.slug !== 'string') return null;
+  const second = result.contractVersion === 2;
+  const origin: ViewOrigin =
+    second && (result.origin === 'saved' || result.origin === 'record') ? result.origin : 'agent';
   return {
     kind: 'kn-view',
-    contractVersion: 1,
+    contractVersion: result.contractVersion,
     title: typeof result.title === 'string' ? result.title : 'Kelta view',
     definition: result.definition,
     params: result.params !== null && typeof result.params === 'object' ? result.params : {},
     workspace: result.workspace,
     permissions: result.permissions,
+    origin,
+    view: second && typeof result.view === 'string' ? result.view : null,
+    // A model-written view never links into the workspace (kn-dev spec p8/10 Q4).
+    routes: origin === 'agent' ? [] : viewRoutes(result.routes),
+  };
+}
+
+/** Kn-dev spec p8/10 R19: the caption by who wrote the view; no definition changes it. */
+export function captionOf(origin: ViewOrigin): string {
+  return origin === 'agent' ? COPY.caption : COPY.workspaceCaption;
+}
+
+/** The record route an admin-written page links a reference to, if the result lists one. */
+const RECORD_ROUTE = 'core.app.record';
+
+/** `@kn/blocks`' navigation in the View (R18): every route opens the workspace through the host. */
+export function viewNavigation(links: ViewLinks, open: (url: string) => void): BlocksNavigation {
+  const go = (route: string, params: Readonly<Record<string, string>> = {}) => {
+    if (!links.openLinks) return;
+    const url = workspaceUrl(links, route, params);
+    if (url !== null) open(url);
+  };
+  return {
+    href: (route, params = {}) => workspaceUrl(links, route, params) ?? '#',
+    navigate: (route, params) => go(route, params),
+    recordRoute: (collection, id) =>
+      links.routes.some(({ name }) => name === RECORD_ROUTE)
+        ? { route: RECORD_ROUTE, params: { collection, id } }
+        : null,
+    openExternal: ({ url }) => {
+      if (links.openLinks) open(url);
+    },
+    opensOutside: true,
   };
 }
 
@@ -124,6 +183,7 @@ type Phase =
       readonly runtime: CoreRuntime;
       readonly result: ViewResult;
       readonly context: ViewContext;
+      readonly links: ViewLinks;
     };
 
 interface Asked {
@@ -135,6 +195,8 @@ interface Toast {
   readonly id: number;
   readonly severity: string;
   readonly text: string;
+  /** A workspace link beside the text (R15). */
+  readonly link?: string | undefined;
 }
 
 function promptText(prompt: unknown): { title: string; name: string; confirm: string; cancel: string } {
@@ -149,15 +211,23 @@ function promptText(prompt: unknown): { title: string; name: string; confirm: st
   };
 }
 
+/** What `ui/initialize` answers that the View reads. */
+export interface Initialized {
+  readonly hostContext: unknown;
+  /** The host offers `openLinks` (kn-dev spec p8/10 R18). */
+  readonly openLinks: boolean;
+}
+
 /** Starts the channel: `ui/initialize`, then `ui/notifications/initialized` (R8). */
-export async function initialize(bridge: Bridge): Promise<unknown> {
+export async function initialize(bridge: Bridge): Promise<Initialized> {
   const answer = (await bridge.request('ui/initialize', {
     protocolVersion: '2026-01-26',
     appInfo: { name: 'kn-mcp-view', version: '1.0.0' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
-  })) as { hostContext?: unknown } | null;
+  })) as { hostContext?: unknown; hostCapabilities?: { openLinks?: unknown } } | null;
   bridge.notify('ui/notifications/initialized', {});
-  return answer?.hostContext;
+  const openLinks = answer?.hostCapabilities?.openLinks;
+  return { hostContext: answer?.hostContext, openLinks: openLinks !== undefined && openLinks !== null };
 }
 
 export function App(options: AppOptions): ReactNode {
@@ -173,11 +243,13 @@ export function App(options: AppOptions): ReactNode {
   // The host's context and the result, as they arrive; a new context makes a new core.
   const state = useRef<{
     host: unknown;
+    openLinks: boolean;
     result: ViewResult | null;
     context: ViewContext | null;
     runtime: CoreRuntime | null;
   }>({
     host: undefined,
+    openLinks: false,
     result: null,
     context: null,
     runtime: null,
@@ -187,9 +259,17 @@ export function App(options: AppOptions): ReactNode {
     async (result: ViewResult, context: ViewContext) => {
       const { settings, wasm, width, applyTheme, now, loadCore = loadUiCore } = latest.current;
       applyTheme(context.theme);
+      const links: ViewLinks = {
+        workspace: result.workspace,
+        routes: result.routes,
+        openLinks: state.current.openLinks,
+      };
+      const show = (severity: string, text: string, link?: string) =>
+        setToasts((shown) => [...shown.slice(-2), { id: Date.now() + Math.random(), severity, text, link }]);
       const ui = {
-        toast: (severity: string, text: string) =>
-          setToasts((shown) => [...shown.slice(-2), { id: Date.now() + Math.random(), severity, text }]),
+        toast: (severity: string, text: string) => show(severity, text),
+        // R15: the view's own page when the result names one, else the workspace.
+        inert: () => show('info', COPY.readOnly, inertLink(result, links)),
         confirm: (prompt: unknown, signal: AbortSignal) =>
           new Promise<boolean>((resolve) => {
             signal.addEventListener('abort', () => {
@@ -205,7 +285,7 @@ export function App(options: AppOptions): ReactNode {
       try {
         core = await loadCore(
           coreCatalog(),
-          viewManifest(result.permissions, settings),
+          viewManifest(result.permissions, settings, result.routes),
           {
             now: (now ?? (() => new Date().toISOString()))(),
             timeZone: context.timeZone,
@@ -226,11 +306,11 @@ export function App(options: AppOptions): ReactNode {
       state.current.runtime?.dispose();
       const runtime = new CoreRuntime({
         core,
-        host: createViewHost(bridge, ui),
+        host: createViewHost(bridge, ui, links),
         ...(now === undefined ? {} : { now }),
       });
       state.current.runtime = runtime;
-      setPhase({ kind: 'ready', runtime, result, context: { ...context, width: context.width ?? width() } });
+      setPhase({ kind: 'ready', runtime, result, links, context: { ...context, width: context.width ?? width() } });
       setOpened((count) => count + 1);
     },
     [bridge],
@@ -260,8 +340,10 @@ export function App(options: AppOptions): ReactNode {
       }),
     ];
     initialize(bridge)
-      .then((host) => {
-        if (live) state.current.host = { ...(host as object), ...(state.current.host as object) };
+      .then(({ hostContext, openLinks }) => {
+        if (!live) return;
+        state.current.host = { ...(hostContext as object), ...(state.current.host as object) };
+        state.current.openLinks = openLinks;
       })
       .catch(() => {
         // A host that does not answer still sends the tool result.
@@ -295,7 +377,9 @@ export function App(options: AppOptions): ReactNode {
     <I18nProvider messages={MESSAGES}>
       <div ref={frame} className="kn-view-frame" data-testid="mcp-view">
         <header className="kn-view-caption">
-          <span data-testid="mcp-view-caption">{COPY.caption}</span>
+          <span data-testid="mcp-view-caption">
+            {phase.kind === 'ready' ? captionOf(phase.result.origin) : COPY.caption}
+          </span>
           {phase.kind === 'ready' ? (
             <button type="button" className="kn-view-refresh" data-testid="mcp-view-refresh" onClick={refresh}>
               {COPY.refresh}
@@ -324,19 +408,27 @@ export function App(options: AppOptions): ReactNode {
               <h1 className="kn-view-title" data-testid="mcp-view-title">
                 {phase.result.title}
               </h1>
-              <CoreRuntimeContext.Provider value={phase.runtime}>
-                <CoreView
-                  key={opened}
-                  registry={REGISTRY}
-                  target={{
-                    definition: phase.result.definition,
-                    name: 'mcp-view',
-                    area: 'app',
-                    params: phase.result.params,
-                  }}
-                  options={{ sizeClass: sizeClassOf(phase.context.width ?? 800), area: 'app', preview: false }}
-                />
-              </CoreRuntimeContext.Provider>
+              <ViewBlocks bridge={bridge} result={phase.result} links={phase.links}>
+                <CoreRuntimeContext.Provider value={phase.runtime}>
+                  <CoreView
+                    key={opened}
+                    registry={REGISTRY}
+                    target={{
+                      definition: phase.result.definition,
+                      name: phase.result.view ?? 'mcp-view',
+                      area: 'app',
+                      params: phase.result.params,
+                    }}
+                    // R14: every View session only reads, whoever wrote the view.
+                    options={{
+                      sizeClass: sizeClassOf(phase.context.width ?? 800),
+                      area: 'app',
+                      preview: false,
+                      readOnly: true,
+                    }}
+                  />
+                </CoreRuntimeContext.Provider>
+              </ViewBlocks>
             </>
           ) : null}
         </main>
@@ -344,6 +436,21 @@ export function App(options: AppOptions): ReactNode {
           {toasts.map((toast) => (
             <p key={toast.id} className="kn-view-toast" data-severity={toast.severity}>
               {toast.text}
+              {toast.link === undefined ? null : (
+                <>
+                  {' '}
+                  <a
+                    href={toast.link}
+                    data-testid="mcp-view-toast-link"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      bridge.request('ui/open-link', { url: toast.link }).catch(() => undefined);
+                    }}
+                  >
+                    {COPY.openInKelta}
+                  </a>
+                </>
+              )}
             </p>
           ))}
         </div>
@@ -360,6 +467,65 @@ export function App(options: AppOptions): ReactNode {
     </I18nProvider>
   );
 }
+
+/** R15: the toast's link: the view's own page (a record's), else the workspace's app home. */
+function inertLink(result: ViewResult, links: ViewLinks): string | undefined {
+  if (!links.openLinks || result.workspace.origin === '' || result.workspace.slug === '') return undefined;
+  const record = result.origin === 'record' ? workspaceUrl(links, RECORD_ROUTE, result.params) : null;
+  return record ?? `${result.workspace.origin}/${encodeURIComponent(result.workspace.slug)}/app`;
+}
+
+/**
+ * The providers `@kn/blocks`' record blocks read (R17, R18): their navigation opens the
+ * workspace, their permissions are the result's, and their own reads go through `view_request`.
+ */
+function ViewBlocks({
+  bridge,
+  result,
+  links,
+  children,
+}: {
+  readonly bridge: Bridge;
+  readonly result: ViewResult;
+  readonly links: ViewLinks;
+  readonly children: ReactNode;
+}): ReactNode {
+  const client = useMemo(
+    () =>
+      createApiClient({
+        slug: result.workspace.slug,
+        origin: result.workspace.origin.startsWith('https://') ? result.workspace.origin : 'https://workspace.invalid',
+        timeoutMs: () => 30_000,
+        fetch: relayFetch(bridge, result.workspace.slug),
+      }),
+    [bridge, result.workspace],
+  );
+  const queries = useMemo(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }), []);
+  const navigation = useMemo(
+    () => viewNavigation(links, (url) => bridge.request('ui/open-link', { url }).catch(() => undefined)),
+    [bridge, links],
+  );
+  const permissions = useMemo(() => permissionMaps(result.permissions), [result.permissions]);
+  return (
+    <QueryClientProvider client={queries}>
+      <ApiProvider client={client}>
+        <BlocksProvider
+          navigation={navigation}
+          permissions={permissions as never}
+          fallbacks={FALLBACKS}
+          files={NO_FILES}
+        >
+          {children}
+        </BlocksProvider>
+      </ApiProvider>
+    </QueryClientProvider>
+  );
+}
+
+const FALLBACKS = {
+  Forbidden: () => <p role="alert">{COPY.denied}</p>,
+  NotFound: () => <p role="alert">{COPY.notFound}</p>,
+};
 
 function ConfirmDialog({
   asked,

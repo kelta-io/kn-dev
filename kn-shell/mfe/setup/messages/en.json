@@ -125,6 +125,8 @@
   "core.builder.name": "Name",
   "core.builder.noChange": "No change",
   "core.builder.nothingSelected": "Select a component to edit it",
+  "core.builder.offeredToAgents": "Agents may show this view",
+  "core.builder.offeredToAgentsHelp": "Lets an AI agent show this view by name to anyone who may open it. App and portal views only.",
   "core.builder.open": "Open",
   "core.builder.pageSettings": "Page settings",
   "core.builder.pageSize": "Page size",
