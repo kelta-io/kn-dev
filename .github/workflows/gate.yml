@@ -278,6 +278,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
+        with:
+          # `gate.sh merge` checks platform.commit is HEAD or an ancestor of it: a shallow clone
+          # has no ancestors, so a pin commit after the platform commit failed (run 46718814366).
+          fetch-depth: 0
       - name: Python 3.12 and the requirements
         timeout-minutes: 5
         run: |

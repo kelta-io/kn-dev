@@ -3324,11 +3324,13 @@
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: custom pages › GET /api/pages/{slug}/render"
     - "kn-acc:api/tests/harness/page-render-authz.spec.ts"
     - "kn-acc:api/tests/harness/page-render-v2.spec.ts"
+    - "kn-dev:acceptance/api/tests/view-check-gaps.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
     Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
+    slice p8/11 (spec specs/p8/11-view-check-gaps.md): the validator refuses a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail` and an unbounded `timeBucket`; kn-core `core-views` (`binding::result_shape`, `record::placement`, `definition::bounded_range`), the corpus cases, `check.ts`. Black-box `view-check-gaps.spec.ts` written, not yet run against a stack.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -5434,6 +5436,7 @@
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
+    slice p8/11: `show_view` gets core-views' three new refusals with no kn-mcp code (`view::tests::the_view_check_refuses_what_would_draw_nothing`; `mcp-view.spec.ts`'s three `forSlice('p8/11')` cases); `kn://docs/view-app` names them and its chart example gains its range.
     built: slice p8/10 (spec specs/p8/10-mcp-saved-views.md): saved views by name and record pages. kn-core `ui-views.offeredToAgents` (migration 0120), core-authz `agent_views` (`GET /api/agent-views`, `/{name}`, `/api/agent-record-pages/{collection}`) on `views::Views::admit_for_agent`, core-api `ui_manifest::{record_page_candidates, record_page_winner, opened_routes}`; kn-protocol `openapi/core/agent-views.yaml`, `schemas/ui/agent-view.v1`, `view-result.v1` contract version 2; kn-ui-core's read-only session (`read_only.rs`); kn-mcp 1.10.0 `show_view {view}`, `show_record`, the setting `max-listed-views`; `@kn/mcp-view` draws `kn.record-detail` and links into the workspace through `ui/open-link`; the view builder's toggle. Black-box (written, not yet run against a stack): `api` `tests/views/agent-views.spec.ts`, `platform-modules` `mcp-saved-views.spec.ts`, `mcp-saved-views-ui.spec.ts`.
 
 - id: mcp.agent-parity

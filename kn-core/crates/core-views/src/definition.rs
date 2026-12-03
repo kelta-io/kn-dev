@@ -44,6 +44,8 @@ pub struct Input<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct SourceFacts<'a> {
     pub(crate) control: bool,
+    /// The source's `kind`, which fixes the shape of its result (kn-dev spec p8/11 R1).
+    pub(crate) kind: &'a str,
     pub(crate) collection: &'a str,
 }
 
@@ -212,6 +214,7 @@ fn declare_sources<'a>(sources: &'a Map<String, Value>, walk: &mut Walk<'a>) {
             name,
             SourceFacts {
                 control: source.get("activation").and_then(Value::as_str) == Some("control"),
+                kind: source.get("kind").and_then(Value::as_str).unwrap_or_default(),
                 collection: source.get("collection").and_then(Value::as_str).unwrap_or_default(),
             },
         );
@@ -441,6 +444,12 @@ fn check_aggregate(name: &str, members: &Map<String, Value>, at: &str, walk: &mu
     if let Some(filter) = members.get("filter") {
         check_filter(name, filter, &child(at, "filter"), walk);
     }
+    let bound = members.get("timeBucket").is_some_and(is_binding);
+    if (bucket.is_some() || bound)
+        && let Some(field) = group_by.first()
+    {
+        bounded_range(members.get("filter"), field, at, walk);
+    }
     let Some(collection) = collection else {
         return;
     };
@@ -490,6 +499,27 @@ fn check_aggregate(name: &str, members: &Map<String, Value>, at: &str, walk: &mu
             None => {}
         }
     }
+}
+
+/// Kn-dev spec p8/11 R3 (p2/43 R3's own rule): a bucketed aggregate reads a bounded range of its
+/// first `groupBy` field, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) in
+/// `filter`, each a literal or a binding. A run-time `null` is the source's error, not this one.
+fn bounded_range(filter: Option<&Value>, field: &str, at: &str, walk: &mut Walk<'_>) {
+    let operators = filter.and_then(|filter| filter.get(field)).and_then(Value::as_object);
+    let has = |names: [&str; 2]| operators.is_some_and(|map| names.iter().any(|name| map.contains_key(*name)));
+    if has(["gte", "gt"]) && has(["lt", "lte"]) {
+        return;
+    }
+    let pointer = if filter.is_some() {
+        child(at, "filter")
+    } else {
+        at.to_owned()
+    };
+    walk.report.error(
+        "VIEW_SOURCE_INVALID",
+        pointer,
+        &format!("timeBucket needs filter[{field}][gte] and filter[{field}][lt]"),
+    );
 }
 
 /// A metric's name (kn-dev spec p8/09 R1): `^[a-z][a-z0-9_-]*$`, at most 100.

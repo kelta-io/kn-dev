@@ -67,9 +67,18 @@ fn fixture(corpus: &Value) -> Fixture {
         let descriptor = Descriptor::from_record(record).unwrap();
         components.insert(descriptor.key.clone(), descriptor);
     }
+    // The corpus's `tickets` (its description): the record and query source paths' fields
+    // (kn-dev spec p8/11 R1).
+    let tickets = ["status", "amount", "openedAt", "dueOn", "team"]
+        .map(|name| CollectionField {
+            name: name.to_owned(),
+            must_supply: false,
+            references: None,
+        })
+        .to_vec();
     Fixture {
         components,
-        collections: BTreeMap::new(),
+        collections: BTreeMap::from([("tickets".to_owned(), tickets)]),
     }
 }
 
@@ -634,6 +643,17 @@ fn record_collections_names_each_literal_once() {
     )]));
     let names: Vec<String> = record_collections(&definition).into_iter().collect();
     assert_eq!(names, ["replies", "tickets"]);
+    // A record, query or aggregate source's collection too (kn-dev spec p8/11 R1, p2/43 R11);
+    // a module route's is the module's.
+    let mut sourced = definition.clone();
+    sourced["sources"] = json!({
+        "a": {"kind": "record", "collection": "accounts"},
+        "b": {"kind": "query", "collection": "bills"},
+        "c": {"kind": "aggregate", "collection": "calls"},
+        "d": {"kind": "module-route", "collection": "docs"},
+    });
+    let names: Vec<String> = record_collections(&sourced).into_iter().collect();
+    assert_eq!(names, ["accounts", "bills", "calls", "replies", "tickets"]);
 }
 
 /// The seeded views pass the validator against the seeded catalog and routes (spec p2/35, p2/41).
@@ -1165,6 +1185,7 @@ fn aggregate_source_checks_fields_and_buckets() {
         "tickets".to_owned(),
         vec![field("status"), field("amount"), field("openedAt"), field("dueOn")],
     );
+    let due_on_range = json!({"dueOn": {"gte": "2026-01-01", "lt": "2027-01-01"}});
     let check = |source: Value| {
         let definition = json!({"schemaVersion": 1, "state": {}, "actions": {}, "nodes": [], "sources": {"s": source}});
         run(&definition, &catalog, true, Area::App, Limits::default())
@@ -1174,11 +1195,13 @@ fn aggregate_source_checks_fields_and_buckets() {
             .collect::<Vec<_>>()
     };
     assert!(
-        check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["dueOn"], "timeBucket": "month"}))
+        check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["dueOn"], "timeBucket": "month", "filter": due_on_range.clone()}))
             .is_empty()
     );
     assert_eq!(
-        check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["dueOn"], "timeBucket": "hour"})),
+        check(
+            json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["dueOn"], "timeBucket": "hour", "filter": due_on_range.clone()})
+        ),
         ["VIEW_SOURCE_INVALID /sources/s/timeBucket"]
     );
     assert_eq!(
@@ -1194,7 +1217,8 @@ fn aggregate_source_checks_fields_and_buckets() {
         ["VIEW_SOURCE_INVALID /sources/s/avgOf/0"]
     );
     // A bound unit is a run-time answer.
-    assert!(check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["status"], "timeBucket": {"$route": "unit"}})).is_empty());
+    assert!(check(json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["status"], "timeBucket": {"$route": "unit"},
+        "filter": {"status": {"gte": "a", "lt": "z"}}})).is_empty());
 }
 
 /// Kn-dev spec p8/09 R18: a `metric` source's checks. Its shape is an error; an unknown metric is
@@ -1314,4 +1338,241 @@ fn metric_source_checks() {
     });
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(metric_sources(&undeclared), ["open-tickets"]);
+}
+
+/// Kn-dev spec p8/11 R1: the source binding paths of `nodes` over `sources`, as `code pointer`
+/// with the severity.
+fn path_codes(sources: Value, paths: &[(&str, Value)], published: bool) -> Vec<(String, Severity)> {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let nodes: Vec<Value> = paths
+        .iter()
+        .enumerate()
+        .map(|(index, (source, path))| {
+            json!({"kind": "component", "id": format!("n{index}"), "type": "kn.page-header",
+                "componentVersion": "1.0.0", "props": {"title": {"$source": source, "path": path}},
+                "slots": {}, "events": {}})
+        })
+        .collect();
+    let definition = json!({"schemaVersion": 1, "state": {}, "actions": {}, "sources": sources, "nodes": nodes});
+    run(&definition, &catalog, published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (format!("{} {}", item.code, item.pointer), item.severity))
+        .collect()
+}
+
+fn path_sources() -> Value {
+    json!({
+        "ticket": {"kind": "record", "collection": "tickets", "id": {"$route": "id"}, "select": ["status"]},
+        "rows": {"kind": "query", "collection": "tickets", "select": ["status"], "pageSize": 10},
+        "counts": {"kind": "aggregate", "collection": "tickets", "groupBy": ["status"]},
+        "open": {"kind": "metric", "metric": "open-tickets"},
+        "items": {"kind": "module-route", "module": "kn-sample", "route": "items", "pageSize": 10},
+    })
+}
+
+#[test]
+fn source_path_follows_the_result_shape() {
+    let invalid = |at: usize, segment: usize| {
+        (
+            format!("VIEW_SOURCE_PATH_INVALID /nodes/{at}/props/title/path/{segment}"),
+            Severity::Error,
+        )
+    };
+    // Valid: each top-level member, each kind's resource members, a stop-early path, and a
+    // module route's answer, which is the module's.
+    let valid = [
+        ("ticket", json!(["data"])),
+        ("ticket", json!(["data", "attributes", "status"])),
+        ("ticket", json!(["data", "id"])),
+        ("ticket", json!(["meta"])),
+        ("ticket", json!(["error", "code"])),
+        ("rows", json!(["data", 0, "attributes", "status"])),
+        ("rows", json!(["data", 3])),
+        ("rows", json!(["included", 0, "id"])),
+        ("counts", json!(["data", "attributes", "groups"])),
+        ("open", json!(["data", "attributes", "total", "value"])),
+        ("items", json!(["items", 0, "name"])),
+        ("items", json!(["anything"])),
+    ];
+    assert_eq!(path_codes(path_sources(), &valid, true), []);
+    // Segment 0 is a top-level member, for every fixed-shape kind.
+    let starts = [
+        ("ticket", json!(["attributes", "status"])),
+        ("rows", json!([0, "attributes"])),
+        ("counts", json!(["groups"])),
+        ("open", json!(["total"])),
+    ];
+    assert_eq!(
+        path_codes(path_sources(), &starts, true),
+        (0..4).map(|at| invalid(at, 0)).collect::<Vec<_>>()
+    );
+    // After data: one resource's member, or a query's index then a member.
+    let members = [
+        ("ticket", json!(["data", "status"])),
+        ("ticket", json!(["data", 0])),
+        ("rows", json!(["data", "attributes", "status"])),
+        ("rows", json!(["data", 0, "status"])),
+        ("counts", json!(["data", "groups"])),
+        ("open", json!(["data", "total"])),
+    ];
+    assert_eq!(
+        path_codes(path_sources(), &members, true),
+        [
+            invalid(0, 1),
+            invalid(1, 1),
+            invalid(2, 1),
+            invalid(3, 2),
+            invalid(4, 1),
+            invalid(5, 1)
+        ]
+    );
+    // The detail names the fix.
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let definition = json!({"schemaVersion": 1, "state": {}, "actions": {}, "sources": path_sources(),
+        "nodes": [{"kind": "text", "id": "t", "value": {"$source": "ticket", "path": ["attributes"]}}]});
+    let report = run(&definition, &fixture(&corpus), true, Area::App, Limits::default());
+    assert_eq!(
+        report.diagnostics[0].message,
+        "A record source's result starts with data, meta or error: use [\"data\", \"attributes\", …]"
+    );
+}
+
+#[test]
+fn source_path_unknown_attribute_is_unresolved() {
+    let paths = [
+        ("ticket", json!(["data", "attributes", "nope"])),
+        ("rows", json!(["data", 0, "attributes", "nope"])),
+        // An aggregate's attributes are its answer's, not the collection's fields.
+        ("counts", json!(["data", "attributes", "groups"])),
+    ];
+    let at = |node: usize, segment: usize| format!("VIEW_SOURCE_UNRESOLVED /nodes/{node}/props/title/path/{segment}");
+    assert_eq!(
+        path_codes(path_sources(), &paths, true),
+        [(at(0, 2), Severity::Error), (at(1, 3), Severity::Error)]
+    );
+    assert_eq!(
+        path_codes(path_sources(), &paths, false),
+        [(at(0, 2), Severity::Warning), (at(1, 3), Severity::Warning)]
+    );
+    // A collection the catalog did not load has no fields to check.
+    let unloaded = json!({"other": {"kind": "record", "collection": "other", "id": "1", "select": []}});
+    assert_eq!(
+        path_codes(unloaded, &[("other", json!(["data", "attributes", "nope"]))], true),
+        []
+    );
+}
+
+fn placement_codes(nodes: Value) -> Vec<String> {
+    let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": nodes});
+    run(&definition, &record_fixture(), true, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| format!("{} {}", item.code, item.pointer))
+        .collect()
+}
+
+#[test]
+fn record_blocks_need_a_record_detail() {
+    let field = || node("f", "kn.record-field", json!({"field": "subject"}), json!({}));
+    let header = || node("h", "kn.record-header", json!({}), json!({}));
+    let related = || {
+        node(
+            "r",
+            "kn.related-list",
+            json!({"collection": "replies", "field": "ticket"}),
+            json!({}),
+        )
+    };
+    // At the top level: each is refused at the node.
+    for block in [field(), header(), related()] {
+        assert_eq!(placement_codes(json!([block])), ["VIEW_COMPONENT_PLACEMENT /nodes/0"]);
+    }
+    // Inside a top-level section: the blocks are refused, the section is not.
+    let section = node(
+        "s",
+        "kn.record-section",
+        json!({}),
+        json!({"children": [field(), header()]}),
+    );
+    assert_eq!(
+        placement_codes(json!([section])),
+        [
+            "VIEW_COMPONENT_PLACEMENT /nodes/0/slots/children/0",
+            "VIEW_COMPONENT_PLACEMENT /nodes/0/slots/children/1",
+        ]
+    );
+    // Under any slot of a kn.record-detail, through a section: valid.
+    for slot in ["body", "header", "rail", "tabs"] {
+        let inner = node("s", "kn.record-section", json!({}), json!({"children": [field()]}));
+        let detail = node(
+            "d",
+            "kn.record-detail",
+            json!({"collection": "tickets", "id": {"$route": "id"}}),
+            json!({slot: [inner]}),
+        );
+        assert_eq!(placement_codes(json!([detail])), Vec::<String>::new(), "{slot}");
+    }
+}
+
+#[test]
+fn a_plain_section_stays_valid() {
+    let stat = node("t", "kn.stat", json!({"label": "Open", "value": 3}), json!({}));
+    let section = node("s", "kn.record-section", json!({}), json!({"children": [stat]}));
+    assert_eq!(placement_codes(json!([section])), Vec::<String>::new());
+}
+
+#[test]
+fn time_bucket_needs_both_bounds() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let check = |filter: Option<Value>| {
+        let mut source =
+            json!({"kind": "aggregate", "collection": "tickets", "groupBy": ["openedAt"], "timeBucket": "month"});
+        if let Some(filter) = filter {
+            source["filter"] = filter;
+        }
+        let definition = json!({"schemaVersion": 1, "actions": {}, "nodes": [], "sources": {"s": source},
+            "state": {"from": {"schema": {"type": "string", "maxLength": 40}, "default": "2026-01-01"},
+                      "to": {"schema": {"type": "string", "maxLength": 40}, "default": "2027-01-01"}}});
+        run(&definition, &catalog, true, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| format!("{} {} {}", item.code, item.pointer, item.message))
+            .collect::<Vec<_>>()
+    };
+    let refused = |at: &str| {
+        vec![format!(
+            "VIEW_SOURCE_INVALID {at} timeBucket needs filter[openedAt][gte] and filter[openedAt][lt]"
+        )]
+    };
+    assert_eq!(check(None), refused("/sources/s"));
+    assert_eq!(
+        check(Some(json!({"openedAt": {"gte": "2026-01-01"}}))),
+        refused("/sources/s/filter")
+    );
+    assert_eq!(
+        check(Some(json!({"openedAt": {"lt": "2027-01-01"}}))),
+        refused("/sources/s/filter")
+    );
+    // A bound on another field is not the bucketed field's.
+    assert_eq!(
+        check(Some(json!({"status": {"eq": "open"}, "amount": {"gte": 1, "lt": 2}}))),
+        refused("/sources/s/filter")
+    );
+    assert_eq!(
+        check(Some(json!({"openedAt": {"gte": "2026-01-01", "lt": "2027-01-01"}}))),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check(Some(json!({"openedAt": {"gt": "2026-01-01", "lte": "2027-01-01"}}))),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check(Some(
+            json!({"openedAt": {"gte": {"$state": "from"}, "lt": {"$state": "to"}}})
+        )),
+        Vec::<String>::new()
+    );
 }
