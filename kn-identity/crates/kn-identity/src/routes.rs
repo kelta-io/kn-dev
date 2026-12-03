@@ -53,6 +53,89 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/bot-challenges",
 ];
 
+/// A route's agent tier (kn-dev spec p8/06 R1), compiled from its contract operation's
+/// `x-kn-agent.tier` (kn-protocol `generated/agent-operations.json`, server `{issuer}`). A route
+/// whose operation is `never`, or that has no operation, has none. The tier decides one thing:
+/// R8's plan-tier refusal and R12's plan consumption ([`crate::operation_plans`]). It never grants
+/// anything. `agent_tier_matches_the_contract` fails when this table and the contract differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentTier {
+    /// `tier: read`.
+    Read,
+    /// `tier: write`.
+    Write,
+    /// `tier: plan`: a person performs it, carrying out an operation plan.
+    Plan,
+}
+
+/// Every route with an agent tier: `(method, path, operationId, agentTier)`. The path is also the
+/// contract's path template (the issuer server).
+pub const AGENT_TIERS: &[(&str, &str, &str, AgentTier)] = &[
+    (
+        "POST",
+        "/{slug}/user-invitations",
+        "requestUserInvitation",
+        AgentTier::Plan,
+    ),
+    (
+        "POST",
+        "/{slug}/admin-password-resets",
+        "requestAdminPasswordReset",
+        AgentTier::Plan,
+    ),
+    (
+        "POST",
+        "/{slug}/account-unlocks",
+        "requestAccountUnlock",
+        AgentTier::Plan,
+    ),
+    (
+        "POST",
+        "/{slug}/email-verifications",
+        "requestEmailVerification",
+        AgentTier::Plan,
+    ),
+    (
+        "GET",
+        "/{slug}/user-delivery-work/{operationId}",
+        "getUserDeliveryWork",
+        AgentTier::Read,
+    ),
+    (
+        "GET",
+        "/{slug}/connected-app-grants",
+        "listConnectedAppGrants",
+        AgentTier::Read,
+    ),
+    (
+        "GET",
+        "/{slug}/connected-app-grants/{id}",
+        "getConnectedAppGrant",
+        AgentTier::Read,
+    ),
+    (
+        "DELETE",
+        "/{slug}/connected-app-grants/{id}",
+        "revokeConnectedAppGrant",
+        AgentTier::Plan,
+    ),
+];
+
+/// The `operationId` and agent tier of the route `method path`, if it has one.
+pub fn agent_operation(method: &str, path: &str) -> Option<(&'static str, AgentTier)> {
+    AGENT_TIERS
+        .iter()
+        .find(|(m, p, _, _)| *m == method && *p == path)
+        .map(|(_, _, operation, tier)| (*operation, *tier))
+}
+
+/// The operations that admit a delegated request (kn-dev spec p8/06 R5(c)): exactly the `GET`
+/// `read`-tier routes a signed-in admin reads. Each is a [`Credential::DelegatedRead`] route and
+/// decides through the via-keyed principal read ([`crate::authority`]); a delegated request
+/// naming a `tenantId` other than the URL's is `403`. Every other assertion route keeps `amr`
+/// `oidc` only. `only_listed_reads_admit_delegated` checks the list against the tags.
+pub const DELEGATED_READS: &[&str] = &["getUserDeliveryWork", "listConnectedAppGrants", "getConnectedAppGrant"];
+
 /// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
 /// [`CREDENTIALS`], so a new route cannot be added without saying which; the test
 /// `no_bearer_route_admits_delegated` refuses a `delegated` (and a `service`) caller on every
@@ -72,6 +155,10 @@ pub enum Credential {
     /// The edge's `Kn-Assertion` for a signed-in caller or a PAT (`amr` `oidc` or `pat`, kn-dev
     /// spec p5/06 C14); never `service`, `delegated` or `app`.
     UserAssertion,
+    /// The edge's `Kn-Assertion` for a signed-in caller (`amr` `oidc`) or a delegated token
+    /// (`amr` `delegated`), the latter decided on the via-keyed principal read (kn-dev spec p8/06
+    /// R5(c)): only the routes of [`DELEGATED_READS`]; never `pat`, `service` or `app`.
+    DelegatedRead,
 }
 
 /// Every public route and the credential it takes (kn-dev spec p5/01 C12).
@@ -129,7 +216,7 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     (
         "GET",
         "/{slug}/user-delivery-work/{operationId}",
-        Credential::OidcAssertion,
+        Credential::DelegatedRead,
     ),
     (
         "OPTIONS",
@@ -146,9 +233,9 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
         Credential::OidcAssertion,
     ),
     ("OPTIONS", "/{slug}/connected-app-secrets/{id}", Credential::NoBearer),
-    ("GET", "/{slug}/connected-app-grants", Credential::OidcAssertion),
+    ("GET", "/{slug}/connected-app-grants", Credential::DelegatedRead),
     ("OPTIONS", "/{slug}/connected-app-grants", Credential::NoBearer),
-    ("GET", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
+    ("GET", "/{slug}/connected-app-grants/{id}", Credential::DelegatedRead),
     ("DELETE", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/connected-app-grants/{id}", Credential::NoBearer),
     ("POST", "/{slug}/federation/start", Credential::NoBearer),
@@ -407,9 +494,15 @@ async fn method_not_allowed(
     )
 }
 
-/// The public routes over `state`.
+/// The public routes over `state`, behind the plan gate ([`crate::operation_plans::gate`]: kn-dev
+/// spec p8/06 R8, R12), which keeps the route table.
 pub fn routes(state: AppState) -> Routes {
-    table(Routes::new()).with_state(state)
+    table(Routes::new())
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::operation_plans::gate,
+        ))
+        .with_state(state)
 }
 
 /// The public route table.
@@ -506,7 +599,10 @@ mod tests {
         };
         let mut missing = Vec::new();
         for (method, path, credential) in CREDENTIALS {
-            if !matches!(credential, Credential::OidcAssertion | Credential::UserAssertion) {
+            if !matches!(
+                credential,
+                Credential::OidcAssertion | Credential::UserAssertion | Credential::DelegatedRead
+            ) {
                 continue;
             }
             let edge = edge_path(path);
@@ -648,7 +744,9 @@ mod tests {
                     let status = send(method, &path, plain(), Some(&internal)).await;
                     assert_ne!(status, 401, "{method} {template}: an internal bearer passes the check");
                 }
-                Credential::OidcAssertion | Credential::UserAssertion => {
+                Credential::OidcAssertion | Credential::UserAssertion | Credential::DelegatedRead => {
+                    // A delegated read whose install core does not know (no via-keyed answer
+                    // here) is refused too; `only_listed_reads_admit_delegated` covers the rest.
                     let as_delegated =
                         h.signer
                             .for_request_delegated(crate::AUDIENCE, tenant, caller, principal, method, &path);
@@ -690,6 +788,285 @@ mod tests {
         }
         verifying.sort();
         assert_eq!(verifying, ["oidc/revocation.rs", "oidc/userinfo.rs"]);
+    }
+
+    /// kn-dev spec p8/06 R1: [`super::AGENT_TIERS`] is exactly the contract's tiered operations on
+    /// the issuer server (kn-protocol `generated/agent-operations.json`); an operation the contract
+    /// marks `never` has no tier here, and every tiered operation is a served route.
+    #[test]
+    fn agent_tier_matches_the_contract() {
+        use std::collections::BTreeSet;
+
+        use super::{AGENT_TIERS, AgentTier};
+
+        let contract: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../kn-protocol/generated/agent-operations.json"))
+                .expect("the agent operations parse");
+        let tier = |name: &str| match name {
+            "read" => AgentTier::Read,
+            "write" => AgentTier::Write,
+            "plan" => AgentTier::Plan,
+            other => panic!("unknown tier {other}"),
+        };
+        let mut from_contract = BTreeSet::new();
+        let mut identity_operations = 0;
+        for operation in contract["operations"].as_array().expect("operations") {
+            if operation["server"] != "{issuer}" {
+                continue;
+            }
+            identity_operations += 1;
+            if let Some(name) = operation["agent"]["tier"].as_str() {
+                from_contract.insert((
+                    operation["method"].as_str().unwrap().to_owned(),
+                    operation["path"].as_str().unwrap().to_owned(),
+                    operation["operationId"].as_str().unwrap().to_owned(),
+                    format!("{:?}", tier(name)),
+                ));
+            }
+        }
+        assert!(identity_operations > 0, "the contract lists kn-identity's operations");
+        let table: BTreeSet<_> = AGENT_TIERS
+            .iter()
+            .map(|(m, p, o, t)| ((*m).to_owned(), (*p).to_owned(), (*o).to_owned(), format!("{t:?}")))
+            .collect();
+        assert_eq!(table.len(), AGENT_TIERS.len(), "one row per route");
+        assert_eq!(table, from_contract, "AGENT_TIERS and the contract differ");
+        let served = super::route_table();
+        for (method, path, operation, _) in AGENT_TIERS {
+            assert!(
+                served.iter().any(|e| e.method == *method && e.path == *path),
+                "{operation} is not a served route"
+            );
+        }
+    }
+
+    /// kn-dev spec p8/06 R5(c): only the operations of [`super::DELEGATED_READS`] admit a delegated
+    /// request. Each is a `GET` of the `read` tier and the [`super::Credential::DelegatedRead`]
+    /// routes are exactly those; served, a delegated read passes on the via-keyed read-only meet and
+    /// is `403` without it, and a delegated work read naming another tenant is `403`.
+    #[tokio::test]
+    async fn only_listed_reads_admit_delegated() {
+        use std::collections::BTreeSet;
+
+        use uuid::Uuid;
+
+        use super::{AGENT_TIERS, AgentTier, CREDENTIALS, Credential, DELEGATED_READS};
+        use crate::testing::{Served, harness, lazy_db};
+
+        let listed: BTreeSet<(&str, &str)> = AGENT_TIERS
+            .iter()
+            .filter(|(_, _, operation, _)| DELEGATED_READS.contains(operation))
+            .map(|(method, path, operation, tier)| {
+                assert_eq!((*method, *tier), ("GET", AgentTier::Read), "{operation}");
+                (*method, *path)
+            })
+            .collect();
+        assert_eq!(listed.len(), DELEGATED_READS.len(), "every listed read has a tier row");
+        let admitting: BTreeSet<(&str, &str)> = CREDENTIALS
+            .iter()
+            .filter(|(_, _, credential)| matches!(credential, Credential::DelegatedRead))
+            .map(|(method, path, _)| (*method, *path))
+            .collect();
+        assert_eq!(admitting, listed, "the DelegatedRead routes are DELEGATED_READS");
+
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let other = h.tenant("globex").await;
+        let user = h.core.add_user(tenant, "ada@example.test").user_id;
+        h.core.change_principal(tenant, user, |p| {
+            p.system_permissions = vec!["MANAGE_CONNECTED_APPS".to_owned(), "MANAGE_USERS".to_owned()];
+        });
+        let granted = Uuid::now_v7();
+        h.core.put_via(
+            tenant,
+            user,
+            granted,
+            &["API_ACCESS"],
+            &["MANAGE_CONNECTED_APPS", "MANAGE_USERS"],
+        );
+        let ungranted = Uuid::now_v7();
+        h.core.put_via(tenant, user, ungranted, &["API_ACCESS"], &[]);
+        let served = Served::start(h.state.clone()).await;
+        let http = reqwest::Client::new();
+        let get = |path: String, via: Uuid| {
+            let assertion = h
+                .signer
+                .for_request_delegated(crate::AUDIENCE, tenant, user, via, "GET", &path);
+            let request = http
+                .get(format!("http://{}{path}", served.addr))
+                .header("kn-assertion", assertion)
+                .header("accept", "application/vnd.api+json");
+            async move { request.send().await.unwrap().status().as_u16() }
+        };
+        for path in [
+            "/acme/connected-app-grants".to_owned(),
+            format!("/acme/connected-app-grants/{}", Uuid::now_v7()),
+        ] {
+            let status = get(path.clone(), granted).await;
+            assert!(
+                status != 401 && status != 403,
+                "{path}: a granted delegated read answers {status}"
+            );
+            assert_eq!(get(path.clone(), ungranted).await, 403, "{path}: no read-only grant");
+        }
+        let work = |tenant_id: Uuid| format!("/acme/user-delivery-work/{}?tenantId={tenant_id}", Uuid::now_v7());
+        assert_eq!(get(work(other), granted).await, 403, "a foreign tenantId");
+        assert_eq!(get(work(tenant), ungranted).await, 403, "no read-only MANAGE_USERS");
+        served.stop().await;
+    }
+
+    /// kn-dev spec p8/06 R8 (identity's half of `a_delegated_post_email_messages_is_operation_needs_approval`):
+    /// a delegated request to a `plan`-tier route is `403 OPERATION_NEEDS_APPROVAL` with
+    /// `meta.operation`, before the handler: nothing is reserved or read.
+    #[tokio::test]
+    async fn a_delegated_plan_operation_is_operation_needs_approval() {
+        use uuid::Uuid;
+
+        use super::{AGENT_TIERS, AgentTier};
+        use crate::testing::{Served, harness, lazy_db};
+
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let user = h.core.add_user(tenant, "ada@example.test").user_id;
+        let via = Uuid::now_v7();
+        h.core
+            .put_via(tenant, user, via, &["MANAGE_USERS", "MANAGE_CONNECTED_APPS"], &[]);
+        let served = Served::start(h.state.clone()).await;
+        let http = reqwest::Client::new();
+        let mut plans = 0;
+        for (method, template, operation, tier) in AGENT_TIERS {
+            if *tier != AgentTier::Plan {
+                continue;
+            }
+            plans += 1;
+            let path = template
+                .replace("{slug}", "acme")
+                .replace("{id}", &Uuid::now_v7().to_string());
+            let assertion = h
+                .signer
+                .for_request_delegated(crate::AUDIENCE, tenant, user, via, method, &path);
+            let mut request = http
+                .request(method.parse().unwrap(), format!("http://{}{path}", served.addr))
+                .header("kn-assertion", assertion)
+                .header("accept", "application/vnd.api+json")
+                .header("kn-operation-plan", Uuid::now_v7().to_string());
+            if *method == "POST" {
+                request = request
+                    .header("content-type", "application/vnd.api+json")
+                    .body("{\"data\":{\"type\":\"x\",\"attributes\":{}}}");
+            }
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status().as_u16(), 403, "{method} {template}");
+            let document: serde_json::Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+            assert_eq!(
+                document["errors"][0]["code"], "OPERATION_NEEDS_APPROVAL",
+                "{method} {template}"
+            );
+            assert_eq!(
+                document["errors"][0]["meta"]["operation"], *operation,
+                "{method} {template}"
+            );
+        }
+        assert_eq!(plans, 5);
+        assert!(h.core.reservations.lock().unwrap().is_empty(), "nothing was reserved");
+        assert!(h.core.via_reads().is_empty(), "nothing was read");
+        served.stop().await;
+    }
+
+    /// kn-dev spec p8/06 R12, R15: a person's request with `Kn-Operation-Plan` reserves its request
+    /// digest with core before the handler; core's `409` is `409 PLAN_MISMATCH` and nothing runs; a
+    /// reserved request runs and reports its outcome. The header on a route that is not `plan` is
+    /// `409 PLAN_MISMATCH` (`operation`), and a request without it reserves nothing.
+    #[tokio::test]
+    async fn a_plan_header_reserves_the_request_digest() {
+        use uuid::Uuid;
+
+        use crate::core_client::plans::Reserved;
+        use crate::testing::{Served, harness, lazy_db};
+
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let user = h.core.add_user(tenant, "ada@example.test").user_id;
+        let served = Served::start(h.state.clone()).await;
+        let http = reqwest::Client::new();
+        let body = serde_json::json!({"data": {"type": "user-invitations", "attributes": {"userId": user}}});
+        let send = |method: &str, path: &str, plan: Option<Uuid>| {
+            let mut request = http
+                .request(method.parse().unwrap(), format!("http://{}{path}", served.addr))
+                .header("kn-assertion", h.assertion(tenant, Some(user), method, path))
+                .header("accept", "application/vnd.api+json");
+            if let Some(plan) = plan {
+                request = request.header("kn-operation-plan", plan.to_string());
+            }
+            if method == "POST" {
+                request = request
+                    .header("content-type", "application/vnd.api+json")
+                    .body(body.to_string());
+            }
+            async move {
+                let response = request.send().await.unwrap();
+                let status = response.status().as_u16();
+                let bytes = response.bytes().await.unwrap();
+                (
+                    status,
+                    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default(),
+                )
+            }
+        };
+
+        let plan = Uuid::now_v7();
+        *h.core.reservation_answer.lock().unwrap() = Some(Ok(Reserved::Mismatch {
+            reason: "digest".to_owned(),
+        }));
+        let (status, document) = send("POST", "/acme/user-invitations", Some(plan)).await;
+        assert_eq!(status, 409);
+        assert_eq!(document["errors"][0]["code"], "PLAN_MISMATCH");
+        assert_eq!(document["errors"][0]["meta"]["reason"], "digest");
+        assert_eq!(document["errors"][0]["source"]["header"], "Kn-Operation-Plan");
+        {
+            let reservations = h.core.reservations.lock().unwrap();
+            assert_eq!(reservations.len(), 1);
+            let (reserved, reservation) = &reservations[0];
+            assert_eq!(*reserved, plan);
+            assert_eq!(reservation.tenant_id, tenant);
+            assert_eq!(reservation.actor, user);
+            assert_eq!(reservation.amr, "oidc");
+            assert_eq!(reservation.operation, "requestUserInvitation");
+            let mut parameters = serde_json::Map::new();
+            parameters.insert("slug".to_owned(), serde_json::Value::String("acme".to_owned()));
+            assert_eq!(
+                reservation.request_digest,
+                kn_service::operation_plan::request_digest(
+                    &tenant.to_string(),
+                    "requestUserInvitation",
+                    "POST",
+                    "/{slug}/user-invitations",
+                    &parameters,
+                    &body,
+                )
+            );
+        }
+        assert!(h.core.outcomes.lock().unwrap().is_empty(), "a mismatch runs nothing");
+
+        *h.core.reservation_answer.lock().unwrap() = Some(Ok(Reserved::Reserved));
+        let (status, _) = send("POST", "/acme/user-invitations", Some(plan)).await;
+        let outcomes = h.core.outcomes.lock().unwrap().clone();
+        assert_eq!(outcomes.len(), 1, "a reserved request reports its outcome");
+        assert_eq!((outcomes[0].0, outcomes[0].1, outcomes[0].2), (plan, tenant, status));
+
+        let (status, document) = send("GET", "/acme/connected-app-grants", Some(plan)).await;
+        assert_eq!(status, 409);
+        assert_eq!(document["errors"][0]["meta"]["reason"], "operation");
+
+        let before = h.core.reservations.lock().unwrap().len();
+        let _ = send("POST", "/acme/user-invitations", None).await;
+        assert_eq!(
+            h.core.reservations.lock().unwrap().len(),
+            before,
+            "no header, no reservation"
+        );
+        assert_eq!(h.core.outcomes.lock().unwrap().len(), 1);
+        served.stop().await;
     }
 
     /// Spec p1/09a → Internal calls: the public listener serves no `/internal/**` route.

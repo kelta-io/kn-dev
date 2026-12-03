@@ -1,0 +1,93 @@
+# kn-core's internal operation-plan routes (kn-dev spec p8/06 R12). kn-identity and kn-notify call
+# them around a request that carries `Kn-Operation-Plan`. Never routed by the edge (it answers 404
+# for `/internal/**`). Plain JSON, like every internal route; errors use the JSON:API error envelope
+# of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal operation plans
+  version: 1.0.0
+  description: |
+    Both routes check the shared internal secret `KN_INTERNAL_TOKEN` as `Authorization: Bearer
+    <token>` first (401, no body), then the body (`400 INVALID_PAYLOAD`), then work in the body's
+    tenant's transaction under the plan's row lock.
+
+    A reservation is accepted only when all of these hold: the plan is of this tenant, `pending`
+    and not past `expiresAt` (else `reason` `state`); `amr` is `oidc` (`session`); `actor` is the
+    plan's `requestedBy` (`actor`); `operation` is the plan's (`operation`); `requestDigest` equals
+    the plan's (`digest`). Otherwise `409 PLAN_MISMATCH` with `meta.reason` and the plan is
+    unchanged. Accepted, the plan becomes `reserved`, so a second reservation of it is `409`
+    (`state`): one request wins. Audited `operation-plan.reserved`.
+
+    After its own commit or rollback the service reports the outcome: a status below 400 makes the
+    plan `applied`, any other `failed`, audited `operation-plan.applied` or `.failed`. A `reserved`
+    plan with no outcome after `operations.plans.reservation-seconds` becomes `unknown`
+    (`operation-plan.unknown`). An outcome for a plan that is not `reserved` is `409 CONFLICT`.
+servers:
+- url: /
+paths:
+  /internal/operation-plans/{id}/reservations:
+    post:
+      operationId: reserveOperationPlan
+      summary: Reserves a pending plan for the request that carries it out.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      security:
+      - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/agent/operation-plan.v1.schema.json#/$defs/reservation' }
+      responses:
+        '204':
+          description: Reserved.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          description: A missing or wrong internal token.
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /internal/operation-plans/{id}/outcomes:
+    post:
+      operationId: recordOperationPlanOutcome
+      summary: Records the outcome of a reserved plan's request.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      security:
+      - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/agent/operation-plan.v1.schema.json#/$defs/outcome' }
+      responses:
+        '204':
+          description: Recorded.
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          description: A missing or wrong internal token.
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: '`KN_INTERNAL_TOKEN`.'
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

@@ -62,6 +62,7 @@ fn profile(permissions: &[&str], objects: &[(u128, Crud)], hidden: &[u128], read
         read_only_fields: read_only.iter().map(|f| id(*f)).collect(),
         user_collections: Crud::default(),
         direct_actions: std::collections::BTreeSet::new(),
+        read_only: std::collections::BTreeSet::new(),
     }
 }
 

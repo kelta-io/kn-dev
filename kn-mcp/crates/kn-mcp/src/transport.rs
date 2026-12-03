@@ -688,6 +688,7 @@ async fn tools_call(
         // Spec p8/05 C12: an operation tool labels with its toolset, `operation:<toolset>`.
         .or_else(|| {
             operations::generated(name)
+                .or_else(|| operations::draft(name))
                 .map(|op| operations::label_of(op.toolset.as_deref().unwrap_or_default()))
         });
     let Some(label) = label else {
@@ -744,7 +745,7 @@ async fn tools_call(
             metrics,
         )
         .await
-    } else if operations::generated(name).is_some() {
+    } else if operations::generated(name).is_some() || operations::draft(name).is_some() {
         operations::call(
             &operations,
             api,
@@ -1031,10 +1032,17 @@ mod tests {
         let settings = Settings::of(&values);
         assert_eq!(settings.max_result_bytes, 65_536);
         assert_eq!(settings.max_collections, 500);
-        assert_eq!(settings.instructions(), INSTRUCTIONS.trim());
+        // Spec p8/06 R17: with every toolset kept, the default bound may cut, and says so.
+        assert_eq!(
+            settings.instructions(),
+            format!("{}{CUT_NOTE}", INSTRUCTIONS.trim())
+        );
         let own: Map<String, Value> =
             serde_json::from_value(json!({"instructions": "Be brief."})).unwrap();
-        assert_eq!(Settings::of(&own).instructions(), "Be brief.");
+        assert_eq!(
+            Settings::of(&own).instructions(),
+            format!("Be brief.{CUT_NOTE}")
+        );
         // Spec p8/05 C7: the toolsets and the bound; an unknown toolset keeps the default; a cut
         // list is said in the instructions.
         let tight: Map<String, Value> =

@@ -333,9 +333,16 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
+      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
       "properties": {
         "system": { "$ref": "#/$defs/grantSet/properties/system" },
+        "readOnlySystem": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "description": "kn-dev spec p8/06 R3: system permissions the module may use for a caller **for reads only** (a `GET` or `HEAD`, or a compute-only `POST`), never for a write. 0–16 names, each a catalog entry with `delegationReadable: true` and not also in `system`; otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: \"delegated-read\"`. Stored as grant rows of the install's delegation profile with `read_only = true`, filtered by the catalog's `delegationReadable` at every decision. The consent lists them as `{kind: \"readOnlySystem\", permissions, setupGrade}`; the consenting admin must hold each (`CONSENT_EXCEEDS_CALLER`), and adding one widens."
+        },
         "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
         "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
         "userCollections": {

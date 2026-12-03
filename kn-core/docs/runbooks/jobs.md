@@ -112,6 +112,20 @@ that stays `QUEUED` or `RUNNING` with no live queue job is ended `ABANDONED` by 
   batch applies the change from its first row. A cancel waits for the same row lock, at most
   `bulk.cancel-lock-timeout-ms`, then answers `503 DATABASE_BUSY`.
 
+## Operation plans that do not settle
+
+`core.operation-plans.sweep` (seeded job `operation-plans-sweep`, every minute, overlap `skip`;
+kn-dev spec p8/06 R12, R14) runs per tenant in that tenant's `TenantTx`. It makes `pending` plans
+past `expiresAt` (`operations.plans.ttl-seconds`, 3600) `expired`, and `reserved` plans with no
+outcome after `operations.plans.reservation-seconds` (120) `unknown`, at most 200 a batch and 10
+batches a kind per run, each audited (`operation-plan.expired`, `.unknown`). Its output is
+`{expired, unknown}`. A read already shows a lapsed `pending` plan as `expired`.
+
+An `unknown` plan means the owning service reserved it and never reported the outcome (a crash
+or a lost `POST /internal/operation-plans/{id}/outcomes`). The operation may or may not have
+happened: check the target (the plan's `operation`, `parameters`) and its audit trail, then tell
+the person. A plan never moves out of `unknown`; the person drafts a new one if needed.
+
 ## Retention
 
 Every growing log has its own retention job type (kn-dev spec p3/04), run once per tenant on

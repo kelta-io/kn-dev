@@ -177,9 +177,6 @@
         "service": "kn-identity"
       },
       "auth": "required",
-      "tags": [
-        "session-only"
-      ],
       "cors": "upstream",
       "responseHeaders": "identity"
     },
@@ -190,8 +187,22 @@
       "path": "/connected-app-grants/*",
       "methods": [
         "GET",
-        "DELETE",
         "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.connected-app-grant.revoke",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/connected-app-grants/*",
+      "methods": [
+        "DELETE"
       ],
       "target": {
         "service": "kn-identity"

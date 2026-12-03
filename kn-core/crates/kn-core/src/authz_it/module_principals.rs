@@ -560,6 +560,7 @@ async fn grant_rows_of_a_service_profile_refuse_every_api_writer(pool: PgPoolOpt
         }],
         user_collections: Vec::new(),
         direct_actions: false,
+        read_only_system: Vec::new(),
     };
     let principal = h.principal(&h.a, Uuid::now_v7(), "Sample sync", &grants).await;
     let profile = principal.profile_id;

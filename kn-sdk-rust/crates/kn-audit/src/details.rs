@@ -365,6 +365,34 @@ details! {
     "document.viewed" => DocumentViewed { template: String, collection: String, record: Uuid }
     /// `document.deleted`: `caller`, `record-deleted`, `collection-deleted` or `retention`.
     "document.deleted" => DocumentDeleted { template: String, collection: String, record: Uuid, reason: String }
+    /// `operation-plan.created` (kn-dev spec p8/06 R14): never the body.
+    "operation-plan.created" => OperationPlanCreated { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.withdrawn`.
+    "operation-plan.withdrawn" => OperationPlanWithdrawn { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.expired`.
+    "operation-plan.expired" => OperationPlanExpired { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.reserved`.
+    "operation-plan.reserved" => OperationPlanReserved { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `operation-plan.applied`: the carrying request's status.
+    "operation-plan.applied" => OperationPlanApplied {
+        plan_id: Uuid,
+        operation: String,
+        request_digest: String,
+        basis_digest: Option<String>,
+        status: u16,
+        error_codes: Vec<String>,
+    }
+    /// `operation-plan.failed`: the carrying request's status and at most 20 error codes.
+    "operation-plan.failed" => OperationPlanFailed {
+        plan_id: Uuid,
+        operation: String,
+        request_digest: String,
+        basis_digest: Option<String>,
+        status: u16,
+        error_codes: Vec<String>,
+    }
+    /// `operation-plan.unknown`: a reservation with no outcome in time.
+    "operation-plan.unknown" => OperationPlanUnknown { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

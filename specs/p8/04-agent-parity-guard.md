@@ -130,7 +130,7 @@ path already served today is marked ✓.
 | `core/sandboxes.yaml`, `oidc-provider-discoveries.yaml` | GET and refresh plans `read`; other writes `plan` | → p8/06 |
 | `core/audit.yaml`, `platform-admin.yaml`, `platform-credentials.yaml`, `tenant-settings.yaml`, `tiers.yaml`, `module-versions.yaml` `admin/*` | `never` `platform` (§5 Q1) | — |
 | `notify/email-messages.yaml` | GET `read`; POST (the test send) `plan` | → p8/06 |
-| `identity/admin.yaml` | `user-delivery-work` `read`; invitations, password resets, unlocks, claim links and email verifications `plan` | → p8/06 |
+| `identity/admin.yaml` | `user-delivery-work` `read`; invitations, password resets, unlocks and email verifications `plan`; claim links `plan`, **amended by p8/06 §10 D5:** `mintClaimLink` is `never` `secret` (its answer is a bearer link) | → p8/06 |
 | `identity/connected-apps.yaml` | grants GET `read`, DELETE `plan`; secrets all `never` `secret` | → p8/06 |
 | `identity/account.yaml`, `app-consents.yaml`, `federated-identities.yaml`, `mfa-factors.yaml` | `never` `caller-credential` | — |
 | `identity/headless.yaml` | `never` `public` | — |

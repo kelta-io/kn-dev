@@ -1162,7 +1162,7 @@ export type Principal = {
 /**
  * Principal permissions v1 (the principal-permissions resource)
  *
- * The caller's permissions as `GET /api/me/permissions` answers them, and as `GET /api/me?include=permissions` includes them (spec p1/06 R23–R25, R28, C10; spec p2/04 C3, C4; spec p2/40 → `/api/me`): a `principal-permissions` resource whose `id` is the caller's user id and whose attributes are this schema's root, exactly three maps. `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when the caller's profile holds it and `false` otherwise (spec p2/04 C4), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile (C10, R28). `objectPermissions` has one entry per served collection with the caller's effective record actions (spec p2/04 → Access model); `fieldPermissions` has, for each collection the caller can read, the fields whose visibility is not `VISIBLE` (spec p2/04 C3). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). Clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Collection names refuse `links` and `relationships` (spec p2/40 D7), so no map key is a reserved member. `$defs/resource` is the resource, `$defs/document` the answer.
+ * The caller's permissions as `GET /api/me/permissions` answers them, and as `GET /api/me?include=permissions` includes them (spec p1/06 R23–R25, R28, C10; spec p2/04 C3, C4; spec p2/40 → `/api/me`): a `principal-permissions` resource whose `id` is the caller's user id and whose attributes are this schema's root: three maps, and for a delegated caller a fourth, `readOnlySystemPermissions` (kn-dev spec p8/06 R4). `systemPermissions` has one entry per grantable `permissions` catalog entry, `true` when the caller's profile holds it and `false` otherwise (spec p2/04 C4), and always `MANAGE_TENANTS`, which is `true` exactly when the principal holds an effective platform-admin grant and never comes from a profile (C10, R28). `objectPermissions` has one entry per served collection with the caller's effective record actions (spec p2/04 → Access model); `fieldPermissions` has, for each collection the caller can read, the fields whose visibility is not `VISIBLE` (spec p2/04 C3). A caller with no profile gets the three maps empty, except `MANAGE_TENANTS` when it holds the grant (R24). Clients read a missing collection as all-allowed, a missing field as `VISIBLE`, and a system permission as held only when its value is `true` (R27). Collection names refuse `links` and `relationships` (spec p2/40 D7), so no map key is a reserved member. `$defs/resource` is the resource, `$defs/document` the answer.
  *
  * Source: `schemas/core/principal-permissions.v1.schema.json`.
  */
@@ -1178,6 +1178,8 @@ export type PrincipalPermissions = {
   } };
   /** Collection name → field name → visibility: the fields of readable collections whose visibility is not `VISIBLE`, from Phase 2 (spec p2/04 C3). Empty in Phase 1. */
   fieldPermissions: { [key: string]: { [key: string]: "VISIBLE" | "READ_ONLY" | "HIDDEN" } };
+  /** Kn-dev spec p8/06 R4: only for a delegated caller. Each permission the request holds for reads only (the caller holds it, the install holds it as a read-only grant and the catalog still marks it `delegationReadable`), `true`. Such a permission passes a check on a `GET`, a `HEAD` or a compute-only `POST`, and never a write; it is never also `true` in `systemPermissions`. */
+  readOnlySystemPermissions?: { [key: string]: boolean };
 };
 
 /**
@@ -1206,6 +1208,8 @@ export type Permission = {
   serviceGrantable?: boolean;
   /** False: a module's manifest may not list it in `permissions.delegated`, what the module may use for a caller on its acting routes (kn-dev spec p5/01 C2); the plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "delegated"`). Checked instead of `serviceGrantable` for a delegated grant. Core's catalog seeds it false on every `platformOnly` permission and on each that lets its holder create a credential or a standing authority that outlives the token: `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and `MANAGE_MODULES` (a module that installs modules for a caller would widen its own reach). A module's own rows are delegation-grantable unless they say otherwise. Package data, not a list in code. */
   delegationGrantable?: boolean;
+  /** True: a module's manifest may list it in `permissions.delegated.readOnlySystem`, so the module may use it for a caller on reads only (a `GET` or `HEAD`, or a compute-only `POST`), never a write (kn-dev spec p8/06 R3). For a permission that is not `delegationGrantable` because its writes mint a credential or a standing authority, while reading what it guards mints nothing. Core's catalog seeds it true on `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`, `MANAGE_SANDBOXES` and `MANAGE_EGRESS`. Every decision filters read-only grants by it, so turning it off withholds the grant at the next decision. Package data, not a list in code. */
+  delegationReadable?: boolean;
   /** The record actions holding the permission grants on every data (non-system) collection of the tenant (spec p2/04 → Access model, step 4). */
   dataActions?: ("read" | "create" | "edit" | "delete")[];
 };
@@ -6113,12 +6117,14 @@ export type ModuleManifestPermissions = {
 };
 
 /**
- * `permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
+ * `permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/delegatedGrantSet`.
  */
 export type ModuleManifestDelegatedGrantSet = {
   system?: string[];
+  /** kn-dev spec p8/06 R3: system permissions the module may use for a caller **for reads only** (a `GET` or `HEAD`, or a compute-only `POST`), never for a write. 0–16 names, each a catalog entry with `delegationReadable: true` and not also in `system`; otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated-read"`. Stored as grant rows of the install's delegation profile with `read_only = true`, filtered by the catalog's `delegationReadable` at every decision. The consent lists them as `{kind: "readOnlySystem", permissions, setupGrade}`; the consenting admin must hold each (`CONSENT_EXCEEDS_CALLER`), and adding one widens. */
+  readOnlySystem?: string[];
   objects?: ({
     collection: ModuleManifestCollectionName;
     actions: ("read" | "create" | "edit" | "delete")[];

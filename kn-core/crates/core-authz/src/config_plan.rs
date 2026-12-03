@@ -670,7 +670,8 @@ fn for_caller(
                 .as_ref()
                 .and_then(|r| frozen.definition_of(r))
                 .is_some_and(|definition| {
-                    !principal.has(&definition.write_permission) || (definition.protected && !principal.platform_admin)
+                    !principal.has_write(&definition.write_permission)
+                        || (definition.protected && !principal.platform_admin)
                 })
         {
             Some(Reason::Setting)

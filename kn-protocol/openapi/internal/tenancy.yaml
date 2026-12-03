@@ -113,6 +113,18 @@ paths:
           in: path
           required: true
           schema: { type: string, format: uuid }
+        - name: via
+          in: query
+          required: false
+          description: |
+            Kn-dev spec p8/06 R5(a): the verified `act.sub` of a delegated request, the install's
+            service principal. With it the answer is the two-sided principal of that request:
+            `systemPermissions` the meet of the user's and the install's delegation grants,
+            `readOnlySystemPermissions` the read-only meet (each passes a read only, never a write),
+            `platformAdmin` false and `via` the principal. A `via` that is not an enabled install's
+            active principal in that tenant is `404`. kn-identity and kn-notify call it with `via` on
+            every delegated request and decide on that answer only.
+          schema: { type: string, format: uuid }
       security:
         - internalToken: []
       responses:
@@ -126,7 +138,7 @@ paths:
         '401':
           description: A missing or wrong internal token.
         '404':
-          description: No such user, or the tenant is missing or not routable.
+          description: No such user, or the tenant is missing or not routable, or `via` names no enabled install's active principal there.
   /internal/users/lookup:
     post:
       operationId: lookupUser

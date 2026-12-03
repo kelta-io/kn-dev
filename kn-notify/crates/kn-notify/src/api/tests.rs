@@ -14,6 +14,8 @@ use std::sync::{
 };
 use tokio::net::TcpListener;
 
+/// A via-keyed read's `(systemPermissions, readOnlySystemPermissions)`.
+pub(crate) type ViaGrants = (Vec<String>, Vec<String>);
 pub(crate) struct Core {
     pub(crate) a: Uuid,
     pub(crate) b: Uuid,
@@ -38,6 +40,48 @@ pub(crate) struct Core {
     pub(crate) upserts: Mutex<Vec<Value>>,
     /// While set, the module-record routes answer 503.
     pub(crate) records_down: AtomicBool,
+    /// Core's via-keyed reads (kn-dev spec p8/06 R5(a)): install principal → the meet's
+    /// `(systemPermissions, readOnlySystemPermissions)`; an unknown one is `404`.
+    pub(crate) via: Mutex<std::collections::BTreeMap<Uuid, ViaGrants>>,
+    /// Every via-keyed read's `via`.
+    pub(crate) via_reads: Mutex<Vec<Uuid>>,
+    /// The reservations core received: `(plan, body)`.
+    pub(crate) reservations: Mutex<Vec<(Uuid, Value)>>,
+    /// The `PLAN_MISMATCH` reason core answers, or `None` for `204`.
+    pub(crate) mismatch: Mutex<Option<String>>,
+    /// The outcomes core received: `(plan, body)`.
+    pub(crate) outcomes: Mutex<Vec<(Uuid, Value)>>,
+}
+async fn reservations(
+    State(core): State<Arc<Core>>,
+    Path(plan): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    core.reservations.lock().unwrap().push((plan, body));
+    match core.mismatch.lock().unwrap().clone() {
+        None => StatusCode::NO_CONTENT.into_response(),
+        Some(reason) => (
+            StatusCode::CONFLICT,
+            Json(json!({"errors": [{"status": "409", "code": "PLAN_MISMATCH", "meta": {"reason": reason}}]})),
+        )
+            .into_response(),
+    }
+}
+async fn outcomes(
+    State(core): State<Arc<Core>>,
+    Path(plan): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    core.outcomes.lock().unwrap().push((plan, body));
+    StatusCode::NO_CONTENT.into_response()
 }
 async fn record_lookups(
     State(core): State<Arc<Core>>,
@@ -140,6 +184,7 @@ async fn tenant(
 async fn principal(
     State(core): State<Arc<Core>>,
     Path((tenant, user)): Path<(Uuid, Uuid)>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
     if !authorized(&headers) {
@@ -148,6 +193,16 @@ async fn principal(
     core.principal_reads.fetch_add(1, Ordering::SeqCst);
     if !((tenant == core.a && user == core.user_a) || (tenant == core.b && user == core.user_b)) {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    if let Some(via) = query.get("via") {
+        let Ok(via) = via.parse::<Uuid>() else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        core.via_reads.lock().unwrap().push(via);
+        let Some((system, read_only)) = core.via.lock().unwrap().get(&via).cloned() else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        return Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system,"readOnlySystemPermissions":read_only,"via":via})).into_response();
     }
     Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":core.permissions.lock().unwrap().clone()})).into_response()
 }
@@ -392,6 +447,11 @@ impl Stack {
             suppressions: Mutex::new(std::collections::BTreeMap::new()),
             upserts: Mutex::new(Vec::new()),
             records_down: AtomicBool::new(false),
+            via: Mutex::new(std::collections::BTreeMap::new()),
+            via_reads: Mutex::new(Vec::new()),
+            reservations: Mutex::new(Vec::new()),
+            mismatch: Mutex::new(None),
+            outcomes: Mutex::new(Vec::new()),
         });
         let (module_key, _) = kn_jose::SigningKey::generate().unwrap();
         core.module_keys
@@ -403,6 +463,14 @@ impl Stack {
             .route("/internal/principals/{tenant}/{user}", get(principal))
             .route("/internal/message-templates/{tenant}/{key}", get(templates))
             .route("/internal/modules/module-call-jwks", get(module_call_jwks))
+            .route(
+                "/internal/operation-plans/{plan}/reservations",
+                axum::routing::post(reservations),
+            )
+            .route(
+                "/internal/operation-plans/{plan}/outcomes",
+                axum::routing::post(outcomes),
+            )
             .route(
                 "/internal/tenants/{id}/module-records/{collection}/lookups",
                 axum::routing::post(record_lookups),
@@ -550,6 +618,31 @@ impl Stack {
                 "kn-assertion",
                 self.signer
                     .for_request(aud, tenant, Some(user), method.as_str(), path),
+            )
+    }
+    /// A delegated token's request (kn-dev spec p5/01 C14): `amr` `delegated`, `act` `via`.
+    pub(crate) fn delegated(
+        &self,
+        method: Method,
+        path: &str,
+        tenant: Uuid,
+        user: Uuid,
+        via: Uuid,
+    ) -> reqwest::RequestBuilder {
+        self.http
+            .request(method.clone(), format!("{}{path}", self.served.url))
+            .header("accept", "application/vnd.api+json")
+            .header("content-type", "application/vnd.api+json")
+            .header(
+                "kn-assertion",
+                self.signer.for_request_delegated(
+                    AUDIENCE,
+                    tenant,
+                    user,
+                    via,
+                    method.as_str(),
+                    path,
+                ),
             )
     }
     /// A request to a public route (kn-dev spec p5/13 C13): the edge's `tid`-only assertion.
@@ -1325,5 +1418,238 @@ async fn tenant_setting_off_sends_nothing(pool: PgPoolOptions, connect: PgConnec
     .await
     .unwrap();
     assert_eq!((messages, events), (0, 0), "nothing stored, nothing queued");
+    stack.stop().await;
+}
+
+/// kn-dev spec p8/06 R1: [`AGENT_TIERS`] is exactly the contract's tiered operations of
+/// kn-notify (kn-protocol `generated/agent-operations.json`, `openapi/notify/`): each route's
+/// tier and contract path; a `never` operation (the push devices) has no row, and every row is a
+/// served route.
+#[test]
+fn agent_tier_matches_the_contract() {
+    use std::collections::BTreeSet;
+
+    let contract: Value = serde_json::from_str(include_str!(
+        "../../../../../kn-protocol/generated/agent-operations.json"
+    ))
+    .unwrap();
+    let mut from_contract = BTreeSet::new();
+    let mut notify_operations = 0;
+    for operation in contract["operations"].as_array().unwrap() {
+        if !operation["file"]
+            .as_str()
+            .unwrap()
+            .starts_with("openapi/notify/")
+        {
+            continue;
+        }
+        notify_operations += 1;
+        assert_eq!(operation["server"], "/{tenantSlug}");
+        if let Some(tier) = operation["agent"]["tier"].as_str() {
+            from_contract.insert((
+                operation["method"].as_str().unwrap().to_owned(),
+                operation["path"].as_str().unwrap().to_owned(),
+                operation["operationId"].as_str().unwrap().to_owned(),
+                tier.to_owned(),
+            ));
+        }
+    }
+    assert!(notify_operations > 0);
+    let table: BTreeSet<_> = AGENT_TIERS
+        .iter()
+        .map(|(method, route, operation, tier, contract)| {
+            assert_eq!(
+                route.strip_prefix("/{slug}"),
+                Some(*contract),
+                "{operation}: the route is the contract path under the slug"
+            );
+            (
+                (*method).to_owned(),
+                (*contract).to_owned(),
+                (*operation).to_owned(),
+                format!("{tier:?}").to_lowercase(),
+            )
+        })
+        .collect();
+    assert_eq!(table.len(), AGENT_TIERS.len(), "one row per route");
+    assert_eq!(table, from_contract, "AGENT_TIERS and the contract differ");
+    // The served table is the route-table snapshot `owned_prefix_fallback_is_audited_and_does_not_shadow_core`
+    // checks against the router.
+    let served = include_str!("snapshots/kn_notify__api__tests__route_table.snap");
+    for (method, route, operation, _, _) in AGENT_TIERS {
+        assert!(
+            served
+                .lines()
+                .any(|line| line == format!("{method} {route}")),
+            "{operation} is not a served route"
+        );
+    }
+}
+
+/// kn-dev spec p8/06 R8, R5(e): a delegated `POST email-messages` (and `push-messages`) is
+/// `403 OPERATION_NEEDS_APPROVAL` with `meta.operation`, before the handler, even when the meet
+/// holds `SEND_EMAIL`: nothing is read, rendered or queued. A delegated read-tier route is decided
+/// on the via-keyed meet (its read-only set passes a `GET`); a delegated request to a route
+/// without a tier (the push devices) is `403`.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_post_email_messages_is_operation_needs_approval(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let (tenant, user) = (stack.core.a, stack.core.user_a);
+    let via = Uuid::now_v7();
+    stack.core.via.lock().unwrap().insert(
+        via,
+        (
+            vec!["SEND_EMAIL".to_owned(), "SEND_PUSH".to_owned()],
+            vec!["VIEW_EMAIL_LOG".to_owned()],
+        ),
+    );
+    let reads = stack.core.principal_reads.load(Ordering::SeqCst);
+    for (path, operation) in [
+        ("/alpha/api/notify/email-messages", "sendEmailMessage"),
+        ("/alpha/api/notify/push-messages", "sendPushMessage"),
+    ] {
+        let response = stack
+            .delegated(Method::POST, path, tenant, user, via)
+            .body(public_body().to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+        let doc = json_response(response).await;
+        assert_eq!(doc["errors"][0]["code"], "OPERATION_NEEDS_APPROVAL");
+        assert_eq!(doc["errors"][0]["meta"]["operation"], operation);
+    }
+    assert_eq!(
+        stack.core.principal_reads.load(Ordering::SeqCst),
+        reads,
+        "nothing was read"
+    );
+    assert_eq!(
+        stack.core.template_reads.load(Ordering::SeqCst),
+        0,
+        "nothing rendered"
+    );
+    assert!(stack.core.reservations.lock().unwrap().is_empty());
+
+    // The log is a read: the read-only meet's VIEW_EMAIL_LOG passes, through the via read.
+    let list = "/alpha/api/notify/email-messages";
+    let response = stack
+        .delegated(Method::GET, list, tenant, user, via)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(*stack.core.via_reads.lock().unwrap(), [via]);
+    // Another install core does not know is no caller.
+    let response = stack
+        .delegated(Method::GET, list, tenant, user, Uuid::now_v7())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    // A push device route has no tier: no delegated request.
+    let response = stack
+        .delegated(
+            Method::GET,
+            "/alpha/api/notify/push-devices",
+            tenant,
+            user,
+            via,
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    stack.stop().await;
+}
+
+/// kn-dev spec p8/06 R12, R15: a person's send with `Kn-Operation-Plan` reserves its request
+/// digest with core first; core's `409` is `409 PLAN_MISMATCH` and nothing is sent; a reserved
+/// send runs and reports its outcome. Without the header nothing is reserved.
+#[sqlx::test(migrations = false)]
+async fn a_plan_header_reserves_the_send(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let (tenant, user) = (stack.core.a, stack.core.user_a);
+    let path = "/alpha/api/notify/email-messages";
+    let plan = Uuid::now_v7();
+    *stack.core.mismatch.lock().unwrap() = Some("digest".to_owned());
+    let response = stack
+        .request(Method::POST, path, tenant, user, AUDIENCE)
+        .header("kn-operation-plan", plan.to_string())
+        .body(public_body().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let doc = json_response(response).await;
+    assert_eq!(doc["errors"][0]["code"], "PLAN_MISMATCH");
+    assert_eq!(doc["errors"][0]["meta"]["reason"], "digest");
+    assert_eq!(doc["errors"][0]["source"]["header"], "Kn-Operation-Plan");
+    assert_eq!(
+        stack.core.template_reads.load(Ordering::SeqCst),
+        0,
+        "nothing sent"
+    );
+    {
+        let reservations = stack.core.reservations.lock().unwrap();
+        assert_eq!(reservations.len(), 1);
+        let (reserved, body) = &reservations[0];
+        assert_eq!(*reserved, plan);
+        assert_eq!(body["tenantId"], tenant.to_string());
+        assert_eq!(body["actor"], user.to_string());
+        assert_eq!(body["amr"], "oidc");
+        assert_eq!(body["operation"], "sendEmailMessage");
+        assert_eq!(
+            body["requestDigest"],
+            kn_service::operation_plan::request_digest(
+                &tenant.to_string(),
+                "sendEmailMessage",
+                "POST",
+                "/api/notify/email-messages",
+                &serde_json::Map::new(),
+                &public_body(),
+            )
+        );
+    }
+    assert!(stack.core.outcomes.lock().unwrap().is_empty());
+
+    *stack.core.mismatch.lock().unwrap() = None;
+    let response = stack
+        .request(Method::POST, path, tenant, user, AUDIENCE)
+        .header("kn-operation-plan", plan.to_string())
+        .body(public_body().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let outcomes = stack.core.outcomes.lock().unwrap().clone();
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].0, plan);
+    assert_eq!(outcomes[0].1["status"], 201);
+    assert_eq!(outcomes[0].1["tenantId"], tenant.to_string());
+
+    // The header on a read is `operation`; without it a send reserves nothing.
+    let response = stack
+        .request(Method::GET, path, tenant, user, AUDIENCE)
+        .header("kn-operation-plan", plan.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_response(response).await["errors"][0]["meta"]["reason"],
+        "operation"
+    );
+    let before = stack.core.reservations.lock().unwrap().len();
+    let _ = stack
+        .request(Method::POST, path, tenant, user, AUDIENCE)
+        .body(public_body().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stack.core.reservations.lock().unwrap().len(), before);
     stack.stop().await;
 }

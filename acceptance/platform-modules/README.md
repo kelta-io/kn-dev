@@ -28,6 +28,8 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/mcp-operations.spec.ts` | [p8/05](../../specs/p8/05-mcp-operation-tools.md) §6: kn-mcp's generated operation tools as the caller: the catalog by toolset and gate, record history, revert and aggregate, approval decisions, flow cancel and signals, documents and checks, the member's own rows, and the toolsets setting (14 cases; C9's kn-files cases are deferred, spec §10 N1) |
 | `tests/mcp-view.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6: kn-mcp's view app over the API: `show_view` and `view_request` in the catalog, the definition check (R3), the result (R4), the resource `ui://kn-mcp/view`, and the relay's admission, answers and bounds (R13–R16; 43 cases) |
 | `tests/mcp-view-ui.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6 R23: the view app in a test page that plays the MCP Apps host under the recorded Claude Desktop policy: it draws, refuses a tool without `app` visibility, shows its error state, and the extension's default CSP |
+| `tests/mcp-admin.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: kn-mcp's admin reads through read-only delegated permissions (system collections, kn-identity's grant and delivery-work reads), the delegated refusals, plan-tier drafts and the consent (13 cases, two of them R7's kn-observability cases, skipped with p8/05 C9, spec p8/05 §10 N1) |
+| `tests/cli-approve.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: a person carries out an operation plan with `Kn-Operation-Plan` on their session: module and config bases, the sandbox refresh, every `PLAN_MISMATCH` reason, kn-identity's reported outcome, the audit, and the person's own authority (11 cases) |
 | `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, tenant isolation, export, seed records and the configuration docs (22 cases) |
 | `tests/mcp-operations.spec.ts` | [p8/05](../../specs/p8/05-mcp-operation-tools.md) §6: kn-mcp's generated operation tools as the caller: the catalog by toolset and gate, record history, revert and aggregate, approval decisions, flow cancel and signals, documents and checks, the member's own rows, and the toolsets setting (14 cases; C9's kn-files cases are deferred, spec §10 N1); and `› P8.09 kn-mcp metrics toolset` ([p8/09](../../specs/p8/09-metrics.md) §6, `forSlice('p8/09')`): the four metric tools, results and definitions as the caller and under the delegated meet, `list_records` on `metrics`, a stored `operation-toolsets` value and `kn://docs/metrics` (7 cases) |
 | `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, tenant isolation, export, seed records and the configuration docs (22 cases); and `› P8.09 metrics through the config tools` ([p8/09](../../specs/p8/09-metrics.md) R5, `forSlice('p8/09')`): `plan_config` shows `METRIC_INVALID` with pointers (1 case) |
@@ -154,6 +156,7 @@ KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
 KN_PHASE=8 KN_SLICES=p8/05 npx playwright test tests/mcp-operations.spec.ts
 KN_PHASE=8 KN_SLICES=p8/08 npx playwright test tests/mcp-view.spec.ts tests/mcp-view-ui.spec.ts
 KN_PHASE=8 KN_SLICES=p8/09 npx playwright test tests/mcp-operations.spec.ts tests/mcp-config.spec.ts --grep @p8-09
+KN_PHASE=8 KN_SLICES=p8/05,p8/06 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/mcp-admin.spec.ts tests/cli-approve.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
@@ -161,6 +164,17 @@ KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playw
 KN_PHASE=6 KN_SLICES=p6/04 npx playwright test tests/files.spec.ts --workers=1
 npm run typecheck
 ```
+
+The kn-mcp admin and plan cases (spec p8/06, `tests/mcp-admin.spec.ts`, `tests/cli-approve.spec.ts`) read
+`API_TOKEN` (a session: a plan is carried out only on `amr: oidc`), `MEMBER_TOKEN` (a Standard User's session;
+the actor and own-authority cases skip without it) and `OIDC_ISSUER_BASE` (kn-identity's routes on tenant A's
+issuer, [`support/plans.ts`](support/plans.ts)). A raw delegated token, where kn-mcp makes no call a case needs, comes
+from a fixture module installed in tenant A ([`support/delegated.ts`](support/delegated.ts), acceptance/modules'
+module fixture: `MODULE_FIXTURE_*`, the fixture's test-only CA trusted and `module-fixture:8443` in
+`net.egress.allowed-hosts`, as `../gate/fixtures.sh` sets from `KN_PHASE=4`). The cases make and remove their own
+users, connected app, scratch collection, profile, fixture modules and sandbox; one grants Standard User
+`MANAGE_USERS` for the length of the case and removes it. `kelta approve` itself needs a terminal (spec R13), so the
+cases send what it sends after its confirmation; its own steps are kn-cli's unit tests.
 
 The kn-files cases (spec p6/04) run against a Phase 6 test stack (`compose.p6.test.yaml` or
 `compose.split.p6.test.yaml`, [`stacks.md`](../../.claude/docs/stacks.md)) whose store is MinIO
@@ -217,6 +231,8 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/mcp-view-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-operations.spec.ts` › P8.09 kn-mcp metrics toolset | `core.query.metrics`, `mcp.agent-parity` |
 | `tests/mcp-config.spec.ts` › P8.09 metrics through the config tools | `core.query.metrics` |
+| `tests/mcp-admin.spec.ts` | `mcp.admin-read`, `identity.delegated-read`, `mcp.operation-plans`, `mcp.agent-parity` |
+| `tests/cli-approve.spec.ts` | `mcp.operation-plans` |
 | `tests/mcp-config.spec.ts` | `mcp.admin-schema-tools`, `mcp.admin-ui-tools`, `mcp.admin-flow-tools`, `mcp.admin-package-tools` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |

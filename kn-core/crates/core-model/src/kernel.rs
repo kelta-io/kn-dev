@@ -417,6 +417,11 @@ fn profiles() -> CollectionSpec {
                     .describe(
                         "On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it.",
                     ),
+                // Kn-dev spec p8/06 R3: the system permissions a delegation profile holds for reads
+                // only. Never in the profile's permissions: a write check never reads it.
+                field("delegatedReadOnlySystem", "JSON").system_maintained().describe(
+                    "On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.",
+                ),
             ],
         )
     }

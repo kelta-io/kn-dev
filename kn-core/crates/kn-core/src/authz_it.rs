@@ -3293,6 +3293,7 @@ mod auth_methods;
 mod bulk_jobs;
 mod cascades;
 mod connected_apps;
+pub(crate) mod operation_plans;
 mod request_evidence;
 
 mod event_triggers;
@@ -3323,6 +3324,8 @@ mod module_versions;
 
 mod identity_security;
 mod internal;
+// Kn-dev spec p8/06 R3–R5 (a): read-only delegated grants and the via-keyed principal read.
+mod read_only;
 
 mod admin_views;
 mod federated_users;

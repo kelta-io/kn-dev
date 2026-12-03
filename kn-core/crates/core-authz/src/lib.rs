@@ -10,6 +10,7 @@
 //!   (Caller identity contract, C22, C24), and core's `PrincipalSource` for the settings API.
 //! - [`principal`]: the principal read by user id in the user's `TenantTx`, and the grant read.
 //! - [`delegated`]: the two-sided decision of a delegated request (kn-dev spec p5/01 C11).
+//! - [`agent_tier`]: the plan-tier routes and collections (kn-dev spec p8/06 R1, R8).
 //! - [`grant`]: the platform-admin grant: grant, revoke, list, `LAST_PLATFORM_ADMIN` (C10).
 //! - [`users`]: the `users` grant-holder stage (C23).
 //! - [`read_scope`]: the read scope (spec p2/03 → Access contract), the only maker of a
@@ -29,6 +30,7 @@
 //!   `/internal/pats/**`.
 
 pub mod access;
+pub mod agent_tier;
 pub mod api;
 pub mod approvals;
 pub mod audit_log;

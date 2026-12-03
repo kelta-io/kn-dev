@@ -10,7 +10,7 @@ use crate::{
 };
 use axum::{
     body::{Bytes, to_bytes},
-    extract::{Path, Request, State},
+    extract::{MatchedPath, Path, Request, State},
     http::{HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
@@ -20,7 +20,10 @@ use kn_db::{Db, TenantId};
 use kn_jsonapi::{LinkBuilder, Policy, QueryParams, Source};
 use kn_nats::EventContext;
 use kn_outbox::Outbox;
-use kn_service::{RequestId, Routes, assertion::Verifier};
+use kn_service::{
+    RequestId, Routes,
+    assertion::{Amr, Verifier},
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -32,6 +35,66 @@ pub const LIST: Policy = Policy::new().fields().sort().page().filter();
 pub const GET: Policy = Policy::new().fields();
 /// Sends accept no query parameters.
 pub const NONE: Policy = Policy::NONE;
+/// A route's agent tier (kn-dev spec p8/06 R1; kn-protocol `generated/agent-operations.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentTier {
+    /// `tier: read`: the only routes that admit a delegated request (R5(e)).
+    Read,
+    /// `tier: write`.
+    Write,
+    /// `tier: plan`: a person performs it, carrying out an operation plan (R8, R12).
+    Plan,
+}
+/// Every route with an agent tier: `(method, route path, operationId, tier, contract path)`. The
+/// contract path (server `/{tenantSlug}`) is the request digest's `pathTemplate`. The push-device
+/// routes are `never` and absent. `tests::agent_tier_matches_the_contract` keeps this the contract.
+pub const AGENT_TIERS: &[(&str, &str, &str, AgentTier, &str)] = &[
+    (
+        "GET",
+        "/{slug}/api/notify/email-messages",
+        "listEmailMessages",
+        AgentTier::Read,
+        "/api/notify/email-messages",
+    ),
+    (
+        "POST",
+        "/{slug}/api/notify/email-messages",
+        "sendEmailMessage",
+        AgentTier::Plan,
+        "/api/notify/email-messages",
+    ),
+    (
+        "GET",
+        "/{slug}/api/notify/email-messages/{id}",
+        "getEmailMessage",
+        AgentTier::Read,
+        "/api/notify/email-messages/{id}",
+    ),
+    (
+        "POST",
+        push::api::MESSAGES,
+        "sendPushMessage",
+        AgentTier::Plan,
+        "/api/notify/push-messages",
+    ),
+    (
+        "GET",
+        push::api::MESSAGE,
+        "getPushMessage",
+        AgentTier::Read,
+        "/api/notify/push-messages/{id}",
+    ),
+];
+/// The route `method path`'s `(operationId, tier, contract path)`, if it has a tier.
+pub fn agent_operation(
+    method: &str,
+    path: &str,
+) -> Option<(&'static str, AgentTier, &'static str)> {
+    AGENT_TIERS
+        .iter()
+        .find(|(m, p, _, _, _)| *m == method && *p == path)
+        .map(|(_, _, operation, tier, contract)| (*operation, *tier, *contract))
+}
 /// Shared handler dependencies, with no Debug/Serialize path for secrets.
 pub struct Api {
     pub(crate) db: Db,
@@ -180,6 +243,18 @@ impl Api {
         if !self.admission.get() {
             return Err(unavailable());
         }
+        // kn-dev spec p8/06 R5(e): a delegated request reaches only a `read`-tier route, and is
+        // decided on the via-keyed meet; every other route refuses it.
+        let delegated = assertion.amr == Some(Amr::Delegated);
+        if delegated
+            && !parts
+                .extensions
+                .get::<MatchedPath>()
+                .and_then(|matched| agent_operation(parts.method.as_str(), matched.as_str()))
+                .is_some_and(|(_, tier, _)| tier == AgentTier::Read)
+        {
+            return Err(forbidden());
+        }
         let tenant_id =
             TenantId::from_uuid(assertion.tenant).map_err(|_| ApiError::unauthorized())?;
         let user = assertion.subject.ok_or_else(ApiError::unauthorized)?;
@@ -200,18 +275,34 @@ impl Api {
             .tenant(tenant_id)
             .await
             .map_err(|_| unavailable())?;
-        let principal = self
-            .core
-            .principal(tenant.id, user, values.core_timeout())
-            .await
-            .map_err(|_| unavailable())?
-            .ok_or_else(forbidden)?;
+        let (principal, read_only) = if delegated {
+            let via = assertion.actor.ok_or_else(forbidden)?;
+            let read = self
+                .core
+                .principal_via(tenant.id, user, via, values.core_timeout())
+                .await
+                .map_err(|_| unavailable())?
+                .ok_or_else(forbidden)?;
+            (read.principal, read.read_only_system_permissions)
+        } else {
+            let principal = self
+                .core
+                .principal(tenant.id, user, values.core_timeout())
+                .await
+                .map_err(|_| unavailable())?
+                .ok_or_else(forbidden)?;
+            (principal, Vec::new())
+        };
+        // R4's intent: a `GET` or `HEAD` passes on the read-only meet too, nothing else does.
+        let read =
+            parts.method == axum::http::Method::GET || parts.method == axum::http::Method::HEAD;
         if principal.status != "ACTIVE"
             || permission.is_some_and(|permission| {
                 !principal
                     .system_permissions
                     .iter()
                     .any(|held| held == permission)
+                    && !(read && read_only.iter().any(|held| held == permission))
             })
         {
             return Err(forbidden());
@@ -514,6 +605,11 @@ pub fn public(state: Arc<Api>) -> Routes {
         .get(crate::unsubscribe::PATH, crate::unsubscribe::page)
         .post(crate::unsubscribe::PATH, crate::unsubscribe::unsubscribe)
         .post(crate::feedback::PATH, crate::feedback::ses_feedback)
+        // kn-dev spec p8/06 R8, R12: before every handler, keeping the route table.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::operation_plans::gate,
+        ))
         .with_state(state)
 }
 /// The module protocol (kn-dev spec p4/07 C24), under [`module_calls::BASE_PATH`]: what core's

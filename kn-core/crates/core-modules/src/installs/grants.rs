@@ -28,6 +28,9 @@ pub struct PermissionFacts {
     /// `delegationGrantable` (default `true`, kn-dev spec p5/01 C2): may a module use it for a
     /// caller.
     pub delegation_grantable: bool,
+    /// `delegationReadable` (default `false`, kn-dev spec p8/06 R3): may a module use it for a
+    /// caller's reads only.
+    pub delegation_readable: bool,
 }
 
 /// What a collection the grants may name says (C9).
@@ -76,7 +79,23 @@ pub fn declared_delegated(manifest: &Value) -> Grants {
     let mut grants = of_set(delegated);
     grants.user_collections = user_collections_of(delegated);
     grants.direct_actions = direct_actions_of(delegated);
+    grants.read_only_system = read_only_system_of(delegated);
     grants
+}
+
+/// A grant set's `readOnlySystem` (kn-dev spec p8/06 R3), in its order, without repeats.
+fn read_only_system_of(set: Option<&Value>) -> Vec<String> {
+    set.and_then(|s| s.get("readOnlySystem"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .fold(Vec::new(), |mut names, name| {
+            if !names.iter().any(|n| n == name) {
+                names.push(name.to_owned());
+            }
+            names
+        })
 }
 
 /// A grant set's `directActions` (kn-dev spec p5/16 C6): only `true` counts.
@@ -171,6 +190,7 @@ fn of_set(permissions: Option<&Value>) -> Grants {
         fields,
         user_collections: Vec::new(),
         direct_actions: false,
+        read_only_system: Vec::new(),
     }
 }
 
@@ -227,6 +247,11 @@ pub fn stored(grants: &Grants) -> Value {
     if grants.direct_actions {
         value["directActions"] = json!(true);
     }
+    // Kn-dev spec p8/06 R3: the same, for `readOnlySystem`, sorted.
+    if !grants.read_only_system.is_empty() {
+        let names: BTreeSet<&str> = grants.read_only_system.iter().map(String::as_str).collect();
+        value["readOnlySystem"] = json!(names);
+    }
     value
 }
 
@@ -236,6 +261,7 @@ pub fn of_stored(value: &Value) -> Grants {
     grants.system.retain(|name| name != API_ACCESS);
     grants.user_collections = user_collections_of(Some(value));
     grants.direct_actions = direct_actions_of(Some(value));
+    grants.read_only_system = read_only_system_of(Some(value));
     grants
 }
 
@@ -329,6 +355,29 @@ fn check_at(grants: &Grants, catalog: &Catalog, side: Side) -> Vec<Finding> {
                     &pointer,
                 )
                 .with_meta(json!({"reason": "system-write", "collections": writes})),
+            );
+        }
+    }
+    // Kn-dev spec p8/06 R3: a read-only name is `delegationReadable`, not `platformOnly`, and not
+    // also in `system`. Another module's permission is allowed (§5 Q5): only the catalog decides.
+    for (i, name) in grants.read_only_system.iter().enumerate() {
+        let pointer = format!("{base}/readOnlySystem/{i}");
+        let Some(entry) = catalog.permissions.get(name) else {
+            found.push(Finding::at(
+                "PERMISSION_UNKNOWN",
+                format!("No permission named {name}"),
+                &pointer,
+            ));
+            continue;
+        };
+        if !entry.delegation_readable || entry.platform_only || grants.system.contains(name) {
+            found.push(
+                Finding::at(
+                    "PERMISSION_NOT_GRANTABLE",
+                    format!("{name} cannot be used by a module for a caller's reads"),
+                    &pointer,
+                )
+                .with_meta(json!({"reason": "delegated-read"})),
             );
         }
     }
@@ -448,6 +497,19 @@ fn bound_at(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access::
                 format!("{base}/userCollections/actions"),
                 json!({"userCollections": action.as_str()}),
                 format!("You cannot {} every collection of this workspace", action.as_str()),
+            ));
+        }
+    }
+    // Kn-dev spec p8/06 R3, §5 Q4: the consenting admin holds each read-only name in full.
+    for (i, name) in grants.read_only_system.iter().enumerate() {
+        if owned.permissions.contains(name) || !catalog.permissions.contains_key(name) {
+            continue;
+        }
+        if !caller.grants.held.contains(name) {
+            found.push(exceeds(
+                format!("{base}/readOnlySystem/{i}"),
+                json!({"readOnlySystem": name}),
+                format!("You do not hold {name}"),
             ));
         }
     }
@@ -602,12 +664,28 @@ pub fn delegated_consent(manifest: &Value, acting: bool, catalog: &Catalog, owne
                 "disclosure": DIRECT_ACTIONS_DISCLOSURE,
             });
         }
+        // Kn-dev spec p8/06 R3: the read-only grants, with their disclosure.
+        if !grants.read_only_system.is_empty() {
+            consent["readOnlySystem"] = json!({
+                "kind": "readOnlySystem",
+                "permissions": grants.read_only_system,
+                "setupGrade": grants
+                    .read_only_system
+                    .iter()
+                    .any(|name| catalog.permissions.get(name).is_some_and(|e| e.setup_grade)),
+                "disclosure": READ_ONLY_SYSTEM_DISCLOSURE,
+            });
+        }
         // Kn-dev spec p5/16 C8: approvals declare no permission list, so every delegated grant
         // passes them, decisions included.
         consent["disclosure"] = json!(APPROVALS_DISCLOSURE);
         consent
     })
 }
+
+/// Kn-dev spec p8/06 R3: what the consent screen says of `readOnlySystem`.
+pub const READ_ONLY_SYSTEM_DISCLOSURE: &str = "This module may read what these permissions show, for each signed-in \
+     caller who holds them. It can never use them to change anything.";
 
 /// Kn-dev spec p5/16 C6: what the consent screen says of `directActions`.
 pub const DIRECT_ACTIONS_DISCLOSURE: &str = "This module may call, for each signed-in caller, every module action \
@@ -638,6 +716,7 @@ mod tests {
             platform_only: false,
             service_grantable: grantable,
             delegation_grantable: grantable,
+            delegation_readable: false,
         };
         c.permissions.insert("VIEW_ALL".into(), p(&["read"], true));
         c.permissions.insert("WRITE_ALL".into(), p(&["read", "edit"], true));
@@ -896,6 +975,7 @@ mod tests {
             platform_only: false,
             service_grantable: service,
             delegation_grantable: delegation,
+            delegation_readable: false,
         };
         catalog.permissions.insert("ADMIN_ONLY".into(), facts(false, true));
         catalog.permissions.insert("STANDING".into(), facts(true, false));
@@ -938,6 +1018,7 @@ mod tests {
                 platform_only: true,
                 service_grantable: true,
                 delegation_grantable: true,
+                delegation_readable: false,
             },
         );
         let found = check_delegated(&delegated(json!({"system": ["PLATFORM_THING"]})), &catalog);

@@ -76,5 +76,11 @@
     "title": "Metrics",
     "description": "The tenant's named metrics: prefer one to aggregate_records, find it with filter[q], read it over a range with a breakdown and a comparison, quote its displayName and range, and ask list_metric_drivers why it moved.",
     "file": "metrics.md"
+  },
+  {
+    "topic": "administration",
+    "title": "Security administration",
+    "description": "Reading security administration through the read-only grants, drafting a change as an operation plan that changes nothing until the person runs kelta approve, reading the plan's state, no secret coming back, and that a plan protects nothing when you run with the person's own CLI profile.",
+    "file": "administration.md"
   }
 ]

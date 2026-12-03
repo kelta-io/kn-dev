@@ -68,6 +68,8 @@ export interface FakeRuntime extends Runtime {
   setNow(ms: number): void;
   stdin: string;
   confirmAnswer: boolean;
+  /** What `io.readLine` answers. */
+  typed: string;
   tty: { stdin: boolean; stdout: boolean; stderr: boolean };
   /** The handlers `onInterrupt` holds; `interrupt()` calls them. */
   interrupts: Array<() => void>;
@@ -133,6 +135,7 @@ export function fakeRuntime(
     dir,
     stdin: '',
     confirmAnswer: false,
+    typed: '',
     tty: { stdin: false, stdout: false, stderr: false },
     env: { KN_CONFIG_DIR: dir, ...options.env },
     io: {
@@ -158,6 +161,10 @@ export function fakeRuntime(
           if (rt.stdin !== '') yield new TextEncoder().encode(rt.stdin);
         })(),
       readSecretLine: async () => rt.stdin.split(/\r?\n/)[0] ?? '',
+      readLine: async (prompt) => {
+        captured.err += prompt;
+        return rt.typed;
+      },
       confirm: async () => rt.confirmAnswer,
     },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {

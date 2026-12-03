@@ -542,6 +542,7 @@ fn permission_facts(row: &Map<String, Value>) -> grants::PermissionFacts {
         platform_only: row.get("platformOnly").and_then(Value::as_bool) == Some(true),
         service_grantable: row.get("serviceGrantable").and_then(Value::as_bool) != Some(false),
         delegation_grantable: row.get("delegationGrantable").and_then(Value::as_bool) != Some(false),
+        delegation_readable: row.get("delegationReadable").and_then(Value::as_bool) == Some(true),
     }
 }
 
@@ -1147,6 +1148,22 @@ fn direct_actions_widening(before: &Value, after: &Value, out: &mut Vec<Value>) 
     }
 }
 
+/// Kn-dev spec p8/06 R3: an added `permissions.delegated.readOnlySystem` name widens, as a system
+/// grant does.
+fn read_only_system_widening(before: &Value, after: &Value, out: &mut Vec<Value>) {
+    let old = grants::declared_delegated(before).read_only_system;
+    for (i, name) in grants::declared_delegated(after).read_only_system.iter().enumerate() {
+        if !old.contains(name) {
+            out.push(widening(
+                "system",
+                format!("/permissions/delegated/readOnlySystem/{i}"),
+                Value::Null,
+                json!(name),
+            ));
+        }
+    }
+}
+
 /// Kn-dev spec p5/16 C1: whether `entry` differs from `previous` only by turning `direct` off,
 /// which narrows: no widening.
 fn only_direct_turned_off(previous: &Value, entry: &Value) -> bool {
@@ -1184,6 +1201,7 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
     );
     user_collections_widening(before.manifest, after.manifest, &mut out);
     direct_actions_widening(before.manifest, after.manifest, &mut out);
+    read_only_system_widening(before.manifest, after.manifest, &mut out);
     for name in ["actions", "jobs", "subscriptions", "hooks", "validators"] {
         let olds = keyed(before.manifest, name, "key");
         for (i, entry) in list(after.manifest, name).iter().enumerate() {

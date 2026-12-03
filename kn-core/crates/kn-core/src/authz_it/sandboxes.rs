@@ -804,3 +804,33 @@ async fn an_edit_before_the_create_copy_withdraws_its_consent(pool: PgPoolOption
         .unwrap();
     assert_eq!(kept, 1, "the owner's change stays");
 }
+
+/// Kn-dev spec p8/06 R11: a sandbox refresh has no basis an agent computes: `refresh-plans` still
+/// needs the signed-in owner, so a delegated request is refused by p6/03's own rule (`403`), never
+/// by the plan tier, even for a module that reads `MANAGE_SANDBOXES`.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_refresh_plan_stays_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use super::module_installs::{Fixture, Version};
+    let f = Fixture::new(pool, connect, &[]).await;
+    let reader = Version {
+        id: "sb-reader",
+        version: "1.0.0",
+        files: vec![],
+        permissions: json!({ "system": [], "objects": [], "delegated": {
+            "system": ["VIEW_SETUP"], "objects": [], "readOnlySystem": ["MANAGE_SANDBOXES"],
+        }}),
+    };
+    let (_, via) = f.acting_install(&reader).await;
+    let path = sandbox(&f.h.b, &Uuid::now_v7().to_string(), "refresh-plans");
+    let (status, body) = f
+        .delegated(
+            f.h.b.admin,
+            via,
+            Method::POST,
+            &path,
+            Some(action("sandbox-refresh-plans")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_ne!(code(&body), core_authz::agent_tier::OPERATION_NEEDS_APPROVAL, "{body}");
+}

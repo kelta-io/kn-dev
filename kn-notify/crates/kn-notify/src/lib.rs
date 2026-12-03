@@ -11,6 +11,7 @@ pub mod delivery;
 pub mod feedback;
 pub mod locale;
 pub mod module_calls;
+pub mod operation_plans;
 pub mod package;
 pub mod ports;
 pub mod push;
@@ -32,6 +33,8 @@ pub mod queue;
 pub mod retention;
 pub mod worker;
 
+#[cfg(test)]
+mod scans;
 pub mod wiring;
 
 #[cfg(test)]

@@ -8,7 +8,11 @@
 //!
 //! Every route is session-only (`amr` `oidc`; the edge's `pat-no-credential-issuance` policy
 //! refuses a PAT first) and needs `MANAGE_CONNECTED_APPS` in the tenant, read from core's
-//! principal (spec p1/09a Q5). An app is read from core at the call (C4's one-row read), so a
+//! principal (spec p1/09a Q5). The two grant reads also admit a delegated token (kn-dev spec
+//! p8/06 R5(c)), decided on core's via-keyed principal read (`crate::authority`): the caller and
+//! the install must both hold `MANAGE_CONNECTED_APPS`, the install's read-only grant included. A
+//! delegated revoke is refused before the handler (`OPERATION_NEEDS_APPROVAL`,
+//! `crate::operation_plans`). An app is read from core at the call (C4's one-row read), so a
 //! secret can be minted right after the app's create. Another tenant's app, secret or grant, and a
 //! grant of a platform client, are `404`. No answer holds a secret (but the mint's), a verifier, a
 //! token, a `jti` or a hash.
@@ -76,9 +80,21 @@ fn parameter_error(code: &str, detail: &str, parameter: &str) -> ErrorObject {
     error(StatusCode::BAD_REQUEST, code, detail).with_source(Source::Parameter(parameter.to_owned()))
 }
 
-/// The caller: a signed-in OIDC session (`401`, `403`) holding `MANAGE_CONNECTED_APPS` in the
-/// tenant, or a platform admin (`403`).
-async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Uuid, ErrorObject> {
+/// Who a route admits (kn-dev spec p8/06 R5(c)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Access {
+    /// A signed-in OIDC session only: the secrets and the revoke.
+    Session,
+    /// A signed-in OIDC session or a delegated token, decided two-sided through the via-keyed
+    /// principal read with a read's intent: the grant reads (`routes::DELEGATED_READS`).
+    Read,
+}
+
+/// The caller: a signed-in OIDC session (`401`, `403`), or for [`Access::Read`] a delegated
+/// request too, holding `MANAGE_CONNECTED_APPS` in the tenant (for a delegated request, on the
+/// install's grant set too, its read-only set included), or a platform admin (never a delegated
+/// request) (`403`).
+async fn caller(state: &Identity, ctx: &TenantCtx, access: Access) -> Result<Uuid, ErrorObject> {
     let Some(user) = ctx.assertion.subject else {
         return Err(error(
             StatusCode::UNAUTHORIZED,
@@ -86,21 +102,26 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Uuid, ErrorObject> 
             "Authentication required",
         ));
     };
-    if ctx.assertion.amr != Some(Amr::Oidc) {
+    let delegated_read = access == Access::Read && crate::authority::is_delegated(&ctx.assertion);
+    if ctx.assertion.amr != Some(Amr::Oidc) && !delegated_read {
         return Err(error(
             StatusCode::FORBIDDEN,
             "FORBIDDEN",
             "A signed-in OIDC session is required",
         ));
     }
-    let principal = match state.core.principal(ctx.id(), user).await {
-        Ok(principal) => principal,
+    let intent = match access {
+        Access::Session => crate::authority::Intent::Write,
+        Access::Read => crate::authority::Intent::Read,
+    };
+    let authority = match crate::authority::read(state.core.as_ref(), &ctx.assertion, ctx.id(), user).await {
+        Ok(authority) => authority,
         Err(CoreError::NotFound) => return Err(forbidden()),
         Err(CoreError::Unavailable(_)) => return Err(unavailable()),
     };
-    if principal.tenant_id != ctx.id()
-        || principal.user_id != user
-        || !(principal.platform_admin || principal.has(MANAGE))
+    if authority.principal.tenant_id != ctx.id()
+        || authority.principal.user_id != user
+        || !(authority.platform_admin() || authority.holds(MANAGE, intent))
     {
         return Err(forbidden());
     }
@@ -368,7 +389,7 @@ async fn mint(
     request_id: &RequestId,
     path: &str,
 ) -> Result<Response, ErrorObject> {
-    let caller = caller(state, ctx).await?;
+    let caller = caller(state, ctx, Access::Session).await?;
     let request = mint_body(body)?;
     let app = app_of(state, ctx, request.app, Some(caller)).await?;
     if app.client_type == ClientType::Public {
@@ -495,7 +516,7 @@ pub async fn list_secrets(
     params: QueryParams,
 ) -> Response {
     handle!(state, headers, method, uri, slug, request_id, |ctx| async {
-        let caller = caller(&state, &ctx).await?;
+        let caller = caller(&state, &ctx, Access::Session).await?;
         let (app, _) = app_filter(&params, &[])?;
         let app = app_of(&state, &ctx, app, Some(caller)).await?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
@@ -518,7 +539,7 @@ pub async fn get_secret(
     headers: HeaderMap,
 ) -> Response {
     handle!(state, headers, method, uri, slug, request_id, |ctx| async {
-        caller(&state, &ctx).await?;
+        caller(&state, &ctx, Access::Session).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
         let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
@@ -547,7 +568,7 @@ pub async fn delete_secret(
     headers: HeaderMap,
 ) -> Response {
     handle!(state, headers, method, uri, slug, request_id, |ctx| async {
-        let caller = caller(&state, &ctx).await?;
+        let caller = caller(&state, &ctx, Access::Session).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
         let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
@@ -654,7 +675,7 @@ pub async fn list_grants(
     params: QueryParams,
 ) -> Response {
     handle!(state, headers, method, uri, slug, request_id, |ctx| async {
-        let caller = caller(&state, &ctx).await?;
+        let caller = caller(&state, &ctx, Access::Read).await?;
         let (app, filters) = app_filter(&params, &["active"])?;
         let active = match filters.iter().find(|(n, _)| n == "active").map(|(_, v)| v.as_str()) {
             None | Some("false") => false,
@@ -722,7 +743,7 @@ pub async fn get_grant(
     headers: HeaderMap,
 ) -> Response {
     handle!(state, headers, method, uri, slug, request_id, |ctx| async {
-        caller(&state, &ctx).await?;
+        caller(&state, &ctx, Access::Read).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
         let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
@@ -756,7 +777,7 @@ pub async fn delete_grant(
     headers: HeaderMap,
 ) -> Response {
     handle!(state, headers, method, uri, slug, request_id, |ctx| async {
-        let caller = caller(&state, &ctx).await?;
+        let caller = caller(&state, &ctx, Access::Session).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
         let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;

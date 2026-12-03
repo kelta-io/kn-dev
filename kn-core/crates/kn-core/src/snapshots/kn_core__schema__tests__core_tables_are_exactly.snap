@@ -85,6 +85,7 @@ module_version_file
 module_wasm_binding
 oidc_provider
 oidc_provider_state
+operation_plan
 outbox
 outbox_dead
 outbox_partition

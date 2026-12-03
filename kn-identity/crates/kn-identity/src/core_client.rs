@@ -2,6 +2,7 @@
 //! a caller, each with `KN_INTERNAL_TOKEN` and bounded by `identity.core-call.timeout-ms`
 //! (rule 8). kn-identity reads and writes no core table.
 
+pub mod plans;
 pub mod provisioning;
 pub mod security;
 pub mod sign_in;
@@ -18,7 +19,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 19] = [
+pub const ROUTES: [(&str, &str); 21] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -38,6 +39,8 @@ pub const ROUTES: [(&str, &str); 19] = [
     ("POST", OIDC_CLIENT_READS),
     ("POST", provisioning::FEDERATED_USERS),
     ("GET", OAUTH_RESOURCES),
+    ("POST", plans::RESERVATIONS),
+    ("POST", plans::OUTCOMES),
 ];
 
 /// Core's resource read (kn-dev spec p8/07 C11, C13, C21; kn-protocol
@@ -464,6 +467,35 @@ pub trait CoreApi: Send + Sync + 'static {
     fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CoreError>>;
     /// `GET /internal/principals/{tenantId}/{userId}`.
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>>;
+    /// `GET /internal/principals/{tenantId}/{userId}?via=<act.sub>` (kn-dev spec p8/06 R5(a)): the
+    /// two-sided principal of a delegated request. A core without it fails closed.
+    fn principal_via(
+        &self,
+        _tenant: Uuid,
+        _user: Uuid,
+        _via: Uuid,
+    ) -> BoxFuture<'_, Result<plans::ViaPrincipal, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no via-keyed principal read".to_owned())) })
+    }
+    /// `POST /internal/operation-plans/{id}/reservations` (kn-dev spec p8/06 R12). A core without
+    /// it fails closed.
+    fn reserve_plan<'a>(
+        &'a self,
+        _plan: Uuid,
+        _reservation: &'a plans::Reservation,
+    ) -> BoxFuture<'a, Result<plans::Reserved, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no operation-plan reservations".to_owned())) })
+    }
+    /// `POST /internal/operation-plans/{id}/outcomes` (kn-dev spec p8/06 R12).
+    fn plan_outcome<'a>(
+        &'a self,
+        _plan: Uuid,
+        _tenant: Uuid,
+        _status: u16,
+        _codes: &'a [String],
+    ) -> BoxFuture<'a, Result<(), CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no operation-plan outcomes".to_owned())) })
+    }
     /// `POST /internal/users/lookup` `{tenantId, login}`.
     fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>>;
     /// `POST /internal/users/lookup` `{tenantId, login, anyStatus: true}` (kn-dev spec p5/03): the
@@ -717,6 +749,42 @@ impl CoreApi for HttpCore {
             self.get(&format!("/internal/principals/{tenant}/{user}"), ROUTES[2].1)
                 .await
         })
+    }
+
+    fn principal_via(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        via: Uuid,
+    ) -> BoxFuture<'_, Result<plans::ViaPrincipal, CoreError>> {
+        Box::pin(async move {
+            let read: plans::ViaPrincipal = self
+                .get(&format!("/internal/principals/{tenant}/{user}?via={via}"), ROUTES[2].1)
+                .await?;
+            // The answer is computed through the install this request names, or it is no answer.
+            if read.via != via {
+                return Err(CoreError::Unavailable("another install's answer".to_owned()));
+            }
+            Ok(read)
+        })
+    }
+
+    fn reserve_plan<'a>(
+        &'a self,
+        plan: Uuid,
+        reservation: &'a plans::Reservation,
+    ) -> BoxFuture<'a, Result<plans::Reserved, CoreError>> {
+        Box::pin(plans::reserve(self, plan, reservation))
+    }
+
+    fn plan_outcome<'a>(
+        &'a self,
+        plan: Uuid,
+        tenant: Uuid,
+        status: u16,
+        codes: &'a [String],
+    ) -> BoxFuture<'a, Result<(), CoreError>> {
+        Box::pin(plans::outcome(self, plan, tenant, status, codes))
     }
 
     fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>> {
@@ -1036,6 +1104,19 @@ mod tests {
         };
         let provisioned = core.provision_federated_user(t, &request).await.unwrap();
         assert_eq!(provisioned.outcome, provisioning::Outcome::Created);
+        let reservation = plans::Reservation {
+            tenant_id: t,
+            actor: u,
+            amr: "oidc".to_owned(),
+            operation: "requestUserInvitation".to_owned(),
+            request_digest: "0".repeat(64),
+        };
+        let plan = Uuid::now_v7();
+        assert_eq!(
+            core.reserve_plan(plan, &reservation).await.unwrap(),
+            plans::Reserved::Reserved
+        );
+        core.plan_outcome(plan, t, 202, &[]).await.unwrap();
         let secret = core.oidc_client_secret(t, "acme").await.unwrap();
         assert_eq!(secret.expose(), "s3cret-value");
         assert_eq!(format!("{secret:?}"), "<redacted>");

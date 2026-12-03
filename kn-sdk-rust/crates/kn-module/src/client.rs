@@ -2,8 +2,9 @@
 //! principal, with the call's token (or a task's, C12).
 //!
 //! A [`PlatformClient`] borrows the call it came from, so the token is never kept past the call
-//! (spec p4/02 M13). It sends the token only to `{api_base}/{tenant_slug}/api/…`, follows no
-//! redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
+//! (spec p4/02 M13). It sends the token only to `api_base`'s origin, below `{tenant_slug}/`
+//! (`/api/…`, and with [`PlatformClient::request_path`] the issuer base, kn-dev spec p8/06 R18),
+//! follows no redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
 //! `api_timeout` and the call's remaining time (a task's client: the task's `expiresAt`).
 
 use std::sync::Arc;
@@ -420,6 +421,56 @@ impl PlatformClient<'_> {
             .transpose()
             .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
         self.document(method, url, body).await
+    }
+
+    /// `method` of `{api_base}/{tenant_slug}{path}` with `query` and an optional JSON:API `body`:
+    /// the answer's document, [`Value::Null`] for an empty `2xx` (kn-dev spec p8/06 R18). Unlike
+    /// [`Self::request`] it reaches the whole tenant base, not only `/api/`: kn-identity's
+    /// JSON:API routes live on the issuer base (`/{slug}/connected-app-grants`).
+    ///
+    /// `path` is the part after the slug, already percent-encoded (`/connected-app-grants`,
+    /// `/api/contacts/c-1`). It is refused before any request ([`ClientError::Request`]) unless it
+    /// is absolute (one leading `/`), every segment is non-empty and none is `.` or `..` (also
+    /// percent-encoded, `%2e`), no segment holds an encoded `/` or `\` (`%2F`, `%5C`), it has no
+    /// `\`, `?`, `#` or control character, and it does not begin with `/modules/` (no module route
+    /// is open to delegated use, p8/06 R7). The token goes only to `api_base`'s origin, and no
+    /// redirect is followed (C24).
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn request_path(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&Value>,
+    ) -> Result<Value, ClientError> {
+        let mut url = self.slug_url(path)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
+        self.document(method, url, body).await
+    }
+
+    /// `{api_base}/{tenant_slug}{path}` for a `path` that [`check_slug_path`] accepts, on
+    /// `api_base`'s origin and below the slug.
+    fn slug_url(&self, path: &str) -> Result<Url, ClientError> {
+        check_slug_path(path)?;
+        let mut url = Url::parse(&self.api.base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        url.path_segments_mut()
+            .map_err(|()| ClientError::Request("api_base cannot have a path".into()))?
+            .pop_if_empty()
+            .push(self.tenant_slug);
+        let prefix = format!("{}/", url.path());
+        url.set_path(&format!("{}{path}", url.path()));
+        if url.origin() != self.origin()? || !url.path().starts_with(&prefix) {
+            return Err(ClientError::Request("the path leaves the tenant base".into()));
+        }
+        Ok(url)
     }
 
     /// `method` of `/api/{segments…}` with `query`, as [`Self::request`] sends it (the same
@@ -840,6 +891,34 @@ pub(crate) fn object<T: Serialize + ?Sized>(value: &T, what: &str) -> Result<Map
         Ok(Value::Object(map)) => Ok(map),
         _ => Err(ClientError::Request(format!("{what} is not a JSON object"))),
     }
+}
+
+/// The rules a [`PlatformClient::request_path`] path meets before any request (kn-dev spec p8/06
+/// R18).
+fn check_slug_path(path: &str) -> Result<(), ClientError> {
+    let refuse = |why: &str| Err(ClientError::Request(format!("the path is refused: {why}")));
+    let Some(rest) = path.strip_prefix('/') else {
+        return refuse("not absolute");
+    };
+    if path.chars().any(|c| c.is_control() || matches!(c, '\\' | '?' | '#')) {
+        return refuse("a backslash, query, fragment or control character");
+    }
+    for segment in rest.split('/') {
+        let decoded = percent_encoding::percent_decode_str(segment).decode_utf8_lossy();
+        if segment.is_empty() {
+            return refuse("an empty segment");
+        }
+        if decoded == "." || decoded == ".." {
+            return refuse("a dot segment");
+        }
+        if decoded.contains(['/', '\\']) || decoded.chars().any(char::is_control) {
+            return refuse("an encoded separator or control character");
+        }
+    }
+    if rest.split('/').next() == Some("modules") {
+        return refuse("a module route");
+    }
+    Ok(())
 }
 
 fn to_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, ClientError> {
@@ -1928,6 +2007,146 @@ mod tests {
         );
         assert_eq!(seen[1].body.pointer("/data/attributes/timeoutMs"), Some(&json!(500)));
         assert!(client.port_call("acc-crm.lookup", "find", &json!([1])).await.is_err());
+    }
+
+    fn refused(result: Result<Value, ClientError>) -> bool {
+        matches!(result, Err(ClientError::Request(_)))
+    }
+
+    /// p8/06 R18: the delegated token goes only to `api_base`'s origin; a path that names
+    /// another host (absolute URL, scheme-relative, backslash) is refused before any request.
+    #[tokio::test]
+    async fn token_only_to_the_api_base_origin() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+        let ctx = test_context(api(&base), Some("t-delegated"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for path in [
+            "https://evil.example/acme/connected-app-grants",
+            "evil.example/connected-app-grants",
+            "//evil.example/connected-app-grants",
+            "/\\evil.example/connected-app-grants",
+            "\\\\evil.example/x",
+            "/connected-app-grants?x=1",
+            "/connected-app-grants#x",
+            "",
+        ] {
+            assert!(
+                refused(client.request_path(Method::GET, path, &[], None).await),
+                "{path}"
+            );
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+        client
+            .request_path(Method::GET, "/connected-app-grants", &[], None)
+            .await
+            .unwrap();
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].headers.get(http::header::AUTHORIZATION).unwrap(),
+            "Bearer t-delegated"
+        );
+        let host = base.strip_prefix("http://").unwrap();
+        assert_eq!(requests[0].headers.get(http::header::HOST).unwrap(), host);
+    }
+
+    /// p8/06 R18: a `.` or `..` segment, plain or percent-encoded, and an encoded `/` or `\` are
+    /// refused before any request.
+    #[tokio::test]
+    async fn no_dot_segments() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for path in [
+            "/../other/api/contacts",
+            "/api/../../other",
+            "/./connected-app-grants",
+            "/api/contacts/..",
+            "/%2e%2e/other",
+            "/%2E%2E/other",
+            "/.%2e/other",
+            "/%2e/connected-app-grants",
+            "/api/contacts%2F..%2F..%2Fother",
+            "/api/contacts%2f1",
+            "/api/contacts%5C1",
+            "/api/contacts%5c1",
+            "/api//contacts",
+            "/",
+            "/api/contacts/",
+            "/api/contacts\n",
+            "/api/contacts%00",
+        ] {
+            assert!(
+                refused(client.request_path(Method::GET, path, &[], None).await),
+                "{path}"
+            );
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+    }
+
+    /// p8/06 R18: a path under `/{slug}/` reaches the issuer base as well as `/api/`, with its
+    /// query; the platform's redirect is an answer, never followed (C24).
+    #[tokio::test]
+    async fn issuer_paths_reach_the_slug() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.contains("moved") {
+                (StatusCode::FOUND, [(http::header::LOCATION, "https://evil.example/")]).into_response()
+            } else {
+                jsonapi(200, json!({"data": []}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        client
+            .request_path(
+                Method::GET,
+                "/connected-app-grants",
+                &[("filter[clientId]".into(), "c 1".into())],
+                None,
+            )
+            .await
+            .unwrap();
+        client
+            .request_path(Method::GET, "/user-delivery-work/op-1", &[], None)
+            .await
+            .unwrap();
+        client
+            .request_path(Method::GET, "/api/contacts/c%201", &[], None)
+            .await
+            .unwrap();
+        let moved = client.request_path(Method::GET, "/moved", &[], None).await.unwrap_err();
+        assert!(matches!(moved, ClientError::Api { status, .. } if status == StatusCode::FOUND));
+        let uris: Vec<String> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        assert_eq!(
+            uris,
+            [
+                "/acme/connected-app-grants?filter%5BclientId%5D=c+1",
+                "/acme/user-delivery-work/op-1",
+                "/acme/api/contacts/c%201",
+                "/acme/moved",
+            ]
+        );
+    }
+
+    /// p8/06 R18 (R7 deferred): no module route is open to delegated use, so every
+    /// `/{slug}/modules/…` path is refused before any request.
+    #[tokio::test]
+    async fn unlisted_module_path_refused() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for path in ["/modules/acc-crm/routes/x", "/modules", "/modules/"] {
+            assert!(
+                refused(client.request_path(Method::POST, path, &[], None).await),
+                "{path}"
+            );
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+        client
+            .request_path(Method::GET, "/api/modules-catalog", &[], None)
+            .await
+            .unwrap();
     }
 
     /// C24: a list follows `links.next` on the platform's origin and refuses another origin.

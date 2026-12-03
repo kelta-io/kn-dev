@@ -1207,65 +1207,86 @@ fn user_collections_widens() {
 #[test]
 fn delegated_setup_grants_are_setup_grade_and_bound() {
     let manifest: Value = serde_json::from_str(include_str!("../../../../modules/kn-mcp/kn-module.json")).unwrap();
-    let seed: Value =
-        serde_json::from_str(include_str!("../../../../metadata/system/records/permissions.json")).unwrap();
     let mut catalog = Catalog::default();
-    for row in seed["records"].as_array().unwrap() {
-        let row = row.as_object().unwrap();
-        catalog
-            .permissions
-            .insert(row["name"].as_str().unwrap().to_owned(), permission_facts(row));
+    // Core's catalog and kn-notify's: kn-dev spec p8/06 R2 generates grants of both.
+    for seed in [
+        include_str!("../../../../metadata/system/records/permissions.json"),
+        include_str!("../../../../modules/kn-notify/package/records/permissions.json"),
+    ] {
+        let seed: Value = serde_json::from_str(seed).unwrap();
+        for row in seed["records"].as_array().unwrap() {
+            let row = row.as_object().unwrap();
+            catalog
+                .permissions
+                .insert(row["name"].as_str().unwrap().to_owned(), permission_facts(row));
+        }
     }
     let delegated = grants::declared_delegated(&manifest);
+    // The grant `agent-grant.mjs` generates from the collection tags (kn-dev spec p8/06 R2).
     assert_eq!(
         delegated.system,
         [
             "VIEW_SETUP",
             "CUSTOMIZE_APPLICATION",
             "MANAGE_WORKFLOWS",
-            "GENERATE_DOCUMENTS"
+            "GENERATE_DOCUMENTS",
+            "VIEW_CREDENTIALS",
+            "VIEW_EMAIL_LOG",
+            "SEND_EMAIL"
         ]
     );
+    assert_eq!(
+        delegated.read_only_system,
+        ["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES"]
+    );
+    let not_setup_grade = ["GENERATE_DOCUMENTS", "VIEW_CREDENTIALS", "SEND_EMAIL"];
     for name in &delegated.system {
         let facts = &catalog.permissions[name];
         assert!(facts.delegation_grantable && !facts.platform_only, "{name}");
-        assert_eq!(facts.setup_grade, name != "GENERATE_DOCUMENTS", "{name}");
+        assert_eq!(facts.setup_grade, !not_setup_grade.contains(&name.as_str()), "{name}");
     }
-    let system = |found: Vec<Finding>| -> Vec<(String, Option<String>)> {
+    for name in &delegated.read_only_system {
+        let facts = &catalog.permissions[name];
+        assert!(facts.delegation_readable && !facts.platform_only, "{name}");
+    }
+    let delegated_findings = |found: Vec<Finding>| -> Vec<(String, Option<String>)> {
         found
             .into_iter()
             .filter(|f| {
-                f.pointer
-                    .as_deref()
-                    .is_some_and(|p| p.starts_with("/permissions/delegated/system"))
+                f.pointer.as_deref().is_some_and(|p| {
+                    p.starts_with("/permissions/delegated/system")
+                        || p.starts_with("/permissions/delegated/readOnlySystem")
+                })
             })
             .map(|f| (f.code.to_owned(), f.pointer))
             .collect()
     };
-    assert_eq!(system(grants::check_delegated(&delegated, &catalog)), Vec::new());
+    assert_eq!(
+        delegated_findings(grants::check_delegated(&delegated, &catalog)),
+        Vec::new()
+    );
     let mut caller = core_authz::access::Inputs::default();
-    let refused = system(grants::bound_delegated(
+    let refused = delegated_findings(grants::bound_delegated(
         &delegated,
         &catalog,
         &grants::Owned::default(),
         &caller,
     ));
-    let pointers: Vec<_> = refused
+    let mut expected: Vec<(String, Option<String>)> = (0..delegated.system.len())
+        .map(|i| format!("/permissions/delegated/system/{i}"))
+        .chain((0..delegated.read_only_system.len()).map(|i| format!("/permissions/delegated/readOnlySystem/{i}")))
+        .map(|pointer| ("CONSENT_EXCEEDS_CALLER".to_owned(), Some(pointer)))
+        .collect();
+    expected.sort();
+    assert_eq!(refused, expected);
+    caller.grants.held = delegated
+        .system
         .iter()
-        .map(|(code, pointer)| (code.as_str(), pointer.as_deref()))
+        .chain(&delegated.read_only_system)
+        .cloned()
         .collect();
     assert_eq!(
-        pointers,
-        [
-            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/0")),
-            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/1")),
-            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/2")),
-            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/3")),
-        ]
-    );
-    caller.grants.held = delegated.system.iter().cloned().collect();
-    assert_eq!(
-        system(grants::bound_delegated(
+        delegated_findings(grants::bound_delegated(
             &delegated,
             &catalog,
             &grants::Owned::default(),
@@ -1433,4 +1454,148 @@ fn packaged_rule_names_an_own_collection() {
         })
         .collect();
     assert_eq!(refused, ["acc_other_items", "invoices", "users"]);
+}
+
+/// The shipped permission catalog, as the plan reads it.
+fn seeded_catalog() -> grants::Catalog {
+    let seed: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/permissions.json")).unwrap();
+    let mut catalog = grants::Catalog::default();
+    for row in seed["records"].as_array().unwrap() {
+        let row = row.as_object().unwrap();
+        catalog
+            .permissions
+            .insert(row["name"].as_str().unwrap().to_owned(), permission_facts(row));
+    }
+    catalog
+}
+
+/// Kn-dev spec p8/06 R3: a `readOnlySystem` name must be `delegationReadable` and not in
+/// `system`; otherwise `PERMISSION_NOT_GRANTABLE` with `meta.reason: delegated-read`. The shipped
+/// catalog flags exactly the four admin permissions.
+#[test]
+fn read_only_system_needs_delegation_readable() {
+    let catalog = seeded_catalog();
+    let readable: Vec<&str> = catalog
+        .permissions
+        .iter()
+        .filter(|(_, facts)| facts.delegation_readable)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        readable,
+        [
+            "MANAGE_CONNECTED_APPS",
+            "MANAGE_EGRESS",
+            "MANAGE_SANDBOXES",
+            "MANAGE_USERS"
+        ]
+    );
+    let manifest = json!({"permissions": {"delegated": {
+        "system": ["VIEW_SETUP"],
+        "readOnlySystem": ["MANAGE_USERS", "MODIFY_ALL_DATA", "VIEW_SETUP", "NO_SUCH_PERMISSION"],
+    }}});
+    let delegated = grants::declared_delegated(&manifest);
+    let found: Vec<(String, Option<String>, Value)> = grants::check_delegated(&delegated, &catalog)
+        .into_iter()
+        .filter(|f| f.pointer.as_deref().is_some_and(|p| p.contains("readOnlySystem")))
+        .map(|f| {
+            (
+                f.code.to_owned(),
+                f.pointer.clone(),
+                f.meta.clone().unwrap_or(Value::Null),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            (
+                "PERMISSION_NOT_GRANTABLE".to_owned(),
+                Some("/permissions/delegated/readOnlySystem/1".to_owned()),
+                json!({"reason": "delegated-read"})
+            ),
+            (
+                "PERMISSION_NOT_GRANTABLE".to_owned(),
+                Some("/permissions/delegated/readOnlySystem/2".to_owned()),
+                json!({"reason": "delegated-read"})
+            ),
+            (
+                "PERMISSION_UNKNOWN".to_owned(),
+                Some("/permissions/delegated/readOnlySystem/3".to_owned()),
+                Value::Null
+            ),
+        ]
+    );
+    assert!(
+        grants::declared(&manifest).read_only_system.is_empty(),
+        "only the delegated set"
+    );
+}
+
+/// Kn-dev spec p8/06 R3, §5 Q4: the consent lists the read-only grants with their disclosure, the
+/// consenting admin must hold each one, an added name widens, and the stored form round-trips.
+#[test]
+fn read_only_system_is_consented_and_widens() {
+    let catalog = seeded_catalog();
+    let owned = grants::Owned::default();
+    let manifest = |names: &[&str]| json!({"permissions": {"delegated": {"readOnlySystem": names}}});
+    let (none, one, two) = (
+        manifest(&[]),
+        manifest(&["MANAGE_USERS"]),
+        manifest(&["MANAGE_USERS", "MANAGE_SANDBOXES"]),
+    );
+    let consent = grants::delegated_consent(&two, false, &catalog, &owned).unwrap();
+    assert_eq!(consent["readOnlySystem"]["kind"], "readOnlySystem");
+    assert_eq!(
+        consent["readOnlySystem"]["permissions"],
+        json!(["MANAGE_USERS", "MANAGE_SANDBOXES"])
+    );
+    assert_eq!(
+        consent["readOnlySystem"]["disclosure"],
+        grants::READ_ONLY_SYSTEM_DISCLOSURE
+    );
+    assert!(consent["readOnlySystem"]["setupGrade"].is_boolean());
+    assert!(
+        grants::delegated_consent(&none, false, &catalog, &owned)
+            .unwrap()
+            .get("readOnlySystem")
+            .is_none()
+    );
+
+    let found = |before: &Value, after: &Value| widened(&side(before, None, "tenant"), &side(after, None, "tenant"));
+    let added = found(&one, &two);
+    assert_eq!(added.len(), 1, "{added:?}");
+    assert_eq!(added[0]["pointer"], "/permissions/delegated/readOnlySystem/1");
+    assert_eq!(added[0]["after"], json!("MANAGE_SANDBOXES"));
+    assert_eq!(found(&none, &one).len(), 1);
+    assert!(found(&two, &one).is_empty(), "dropping one is no widening");
+
+    // The bound: the consenting admin holds each name in full.
+    let delegated = grants::declared_delegated(&two);
+    let mut caller = core_authz::access::Inputs::default();
+    caller.grants.held.insert("MANAGE_USERS".to_owned());
+    let refused: Vec<Value> = grants::bound_delegated(&delegated, &catalog, &owned, &caller)
+        .into_iter()
+        .filter_map(|f| f.meta)
+        .collect();
+    assert_eq!(refused, vec![json!({"grant": {"readOnlySystem": "MANAGE_SANDBOXES"}})]);
+    caller.grants.read_only.insert("MANAGE_SANDBOXES".to_owned());
+    assert_eq!(
+        grants::bound_delegated(&delegated, &catalog, &owned, &caller).len(),
+        1,
+        "a read-only grant of the admin's own is not a full grant"
+    );
+
+    let stored = grants::stored(&delegated);
+    assert_eq!(stored["readOnlySystem"], json!(["MANAGE_SANDBOXES", "MANAGE_USERS"]));
+    assert_eq!(
+        grants::of_stored(&stored).read_only_system,
+        ["MANAGE_SANDBOXES", "MANAGE_USERS"]
+    );
+    assert!(
+        grants::stored(&grants::declared_delegated(&none))
+            .get("readOnlySystem")
+            .is_none()
+    );
 }

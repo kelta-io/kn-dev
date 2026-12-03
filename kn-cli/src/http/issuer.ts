@@ -72,3 +72,49 @@ export async function postIssuer(
     throw new CliError('INVALID_RESPONSE', `POST ${route} is not JSON`);
   }
 }
+
+/**
+ * One request to a path on the issuer base (kn-dev spec p8/06 R13: `kelta approve <plan-id>` for a
+ * kn-identity operation): `path` is `/<slug>/…` with the connection's own slug, joined under the
+ * base the recorded issuer `<base>/<slug>` names. The raw answer; the caller decides on its status.
+ */
+export async function sendIssuerPath(
+  rt: Pick<Runtime, 'fetch'>,
+  connection: Connection,
+  log: Verbose,
+  req: { method: string; path: string; query?: string; headers?: Record<string, string>; body?: string },
+): Promise<Exchange> {
+  const issuer = await issuerOf(rt, connection);
+  const prefix = `/${encodeURIComponent(connection.base.slug)}`;
+  if (!issuer.endsWith(prefix)) {
+    throw new CliError(
+      'ISSUER_MISMATCH',
+      `the issuer ${issuer} is not under the tenant's slug ${connection.base.slug}`,
+    );
+  }
+  if (!req.path.startsWith(`${prefix}/`) || req.path.includes('?') || req.path.includes('#')) {
+    throw new CliError('INTERNAL_ERROR', `'${req.path}' is not an issuer path of this tenant`);
+  }
+  const base = issuer.slice(0, -prefix.length);
+  const url = new URL(`${base}${req.path}`);
+  if (url.toString() !== `${base}${req.path}` || !url.pathname.endsWith(req.path)) {
+    throw new CliError('INTERNAL_ERROR', `'${req.path}' does not stay under the issuer`);
+  }
+  if (req.query !== undefined && req.query !== '') url.search = `?${req.query}`;
+  const once = async (): Promise<Exchange> => {
+    const headers: Record<string, string> = { Accept: JSON_API, ...(req.headers ?? {}) };
+    if (req.body !== undefined) headers['Content-Type'] = JSON_API;
+    headers.Authorization = `Bearer ${await connection.token()}`;
+    log.request(req.method, url.toString(), headers);
+    const answer = await request(rt, url, {
+      method: req.method,
+      headers,
+      ...(req.body === undefined ? {} : { body: req.body }),
+    });
+    log.answer(answer.status, answer.headers);
+    return answer;
+  };
+  const first = await once();
+  if (first.status !== 401 || !(await connection.refreshAfterUnauthorized())) return first;
+  return once();
+}

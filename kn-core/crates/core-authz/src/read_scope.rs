@@ -298,6 +298,8 @@ mod tests {
                 .collect::<BTreeMap<_, _>>(),
             platform_admin: false,
             delegation: None,
+            read_only_system: std::collections::BTreeSet::new(),
+            read_intent: false,
         }))
     }
 

@@ -25736,6 +25736,386 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "An operation plan was drafted: one plan-tier operation waiting for its person (kn-dev spec p8/06 R9, R14). The actor is the requester, with the module it came through; details never carry the body.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan drafted",
+          "lane": "ordinary",
+          "name": "operation-plan.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The requester withdrew a pending operation plan (kn-dev spec p8/06 R10, R14).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan withdrawn",
+          "lane": "ordinary",
+          "name": "operation-plan.withdrawn",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.withdrawn"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A pending operation plan passed its expiresAt unused (kn-dev spec p8/06 R9, R14). The actor is system.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan expired",
+          "lane": "ordinary",
+          "name": "operation-plan.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.expired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The person's request carrying the plan matched it, and the owning service reserved it before its effect (kn-dev spec p8/06 R12, R14). The actor is the person.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan reserved",
+          "lane": "ordinary",
+          "name": "operation-plan.reserved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.reserved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The request that carried the plan out succeeded (kn-dev spec p8/06 R12, R14). The actor is the person; details hold the status.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "errorCodes": {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "status": {
+                "maximum": 599,
+                "minimum": 100,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest",
+              "status",
+              "errorCodes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan carried out",
+          "lane": "ordinary",
+          "name": "operation-plan.applied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.applied"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The request that carried the plan out was refused or failed; the plan is not pending again (kn-dev spec p8/06 R12, R14). Details hold the status and up to 20 error codes.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "errorCodes": {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "status": {
+                "maximum": 599,
+                "minimum": 100,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest",
+              "status",
+              "errorCodes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan failed",
+          "lane": "ordinary",
+          "name": "operation-plan.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.failed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A reserved operation plan had no outcome within operations.plans.reservation-seconds (kn-dev spec p8/06 R12, R14). The actor is system.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "basisDigest": {
+                "description": "The digest of the config or module plan the operation applies; null without a basis.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "planId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "requestDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId",
+              "operation",
+              "requestDigest",
+              "basisDigest"
+            ],
+            "type": "object"
+          },
+          "displayName": "Operation plan outcome unknown",
+          "lane": "ordinary",
+          "name": "operation-plan.unknown",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p8/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.operation-plan.unknown"
+        },
+        {
+          "audit": true,
           "category": "platform",
           "description": "A tenant was provisioned.",
           "detailsSchema": {
@@ -29587,6 +29967,7 @@
         "metadata",
         "modules",
         "net",
+        "operations",
         "pat",
         "platform",
         "query",
@@ -30212,6 +30593,12 @@
           "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row.",
           "name": "delegationGrantable",
           "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write (kn-dev spec p8/06 R3). True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision.",
+          "name": "delegationReadable",
+          "type": "BOOLEAN"
         }
       ],
       "immutableFields": [
@@ -30267,6 +30654,7 @@
           "category": "Application Setup",
           "dataActions": [],
           "delegationGrantable": false,
+          "delegationReadable": true,
           "description": "Create, refresh and archive sandboxes: child tenants that hold a copy of this tenant's configuration. Admin-grade: a create invites you as the sandbox's first admin, and a refresh writes there as your sandbox user.",
           "displayName": "Manage Sandboxes",
           "name": "MANAGE_SANDBOXES",
@@ -30279,6 +30667,7 @@
           "category": "User & Group Management",
           "dataActions": [],
           "delegationGrantable": false,
+          "delegationReadable": true,
           "description": "Create, edit, and deactivate user accounts",
           "displayName": "Manage Users",
           "name": "MANAGE_USERS",
@@ -30425,6 +30814,7 @@
           "category": "Integration & API",
           "dataActions": [],
           "delegationGrantable": false,
+          "delegationReadable": true,
           "description": "Configure OAuth and third-party integrations",
           "displayName": "Manage Connected Apps",
           "name": "MANAGE_CONNECTED_APPS",
@@ -30471,6 +30861,7 @@
           "category": "Integration & API",
           "dataActions": [],
           "delegationGrantable": false,
+          "delegationReadable": true,
           "description": "Approve the outside hosts this tenant's flows may call (kn-dev spec p6/10)",
           "displayName": "Manage Approved Hosts",
           "name": "MANAGE_EGRESS",
@@ -51068,6 +51459,44 @@
           "scopes": [],
           "since": "p6/03",
           "timeoutSeconds": 900
+        },
+        {
+          "description": "Ends lapsed operation plans (kn-dev spec p8/06 R12, R14): pending plans past expiresAt become expired, and reserved plans with no outcome after operations.plans.reservation-seconds become unknown, each audited.",
+          "displayName": "Operation plan sweep",
+          "key": "core.operation-plans.sweep",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "expired": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unknown": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "expired",
+              "unknown"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 30,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p8/06",
+          "timeoutSeconds": 120
         }
       ]
     },
@@ -51323,6 +51752,17 @@
           "jobType": "core.documents.retention",
           "missedRuns": "once",
           "name": "documents-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "* * * * *",
+          "description": "Ends lapsed operation plans: expired and unknown (kn-dev spec p8/06 R14).",
+          "jobType": "core.operation-plans.sweep",
+          "missedRuns": "once",
+          "name": "operation-plans-sweep",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -64531,6 +64971,74 @@
           "label": "Bulk job retention dry run",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "operations",
+          "default": 3600,
+          "description": "How long an operation plan an agent drafted stays pending before it expires (kn-dev spec p8/06 R9).",
+          "exposure": "admin",
+          "key": "operations.plans.ttl-seconds",
+          "label": "Operation plan lifetime",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 300,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "operations",
+          "default": 50,
+          "description": "The most pending operation plans one caller may have; another is 429 TOO_MANY_PENDING_PLANS (kn-dev spec p8/06 R9).",
+          "exposure": "admin",
+          "key": "operations.plans.max-pending",
+          "label": "Pending operation plans per caller",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "operations",
+          "default": 65536,
+          "description": "The largest request body an operation plan may hold, in bytes of its JSON (kn-dev spec p8/06 R9).",
+          "exposure": "admin",
+          "key": "operations.plans.max-body-bytes",
+          "label": "Operation plan body size",
+          "schema": {
+            "maximum": 262144,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "operations",
+          "default": 120,
+          "description": "How long a reserved operation plan waits for its outcome before it becomes unknown (kn-dev spec p8/06 R12).",
+          "exposure": "admin",
+          "key": "operations.plans.reservation-seconds",
+          "label": "Operation plan reservation window",
+          "schema": {
+            "maximum": 600,
+            "minimum": 30,
+            "type": "integer"
           }
         }
       ],

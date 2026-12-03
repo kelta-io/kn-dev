@@ -123,7 +123,7 @@ mod tests {
     }
 
     /// kn-dev spec p8/08 R21: the consent an admin reads names the view app, and the view app
-    /// adds no grant: the delegated grants are the ones p8/07 consented to.
+    /// adds no grant: the delegated system grants are p8/06's generated ones (R2).
     #[test]
     fn consent_names_the_view_app() {
         let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
@@ -138,7 +138,10 @@ mod tests {
                 "VIEW_SETUP",
                 "CUSTOMIZE_APPLICATION",
                 "MANAGE_WORKFLOWS",
-                "GENERATE_DOCUMENTS"
+                "GENERATE_DOCUMENTS",
+                "VIEW_CREDENTIALS",
+                "VIEW_EMAIL_LOG",
+                "SEND_EMAIL"
             ])
         );
     }

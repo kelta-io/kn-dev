@@ -1,20 +1,35 @@
 //! The platform's API as kn-mcp sees it: one request at a time, with the call's delegated token
 //! (kn-dev spec p5/14 C11, C13, C18). [`Api`] is the seam the catalog, the tools and the resources
 //! read through; [`Platform`] implements it on `kn-module`'s [`PlatformClient`], which holds the
-//! token, sends it only to `{api_base}/{slug}/api/…`, follows no redirect and gives up at the least
-//! of `KN_MODULE_API_TIMEOUT_MS` and the time left before the route call's deadline.
+//! token, sends it only to `{api_base}/{slug}/api/…` (and, for an operation of kn-identity's issuer
+//! base, `{api_base}/{slug}/…` through `request_path`, kn-dev spec p8/06 R18: never
+//! `/{slug}/modules/`), follows no redirect and gives up at the least of `KN_MODULE_API_TIMEOUT_MS`
+//! and the time left before the route call's deadline.
 
 use futures::future::BoxFuture;
 use http::{Method, StatusCode};
 use kn_module::{Answer, ClientError, PlatformClient};
 use serde_json::Value;
 
-/// One request below `/{slug}/api/`.
+/// Where an [`ApiCall`]'s segments start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Base {
+    /// Below `/{slug}/api/`.
+    #[default]
+    Api,
+    /// Below `/{slug}/`: kn-identity's issuer base (spec p8/06 R18). The client refuses a path
+    /// under `/{slug}/modules/`.
+    Tenant,
+}
+
+/// One request below `/{slug}/api/` (or, with [`Base::Tenant`], below `/{slug}/`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApiCall {
     /// The method.
     pub method: Method,
-    /// The path segments after `api/`, each percent-encoded by the client.
+    /// Where the segments start.
+    pub base: Base,
+    /// The path segments after `api/` (or after the slug), each percent-encoded when sent.
     pub segments: Vec<String>,
     /// The query pairs, in order.
     pub query: Vec<(String, String)>,
@@ -37,6 +52,7 @@ impl ApiCall {
     ) -> Self {
         Self {
             method,
+            base: Base::Api,
             segments: segments.iter().map(|s| (*s).to_owned()).collect(),
             query,
             body,
@@ -124,11 +140,25 @@ pub struct Platform<'call>(pub PlatformClient<'call>);
 impl Api for Platform<'_> {
     fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>> {
         Box::pin(async move {
-            let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
-            self.0
-                .request(call.method, &segments, &call.query, call.body.as_ref())
-                .await
-                .map_err(ApiError::from)
+            match call.base {
+                Base::Api => {
+                    let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
+                    self.0
+                        .request(call.method, &segments, &call.query, call.body.as_ref())
+                        .await
+                }
+                Base::Tenant => {
+                    self.0
+                        .request_path(
+                            call.method,
+                            &tenant_path(&call.segments),
+                            &call.query,
+                            call.body.as_ref(),
+                        )
+                        .await
+                }
+            }
+            .map_err(ApiError::from)
         })
     }
 
@@ -140,5 +170,30 @@ impl Api for Platform<'_> {
                 .await
                 .map_err(ApiError::from)
         })
+    }
+}
+
+/// The path after the slug of `segments`, each percent-encoded as one path segment (`/` and `\\`
+/// included, so a value never adds a segment; the client refuses an encoded separator).
+pub fn tenant_path(segments: &[String]) -> String {
+    let Ok(mut url) = url::Url::parse("http://x/") else {
+        return String::new();
+    };
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.clear().extend(segments);
+    }
+    url.path().to_owned()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Spec p8/06 R18: each segment is encoded on its own.
+    #[test]
+    fn tenant_path_encodes_each_segment() {
+        let segments = ["connected-app-grants".to_owned(), "a b/c".to_owned()];
+        assert_eq!(tenant_path(&segments), "/connected-app-grants/a%20b%2Fc");
     }
 }

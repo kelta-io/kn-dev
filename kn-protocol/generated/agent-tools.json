@@ -98,7 +98,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Apply one reviewed plan, all or nothing.",
       "description": "Needs the plan's digest. A refusal, conflict, timeout or crash leaves the tenant as it was,\nDDL included. An empty plan writes nothing and answers 200 with `meta.outcome`\n`no-changes`. A bundle apply answers 201 with `meta.outcome` `applied` or `seed-failed`:\nthe config committed either way, and a repeat of the same bundle finishes the seed records.\nAn items request (kn-dev spec p5/20 C1) repeats its plan's items and deletes; deletes are\nsteps, so different deletes are `409 PLAN_STALE`. Kn-dev spec p5/15: a plan with an\nunwritable step is `422 ITEM_NOT_WRITABLE` before destructive consent (C8); a delegated\ncaller's destructive apply needs its user's own approval (C10); the log row names the\ninstall's service user in `relationships.actorVia` (C9).",
@@ -727,7 +728,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's sandboxes, newest first.",
       "description": "",
@@ -780,7 +782,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Create a sandbox of the caller's tenant (a session only).",
       "description": "In order: admission and the session rule; the caller's tenant is not a sandbox (`409 SANDBOX_OF_SANDBOX`); the name's pattern and length (`400` at `/data/attributes/name`); the slug `<parent slug>--<name>` against the reserved slugs (`400 reserved`); a name any row of the tenant holds (`409 unique` with `meta.conflicting` `{id, name, status}`) and a slug any tenant holds (`409 unique`); `quota.max-sandboxes` (`409 QUOTA_EXCEEDED`). One transaction writes the `PROVISIONING` row and enqueues its provision; the answer is at once. The provision creates the tenant, invites the caller as its first admin and, unless `copyConfig` is false, copies the tree; the row then becomes `ACTIVE`, or `FAILED` with `failure`. No password is in any answer.",
@@ -807,7 +810,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One sandbox; another tenant's is `404`.",
       "description": "",
@@ -838,7 +842,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Change a sandbox's description (a session only).",
       "description": "Any attribute but `description` is `400 immutable` at its pointer.",
@@ -875,7 +880,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Not allowed: a sandbox is archived, never deleted (C13).",
       "description": "",
@@ -906,7 +912,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Archive a sandbox (any MANAGE_SANDBOXES holder, a session only).",
       "description": "The row must be `ACTIVE` or `FAILED` (`409 SANDBOX_BUSY` while `PROVISIONING` or `ARCHIVING`, `409 SANDBOX_ARCHIVED` when archived). The row becomes `ARCHIVING` and its archive run is enqueued: it decommissions the sandbox tenant (its slug stays taken) and the row becomes `ARCHIVED`.",
@@ -981,7 +988,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_SANDBOXES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Apply a refresh whose plan the owner saw (the owner, a session only).",
       "description": "As spec p2/31 R29: `planDigest`, `touchesAdministrators` and `allowDestructive`. The digest binds the parent's tree, the exclusions and the sandbox's state: any change since the plan is `409 PLAN_STALE` with `meta.currentPlanDigest`. Destructive steps (the sandbox's own changes the parent lacks) need `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED`). A sandbox archived meanwhile is `409 SANDBOX_ARCHIVED` and nothing is written.",
@@ -1018,7 +1026,8 @@
         "tier": "read",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The index status of every active user collection.",
       "description": "One `search-indexes` resource per active user collection (`id` the collection's id),\nordered by collection name, with the last finished coverage check's counts and the\ncollection's active reindex job, if any. `meta.totalIndexed` is the sum of\n`indexedRecords`. Not paged.",
@@ -1039,7 +1048,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Start a reindex of one user collection, or of all.",
       "description": "Answers `202` at once with the job (R12). A second start while a job for the same scope\nis `PENDING` or `RUNNING` answers `202` with that job, which then passes over every record\nagain. An unknown or system collection is `422` `VALIDATION_FAILED` at\n`/data/attributes/collection`.",
@@ -1066,7 +1076,8 @@
         "tier": "read",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One reindex job; the setup page polls it.",
       "description": "",
@@ -1098,7 +1109,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).",
       "description": "",
@@ -1144,7 +1156,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).",
       "description": "A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead.",
@@ -1171,7 +1184,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One stored value (its `links.self`).",
       "description": "",
@@ -1202,7 +1216,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Changes a stored value's `value`; `key`, `scope`, `tier` and the profile are immutable.",
       "description": "",
@@ -1239,7 +1254,8 @@
         "tier": "plan",
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Removes a stored value (the scope inherits again).",
       "description": "",
@@ -1270,7 +1286,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition.",
       "description": "`include=values` adds the stored `setting-values` of each setting's chain.",
@@ -1321,7 +1338,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One setting with its definition, its chain and the relationship `values`.",
       "description": "`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.",
@@ -2079,7 +2097,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The kept test results (`VIEW_CREDENTIALS` or `MANAGE_CREDENTIALS`), newest first.",
       "description": "",
@@ -2162,7 +2181,8 @@
         "detail": "Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1).",
         "gate": {
           "system": "MANAGE_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Runs a credential's test (`MANAGE_CREDENTIALS`).",
       "description": "A credential the caller cannot see is `404`. A type without a test is `422 CREDENTIAL_TYPE_NOT_TESTABLE`. Within `vault.test.min-interval-seconds` of the credential's last test, or past the tenant's `vault.test.max-per-minute`, `429 CREDENTIAL_TEST_TOO_SOON` with `Retry-After`. A failure of the test itself is a `201` with `status: FAILED` and its code. A test whose owning service is unreachable is `503 SERVICE_UNAVAILABLE` with `Retry-After` and records nothing.",
@@ -2189,7 +2209,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One test result.",
       "description": "",
@@ -2230,7 +2251,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The credential types (a read-only catalog; writes answer 403 READ_ONLY_COLLECTION).",
       "description": "",
@@ -2312,7 +2334,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One credential type.",
       "description": "",
@@ -2353,7 +2376,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's credentials, never a secret (`VIEW_CREDENTIALS` or `MANAGE_CREDENTIALS`).",
       "description": "",
@@ -2444,7 +2468,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One credential.",
       "description": "",
@@ -2485,7 +2510,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_CREDENTIALS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Deletes a credential, its secret and its tests (`MANAGE_CREDENTIALS`).",
       "description": "A credential another item references is `409 IN_USE` (spec p2/08 G2), and so is the one the tenant setting `config.git.credential` names (kn-dev spec p3/15 C1). On a personal access token it needs PAT consent, as every config delete does.",
@@ -4424,7 +4450,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's own module versions and the platform registry's, not withdrawn.",
       "description": "Needs `VIEW_SETUP`. Bounded by `quota.module-versions` and `modules.registry.max-versions`.",
@@ -4526,7 +4553,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Fetches a module version by its manifest's URL into the tenant's own store.",
       "description": "Needs `MANAGE_MODULES`. `url` is the manifest's own `https` URL (no userinfo, query or fragment, at most 2048 characters; else `400 format` at `/data/attributes/url`). `sha256` pins the manifest the caller reviewed (a different digest is `422 MODULE_DIGEST_MISMATCH` at `/data/attributes/sha256`). The manifest accepts `tier: tenant` only, no `native` capability, and no `kn-` or registry id. `201` with `Location` when stored; `200` with the stored resource when the same version with the same digests is already there (`409 MODULE_VERSION_EXISTS` with other digests). `409 QUOTA_EXCEEDED` past `quota.module-versions`, `409 MODULE_STORAGE_FULL` past `modules.tenant.max-stored-bytes`, `429 MODULE_FETCH_TOO_SOON` past `modules.fetch.max-per-minute`, `503 SERVICE_UNAVAILABLE` (with `Retry-After`) while every fetch slot is busy. Every outcome writes an audit event: `module-version.fetched` or `module-version.fetch-failed`.",
@@ -4553,7 +4581,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One module version the tenant can see; a withdrawn registry version is still readable.",
       "description": "Needs `VIEW_SETUP`. Another tenant's version is `404`.",
@@ -4594,7 +4623,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Deletes one of the tenant's own versions and the blobs no other version references.",
       "description": "Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.",
@@ -4625,7 +4655,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_EMAIL_LOG"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The email log, newest first.",
       "description": "",
@@ -4781,7 +4812,8 @@
         "tier": "plan",
         "gate": {
           "system": "SEND_EMAIL"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Queues one templated mail (steps 1–9 above).",
       "description": "",
@@ -4808,7 +4840,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_EMAIL_LOG"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One message of the log.",
       "description": "",
@@ -4907,7 +4940,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Discovers a provider's endpoints again (`MANAGE_USERS`).",
       "description": "Checks, in order: the caller may read `oidc-providers` and the provider named by the relationship `provider` (`404` otherwise, another tenant's included); the caller may update it (`403`); a request for the same provider within `federation.discovery.min-interval-seconds` of the last one is `429 OIDC_DISCOVERY_TOO_SOON` with `Retry-After`. Then, in one transaction, it records the request and enqueues the discovery, and answers `202` with `meta.discoveryStatus` `pending`. Nothing is fetched before the answer.",
@@ -4977,6 +5011,159 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "list_operation_plans",
+      "operationId": "listOperationPlans",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/operation-plans",
+      "file": "openapi/core/operation-plans.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "admin"
+      },
+      "summary": "Operation plans. A delegated caller sees its own; a session caller its own, and with `VIEW_SETUP` the tenant's.",
+      "description": "Newest first. `filter[state]` narrows to one state. `pending` plans past `expiresAt` read as `expired`.",
+      "parameters": [
+        {
+          "name": "filter[state]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "enum": [
+              "pending",
+              "reserved",
+              "applied",
+              "failed",
+              "unknown",
+              "withdrawn",
+              "expired"
+            ]
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "create_operation_plan",
+      "operationId": "createOperationPlan",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/operation-plans",
+      "file": "openapi/core/operation-plans.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": "none",
+        "detail": "Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17)."
+      },
+      "summary": "Drafts a plan-tier operation for its person to carry out. Changes nothing else.",
+      "description": "Checks, in order: the body (`400` at its pointer); `operation` is plannable (`422 OPERATION_NOT_PLANNABLE`); each parameter against its schema and the body against the operation's request schema, at most `operations.plans.max-body-bytes` (`400` under `/data/attributes/parameters` or `/data/attributes/body`); `slug` or a foreign `tenantId` (`422 CROSS_TENANT_PLAN`); `basis` present exactly for `applyConfigTree` and `applyTenantModulePlan`, its digest equal to the body's `planDigest` (`400`); the caller's meet holds the operation's `gate`, where for this check a delegated caller's read-only grants count too (`403 FORBIDDEN`); fewer than `operations.plans.max-pending` pending plans (`429 TOO_MANY_PENDING_PLANS`). Audited `operation-plan.created`.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/agent/operation-plan.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_operation_plan",
+      "operationId": "getOperationPlan",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/operation-plans/{id}",
+      "file": "openapi/core/operation-plans.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "admin"
+      },
+      "summary": "One operation plan, under the list's visibility; another's or an unknown id is `404`.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "withdraw_operation_plan",
+      "operationId": "withdrawOperationPlan",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/operation-plans/{id}",
+      "file": "openapi/core/operation-plans.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": "none",
+        "toolset": "admin",
+        "destructive": false
+      },
+      "summary": "The requester withdraws a pending plan, by any `amr`.",
+      "description": "Attributes `{state: \"withdrawn\"}` only. Another caller's plan is `404`; a plan that is not `pending` is `409 CONFLICT` with `meta.state`. Audited `operation-plan.withdrawn`.",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/agent/operation-plan.v1.schema.json#/$defs/update"
+        }
+      },
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_tenant_module_applies",
       "operationId": "listTenantModuleApplies",
       "server": "/{tenantSlug}",
@@ -4988,7 +5175,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's module applies (`VIEW_SETUP`), newest first, through the generic record list.",
       "description": "",
@@ -5072,7 +5260,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Applies one reviewed module plan, all or nothing (`MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, a signed-in session).",
       "description": "Route `core.tenant-module-applies`, tagged `session-only`: a personal access token, a service principal's token and a missing `amr` are refused at the edge, and core answers `403 MODULE_CONSENT_NEEDS_SESSION` to any `amr` but `oidc`. The body repeats the plan request and adds `planDigest`. One transaction (C14): spec p2/31's locks in their order under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`) and the install row; the plan is recomputed, and its own refusals win over a digest difference (`409 MODULE_ALREADY_INSTALLED`, `409 MODULE_VERSION_WITHDRAWN`); otherwise another digest is `409 PLAN_STALE` with `meta.currentPlanDigest`. Blockers, the caller's consent bound included, are `409 PLAN_BLOCKED` with `meta.blockers`; a destructive step without `allowDestructive` is `409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`; past `quota.module-installs`, `409 QUOTA_EXCEEDED`. Any refusal, timeout or crash leaves the tenant as it was, DDL included, and leaves no row; a ref",
@@ -5099,7 +5288,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One module apply (`VIEW_SETUP`); another tenant's is `404`.",
       "description": "",
@@ -5140,7 +5330,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Replays one dead letter to its install (`MANAGE_MODULES`).",
       "description": "Route `core.tenant-module-dead-letter-replays` (kn-dev spec p4/05 C18, Annex C), with relationship `deadLetter`; a personal access token may. Core publishes the stored delivery again to its subject, so only that install's consumer gets it, with the same `deliveryId` and a new message id, starting at attempt 1 and projected under the grants of now; then it deletes the row. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. An install that is not `active` is `409 MODULE_NOT_ACTIVE`, and the row stays. Audited `tenant-module.dead-letter-replayed`.",
@@ -5167,7 +5358,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The installs' dead letters (`VIEW_SETUP`), through the generic record list, oldest first.",
       "description": "",
@@ -5251,7 +5443,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One dead letter (`VIEW_SETUP`), through the generic record read.",
       "description": "",
@@ -5292,7 +5485,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Discards one dead letter (`MANAGE_MODULES`); it is never delivered.",
       "description": "Route `core.tenant-module-dead-letters.discard` (kn-dev spec p4/05 C18): deletes the row, so the delivery is never sent again. A personal access token may. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. Audited `tenant-module.dead-letter-discarded` with the install, the subscription, the event type and the event id.",
@@ -5352,7 +5546,8 @@
         "detail": "Computes the install plan and its digest; stores nothing.",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Plans an install, an upgrade or an uninstall, without writing (`VIEW_SETUP`).",
       "description": "Route `core.tenant-module-plans`. The plan reads under spec p2/31 R10's snapshot program and writes nothing. Refusals before a plan: a version or an install the caller cannot see is `404`; an install of a module the tenant already has is `409 MODULE_ALREADY_INSTALLED` with `meta.tenantModule`; an install of, or an upgrade to, a withdrawn registry version is `409 MODULE_VERSION_WITHDRAWN`; an upgrade to another module's version is `422 MODULE_ID_MISMATCH`; a `system`- or `platform`-tier version is platform-scoped, not a tenant install: `422 TIER_NOT_ALLOWED`. Everything else the apply would refuse is in the plan's `blockers`. An install by URL is two requests: the fetch (`POST /api/module-versions`), then the plan of the stored version.",
@@ -5379,7 +5574,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's installs (`VIEW_SETUP`), through the generic record list, sorted by `moduleId`.",
       "description": "",
@@ -5473,7 +5669,8 @@
         "tier": "read",
         "gate": {
           "system": "VIEW_SETUP"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One install (`VIEW_SETUP`); another tenant's, or an uninstalled one, is `404`.",
       "description": "",
@@ -5514,7 +5711,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_MODULES"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`), or sets its settings (`MANAGE_MODULES`).",
       "description": "Route `core.tenant-modules`. `enabled` and `settings` are the writable attributes: any other is `400 immutable` with `source.pointer` at it (`/data/attributes/version`). Enable and disable take only the tenant guard and the install row, under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`), so they serialize with every apply (C23).\n\n`{enabled: false}` always succeeds unless a lock times out, and admits a personal access token: it sets `enabled`, suspends the principal (its tokens end), deletes the wasm bindings, enqueues the `disabled` notice and audits `tenant-module.disabled`.\n\n`{enabled: true}` needs a signed-in session (`403 MODULE_CONSENT_NEEDS_SESSION`). It first reruns the checks that depend on the tenant or the catalog (spec p4/11's declarations and capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE`, and the consent bound for the enabling caller, for every grant); any failure is `409 MODULE_ENABLE_BLOCKED` with `meta.block",
@@ -7099,7 +7297,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "kn-dev spec p5/04 C10, C11. Clears a lockout. Only a user's code-flow access token (no PAT, no service or delegated token); spec p2/17 R1's admission (MANAGE_USERS for the tenant, platform admin across tenants or for a platform-admin grant holder). A user who is not locked answers wasLocked false and nothing changes. 201 with no Location; the account-unlocks resource has no read URL.",
@@ -7135,7 +7334,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues a sealed intent, not confirmation of mail. No recipient/origin/purpose override; no token/URL response. CLIENT_ID_UNSUPPORTED for supplied data.id.",
@@ -7160,76 +7360,6 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
-      "name": "mint_claim_link",
-      "operationId": "mintClaimLink",
-      "server": "{issuer}",
-      "method": "POST",
-      "path": "/{slug}/claim-links",
-      "file": "openapi/identity/admin.yaml",
-      "tag": {
-        "expose": "tool",
-        "tier": "plan",
-        "gate": {
-          "system": "MANAGE_USERS"
-        }
-      },
-      "summary": "",
-      "description": "`data.type` must be `claim-links` (`409` `TYPE_CONFLICT`); a `data.id` is `403`\n`CLIENT_ID_UNSUPPORTED` (spec p2/40 rule 6).",
-      "parameters": [
-        {
-          "name": "slug",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "body": {
-        "mediaType": "application/vnd.api+json",
-        "required": true,
-        "schema": {
-          "type": "object",
-          "required": [
-            "data"
-          ],
-          "properties": {
-            "data": {
-              "type": "object",
-              "required": [
-                "type",
-                "attributes"
-              ],
-              "properties": {
-                "type": {
-                  "const": "claim-links"
-                },
-                "attributes": {
-                  "type": "object",
-                  "required": [
-                    "userId"
-                  ],
-                  "properties": {
-                    "userId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "tenantId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "description": "The target's tenant; defaults to the URL's tenant."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "success": 201,
-      "successMediaType": "application/vnd.api+json"
-    },
-    {
       "name": "list_connected_app_grants",
       "operationId": "listConnectedAppGrants",
       "server": "{issuer}",
@@ -7241,7 +7371,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_CONNECTED_APPS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "The app's grants, newest first (`sort=-createdAt`, the only sort): one per machine token, one per\nuser sign-in. `filter[active]=true` keeps grants not revoked whose `expiresAt` is in the\nfuture. Pages by cursor: `page[after]` (the cursor `links.next` carries; newest first by\n`createdAt`, then id) and `page[size]` (1–100, default 25). `page[number]` is `400`.",
@@ -7325,7 +7456,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_CONNECTED_APPS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "",
@@ -7364,7 +7496,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_CONNECTED_APPS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "Revokes the grant by the revoke procedure (`admin-revoke`); the edge refuses its access tokens within about 1 s and a refresh family ends. An already revoked grant is `204` too.",
@@ -7403,7 +7536,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "kn-dev spec p5/03 C11. Mails an EMAIL_VERIFICATION link to the user's current email. Only a user's code-flow access token (no PAT, no service or delegated token); core's EMAIL_VERIFICATION admission (the caller's own user in the same tenant, else MANAGE_USERS for the tenant or platform admin; another tenant's user never). JSON:API 202 queues a sealed intent, not confirmation of mail; no token or URL in the answer.",
@@ -7439,7 +7573,8 @@
         "tier": "read",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "Authenticated OIDC-only read, not credential issuance. Coarse current caller/tenant admission before lookup; stronger protected-target check before projection. Unknown query keys/duplicates400; malformed/unknown work404 only after admission. GET never advances work.",
@@ -7491,7 +7626,8 @@
         "tier": "plan",
         "gate": {
           "system": "MANAGE_USERS"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "",
       "description": "P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues a sealed intent, not confirmation of mail. No recipient/origin/purpose override; no token/URL response. CLIENT_ID_UNSUPPORTED for supplied data.id.",
@@ -8066,6 +8202,128 @@
             },
             "attributes": {
               "$ref": "schemas/ui/generated/ui-menus-attributes.v1.schema.json#"
+            }
+          }
+        }
+      }
+    },
+    "schemas/agent/operation-plan.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation-plans"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operation"
+              ],
+              "properties": {
+                "operation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "An `operationId` that `generated/agent-tools.json` lists with `tier: plan`, or `createRecord`, `patchRecord` or `deleteRecord` with the parameter `collection` naming a system collection whose `agent.write` is `plan`."
+                },
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "integer",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "description": "The operation's path and query parameters by name, each checked against its schema. Never `slug`."
+                },
+                "body": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "The operation's request document, checked against its request schema; `null` for an operation with no body. For an operation with a basis, its digest member is left out of the request digest."
+                },
+                "basis": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "digest"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "config",
+                        "tenant-module"
+                      ],
+                      "description": "`config` for `applyConfigTree` (digest member `planDigest`), `tenant-module` for `applyTenantModulePlan` (digest member `planDigest`)."
+                    },
+                    "digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "description": "The digest of the plan this apply carries out, as the agent planned it."
+                    }
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "description": "The agent's explanation, shown to the person as the agent's words."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/agent/operation-plan.v1.schema.json#/$defs/update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation-plans"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "const": "withdrawn"
+                }
+              }
             }
           }
         }
@@ -12036,6 +12294,12 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": {
+                    "by": "id",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "users"
+                  },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }
@@ -12081,6 +12345,12 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": {
+                    "by": "id",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "users"
+                  },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }
@@ -12126,6 +12396,12 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": {
+                    "by": "id",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "users"
+                  },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }
@@ -12171,6 +12447,12 @@
                 "userId": {
                   "type": "string",
                   "format": "uuid",
+                  "x-kn-ref": {
+                    "by": "id",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "users"
+                  },
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
                   }

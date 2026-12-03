@@ -464,3 +464,30 @@ and `settingsLoaded` require both the actual initialized registry and completed 
 a failed initial HTTP load remains unready and the supervised task retries. The real Process,
 HTTP-layers and JetStream regression in `wiring/tests.rs` covers initial failure, recovery with
 configured relay values, and a later configuration event without a manual test-side load.
+
+## Agent tiers, delegated reads and operation plans (kn-dev spec p8/06, security path)
+
+[Spec p8/06](../specs/p8/06-mcp-admin-read-plan.md) R1, R5(e), R8, R12, R15.
+
+- **Tiers.** `api::AGENT_TIERS` lists each tiered public route with its `operationId`, tier and
+  contract path: `listEmailMessages`, `getEmailMessage`, `getPushMessage` `read`;
+  `sendEmailMessage`, `sendPushMessage` `plan`. The push-device routes are `never` and absent.
+  `api::tests::agent_tier_matches_the_contract` checks it against kn-protocol
+  `generated/agent-operations.json` and the route-table snapshot.
+- **Delegated requests** (`amr` `delegated`) reach only a `read`-tier route: `api::caller_with`
+  refuses every other route `403`, and decides a read on core's via-keyed meet
+  (`core_client::Client::principal_via`, `GET /internal/principals/{t}/{u}?via=<act.sub>`; an
+  unknown install is `403`); a `GET`/`HEAD` passes on `readOnlySystemPermissions` too. Before
+  p8/06 a delegated token reached `caller_with` and was decided on the raw profile, so a delegated
+  `POST email-messages` sent mail once core's meet held `SEND_EMAIL` (finding N7).
+- **The plan gate** (`operation_plans::gate`, a route layer on `api::public`): a delegated request
+  to a `plan`-tier route is `403 OPERATION_NEEDS_APPROVAL` with `meta.operation`, before the
+  handler. A request with `Kn-Operation-Plan` on one (an `ACTIVE` tenant of the path's slug)
+  reserves its request digest (`kn_service::operation_plan`, the contract path as `pathTemplate`)
+  with core (`Client::reserve_plan`: `204`, or `409 PLAN_MISMATCH` passed through with its
+  `meta.reason`), runs the handler, then reports the status and at most 20 error codes
+  (`Client::plan_outcome`). The header on any other route is `409 PLAN_MISMATCH` `operation`. A
+  request without the header is unchanged (R15).
+- Tests: `api::tests::{agent_tier_matches_the_contract,
+  a_delegated_post_email_messages_is_operation_needs_approval, a_plan_header_reserves_the_send}`
+  (the last two DB tests, on the stand-in core's via and plan routes), `scans::delegated_reads_use_via`.

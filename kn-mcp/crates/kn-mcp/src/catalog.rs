@@ -6,6 +6,14 @@
 //! act on for this caller, and the eight config tools, each type argument an `enum` of the served
 //! `readable` or `writable` flags. Nothing is kept after the request, so a collection, field,
 //! type or grant change is in the next request's catalog and rule 3 has nothing to broadcast.
+//!
+//! Kn-dev spec p8/06 R6: the read tools (`list_records`, `get_record`, `describe_collection`) also
+//! name each system collection the agent may read: one whose `readPermission` the meet holds (the
+//! read-only set included) and that kn-mcp's generated grant reads (its manifest's
+//! `permissions.delegated.objects`). The write tools stay user collections only.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
@@ -160,6 +168,86 @@ pub fn holds(permissions: &Value, name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// kn-protocol `generated/system-collection-agents.json` (spec p8/04 R7, R8): each system
+/// collection's `agent` and `readPermission`.
+pub const SYSTEM_COLLECTION_AGENTS: &str = include_str!("../agent/system-collection-agents.json");
+
+/// The system collections tagged `agent.read: true`, each with its `readPermission` (an any-of
+/// list; empty when the collection needs none).
+static AGENT_READABLE: LazyLock<BTreeMap<String, Vec<String>>> = LazyLock::new(|| {
+    let Ok(doc) = serde_json::from_str::<Value>(SYSTEM_COLLECTION_AGENTS) else {
+        return BTreeMap::new();
+    };
+    doc.get("collections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|c| c.pointer("/agent/read").and_then(Value::as_bool) == Some(true))
+        .filter_map(|c| {
+            let name = c.get("name").and_then(Value::as_str)?.to_owned();
+            let needs = c
+                .get("readPermission")
+                .and_then(Value::as_array)
+                .map(|names| {
+                    names
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some((name, needs))
+        })
+        .collect()
+});
+
+/// The system collections kn-mcp's delegated grant reads (its manifest's
+/// `permissions.delegated.objects` with `read`, written by kn-protocol `scripts/agent-grant.mjs`).
+static GRANT_READS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let Ok(manifest) = serde_json::from_slice::<Value>(crate::package::MANIFEST) else {
+        return Vec::new();
+    };
+    manifest
+        .pointer("/permissions/delegated/objects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|o| {
+            o.get("actions")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|x| x == "read"))
+        })
+        .filter_map(|o| {
+            o.get("collection")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect()
+});
+
+/// Whether the agent may read system collection `name` for this caller (spec p8/06 R6): it is
+/// tagged `agent.read`, the grant reads it, and the meet holds a member of its `readPermission`
+/// (`systemPermissions` or `readOnlySystemPermissions`), or it needs none.
+pub fn agent_readable(name: &str, permissions: &Value) -> bool {
+    let Some(needs) = AGENT_READABLE.get(name) else {
+        return false;
+    };
+    if !GRANT_READS.iter().any(|c| c == name) {
+        return false;
+    }
+    let held = |member: &str, permission: &str| {
+        permissions
+            .get(member)
+            .and_then(|set| set.get(permission))
+            .and_then(Value::as_bool)
+            == Some(true)
+    };
+    needs.is_empty()
+        || needs
+            .iter()
+            .any(|p| held("systemPermissions", p) || held("readOnlySystemPermissions", p))
+}
+
 /// The page size of the definitions read (C11).
 pub const DEFINITIONS_PAGE_SIZE: usize = 200;
 
@@ -224,6 +312,9 @@ pub struct Collection {
     pub description: Option<String>,
     /// A system collection.
     pub system: bool,
+    /// A system collection the agent may read for this caller (spec p8/06 R6): it is in the read
+    /// tools' enums. Always false for a user collection.
+    pub agent_read: bool,
     /// Its JSON Schema in the caller's view (`collection-type-schema.v1`).
     pub schema: Value,
     /// `schemaHash`.
@@ -305,7 +396,13 @@ impl Catalog {
                     .or_else(|| resource.get("id").and_then(Value::as_str))?
                     .to_owned();
                 let schema = attributes.get("schema").cloned().unwrap_or(Value::Null);
+                let system = attributes
+                    .get("systemCollection")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let actions = Actions::of(objects.and_then(|objects| objects.get(&name)));
                 Some(Collection {
+                    agent_read: system && actions.read && agent_readable(&name, permissions),
                     display_name: attributes
                         .get("displayName")
                         .and_then(Value::as_str)
@@ -314,15 +411,12 @@ impl Catalog {
                         .get("description")
                         .and_then(Value::as_str)
                         .map(str::to_owned),
-                    system: attributes
-                        .get("systemCollection")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
+                    system,
                     schema_hash: attributes
                         .get("schemaHash")
                         .and_then(Value::as_str)
                         .map(str::to_owned),
-                    actions: Actions::of(objects.and_then(|objects| objects.get(&name))),
+                    actions,
                     schema,
                     name,
                 })
@@ -486,14 +580,19 @@ impl Catalog {
         self.collections.iter().find(|c| c.name == name)
     }
 
-    /// The user collections an action of `tool` may name, by name (C11: system collections are in
-    /// no enum). `seed_records` names `create_record`'s (spec p5/15 C12).
+    /// The collections an action of `tool` may name, by name: the user collections of its action
+    /// (C11) and, for a read tool, the system collections the agent may read (spec p8/06 R6). A
+    /// write tool never names a system collection. `seed_records` names `create_record`'s (spec
+    /// p5/15 C12).
     pub fn enum_of(&self, tool: &str) -> Vec<&str> {
-        let allowed = |actions: Actions, tool: &str| match tool {
-            CREATE_RECORD => actions.create,
-            UPDATE_RECORD => actions.edit,
-            DELETE_RECORD => actions.delete,
-            _ => actions.read,
+        let allowed = |c: &Collection, tool: &str| match tool {
+            CREATE_RECORD => !c.system && c.actions.create,
+            UPDATE_RECORD => !c.system && c.actions.edit,
+            DELETE_RECORD => !c.system && c.actions.delete,
+            LIST_RECORDS | GET_RECORD | DESCRIBE_COLLECTION => {
+                c.actions.read && (!c.system || c.agent_read)
+            }
+            _ => !c.system && c.actions.read,
         };
         let tool = if tool == SEED_RECORDS {
             CREATE_RECORD
@@ -502,7 +601,7 @@ impl Catalog {
         };
         self.collections
             .iter()
-            .filter(|c| !c.system && allowed(c.actions, tool))
+            .filter(|c| allowed(c, tool))
             .map(|c| c.name.as_str())
             .collect()
     }
@@ -542,7 +641,7 @@ impl Catalog {
                 "properties": {
                     "includeSystem": {
                         "type": "boolean",
-                        "description": "Also list the system collections the caller may read."
+                        "description": "Also list the system collections the caller may read; agentRead says whether list_records, get_record and describe_collection reach each one."
                     }
                 }
             }));
@@ -781,14 +880,19 @@ impl Catalog {
             .iter()
             .filter(|c| include_system || !c.system)
             .map(|c| {
-                json!({
+                let mut entry = json!({
                     "name": c.name,
                     "displayName": c.display_name,
                     "description": c.description,
                     "system": c.system,
                     "schemaHash": c.schema_hash,
                     "actions": c.actions.names(),
-                })
+                });
+                // Spec p8/06 R6: whether the read tools name it.
+                if c.system {
+                    entry["agentRead"] = json!(c.agent_read);
+                }
+                entry
             })
             .collect();
         json!({"collections": collections, "truncated": self.truncated})
@@ -833,7 +937,7 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
     Some(match tool {
         LIST_COLLECTIONS => (
             "List collections",
-            "Lists the collections you can read: name, label, description, whether it is a system collection, its schema hash and your actions on it.",
+            "Lists the collections you can read: name, label, description, whether it is a system collection (and, for one, agentRead: whether the read tools reach it), its schema hash and your actions on it.",
             read_only,
         ),
         DESCRIBE_COLLECTION => (
@@ -1646,5 +1750,90 @@ pub(crate) mod tests {
         assert_eq!(orders.relationship_type("code"), None);
         assert_eq!(orders.relationship_type("title"), None);
         assert_eq!(orders.relationship_type("missing"), None);
+    }
+
+    /// Spec p8/06 R6: a system collection the meet may read (its readPermission held, the
+    /// read-only set included) and the grant reads is in the read tools' enums, never in a write
+    /// tool's; one the meet may not read, one the grant does not read and one not tagged
+    /// agent.read are in none.
+    #[test]
+    fn system_collections_in_read_enums_only() {
+        assert!(GRANT_READS.iter().any(|c| c == "connected-apps"));
+        assert!(
+            !GRANT_READS.iter().any(|c| c == "bulk-jobs"),
+            "not reachable by delegation"
+        );
+        let definitions = [
+            definition("orders", false, json!({})),
+            definition("connected-apps", true, json!({})),
+            definition("sandboxes", true, json!({})),
+            definition("collections", true, json!({})),
+            definition("bulk-jobs", true, json!({})),
+            definition("no-such-system", true, json!({})),
+        ];
+        let mut granted = permissions(&[
+            ("orders", [true, true, true, true]),
+            ("connected-apps", [true, true, true, true]),
+            ("sandboxes", [true, true, true, true]),
+            ("collections", [true, true, true, true]),
+            ("bulk-jobs", [true, true, true, true]),
+            ("no-such-system", [true, true, true, true]),
+        ]);
+        granted["systemPermissions"] = json!({"BULK_RECORD_JOBS": true, "MANAGE_SANDBOXES": false});
+        granted["readOnlySystemPermissions"] = json!({"MANAGE_CONNECTED_APPS": true});
+        let catalog = Catalog::of(&definitions, &granted, 500);
+        for tool in [LIST_RECORDS, GET_RECORD, DESCRIBE_COLLECTION] {
+            assert_eq!(
+                enum_names(&catalog, tool),
+                ["collections", "connected-apps", "orders"],
+                "{tool}: sandboxes needs MANAGE_SANDBOXES; bulk-jobs is not granted"
+            );
+        }
+        for tool in [CREATE_RECORD, UPDATE_RECORD, DELETE_RECORD] {
+            assert_eq!(enum_names(&catalog, tool), ["orders"], "{tool}");
+        }
+        // A system collection the caller cannot read through the meet's actions stays out.
+        granted["objectPermissions"]["connected-apps"]["canRead"] = json!(false);
+        let unread = Catalog::of(&definitions, &granted, 500);
+        assert_eq!(enum_names(&unread, LIST_RECORDS), ["collections", "orders"]);
+        // max-collections bounds the sum, system collections included.
+        let cut = Catalog::of(&definitions, &granted, 2);
+        assert_eq!(cut.collections().len(), 2);
+        assert!(cut.truncated());
+    }
+
+    /// Spec p8/06 R6: `list_collections` with `includeSystem` marks each system collection
+    /// `agentRead`; a user collection has no such member.
+    #[test]
+    fn list_collections_marks_agent_read() {
+        let definitions = [
+            definition("orders", false, json!({})),
+            definition("sandboxes", true, json!({})),
+            definition("bulk-jobs", true, json!({})),
+        ];
+        let mut granted = permissions(&[]);
+        granted["readOnlySystemPermissions"] = json!({"MANAGE_SANDBOXES": true});
+        granted["systemPermissions"] = json!({"BULK_RECORD_JOBS": true});
+        let catalog = Catalog::of(&definitions, &granted, 500);
+        let listed = catalog.list_collections(true);
+        let by_name = |name: &str| {
+            listed["collections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == name)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(by_name("sandboxes")["agentRead"], json!(true));
+        assert_eq!(by_name("bulk-jobs")["agentRead"], json!(false));
+        assert!(by_name("orders").get("agentRead").is_none());
+        assert_eq!(
+            catalog.list_collections(false)["collections"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }

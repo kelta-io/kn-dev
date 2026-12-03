@@ -275,21 +275,38 @@ async fn get_message_templates(
     }
 }
 
+/// The principal read's one query parameter, `via` (kn-dev spec p8/06 R5 (a)): a uuid, at most
+/// once; any other parameter is `400`.
+fn principal_via(query: Option<&str>) -> Result<Option<Uuid>, ApiError> {
+    let Some(query) = query.filter(|q| !q.is_empty()) else {
+        return Ok(None);
+    };
+    let pairs: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();
+    match pairs.as_slice() {
+        [(name, value)] if name == "via" => uuid(value, "via").map(Some),
+        _ => Err(ApiError::invalid("The only query parameter is via")),
+    }
+}
+
 async fn get_principal(
     State(state): State<InternalState>,
     headers: HeaderMap,
     Path((tenant, user)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     check(&state, &headers)?;
     let tenant = tenant_id(uuid(&tenant, "tenantId")?)?;
     let user = uuid(&user, "userId")?;
+    let via = principal_via(query.as_deref())?;
     let not_found = || ApiError::not_found("Principal not found");
     let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
     let platform_admin = principal::grant_held(&state.db, tenant, user).await?;
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
-    let read = principal::read(&mut tx, user, platform_admin).await?;
+    // Kn-dev spec p8/06 R5 (a): with `via`, the two-sided principal a delegated request of this
+    // caller through that install holds; a `via` that is no enabled install's principal is 404.
+    let read = principal::read_caller(&mut tx, user, platform_admin, via).await?;
     let install = principal::service_install(&mut tx, user).await?;
     tx.commit().await?;
     match read {

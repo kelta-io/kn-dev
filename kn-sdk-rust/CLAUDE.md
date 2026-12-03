@@ -629,6 +629,19 @@ kn-dev spec p5/14 C3, C18. Struct literals of `kn_jose::call::RouteClaim` in con
 - **`kn-conformance`**: `Version::tier`; `run --native <id>` on a `tier: tenant` manifest signs
   route calls as installed native calls and checks that one without a token is `401` (M10).
 
+## P8/06 the tenant base
+
+kn-dev spec p8/06 R18 (a security rule). `kn-module`'s `PlatformClient::request_path(method, path,
+query, body)` is `request` for any percent-encoded `path` below `/{slug}/`, not only `/api/`:
+kn-identity's admin reads live on the issuer base (`/{slug}/connected-app-grants`,
+`/{slug}/user-delivery-work/{operationId}`). The token goes only to `KN_MODULE_API_BASE`'s origin
+(the built URL is checked to stay on it and below the slug), no redirect is followed (C24), and a
+path is refused (`ClientError::Request`) before any request when it is not absolute, has an empty,
+`.` or `..` segment (also percent-encoded), an encoded `/` or `\`, a `\`, `?`, `#` or control
+character, or begins with `/modules/` (p8/06 R7 is deferred: no module route is open to delegated
+use). `request` is unchanged. Tests: `client::tests::{token_only_to_the_api_base_origin,
+no_dot_segments, issuer_paths_reach_the_slug, unlisted_module_path_refused}`.
+
 ## P6/02 conditional updates
 
 kn-dev spec p6/02 C21. First released in 0.42.0 (0.41.0 was cut before it). `kn-module`'s `ClientError` gains `Stale` (`409

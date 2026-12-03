@@ -71,7 +71,7 @@ paths:
   /api/tenant-module-dead-letters:
     get:
       operationId: listTenantModuleDeadLetters
-      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
       summary: The installs' dead letters (`VIEW_SETUP`), through the generic record list, oldest first.
       parameters:
@@ -128,7 +128,7 @@ paths:
         format: uuid
     get:
       operationId: getTenantModuleDeadLetter
-      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
       summary: One dead letter (`VIEW_SETUP`), through the generic record read.
       parameters:
@@ -160,7 +160,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     delete:
       operationId: deleteTenantModuleDeadLetter
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
       summary: Discards one dead letter (`MANAGE_MODULES`); it is never delivered.
       description: |-
@@ -182,7 +182,7 @@ paths:
   /api/tenant-module-dead-letter-replays:
     post:
       operationId: createTenantModuleDeadLetterReplay
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
       x-kn-no-location: Nonpersisted replay; its fresh resource id has no GET, list or retained representation.
       summary: Replays one dead letter to its install (`MANAGE_MODULES`).

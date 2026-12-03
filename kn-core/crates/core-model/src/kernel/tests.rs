@@ -137,6 +137,8 @@ fn kernel_matches_reference() {
                     "delegation",
                     "delegatedUserCollections",
                     "delegatedDirectActions",
+                    // Kn-dev spec p8/06 R3.
+                    "delegatedReadOnlySystem",
                 ] {
                     let flag = profiles["fields"]
                         .as_array()

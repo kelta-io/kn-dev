@@ -49,6 +49,7 @@ pub struct CoreState {
     federation: crate::federation::Federation,
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
+    operation_plans: crate::operation_plans::OperationPlans,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -83,6 +84,7 @@ impl CoreState {
         federation: crate::federation::Federation,
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
+        operation_plans: crate::operation_plans::OperationPlans,
     ) -> Self {
         Self {
             layers,
@@ -107,7 +109,14 @@ impl CoreState {
             federation,
             bulk_jobs,
             documents,
+            operation_plans,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::operation_plans::OperationPlans {
+    fn from_ref(state: &CoreState) -> Self {
+        state.operation_plans.clone()
     }
 }
 
@@ -270,6 +279,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::bulk_jobs::add(routes);
     // Kn-dev spec p6/12 → Routes: generate, the record's documents, one, its file and pages.
     let routes = crate::documents::add(routes);
+    // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
+    let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);
     // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
@@ -300,7 +311,13 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
 /// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), the realtime socket (spec p2/02) and search (spec p2/32), with core's `405`
 /// envelope (spec p1/08 R3).
 pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
+    // Kn-dev spec p8/06 R8, R12 (D10): the plan gate, over every route the table registers.
+    let plans = state.operation_plans.clone();
     table(Routes::new())
+        .route_layer(axum::middleware::from_fn_with_state(
+            plans,
+            crate::operation_plans::consume::layer,
+        ))
         .method_not_allowed_fallback(
             move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
                 core_api::routes::method_not_allowed(settings.clone(), id, head)
@@ -343,6 +360,57 @@ mod tests {
             assert!(
                 offending.is_empty(),
                 "API routes without a JSON:API policy: {offending:?}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p8/06 R1, D10: `core_authz::agent_tier::PLAN_ROUTES` is exactly the contract's
+    /// core plan-tier set (`agent-tools.json`, file under `openapi/core/`, `config` for
+    /// `expose: config`), and each entry is a route of this table as `METHOD /{slug}<path>`, or a
+    /// records route the layer resolves to it by its literal path.
+    #[test]
+    fn agent_tier_matches_the_contract() {
+        use std::collections::BTreeSet;
+        let tools: serde_json::Value = serde_json::from_str(crate::operation_plans::catalog::AGENT_TOOLS)
+            .unwrap_or_else(|e| panic!("agent-tools.json: {e}"));
+        let contract: BTreeSet<(String, String, String, bool)> = tools["operations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|op| op["tag"]["tier"] == "plan")
+            .filter(|op| op["file"].as_str().is_some_and(|f| f.starts_with("openapi/core/")))
+            .map(|op| {
+                (
+                    op["method"].as_str().unwrap_or_default().to_ascii_uppercase(),
+                    op["path"].as_str().unwrap_or_default().to_owned(),
+                    op["operationId"].as_str().unwrap_or_default().to_owned(),
+                    op["tag"]["expose"] == "config",
+                )
+            })
+            .collect();
+        let table: BTreeSet<(String, String, String, bool)> = core_authz::agent_tier::PLAN_ROUTES
+            .iter()
+            .map(|r| (r.method.to_owned(), r.path.to_owned(), r.operation.to_owned(), r.config))
+            .collect();
+        assert!(!contract.is_empty());
+        assert_eq!(
+            table, contract,
+            "PLAN_ROUTES differs from agent-tools.json's core plan tier"
+        );
+        let routes: BTreeSet<String> = super::route_table().iter().map(ToString::to_string).collect();
+        for route in core_authz::agent_tier::PLAN_ROUTES {
+            if routes.contains(&format!("{} /{{slug}}{}", route.method, route.path)) {
+                continue;
+            }
+            let sample = route.path.replace("{id}", "0193a0b4-0000-7000-8000-000000000000");
+            let records = sample.matches('/').count() == 3 && route.path.ends_with("/{id}");
+            assert!(
+                records
+                    && routes.contains(&format!("{} /{{slug}}/api/{{collection}}/{{id}}", route.method))
+                    && core_authz::agent_tier::literal_route(route.method, &sample) == Some(route),
+                "{} {} is no route of core's table",
+                route.method,
+                route.path
             );
         }
     }

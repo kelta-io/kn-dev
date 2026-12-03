@@ -132,6 +132,8 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
         system_permissions,
         platform_admin,
         delegation: None,
+        read_only_system: std::collections::BTreeSet::new(),
+        read_intent: false,
     }))
 }
 
@@ -165,6 +167,14 @@ const DELEGATION_PROFILE: &str = "SELECT p.id FROM tenant_module m \
 const DELEGATED_PERMISSIONS: &str = "SELECT g.permission_name, true FROM profile_system_permission g \
      JOIN permission c ON c.tenant_id = g.tenant_id AND c.name = g.permission_name \
      WHERE g.tenant_id = $1 AND g.profile_id = $2 AND c.delegation_grantable AND NOT c.platform_only";
+
+/// A delegation profile's read-only system grants (kn-dev spec p8/06 R3): the profile attribute
+/// `delegatedReadOnlySystem`, each name still flagged `delegationReadable` and not `platformOnly`
+/// in the catalog. A name the catalog stops flagging is withheld at once.
+const DELEGATED_READ_ONLY: &str = "SELECT g.name FROM profile p \
+     CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(p.delegated_read_only_system, '[]'::jsonb)) AS g(name) \
+     JOIN permission c ON c.tenant_id = p.tenant_id AND c.name = g.name \
+     WHERE p.tenant_id = $1 AND p.id = $2 AND p.delegation AND c.delegation_readable AND NOT c.platform_only";
 
 /// The system permission the delegation side always holds (kn-dev spec p5/01 C11).
 const API_ACCESS: &str = "API_ACCESS";
@@ -204,7 +214,16 @@ pub async fn delegate(
         .filter(|(name, held)| *held && name != MANAGE_TENANTS)
         .map(|(name, _)| name)
         .collect();
+    let readable: Vec<String> = sqlx::query_scalar(DELEGATED_READ_ONLY)
+        .bind(tenant)
+        .bind(profile)
+        .fetch_all(tx.conn())
+        .await?;
+    caller.read_only_system = read_only(&caller.system_permissions, &readable);
     caller.system_permissions = intersect(&caller.system_permissions, &delegated);
+    caller
+        .read_only_system
+        .retain(|name| !caller.system_permissions.contains_key(name));
     caller.platform_admin = false;
     caller.delegation = Some(Delegation {
         principal_id: via,
@@ -226,6 +245,16 @@ pub fn intersect(
             **held && name.as_str() != MANAGE_TENANTS && (name.as_str() == API_ACCESS || delegated.contains(*name))
         })
         .map(|(name, held)| (name.clone(), *held))
+        .collect()
+}
+
+/// The read-only grants a delegated request holds (kn-dev spec p8/06 R3): the names the
+/// delegation side reads that the caller holds in full. Never `MANAGE_TENANTS`.
+pub fn read_only(caller: &BTreeMap<String, bool>, readable: &[String]) -> std::collections::BTreeSet<String> {
+    readable
+        .iter()
+        .filter(|name| name.as_str() != MANAGE_TENANTS && caller.get(name.as_str()).copied().unwrap_or(false))
+        .cloned()
         .collect()
 }
 
@@ -284,6 +313,9 @@ pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>
         "profileName": principal.profile_name,
         "displayName": principal.display_name,
         "systemPermissions": granted,
+        // Kn-dev spec p8/06 R5 (a): a delegated principal's read-only grants pass a read only.
+        "readOnlySystemPermissions": principal.read_only_system.iter().collect::<Vec<_>>(),
+        "via": principal.via(),
         "platformAdmin": principal.platform_admin,
     })
 }

@@ -10,17 +10,17 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-252 operations, 62 system collections.
+256 operations, 62 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 75 |
+| tool read | 77 |
 | never (platform) | 41 |
-| tool plan | 26 |
+| tool plan | 25 |
 | never (caller-credential) | 24 |
+| tool write | 20 |
 | config read | 18 |
-| tool write | 18 |
-| never (secret) | 9 |
+| never (secret) | 10 |
 | never (transport) | 8 |
 | never (module-principal) | 7 |
 | records read | 7 |
@@ -106,7 +106,7 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | GET | `/api/admin/config/applies` | listConfigApplies | config read | config |  |
-| POST | `/api/admin/config/applies` | applyConfigTree | config plan |  |  |
+| POST | `/api/admin/config/applies` | applyConfigTree | config plan | admin |  |
 | GET | `/api/admin/config/applies/{id}` | getConfigApply | config read | config |  |
 | POST | `/api/admin/config/approvals` | approveConfigPlan | never (human-approval) |  | Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve). |
 | POST | `/api/admin/config/plans` | planConfigTree | config read |  | Computes the plan and its digest; stores nothing. |
@@ -116,16 +116,16 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/api/credential-tests` | listCredentialTests | tool read |  |  |
-| POST | `/api/credential-tests` | createCredentialTest | tool plan |  | Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1). |
-| GET | `/api/credential-tests/{id}` | getCredentialTest | tool read |  |  |
-| GET | `/api/credential-types` | listCredentialTypes | tool read |  |  |
-| GET | `/api/credential-types/{id}` | getCredentialType | tool read |  |  |
-| GET | `/api/credentials` | listCredentials | tool read |  |  |
+| GET | `/api/credential-tests` | listCredentialTests | tool read | admin |  |
+| POST | `/api/credential-tests` | createCredentialTest | tool plan | admin | Calls an outside host with the stored secret (security area credentials); a person approves (kn-dev spec p8/06 Q1). |
+| GET | `/api/credential-tests/{id}` | getCredentialTest | tool read | admin |  |
+| GET | `/api/credential-types` | listCredentialTypes | tool read | admin |  |
+| GET | `/api/credential-types/{id}` | getCredentialType | tool read | admin |  |
+| GET | `/api/credentials` | listCredentials | tool read | admin |  |
 | POST | `/api/credentials` | createCredential | never (secret) |  | The body holds the secret. |
-| GET | `/api/credentials/{id}` | getCredential | tool read |  |  |
+| GET | `/api/credentials/{id}` | getCredential | tool read | admin |  |
 | PATCH | `/api/credentials/{id}` | updateCredential | never (secret) |  | The body holds the secret. |
-| DELETE | `/api/credentials/{id}` | deleteCredential | tool plan |  |  |
+| DELETE | `/api/credentials/{id}` | deleteCredential | tool plan | admin |  |
 
 ### core/documents
 
@@ -196,10 +196,10 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | POST | `/api/module-events` | createModuleEvent | never (module-principal) |  |  |
-| POST | `/api/tenant-module-dead-letter-replays` | createTenantModuleDeadLetterReplay | tool plan |  |  |
-| GET | `/api/tenant-module-dead-letters` | listTenantModuleDeadLetters | tool read |  |  |
-| GET | `/api/tenant-module-dead-letters/{id}` | getTenantModuleDeadLetter | tool read |  |  |
-| DELETE | `/api/tenant-module-dead-letters/{id}` | deleteTenantModuleDeadLetter | tool plan |  |  |
+| POST | `/api/tenant-module-dead-letter-replays` | createTenantModuleDeadLetterReplay | tool plan | admin |  |
+| GET | `/api/tenant-module-dead-letters` | listTenantModuleDeadLetters | tool read | admin |  |
+| GET | `/api/tenant-module-dead-letters/{id}` | getTenantModuleDeadLetter | tool read | admin |  |
+| DELETE | `/api/tenant-module-dead-letters/{id}` | deleteTenantModuleDeadLetter | tool plan | admin |  |
 
 ### core/module-quota-consumptions
 
@@ -226,16 +226,25 @@ tool serves it.
 | GET | `/api/admin/module-versions/{id}` | getPlatformModuleVersion | never (platform) |  |  |
 | PATCH | `/api/admin/module-versions/{id}` | updatePlatformModuleVersion | never (platform) |  |  |
 | DELETE | `/api/admin/module-versions/{id}` | deletePlatformModuleVersion | never (platform) |  |  |
-| GET | `/api/module-versions` | listModuleVersions | tool read |  |  |
-| POST | `/api/module-versions` | fetchModuleVersion | tool plan |  |  |
-| GET | `/api/module-versions/{id}` | getModuleVersion | tool read |  |  |
-| DELETE | `/api/module-versions/{id}` | deleteModuleVersion | tool plan |  |  |
+| GET | `/api/module-versions` | listModuleVersions | tool read | admin |  |
+| POST | `/api/module-versions` | fetchModuleVersion | tool plan | admin |  |
+| GET | `/api/module-versions/{id}` | getModuleVersion | tool read | admin |  |
+| DELETE | `/api/module-versions/{id}` | deleteModuleVersion | tool plan | admin |  |
 
 ### core/oidc-provider-discoveries
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| POST | `/api/oidc-provider-discoveries` | createOidcProviderDiscovery | tool plan |  |  |
+| POST | `/api/oidc-provider-discoveries` | createOidcProviderDiscovery | tool plan | admin |  |
+
+### core/operation-plans
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/operation-plans` | listOperationPlans | tool read | admin |  |
+| POST | `/api/operation-plans` | createOperationPlan | tool write |  | Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17). |
+| GET | `/api/operation-plans/{id}` | getOperationPlan | tool read | admin |  |
+| PATCH | `/api/operation-plans/{id}` | withdrawOperationPlan | tool write | admin |  |
 
 ### core/platform-admin
 
@@ -294,35 +303,35 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/api/admin/sandboxes` | listSandboxes | tool read |  |  |
-| POST | `/api/admin/sandboxes` | createSandbox | tool plan |  |  |
-| GET | `/api/admin/sandboxes/{id}` | getSandbox | tool read |  |  |
-| PATCH | `/api/admin/sandboxes/{id}` | updateSandbox | tool plan |  |  |
-| DELETE | `/api/admin/sandboxes/{id}` | deleteSandbox | tool plan |  |  |
-| POST | `/api/admin/sandboxes/{id}/archives` | archiveSandbox | tool plan |  |  |
+| GET | `/api/admin/sandboxes` | listSandboxes | tool read | admin |  |
+| POST | `/api/admin/sandboxes` | createSandbox | tool plan | admin |  |
+| GET | `/api/admin/sandboxes/{id}` | getSandbox | tool read | admin |  |
+| PATCH | `/api/admin/sandboxes/{id}` | updateSandbox | tool plan | admin |  |
+| DELETE | `/api/admin/sandboxes/{id}` | deleteSandbox | tool plan | admin |  |
+| POST | `/api/admin/sandboxes/{id}/archives` | archiveSandbox | tool plan | admin |  |
 | POST | `/api/admin/sandboxes/{id}/refresh-plans` | planSandboxRefresh | tool read |  | Computes the refresh plan; stores nothing. |
-| POST | `/api/admin/sandboxes/{id}/refreshes` | refreshSandbox | tool plan |  |  |
+| POST | `/api/admin/sandboxes/{id}/refreshes` | refreshSandbox | tool plan | admin |  |
 
 ### core/search
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | GET | `/api/_search` | search | tool read |  |  |
-| GET | `/api/admin/search-indexes` | listSearchIndexes | tool read |  |  |
-| POST | `/api/admin/search-reindexes` | startSearchReindex | tool plan |  |  |
-| GET | `/api/admin/search-reindexes/{id}` | getSearchReindex | tool read |  |  |
+| GET | `/api/admin/search-indexes` | listSearchIndexes | tool read | admin |  |
+| POST | `/api/admin/search-reindexes` | startSearchReindex | tool plan | admin |  |
+| GET | `/api/admin/search-reindexes/{id}` | getSearchReindex | tool read | admin |  |
 
 ### core/settings
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/api/admin/setting-values` | listSettingValues | tool read |  |  |
-| POST | `/api/admin/setting-values` | createSettingValue | tool plan |  |  |
-| GET | `/api/admin/setting-values/{id}` | getSettingValue | tool read |  |  |
-| PATCH | `/api/admin/setting-values/{id}` | updateSettingValue | tool plan |  |  |
-| DELETE | `/api/admin/setting-values/{id}` | deleteSettingValue | tool plan |  |  |
-| GET | `/api/admin/settings` | listAdminSettings | tool read |  |  |
-| GET | `/api/admin/settings/{key}` | getAdminSetting | tool read |  |  |
+| GET | `/api/admin/setting-values` | listSettingValues | tool read | admin |  |
+| POST | `/api/admin/setting-values` | createSettingValue | tool plan | admin |  |
+| GET | `/api/admin/setting-values/{id}` | getSettingValue | tool read | admin |  |
+| PATCH | `/api/admin/setting-values/{id}` | updateSettingValue | tool plan | admin |  |
+| DELETE | `/api/admin/setting-values/{id}` | deleteSettingValue | tool plan | admin |  |
+| GET | `/api/admin/settings` | listAdminSettings | tool read | admin |  |
+| GET | `/api/admin/settings/{key}` | getAdminSetting | tool read | admin |  |
 | GET | `/api/me/setting-values` | listOwnSettingValues | tool read | me |  |
 | POST | `/api/me/setting-values` | createOwnSettingValue | tool write | me |  |
 | GET | `/api/me/setting-values/{id}` | getOwnSettingValue | tool read | me |  |
@@ -335,13 +344,13 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/api/tenant-module-applies` | listTenantModuleApplies | tool read |  |  |
-| POST | `/api/tenant-module-applies` | applyTenantModulePlan | tool plan |  |  |
-| GET | `/api/tenant-module-applies/{id}` | getTenantModuleApply | tool read |  |  |
-| POST | `/api/tenant-module-plans` | planTenantModule | tool read |  | Computes the install plan and its digest; stores nothing. |
-| GET | `/api/tenant-modules` | listTenantModules | tool read |  |  |
-| GET | `/api/tenant-modules/{id}` | getTenantModule | tool read |  |  |
-| PATCH | `/api/tenant-modules/{id}` | updateTenantModule | tool plan |  |  |
+| GET | `/api/tenant-module-applies` | listTenantModuleApplies | tool read | admin |  |
+| POST | `/api/tenant-module-applies` | applyTenantModulePlan | tool plan | admin |  |
+| GET | `/api/tenant-module-applies/{id}` | getTenantModuleApply | tool read | admin |  |
+| POST | `/api/tenant-module-plans` | planTenantModule | tool read | admin | Computes the install plan and its digest; stores nothing. |
+| GET | `/api/tenant-modules` | listTenantModules | tool read | admin |  |
+| GET | `/api/tenant-modules/{id}` | getTenantModule | tool read | admin |  |
+| PATCH | `/api/tenant-modules/{id}` | updateTenantModule | tool plan | admin |  |
 
 ### core/tenant-settings
 
@@ -416,12 +425,12 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| POST | `/{slug}/account-unlocks` | requestAccountUnlock | tool plan |  |  |
-| POST | `/{slug}/admin-password-resets` | requestAdminPasswordReset | tool plan |  |  |
-| POST | `/{slug}/claim-links` | mintClaimLink | tool plan |  |  |
-| POST | `/{slug}/email-verifications` | requestEmailVerification | tool plan |  |  |
-| GET | `/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork | tool read |  |  |
-| POST | `/{slug}/user-invitations` | requestUserInvitation | tool plan |  |  |
+| POST | `/{slug}/account-unlocks` | requestAccountUnlock | tool plan | admin |  |
+| POST | `/{slug}/admin-password-resets` | requestAdminPasswordReset | tool plan | admin |  |
+| POST | `/{slug}/claim-links` | mintClaimLink | never (secret) |  | Its answer is a bearer link (kn-dev spec p8/06 R16); an agent drafts an invitation instead. |
+| POST | `/{slug}/email-verifications` | requestEmailVerification | tool plan | admin |  |
+| GET | `/{slug}/user-delivery-work/{operationId}` | getUserDeliveryWork | tool read | admin |  |
+| POST | `/{slug}/user-invitations` | requestUserInvitation | tool plan | admin |  |
 
 ### identity/app-consents
 
@@ -435,9 +444,9 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/{slug}/connected-app-grants` | listConnectedAppGrants | tool read |  |  |
-| GET | `/{slug}/connected-app-grants/{id}` | getConnectedAppGrant | tool read |  |  |
-| DELETE | `/{slug}/connected-app-grants/{id}` | revokeConnectedAppGrant | tool plan |  |  |
+| GET | `/{slug}/connected-app-grants` | listConnectedAppGrants | tool read | admin |  |
+| GET | `/{slug}/connected-app-grants/{id}` | getConnectedAppGrant | tool read | admin |  |
+| DELETE | `/{slug}/connected-app-grants/{id}` | revokeConnectedAppGrant | tool plan | admin |  |
 | GET | `/{slug}/connected-app-secrets` | listConnectedAppSecrets | never (secret) |  |  |
 | POST | `/{slug}/connected-app-secrets` | mintConnectedAppSecret | never (secret) |  |  |
 | GET | `/{slug}/connected-app-secrets/{id}` | getConnectedAppSecret | never (secret) |  |  |
@@ -515,9 +524,9 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/api/notify/email-messages` | listEmailMessages | tool read |  |  |
-| POST | `/api/notify/email-messages` | sendEmailMessage | tool plan |  |  |
-| GET | `/api/notify/email-messages/{id}` | getEmailMessage | tool read |  |  |
+| GET | `/api/notify/email-messages` | listEmailMessages | tool read | admin |  |
+| POST | `/api/notify/email-messages` | sendEmailMessage | tool plan | admin |  |
+| GET | `/api/notify/email-messages/{id}` | getEmailMessage | tool read | admin |  |
 
 ### notify/push
 

@@ -614,6 +614,44 @@
         "backoffSeconds": 60
       },
       "since": "p6/03"
+    },
+    {
+      "key": "core.operation-plans.sweep",
+      "displayName": "Operation plan sweep",
+      "description": "Ends lapsed operation plans (kn-dev spec p8/06 R12, R14): pending plans past expiresAt become expired, and reserved plans with no outcome after operations.plans.reservation-seconds become unknown, each audited.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expired",
+          "unknown"
+        ],
+        "properties": {
+          "expired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 120,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 30
+      },
+      "since": "p8/06"
     }
   ]
 }

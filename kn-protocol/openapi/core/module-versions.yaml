@@ -27,7 +27,7 @@ paths:
   /api/module-versions:
     get:
       operationId: listModuleVersions
-      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
       summary: The tenant's own module versions and the platform registry's, not withdrawn.
       description: Needs `VIEW_SETUP`. Bounded by `quota.module-versions` and `modules.registry.max-versions`.
@@ -61,7 +61,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     post:
       operationId: fetchModuleVersion
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
       summary: Fetches a module version by its manifest's URL into the tenant's own store.
       description: 'Needs `MANAGE_MODULES`. `url` is the manifest''s own `https` URL (no userinfo, query or fragment, at most
@@ -118,7 +118,7 @@ paths:
   /api/module-versions/{id}:
     get:
       operationId: getModuleVersion
-      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
       summary: One module version the tenant can see; a withdrawn registry version is still readable.
       description: Needs `VIEW_SETUP`. Another tenant's version is `404`.
@@ -146,7 +146,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     delete:
       operationId: deleteModuleVersion
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
       summary: Deletes one of the tenant's own versions and the blobs no other version references.
       description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.

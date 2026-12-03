@@ -168,6 +168,52 @@ pub struct Principal {
     pub system_permissions: Vec<String>,
 }
 
+/// `GET /internal/principals/{tenantId}/{userId}?via=<act.sub>` (kn-dev spec p8/06 R5(a)): the
+/// two-sided meet of the caller and the install whose service principal is `via`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViaPrincipal {
+    /// The meet: `systemPermissions` are those both sides hold.
+    #[serde(flatten)]
+    pub principal: Principal,
+    /// The read-only meet: each passes a read only, never a write.
+    #[serde(default)]
+    pub read_only_system_permissions: Vec<String>,
+    /// The install's service principal the answer was computed through.
+    pub via: Uuid,
+}
+
+/// Core's answer to an operation-plan reservation (kn-dev spec p8/06 R12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reserved {
+    /// `204`: the plan is `reserved` for this request.
+    Reserved,
+    /// `409 PLAN_MISMATCH` with core's `meta.reason`.
+    Mismatch(String),
+}
+
+/// The reasons a `PLAN_MISMATCH` names (kn-protocol `errors.yaml`).
+pub const MISMATCH_REASONS: [&str; 5] = ["state", "session", "actor", "operation", "digest"];
+/// At most this many error codes go with an outcome (`operation-plan.v1` `$defs/outcome`).
+pub const MAX_OUTCOME_CODES: usize = 20;
+/// The longest error code an outcome carries.
+pub const MAX_OUTCOME_CODE_CHARS: usize = 64;
+/// The cap of a reservation's or outcome's answer.
+const PLAN_RESPONSE_MAX: usize = 16 * 1024;
+
+/// The `reason` of a `409 PLAN_MISMATCH` document, if it names one of [`MISMATCH_REASONS`].
+pub fn mismatch_reason(bytes: &[u8]) -> Option<String> {
+    let document: Value = serde_json::from_slice(bytes).ok()?;
+    let error = document.get("errors")?.as_array()?.first()?;
+    if error.get("code")?.as_str()? != "PLAN_MISMATCH" {
+        return None;
+    }
+    let reason = error.get("meta")?.get("reason")?.as_str()?;
+    MISMATCH_REASONS
+        .contains(&reason)
+        .then(|| reason.to_owned())
+}
+
 /// A template source variant. Deliberately has no Debug/Serialize implementation.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -600,6 +646,103 @@ impl Client {
             return Err(Error::Response);
         }
         Ok(value)
+    }
+    /// The via-keyed principal read of a delegated request (kn-dev spec p8/06 R5(a)): the meet of
+    /// `user` and the install whose service principal is `via`. An unknown `via` is `None`.
+    pub async fn principal_via(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        via: Uuid,
+        timeout: Duration,
+    ) -> Result<Option<ViaPrincipal>, Error> {
+        let mut url = self.url(&[
+            "internal",
+            "principals",
+            &tenant.to_string(),
+            &user.to_string(),
+        ])?;
+        url.query_pairs_mut().append_pair("via", &via.to_string());
+        let value: Option<ViaPrincipal> = self.get(url, timeout, IDENTITY_RESPONSE_MAX).await?;
+        if value.as_ref().is_some_and(|value| {
+            value.principal.tenant_id != tenant
+                || value.principal.user_id != user
+                || value.via != via
+        }) {
+            return Err(Error::Response);
+        }
+        Ok(value)
+    }
+    /// One bounded `POST` of an operation-plan route: the status and its answer.
+    async fn plan_post(
+        &self,
+        url: Url,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<(u16, Vec<u8>), Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(serde_json::to_vec(body).map_err(|_| Error::Arguments)?)
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            let status = response.status().as_u16();
+            let bytes = Self::body(response, PLAN_RESPONSE_MAX).await?;
+            Ok((status, bytes))
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
+    /// `POST /internal/operation-plans/{plan}/reservations` (kn-dev spec p8/06 R12): `204` is
+    /// [`Reserved::Reserved`], a `409 PLAN_MISMATCH` its reason, anything else an error.
+    pub async fn reserve_plan(
+        &self,
+        plan: Uuid,
+        reservation: &Value,
+        timeout: Duration,
+    ) -> Result<Reserved, Error> {
+        let url = self.url(&[
+            "internal",
+            "operation-plans",
+            &plan.to_string(),
+            "reservations",
+        ])?;
+        match self.plan_post(url, reservation, timeout).await? {
+            (204, _) => Ok(Reserved::Reserved),
+            (409, bytes) => mismatch_reason(&bytes)
+                .map(Reserved::Mismatch)
+                .ok_or(Error::Response),
+            _ => Err(Error::Status),
+        }
+    }
+    /// `POST /internal/operation-plans/{plan}/outcomes`: the answer's status and at most
+    /// [`MAX_OUTCOME_CODES`] error codes, each at most [`MAX_OUTCOME_CODE_CHARS`].
+    pub async fn plan_outcome(
+        &self,
+        plan: Uuid,
+        tenant: Uuid,
+        status: u16,
+        codes: &[String],
+        timeout: Duration,
+    ) -> Result<(), Error> {
+        let codes: Vec<&String> = codes
+            .iter()
+            .filter(|code| !code.is_empty() && code.chars().count() <= MAX_OUTCOME_CODE_CHARS)
+            .take(MAX_OUTCOME_CODES)
+            .collect();
+        let url = self.url(&["internal", "operation-plans", &plan.to_string(), "outcomes"])?;
+        let body = serde_json::json!({"tenantId": tenant, "status": status, "errorCodes": codes});
+        match self.plan_post(url, &body, timeout).await? {
+            (204, _) => Ok(()),
+            _ => Err(Error::Status),
+        }
     }
     /// Reads only the bounded locale candidates. No unfiltered template request exists.
     pub async fn templates(

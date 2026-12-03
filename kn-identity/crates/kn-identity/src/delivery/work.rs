@@ -146,6 +146,33 @@ fn resource(work: &store::Work, delivery: Option<store::DeliveryProjection>) -> 
     }
     Ok(result)
 }
+/// The permission a delivery-work read needs on a delegated request's two sides (kn-protocol
+/// `identity/admin.yaml` `getUserDeliveryWork`'s gate).
+const MANAGE_USERS: &str = "MANAGE_USERS";
+
+/// A delegated read's two-sided check (kn-dev spec p8/06 R5(b), R5(c)), before core's admission:
+/// the URL's tenant only, and `MANAGE_USERS` on the via-keyed principal with a read's intent (the
+/// install's read-only grant included). Core's admission then decides the caller's own side as for
+/// a session; a delegated request is never a platform admin.
+async fn delegated_check(state: &Identity, ctx: &TenantCtx, tenant: Uuid) -> Result<(), Failure> {
+    let user = ctx.assertion.subject.ok_or(Failure::Unauthorized)?;
+    if tenant != ctx.id() {
+        return Err(Failure::Forbidden);
+    }
+    let authority = match crate::authority::read(state.core.as_ref(), &ctx.assertion, ctx.id(), user).await {
+        Ok(authority) => authority,
+        Err(crate::core_client::CoreError::NotFound) => return Err(Failure::Forbidden),
+        Err(crate::core_client::CoreError::Unavailable(_)) => return Err(Failure::Unavailable),
+    };
+    if authority.principal.tenant_id != ctx.id()
+        || authority.principal.user_id != user
+        || !authority.holds(MANAGE_USERS, crate::authority::Intent::Read)
+    {
+        return Err(Failure::Forbidden);
+    }
+    Ok(())
+}
+
 async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>) -> Result<ApiResource, Failure> {
     let controls = state.settings.platform().delivery();
     let deadline = Instant::now() + controls.decision_deadline;
@@ -153,8 +180,16 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
         Some(work_id) => Resource::DeliveryWork { work_id },
         None => Resource::DeliveryWorkCollection {},
     };
-    let request = AdmissionRequest::for_context(ctx, Action::ViewDeliveryWork, tenant, resource_id)?;
+    let delegated = crate::authority::is_delegated(&ctx.assertion);
+    let request = if delegated {
+        delegated_check(state, ctx, tenant).await?;
+        AdmissionRequest::for_delegated_read(ctx, Action::ViewDeliveryWork, tenant, resource_id)?
+    } else {
+        AdmissionRequest::for_context(ctx, Action::ViewDeliveryWork, tenant, resource_id)?
+    };
     let admission = state.core.security_admit(request, deadline).await?;
+    // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
+    let platform_admin = !delegated && admission.platform_admin();
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|_| Failure::Unavailable)?;
     let scope = crate::store::scope(tenant_id);
     let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
@@ -173,7 +208,7 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
         .map_err(|_| Failure::Unavailable)?
         .ok_or(Failure::NotFound)?;
     tx.rollback().await.map_err(|_| Failure::Unavailable)?;
-    if initial.protected && !admission.platform_admin() {
+    if initial.protected && !platform_admin {
         return Err(Failure::Forbidden);
     }
     loop {
@@ -226,7 +261,7 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
         if current.user != initial.user {
             return Err(Failure::Unavailable);
         }
-        if (current.protected || protected) && !admission.platform_admin() {
+        if (current.protected || protected) && !platform_admin {
             return Err(Failure::Forbidden);
         }
         let delivery = store::delivery_projection(&mut tx, &current)
@@ -248,7 +283,8 @@ fn self_link(ctx: &TenantCtx, target: Uuid, operation: &str) -> String {
         format!("{path}?tenantId={target}")
     }
 }
-/// Authenticated OIDC-only progress GET with optional explicit target tenant. It never mints
+/// Authenticated progress GET with optional explicit target tenant: an OIDC session, or a
+/// delegated read of the URL's tenant decided two-sided (kn-dev spec p8/06 R5(c)). It never mints
 /// work or loads sealed bytes, and malformed IDs disclose no existence before coarse A.
 pub async fn get(
     State(state): State<web::AppState>,
@@ -266,7 +302,10 @@ pub async fn get(
         if ctx.assertion.subject.is_none() {
             return Err(Failure::Unauthorized.object());
         }
-        if ctx.assertion.amr != Some(kn_service::assertion::Amr::Oidc) {
+        // A signed-in session, or a delegated read decided two-sided (kn-dev spec p8/06 R5(c)).
+        if ctx.assertion.amr != Some(kn_service::assertion::Amr::Oidc)
+            && !crate::authority::is_delegated(&ctx.assertion)
+        {
             return Err(Failure::Forbidden.object());
         }
         let target = tenant(uri.query(), ctx.id())?;

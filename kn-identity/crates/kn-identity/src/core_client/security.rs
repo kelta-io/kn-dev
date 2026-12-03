@@ -213,6 +213,51 @@ impl AdmissionRequest {
             },
         })
     }
+    /// A delegated read of delivery work (kn-dev spec p8/06 R5(c)): only `VIEW_DELIVERY_WORK` of
+    /// the URL's tenant, for a request whose `amr` is `delegated` with its `act`, after the caller
+    /// passed the two-sided check on the via-keyed principal (`delivery::work`). The actor is the
+    /// caller, so core's admission decides the caller's own side; the install's side was decided
+    /// before. The admission's `credentialKind` stays `OIDC`: the contract
+    /// (`identity-security.v1`) has no other kind, and a delegated token acts for that same user.
+    pub fn for_delegated_read(
+        ctx: &TenantCtx,
+        action: Action,
+        tenant: Uuid,
+        resource: Resource,
+    ) -> Result<Self, Error> {
+        let user = ctx.assertion.subject.ok_or(Error::Unauthorized)?;
+        if ctx.assertion.amr != Some(Amr::Delegated)
+            || ctx.assertion.actor.is_none()
+            || action != Action::ViewDeliveryWork
+            || tenant != ctx.id()
+        {
+            return Err(Error::Forbidden);
+        }
+        if user.is_nil()
+            || ctx.id().is_nil()
+            || resource.id().is_some_and(|id| id.is_nil())
+            || !matches!(
+                resource,
+                Resource::DeliveryWork { .. } | Resource::DeliveryWorkCollection {}
+            )
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(Self {
+            schema_version: 1,
+            request_id: Uuid::new_v4(),
+            actor: Actor {
+                tenant_id: ctx.id(),
+                user_id: user,
+                credential_kind: Oidc::Oidc,
+            },
+            action,
+            target: Target {
+                tenant_id: tenant,
+                resource,
+            },
+        })
+    }
     /// The target tenant; it cannot be rebound after A.
     pub fn tenant(&self) -> Uuid {
         self.target.tenant_id

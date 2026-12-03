@@ -164,6 +164,12 @@ GET /{slug}/api/documents/{id}/file
 GET /{slug}/api/documents/{id}/pages/{n}
 GET /{slug}/api/document-template-options
 POST /{slug}/api/document-previews
+POST /{slug}/api/operation-plans
+GET /{slug}/api/operation-plans
+GET /{slug}/api/operation-plans/{id}
+PATCH /{slug}/api/operation-plans/{id}
+POST /internal/operation-plans/{id}/reservations
+POST /internal/operation-plans/{id}/outcomes
 GET /{slug}/api/flow-runs
 POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps
