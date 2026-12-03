@@ -13,8 +13,7 @@ public struct RendererCopy: Sendable {
     }
 
     public func text(_ key: String) -> String {
-        if let text = server[key]?.string { return text }
-        return Bundle.module.localizedString(forKey: key, value: key, table: "Renderer")
+        server[key]?.string ?? Self.bundled[key]?.string ?? key
     }
 
     /// A message with its `{name}` arguments put in (the web's plain placeholders).
@@ -23,30 +22,34 @@ public struct RendererCopy: Sendable {
     }
 
     /// A plural message (`{one, other, …}` on the web) with `{count}` and its other arguments put
-    /// in: the server's form for the locale's category, else `<key>.<category>` here, else
-    /// `<key>.other`.
+    /// in: the form for the locale's category, else `other`, from the server's forms, else the
+    /// bundled ones.
     public func plural(_ key: String, count: String, _ arguments: [String: String] = [:], locale: AppleLocale = AppleLocale()) -> String {
         let category = locale.plural(n: count)
         let all = arguments.merging(["count": count]) { mine, _ in mine }
-        let chosen: String
-        if let forms = server[key]?.object {
-            chosen = forms[category]?.string ?? forms["other"]?.string ?? key
-        } else {
-            let own = Bundle.module.localizedString(forKey: "\(key).\(category)", value: "", table: "Renderer")
-            chosen = own.isEmpty ? Bundle.module.localizedString(forKey: "\(key).other", value: key, table: "Renderer") : own
-        }
+        let forms = server[key]?.object ?? Self.bundled[key]?.object
+        let chosen = forms?[category]?.string ?? forms?["other"]?.string ?? key
         return all.reduce(chosen) { out, argument in out.replacingOccurrences(of: "{\(argument.key)}", with: argument.value) }
     }
 }
 
 extension RendererCopy {
     /// The bundled English as the core's message catalog (R36), as kn-shell hands the core
-    /// `@kn/blocks`' messages: the workspace's catalog is laid over it, so a key the workspace
-    /// does not define still reaches the screen as text, never as its key.
+    /// `@kn/ui`'s and `@kn/blocks`' messages: `catalog-messages.json`, generated from those
+    /// packages and bundled by symlink (so one commit is one catalog), with this renderer's own
+    /// keys from `Renderer.strings` over it. The workspace's catalog is laid over both, so a key
+    /// the workspace does not define still reaches the screen as text, never as its key.
     public static let bundled: [String: JSONValue] = {
-        guard let url = Bundle.module.url(forResource: "Renderer", withExtension: "strings"),
-              let table = NSDictionary(contentsOf: url) as? [String: String] else { return [:] }
-        return catalog(table)
+        var out: [String: JSONValue] = [:]
+        if let url = Bundle.module.url(forResource: "catalog-messages", withExtension: "json"),
+           let data = try? Data(contentsOf: url), let messages = (try? JSONValue.parse(data: data))?.object {
+            out = messages
+        }
+        if let url = Bundle.module.url(forResource: "Renderer", withExtension: "strings"),
+           let table = NSDictionary(contentsOf: url) as? [String: String] {
+            out.merge(catalog(table)) { _, own in own }
+        }
+        return out
     }()
 
     /// `Renderer.strings` in the catalog's shape: a plural's `<key>.<category>` entries (those

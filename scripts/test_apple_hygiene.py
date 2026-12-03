@@ -186,6 +186,27 @@ class Hygiene(unittest.TestCase):
         self.write('App/KeltaApp.swift', 'import KeltaKitTesting\n')
         self.assertEqual(len(ah.check(self.base)), 1)
 
+    # R36: one source for the components' English.
+
+    def test_the_apps_own_keys_over_the_bundled_messages_pass(self):
+        self.write(ah.BUNDLED_MESSAGES, '{"blocks.detail.edit": "Edit", "blocks.list.groupCount": {"one": "{count} record", "other": "{count} records"}}\n')
+        self.write(ah.RENDERER_STRINGS, '/* own */\n"blocks.native.openWindow" = "Open in New Window";\n"blocks.step.one" = "Step one";\n')
+        self.assertEqual(ah.check(self.base), [])
+
+    def test_a_repeated_message_fails(self):
+        self.write(ah.BUNDLED_MESSAGES, '{"blocks.detail.edit": "Edit"}\n')
+        self.write(ah.RENDERER_STRINGS, '"blocks.detail.edit" = "Edit";\n')
+        self.assertEqual(ah.check(self.base), [f'R36: {ah.RENDERER_STRINGS} repeats blocks.detail.edit, which {ah.BUNDLED_MESSAGES} holds'])
+
+    def test_a_repeated_plural_form_fails(self):
+        self.write(ah.BUNDLED_MESSAGES, '{"blocks.list.groupCount": {"one": "{count} record", "other": "{count} records"}}\n')
+        self.write(ah.RENDERER_STRINGS, '"blocks.list.groupCount.other" = "{count} records";\n')
+        self.assertEqual(len(ah.check(self.base)), 1)
+
+    def test_strings_without_the_bundled_messages_fail(self):
+        self.write(ah.RENDERER_STRINGS, '"blocks.native.openWindow" = "Open in New Window";\n')
+        self.assertEqual(ah.check(self.base), [f"R36: {ah.BUNDLED_MESSAGES} is missing; Renderer.strings holds only the app's own keys"])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -8,14 +8,17 @@
  *   pnpm run catalog                   # write both files
  *   node scripts/catalog.ts --check    # fail when one is stale (part of `pnpm run build`)
  *
- * It also writes the view runtime's compiled table (`compiledViewJson`, spec p2/29).
+ * It also writes the view runtime's compiled table (`compiledViewJson`, spec p2/29) and the
+ * components' English messages (`messagesJson`, kn-dev spec p8/02 R36).
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ComponentDescriptor } from '@kn/protocol';
 import { DESCRIPTORS as BLOCKS } from '../packages/blocks/src/descriptors/index.ts';
+import { blocksMessages } from '../packages/blocks/src/messages.ts';
 import { DESCRIPTORS as UI } from '../packages/ui/src/descriptors/index.ts';
+import { uiMessages } from '../packages/ui/src/messages.ts';
 
 export interface CatalogPackage {
   /** The package specifier, `codeExport.module` of its descriptors. */
@@ -132,6 +135,24 @@ export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS)
   return canonicalPretty(entries);
 }
 
+/**
+ * The components' English messages, relative to the repo root (kn-dev spec p8/02 R36): `@kn/ui`'s
+ * and `@kn/blocks`' merged as the shell merges them, a plural as its `{category: text}` object.
+ * The apple renderer bundles it by symlink, so a native renderer has every message the web has.
+ */
+export const MESSAGES_PATH = 'packages/blocks/src/view-runtime/messages.json';
+
+/** The content of {@link MESSAGES_PATH}. */
+export function messagesJson(): string {
+  return canonicalPretty({ ...uiMessages, ...blocksMessages });
+}
+
+/** Each generated file besides the catalogs, with its content. */
+const GENERATED: readonly (readonly [path: string, content: () => string])[] = [
+  [COMPILED_VIEW_PATH, compiledViewJson],
+  [MESSAGES_PATH, messagesJson],
+];
+
 const root = `${join(import.meta.dirname, '..')}/`;
 
 if (process.argv[1] === import.meta.filename) {
@@ -147,11 +168,13 @@ if (process.argv[1] === import.meta.filename) {
     writeFileSync(`${root}${catalog.path}`, catalogJson(catalog.descriptors));
     console.log(`wrote ${catalog.path} (${catalog.descriptors.length} components)`);
   }
-  if (!check) {
-    writeFileSync(`${root}${COMPILED_VIEW_PATH}`, compiledViewJson());
-    console.log(`wrote ${COMPILED_VIEW_PATH}`);
-  } else if (readFileSync(`${root}${COMPILED_VIEW_PATH}`, 'utf8') !== compiledViewJson()) {
-    console.error(`${COMPILED_VIEW_PATH} is stale: run \`pnpm run catalog\` and commit it`);
-    process.exitCode = 1;
+  for (const [path, content] of GENERATED) {
+    if (!check) {
+      writeFileSync(`${root}${path}`, content());
+      console.log(`wrote ${path}`);
+    } else if (readFileSync(`${root}${path}`, 'utf8') !== content()) {
+      console.error(`${path} is stale: run \`pnpm run catalog\` and commit it`);
+      process.exitCode = 1;
+    }
   }
 }
