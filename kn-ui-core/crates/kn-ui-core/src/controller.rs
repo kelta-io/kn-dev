@@ -2949,9 +2949,14 @@ fn read_outcome(spec: &Value, reply: &Reply, locale: &dyn Locale) -> ReadOutcome
     };
     let mut value = Map::new();
     match str_of(spec, "kind") {
+        // Spec p2/43 R12: each bucket labelled in the zone the request sent (a `DATE` bucket has
+        // none and names its calendar date).
         Some("aggregate") => {
             if let Some(data) = body.get("data") {
-                value.insert("data".to_owned(), data.clone());
+                let mut data = data.clone();
+                let zone = str_of(spec, "timeZone").unwrap_or("UTC");
+                crate::normalize::bucket_labels(&mut data, zone, locale);
+                value.insert("data".to_owned(), data);
             }
             value.insert(
                 "meta".to_owned(),
@@ -2968,7 +2973,7 @@ fn read_outcome(spec: &Value, reply: &Reply, locale: &dyn Locale) -> ReadOutcome
             if let Some(data) = body.get("data") {
                 let mut data = data.clone();
                 let zone = str_of(spec, "timeZone").unwrap_or("UTC");
-                crate::normalize::metric_labels(&mut data, zone, locale);
+                crate::normalize::bucket_labels(&mut data, zone, locale);
                 value.insert("data".to_owned(), data);
             }
             value.insert(

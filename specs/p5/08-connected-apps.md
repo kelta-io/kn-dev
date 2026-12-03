@@ -1,7 +1,7 @@
 # P5.08 — Connected apps and `client_credentials`
 
-> **Status:** 🔵 Built, in review (2026-11-17: one PR, branch `feature/p5-08-connected-apps`, waiting
-> on Craig's review). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> **Status:** ✅ Built (2026-11-17, [#641](https://github.com/kelta-io/kn-dev/pull/641), merged after Craig's
+> review). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
 > 2026-11-14). Q1 and Q2 are decided as recommended (§5). **Security slice**: the
 > reviewer bot reviewed this spec, and §9 answers each finding. Its code PRs touch security paths and follow CLAUDE.md rule 10 as written (Craig's
 > review, never auto-merge): all of kn-identity (the token endpoint, client resolution, the secret

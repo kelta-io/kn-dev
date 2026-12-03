@@ -1,7 +1,7 @@
 # P5.06 — OIDC federation (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). 🔵 Built, in review (2026-11-17; one kn-dev PR, waiting on Craig's review; §10 records the build's departures). **Security slice**: the reviewer bot reviews this spec on its PR,
+> drafted 2026-11-17). ✅ Built (2026-11-17, [#644](https://github.com/kelta-io/kn-dev/pull/644), merged after Craig's review; §10 records the build's departures). **Security slice**: the reviewer bot reviews this spec on its PR,
 > and §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
 > vault capability, `crates/core-authz/` and the sign-in data route; the discovery job
 > `crates/kn-core/src/federation/` and the hook `crates/core-metadata/src/oidc_providers.rs`, which

@@ -1,8 +1,8 @@
 # P5.12 — Tenant mail relay
 
-> **Status:** 🔵 Building (2026-11-16: the first PR, kelta-io/kn-dev#625, has the contracts,
+> **Status:** ✅ Built (2026-11-17: kelta-io/kn-dev#625 and #627, both merged. The first PR, #625, has the contracts,
 > kn-egress, the `notify.relay` capability, delivery and the login test in kn-notify, and the relay
-> stand-in; 2026-11-17: the second PR has the page rows (Annex B) and the block `kn.email-test-send`). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> stand-in; the second, #627, has the page rows (Annex B) and the block `kn.email-test-send`). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
 > 2026-11-14). Q1 and Q2 are decided as recommended (§5 → Decisions). Not in the README's list of security slices, but its
 > code PRs touch security paths, so the reviewer bot reads this spec first and each code PR names
 > the paths it touches: kn-notify's SMTP authentication (rule 10), kn-core's vault capabilities
