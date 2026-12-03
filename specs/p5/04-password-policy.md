@@ -2,7 +2,7 @@
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1
 > decided as recommended, §5). The reviewer bot's 19 findings are answered in §9.
-> 🔵 Built, in review (2026-11-17; one kn-dev PR, waiting on Craig's review).
+> ✅ Built (2026-11-17, [#646](https://github.com/kelta-io/kn-dev/pull/646), merged after Craig's review).
 > Security slice (README → Security slices): the code PRs touch kn-identity (rule 10) and kn-core's
 > metadata; they need Craig's review and never auto-merge (Phase 5 Decisions, Q5).
 > **Repos:** kn-identity, kn-core, kn-protocol, kn-dev · **Extractor session:** this PR ·

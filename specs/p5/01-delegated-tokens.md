@@ -1,6 +1,6 @@
 # P5.01 — Delegated tokens
 
-> **Status:** 🔵 Building (implementer session, 2026-11-16; branch `feature/p5-01-delegated-tokens`). Spec reviewed (Craig, 2026-11-14; drafted 2026-11-14). Q1 and Q2 are decided as
+> **Status:** ✅ Built (2026-11-17, [#631](https://github.com/kelta-io/kn-dev/pull/631)). Spec reviewed (Craig, 2026-11-14; drafted 2026-11-14). Q1 and Q2 are decided as
 > recommended ("i will accept your recommendations"), and Q3, raised by the reviewer bot's B1, too
 > ("Accept Q3"); §5. Craig reviews every Phase 5 spec
 > (specs/p5/README.md → Decisions Q5); the Phase 4 auto-approve exception does not apply. Security slice: the reviewer

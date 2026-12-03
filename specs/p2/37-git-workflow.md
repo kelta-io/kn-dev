@@ -1,6 +1,6 @@
 # P2.37 — Git workflow
 
-> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not built.
+> **Status:** ✅ Built 2026-11-07: kelta-io/kn-protocol#135, kelta-io/kn-core#152, kelta-io/kn-shell#72 and kelta-io/kn-dev#376; its cases ran in the Phase 2 gate that passed on 2026-11-11 ([p2/39](39-source-candidate-gate.md)). Decisions recorded (Craig, 2026-11-06).
 > **Repos:** kn-dev, kn-core, kn-shell, kn-protocol · **Extractor session:** spec extractor for
 > slices 31, 36, 37, 2026-11-06 · **Implementer session:** unassigned; this extractor read the
 > Java and must not implement this slice.

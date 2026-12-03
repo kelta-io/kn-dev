@@ -354,7 +354,7 @@
   decisionSource: reviewed
   why: "today system-collection records keep no versions (only the setup audit trail and migration-planner snapshots); Kelta Next writes a version per write to a config collection in the write's transaction and serves history, diff and revert for every config collection (spec p1/03, contract item 5)"
   target: { repo: kn-core, phase: 1 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -364,7 +364,7 @@
     planned: slice p1/03
     Added by spec p1/03 Q13: contract item 5 had no row. Phase 1 records the versions and serves the history, diff and revert endpoints; Phase 2 adds the admin UI. No undelete through revert in Phase 1 (spec p1/03 Q12).
     Retention is the Phase 2 `core-audit` sweep with the `history.retention.*` settings (spec p1/03 Q7, spec p1/04 Q22). `core.metadata.schema-history` is a different thing: migration-planner snapshots of collections and fields.
-    Slice p1/03 built 2026-11-01 (kn-core v0.5.0): `record_version`, a version per config-kind write in the write's transaction, `core_metadata::history` list, diff and revert. The `_history`, `_diff` and `_revert` routes and `metadata-contract/history.spec.ts` wait for slice p1/08, so the row stays open until that spec passes.
+    Slice p1/03 built 2026-11-01 (kn-core v0.5.0): `record_version`, a version per config-kind write in the write's transaction, `core_metadata::history` list, diff and revert. The `_history`, `_diff` and `_revert` routes and `metadata-contract/history.spec.ts` wait for slice p1/08, so the row stays open until that spec passes. Slice p1/08 built those routes and the Phase 1 gate passed them (2026-11-02): the row is complete.
 
 - id: core.metadata.schema-history
   name: "Schema version history (collection + field versions)"
@@ -7512,7 +7512,7 @@
   decisionSource: reviewed
   why: "Craig 2026-11-27 (spec p2/42): trees read one level at a time from the server; the path and the subtree of a hierarchical self lookup are list operators, and a write that would make a cycle is refused"
   target: { repo: kn-core, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7529,7 +7529,7 @@
   decisionSource: reviewed
   why: "Craig 2026-11-27 (spec p2/42): a tree is a validated config type, not an unvalidated data row, and a placeable view block that loads one level at a time"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7555,7 +7555,7 @@
   decisionSource: reviewed
   why: "Craig 2026-11-27 (spec p2/42 R24): a hierarchical reference field picks its value from a tree that never offers the record itself or its descendants"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7642,7 +7642,7 @@
   decisionSource: reviewed
   why: "Spec p4/16 G3: a module's metric charts and a tenant's record charts become one generic catalog block; the chart is data (paths into a source), drawn as inline SVG on the web"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7662,7 +7662,7 @@
   decisionSource: reviewed
   why: "Spec p4/16 G4: KPI tiles as one generic catalog block; the delta against a comparison value is computed exactly by a shared pure function"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7682,7 +7682,7 @@
   decisionSource: reviewed
   why: "Spec p4/16 G5: a range shared by a page's parts, with presets as data and a previous range, written to view state that sources bind with $state"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7702,7 +7702,7 @@
   decisionSource: reviewed
   why: "A page's content under tabs, as a placed block whose kn.tab children carry their key and label; only the selected panel mounts and reads"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7721,7 +7721,7 @@
   decisionSource: reviewed
   why: "Collapsible items under headings, the open state stored per user through UserPrefs so it follows the user across devices"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7740,7 +7740,7 @@
   decisionSource: reviewed
   why: "A titled surface around content, placeable on views, with an optional title link by route"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7759,7 +7759,7 @@
   decisionSource: reviewed
   why: "An inline message with a tone whose role and icon text never rely on colour, dismissible per user"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7778,7 +7778,7 @@
   decisionSource: reviewed
   why: "Where a record is in an ordered set of stages — a picklist's options or a lookup to a stages collection filtered by the record (process → stage → task) — and moving it with the server's validation rules"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7797,7 +7797,7 @@
   decisionSource: reviewed
   why: "One timeline block for a record's activity sources (p2/30) and for any source's dated rows, grouped by day in the viewer's zone"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7816,7 +7816,7 @@
   decisionSource: reviewed
   why: "A value against a range as a progress bar, ring or meter, with thresholds stated in text"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7835,7 +7835,7 @@
   decisionSource: reviewed
   why: "A switch that writes one boolean view state entry or a BOOLEAN field in a record form"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7854,7 +7854,7 @@
   decisionSource: reviewed
   why: "A slider that writes an integer state entry or a numeric field, snapped to its step exactly in decimal"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7873,7 +7873,7 @@
   decisionSource: reviewed
   why: "A multi-select of chips over literal options, a multi-picklist, records of a collection or free text, writing a string array or a field"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7892,7 +7892,7 @@
   decisionSource: reviewed
   why: "A drawn or typed signature stored as a PNG attachment in kn-files, whose signer and time are kn-files' own audit, optionally linked in a JSON field"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7913,7 +7913,7 @@
   decisionSource: reviewed
   why: "An image from a kn-files attachment or an https URL, bounded by the CSP, with alt text and a same-size fallback"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7932,7 +7932,7 @@
   decisionSource: reviewed
   why: "Points from any source or a record's geolocation on a slippy map whose tiles are settings, with the points list always present; no web map library, MapLibre Native on phones"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7951,7 +7951,7 @@
   decisionSource: reviewed
   why: "A barcode or QR read through the host's Scanner port (native first, BarcodeDetector on the web) with manual entry everywhere, written to state or a field"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7970,7 +7970,7 @@
   decisionSource: reviewed
   why: "A generic runtime wizard whose steps check required inputs and client rules before Next and whose Submit runs view actions; the setup wizard becomes kn.collection-wizard"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7989,7 +7989,7 @@
   decisionSource: reviewed
   why: "A primary pane (list or tree) and a detail pane joined only by a selection state entry; one pane with Back at compact, a resizable divider stored per user at expanded"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -8008,7 +8008,7 @@
   decisionSource: reviewed
   why: "A grid of tiles holding p2/43's kn.stat and kn.chart and other blocks, flowing in reading order and adapting columns by size class; the tiles read their own sources"
   target: { repo: kn-sdk-web, phase: 6 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
