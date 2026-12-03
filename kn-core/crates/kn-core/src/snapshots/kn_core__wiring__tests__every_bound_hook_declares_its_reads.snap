@@ -63,6 +63,8 @@ collections on write name: collections.name
 collections on write name: collections.systemCollection
 collections on write name: document-templates.collection
 collections on write name: document-templates.key
+collections on write name: metrics.collection
+collections on write name: metrics.name
 collections on write name: ui-hierarchies.levels
 collections on write name: ui-hierarchies.name
 collections on write name: ui-menus.items
@@ -116,6 +118,12 @@ collections on Delete: list-views.groupBy
 collections on Delete: list-views.modeConfig
 collections on Delete: list-views.name
 collections on Delete: list-views.sort
+collections on Delete: metrics.collection
+collections on Delete: metrics.dimensions
+collections on Delete: metrics.filter
+collections on Delete: metrics.measure
+collections on Delete: metrics.name
+collections on Delete: metrics.timeField
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
 collections on Delete: ui-hierarchies.levels
@@ -143,6 +151,11 @@ fields on write collectionId: list-views.groupBy
 fields on write collectionId: list-views.modeConfig
 fields on write collectionId: list-views.name
 fields on write collectionId: list-views.sort
+fields on write collectionId: metrics.dimensions
+fields on write collectionId: metrics.filter
+fields on write collectionId: metrics.measure
+fields on write collectionId: metrics.name
+fields on write collectionId: metrics.timeField
 fields on write fieldType: field-types.active
 fields on write fieldType: field-types.computed
 fields on write fieldType: field-types.key
@@ -183,6 +196,11 @@ fields on write name: list-views.groupBy
 fields on write name: list-views.modeConfig
 fields on write name: list-views.name
 fields on write name: list-views.sort
+fields on write name: metrics.dimensions
+fields on write name: metrics.filter
+fields on write name: metrics.measure
+fields on write name: metrics.name
+fields on write name: metrics.timeField
 fields on write picklist: collections.name
 fields on write picklist: fields.collectionId
 fields on write picklist: fields.name
@@ -290,6 +308,11 @@ fields on Delete: list-views.groupBy
 fields on Delete: list-views.modeConfig
 fields on Delete: list-views.name
 fields on Delete: list-views.sort
+fields on Delete: metrics.dimensions
+fields on Delete: metrics.filter
+fields on Delete: metrics.measure
+fields on Delete: metrics.name
+fields on Delete: metrics.timeField
 fields on Delete: profile-field-permissions.fieldId
 field-types on write key: collections.name
 field-types on write key: field-types.key
@@ -1055,3 +1078,56 @@ document-assets on Delete: document-templates.body
 document-assets on Delete: document-templates.footer
 document-assets on Delete: document-templates.header
 document-assets on Delete: document-templates.key
+metrics on write collection: collections.name
+metrics on write dimensions: collections.name
+metrics on write dimensions: fields.collectionId
+metrics on write dimensions: fields.name
+metrics on write filter: collections.name
+metrics on write filter: fields.collectionId
+metrics on write filter: fields.name
+metrics on write format: metrics.measure
+metrics on write measure: collections.name
+metrics on write measure: fields.collectionId
+metrics on write measure: fields.name
+metrics on write name: metrics.name
+metrics on write timeField: collections.name
+metrics on write timeField: fields.collectionId
+metrics on write timeField: fields.name
+metrics on AnyCreate: collections.name
+metrics on AnyCreate: field-types.companions
+metrics on AnyCreate: field-types.computed
+metrics on AnyCreate: field-types.key
+metrics on AnyCreate: field-types.storageType
+metrics on AnyCreate: fields.active
+metrics on AnyCreate: fields.columnName
+metrics on AnyCreate: fields.fieldType
+metrics on AnyCreate: fields.name
+metrics on AnyCreate: fields.referenceTarget
+metrics on AnyCreate: metrics.collection
+metrics on AnyCreate: metrics.defaultRange
+metrics on AnyCreate: metrics.dimensions
+metrics on AnyCreate: metrics.filter
+metrics on AnyCreate: metrics.format
+metrics on AnyCreate: metrics.measure
+metrics on AnyCreate: metrics.synonyms
+metrics on AnyCreate: metrics.timeField
+metrics on AnyUpdate: collections.name
+metrics on AnyUpdate: field-types.companions
+metrics on AnyUpdate: field-types.computed
+metrics on AnyUpdate: field-types.key
+metrics on AnyUpdate: field-types.storageType
+metrics on AnyUpdate: fields.active
+metrics on AnyUpdate: fields.collectionId
+metrics on AnyUpdate: fields.columnName
+metrics on AnyUpdate: fields.fieldType
+metrics on AnyUpdate: fields.name
+metrics on AnyUpdate: fields.referenceTarget
+metrics on AnyUpdate: metrics.collection
+metrics on AnyUpdate: metrics.defaultRange
+metrics on AnyUpdate: metrics.dimensions
+metrics on AnyUpdate: metrics.filter
+metrics on AnyUpdate: metrics.format
+metrics on AnyUpdate: metrics.measure
+metrics on AnyUpdate: metrics.synonyms
+metrics on AnyUpdate: metrics.timeField
+metrics on Delete: metrics.name

@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 
 use core_formula::ValueType;
 use core_views::{
-    Area, Catalog, CollectionField, Descriptor, Input, ModuleRoute, Severity, Slot, validate,
+    Area, Catalog, CollectionField, Descriptor, Input, Metric, ModuleRoute, Severity, Slot,
+    validate,
 };
 use serde_json::Value;
 
@@ -124,6 +125,11 @@ impl Catalog for ServedCatalog {
             readable: true,
         })
     }
+    /// Kn-dev spec p8/09 R18: a client never refuses a view over a metric. Every well-formed name
+    /// is a metric with any dimensions; that the caller may read it is the results route's answer.
+    fn metric(&self, _name: &str) -> Option<Metric> {
+        Some(Metric { dimensions: None })
+    }
     fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
         None
     }
@@ -217,6 +223,34 @@ mod tests {
     const LIMITS: &str = r#"{"maxBytes":262144,"maxNodes":500,"maxDepth":32,"maxSources":12,"maxActions":64,
         "maxSourceConcurrency":4,"maxSourcePageSize":200,"maxBindingSegments":16,"sourceTimeoutMs":5000,
         "maxActionsPerEvent":8}"#;
+
+    /// Kn-dev spec p8/09 R18: the served catalog answers every metric as found with any
+    /// dimensions, so a metric source naming a metric the client cannot know, grouped and
+    /// filtered by any field, is admitted; only its shape is refused.
+    #[test]
+    fn served_metric_is_permissive() {
+        use super::Catalog as _;
+        let catalog = ServedCatalog::new(&BTreeMap::new());
+        assert_eq!(
+            catalog.metric("anything"),
+            Some(super::Metric { dimensions: None })
+        );
+        let limits = limits_of(&serde_json::from_str(LIMITS).unwrap()).unwrap();
+        let view = |source: Value| {
+            serde_json::json!({"schemaVersion": 1, "state": {}, "sources": {"m": source},
+                "actions": {}, "nodes": []})
+        };
+        let admitted = view(
+            serde_json::json!({"kind": "metric", "metric": "closed-tickets",
+            "groupBy": ["region"], "filter": {"owner": {"eq": "me"}}, "timeBucket": "week"}),
+        );
+        assert_eq!(refusals(&admitted, "app", &catalog, &limits), []);
+        let malformed = view(serde_json::json!({"kind": "metric", "metric": "Closed Tickets"}));
+        assert_eq!(
+            refusals(&malformed, "app", &catalog, &limits),
+            [("VIEW_SOURCE_INVALID", "/sources/m/metric".to_owned())]
+        );
+    }
 
     /// Spec p2/46 R3: the shared corpus through the core's admission. Every valid case is
     /// admitted; each expected error is a refusal exactly when it is view-wide, and a node's

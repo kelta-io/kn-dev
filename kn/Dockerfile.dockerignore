@@ -20,6 +20,8 @@
 # catalog kn-shell generates and the setup copy kn-shell keeps.
 !kn-shell/catalog/components.json
 !kn-shell/mfe/setup/messages/en.json
+# The view app kn-mcp embeds with include_str! (kn-dev spec p8/08 R21): @kn/mcp-view's committed build.
+!kn-sdk-web/packages/mcp-view/built/
 **/target/
 **/node_modules/
 **/.claude/

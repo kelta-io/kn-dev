@@ -70,6 +70,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
 | [`document-templates`](#document-templates) | `document_template` | core package | `config` |
 | [`document-assets`](#document-assets) | `document_asset` | core package | `config` |
+| [`metrics`](#metrics) | `metric` | core package | `config` |
 
 ## `tenants`
 
@@ -1645,6 +1646,34 @@ Immutable: `key`.
 | `label` | `STRING` | `label` | required, ≤ 100 chars |  |
 | `mediaType` | `STRING` | `media_type` | required, one of image/png, image/jpeg | Must agree with the bytes' signature (documentAssetType). |
 | `content` | `TEXT` | `content` | required, ≤ 2796204 chars | The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list. |
+
+## `metrics`
+
+A tenant's named measures (kn-dev spec p8/09 R1–R6): one number of one user collection, a count, sum, average, minimum or maximum, or a ratio of two, under a fixed filter, over an optional date field, with the dimensions a query may break it down by and the format it prints with. A write is checked against the collection as it is (422 METRIC_INVALID). Setup readers read these rows whole; members and agents read GET /api/metric-definitions, which lists only the metrics they may query.
+
+Metrics · table `metric` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 255 chars | The number's label, for people and agents. |
+| `description` | `TEXT` | `description` | ≤ 2000 chars | What the number means, for people and agents. |
+| `synonyms` | `JSON` | `synonyms` |  | Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them. |
+| `collection` | `STRING` | `collection` | required, ≤ 100 chars | The user collection it measures, by name. It cannot be deleted while a metric names it. |
+| `measure` | `JSON` | `measure` | required | What it computes per group: count; sum, avg, min or max of a field; or a ratio of two of those, each side with an optional filter of its own (kn-protocol metric-definition.v1). |
+| `filter` | `JSON` | `filter` |  | The list grammar's typed filter with literal values only: no binding, no $me, no relative date. Every query of the metric is under it; a query can only narrow it. Never served to readers, and never a place for a secret. |
+| `timeField` | `STRING` | `time_field` | ≤ 100 chars | A DATE or DATETIME field of the collection: ranges and time buckets are over it. Absent: the metric measures every row under its filter and takes no range. |
+| `dimensions` | `JSON` | `dimensions` | required, default `[]` | The fields a query may group and filter by, distinct, each admitting eq and not a formula, at most query.metrics.max-dimensions; a label is text or a $message key. |
+| `format` | `JSON` | `format` |  | How the number prints (kn-protocol value-format.v1). Absent: percent for a ratio, else number, filled at write. |
+| `goodDirection` | `STRING` | `good_direction` | required, default `"up"`, one of up, down, none | Which way of change is good, as kn.stat's goodDirection. |
+| `defaultRange` | `STRING` | `default_range` | required, default `"30d"`, ≤ 32 chars | A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves. |
 
 # Platform resources
 

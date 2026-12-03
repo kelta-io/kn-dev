@@ -181,6 +181,12 @@
 /kn-mcp/crates/ @cklinker
 # spec p8/05: kn-mcp's manifest and package: its delegated grants, the consent's description and the settings that pick which operation tools an agent gets (kn-dev spec p8/05 C10, C14).
 /kn-protocol/modules/kn-mcp/ @cklinker
+# spec p8/08: kn-mcp's view app: its Host decides which effect of the UI core reaches which MCP Apps host capability, and its build is the HTML kn-mcp serves inside an agent's client (kn-dev spec p8/08 R11, R21).
+/kn-sdk-web/packages/mcp-view/ @cklinker
+# spec p8/08: the view app's component catalog: the blocks show_view checks a definition against, so the blocks that may write or reach a port stay out (kn-dev spec p8/08 R3, R9).
+/kn-protocol/ui/mcp-view/ @cklinker
+# spec p8/08: the view app's result and relay schemas: the relay's input decides what kn-mcp is asked to admit as the caller (kn-dev spec p8/08 R13, R14).
+/kn-protocol/schemas/mcp/ @cklinker
 # spec p8/05: the x-kn-agent schema and the toolset list: they decide which API operations kn-mcp generates as agent tools, and the gate each is listed behind (kn-dev spec p8/05 C1, C4).
 /kn-protocol/schemas/agent/ @cklinker
 # spec p8/05: every operation's x-kn-agent tag, generated: kn-mcp's generated set and gates come from it (kn-dev spec p8/05 C1).

@@ -339,7 +339,7 @@ describe('a record route', () => {
   it('renders the assigned detail.page view with the route names from the host', async () => {
     const { wrap, ack } = realtime();
     const fieldTypes = vi.fn(FIELD_TYPES);
-    renderShell(RECORD, {
+    const { requests } = renderShell(RECORD, {
       wrap,
       api: {
         ...API,
@@ -359,12 +359,15 @@ describe('a record route', () => {
         slot({ name: 'tenant.detail', slot: 'detail.page', target: { kind: 'view', ref: 'tenant.page' } }),
       ],
     });
-    await waitFor(() => expect(fieldTypes).toHaveBeenCalledTimes(1));
     await ack();
     expect(await screen.findByRole('heading', { name: 'Arranged' })).toBeInTheDocument();
-    // The page's own read, then the core's: a view's blocks read through the core (spec p2/46).
-    expect(fieldTypes).toHaveBeenCalledTimes(2);
     expect(await screen.findByRole('button', { name: /edit what/i })).toBeInTheDocument();
+    // A view's blocks read through the core (spec p2/46): the page around it reads nothing the
+    // core reads, so each resource is read once.
+    const reads = (path: string) => requests.filter((request) => request.method === 'GET' && request.path === path);
+    expect(fieldTypes).toHaveBeenCalledTimes(1);
+    expect(reads('/api/events/e1')).toHaveLength(1);
+    expect(reads('/api/collection-definitions/events')).toHaveLength(1);
     expect(screen.getByTestId('edit-button')).toHaveAttribute('href', expect.stringContaining('/app/o/events/e1/edit'));
     expect(screen.queryByTestId('field-values')).not.toBeInTheDocument();
   });

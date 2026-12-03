@@ -1206,6 +1206,123 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/metric-definitions",
+      "operationId": "listMetricDefinitions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[q]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/metrics.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}",
+      "operationId": "getMetricDefinition",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/metrics.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/drivers",
+      "operationId": "listMetricDrivers",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[{dimension}][{op}]"
+      ],
+      "parameters": [
+        {
+          "name": "compareTo",
+          "required": false
+        },
+        {
+          "name": "rangeFrom",
+          "required": false
+        },
+        {
+          "name": "rangePreset",
+          "required": false
+        },
+        {
+          "name": "rangeTo",
+          "required": false
+        },
+        {
+          "name": "timeZone",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/metrics.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/results",
+      "operationId": "getMetricResults",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[{dimension}][{op}]"
+      ],
+      "parameters": [
+        {
+          "name": "compareTo",
+          "required": false
+        },
+        {
+          "name": "groupBy",
+          "required": false
+        },
+        {
+          "name": "rangeFrom",
+          "required": false
+        },
+        {
+          "name": "rangePreset",
+          "required": false
+        },
+        {
+          "name": "rangeTo",
+          "required": false
+        },
+        {
+          "name": "timeBucket",
+          "required": false
+        },
+        {
+          "name": "timeZone",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/metrics.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/notify/email-messages",
       "operationId": "listEmailMessages",
       "caller": "admin",

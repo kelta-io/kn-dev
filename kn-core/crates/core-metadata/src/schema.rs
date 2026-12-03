@@ -739,6 +739,14 @@ impl Walker<'_> {
                 }
             }
         }
+        // Kn-dev spec p8/09 R6: a member name can be a reference too (a typed filter's field
+        // names): `propertyNames` is walked with each name as a string at the member's pointer.
+        if let (Value::Object(object), Some(names)) = (value, map.get("propertyNames").filter(|s| s.is_object())) {
+            for name in object.keys() {
+                let at = format!("{path}/{}", escape(name));
+                self.visit(base, names, &Value::String(name.clone()), &at, false, value, &none);
+            }
+        }
         if let Value::Array(items) = value {
             let prefix = map.get("prefixItems").and_then(Value::as_array);
             // An item's siblings are the members of the object that holds the array.

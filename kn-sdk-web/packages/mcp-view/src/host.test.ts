@@ -1,0 +1,335 @@
+/** The View's `Host` (kn-dev spec p8/08 R9, R11, R12). */
+import { type CoreEffect, execute, type HttpEffect } from '@kn/ui-core';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { type Bridge, BridgeError } from './bridge.ts';
+import { createViewHost, guardBridge, VIEW_NOTIFICATIONS, VIEW_REQUESTS } from './host.ts';
+import { fakeHost, mountView, node, relayed, settle, text, viewResult } from './testing.tsx';
+
+function recording(answer: (method: string, params: unknown) => Promise<unknown> = () => Promise.resolve({})) {
+  const requests: { method: string; params: unknown }[] = [];
+  const notifications: { method: string; params: unknown }[] = [];
+  const bridge: Bridge = {
+    request: (method, params) => {
+      requests.push({ method, params });
+      return answer(method, params);
+    },
+    notify: (method, params) => notifications.push({ method, params }),
+    on: () => () => {},
+  };
+  return { bridge, requests, notifications };
+}
+
+function ui() {
+  return {
+    toast: vi.fn(),
+    confirm: vi.fn(() => Promise.resolve(true)),
+    signedOut: vi.fn(),
+    applyTheme: vi.fn(),
+  };
+}
+
+function http(method: HttpEffect['method'], path: string, query: [string, string][] = []): HttpEffect {
+  return { kind: 'http', id: 'e1', method, path, query, headers: {}, timeoutMs: 30000 } as HttpEffect;
+}
+
+const signal = () => new AbortController().signal;
+
+describe('the View host', () => {
+  it('every Host member has its stated answer', async () => {
+    const { bridge, requests } = recording();
+    const frame = ui();
+    const host = createViewHost(bridge, frame);
+    expect(Object.keys(host).sort()).toEqual(
+      [
+        'applyTheme',
+        'confirm',
+        'http',
+        'navigate',
+        'openExternal',
+        'pickFiles',
+        'realtimeSend',
+        'saveFile',
+        'signedOut',
+        'toast',
+        'upload',
+      ].sort(),
+    );
+    for (const absent of ['renderInk', 'scan', 'locate', 'recordAction', 'focus', 'inert']) {
+      expect(host).not.toHaveProperty(absent);
+    }
+    host.navigate('somewhere', {}, false);
+    host.realtimeSend({ type: 'view.subscribe' });
+    expect(requests).toHaveLength(0);
+    host.openExternal('https://example.com/a', true, false);
+    expect(requests).toEqual([{ method: 'ui/open-link', params: { url: 'https://example.com/a' } }]);
+    host.toast('info', 'Saved');
+    expect(frame.toast).toHaveBeenCalledWith('info', 'Saved');
+    await expect(host.confirm({ title: 'Sure?' }, signal())).resolves.toBe(true);
+    expect(frame.confirm).toHaveBeenCalled();
+    host.signedOut();
+    expect(frame.signedOut).toHaveBeenCalled();
+    host.applyTheme?.({ mode: 'dark' });
+    expect(frame.applyTheme).toHaveBeenCalledWith({ mode: 'dark' });
+    await expect(host.upload?.('https://store.test/x', {}, new Blob(['x']), signal())).resolves.toEqual({
+      failure: 'network',
+    });
+    await expect(host.pickFiles?.(undefined, true, signal())).resolves.toEqual([]);
+    await expect(
+      host.saveFile?.(
+        { kind: 'files.save', id: 'e2', path: '/modules/ops/log', name: 'log', maxBytes: 10, timeoutMs: 10 },
+        signal(),
+      ),
+    ).resolves.toEqual({ failure: 'network' });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('http becomes view_request', async () => {
+    const { bridge, requests } = recording(() =>
+      Promise.resolve({
+        isError: false,
+        structuredContent: {
+          status: 200,
+          headers: { ETag: '"a"', 'Content-Type': 'application/vnd.api+json', 'Set-Cookie': 'x' },
+          body: { data: [] },
+        },
+      }),
+    );
+    const host = createViewHost(bridge, ui());
+    const answer = await host.http(
+      http('GET', '/api/jobs', [
+        ['page[size]', '2'],
+        ['sort', 'name'],
+      ]),
+      signal(),
+    );
+    expect(requests).toEqual([
+      {
+        method: 'tools/call',
+        params: {
+          name: 'view_request',
+          arguments: {
+            method: 'GET',
+            path: '/api/jobs',
+            query: [
+              ['page[size]', '2'],
+              ['sort', 'name'],
+            ],
+          },
+        },
+      },
+    ]);
+    expect(answer).toEqual({
+      status: 200,
+      headers: { ETag: '"a"', 'Content-Type': 'application/vnd.api+json' },
+      body: { data: [] },
+    });
+    // No query, no member; a null body is an empty answer.
+    const empty = recording(() => Promise.resolve({ structuredContent: { status: 204, headers: {}, body: null } }));
+    const answered = await createViewHost(empty.bridge, ui()).http(http('GET', '/api/me/permissions'), signal());
+    expect((empty.requests[0]?.params as { arguments?: unknown } | undefined)?.arguments).toEqual({
+      method: 'GET',
+      path: '/api/me/permissions',
+    });
+    expect(answered).toEqual({ status: 204, headers: {} });
+  });
+
+  it('a refusal is a 403 answer', async () => {
+    const errors = [{ status: '403', code: 'VIEW_REQUEST_REFUSED', meta: { reason: 'not-in-catalog' } }];
+    const { bridge } = recording(() => Promise.resolve({ isError: true, structuredContent: { status: 403, errors } }));
+    const answer = await createViewHost(bridge, ui()).http(http('GET', '/api/secrets'), signal());
+    expect(answer).toEqual({ status: 403, headers: {}, body: { errors } });
+    const large = [{ status: '413', code: 'RESULT_TOO_LARGE', meta: { maxBytes: 10 } }];
+    const tooLarge = recording(() =>
+      Promise.resolve({ isError: true, structuredContent: { status: 413, errors: large } }),
+    );
+    await expect(createViewHost(tooLarge.bridge, ui()).http(http('GET', '/api/jobs'), signal())).resolves.toEqual({
+      status: 413,
+      headers: {},
+      body: { errors: large },
+    });
+  });
+
+  it('INVALID_ARGUMENT is a 400 answer', async () => {
+    const errors = [{ status: '400', code: 'INVALID_ARGUMENT', source: { pointer: '/path' } }];
+    const { bridge } = recording(() => Promise.resolve({ isError: true, structuredContent: { status: 400, errors } }));
+    const answer = await createViewHost(bridge, ui()).http(http('GET', '/modules/ops/log'), signal());
+    expect(answer).toEqual({ status: 400, headers: {}, body: { errors } });
+  });
+
+  it('a non-GET effect is answered 403 locally and never sent', async () => {
+    const { bridge, requests } = recording();
+    const host = createViewHost(bridge, ui());
+    for (const method of ['POST', 'PATCH', 'DELETE'] as const) {
+      const answer = (await host.http(http(method, '/api/me/setting-values'), signal())) as {
+        status: number;
+        body: { errors: { code: string; meta: { reason: string } }[] };
+      };
+      expect(answer.status).toBe(403);
+      expect(answer.body.errors).toEqual([
+        expect.objectContaining({ status: '403', code: 'VIEW_REQUEST_REFUSED', meta: { reason: 'write-tier' } }),
+      ]);
+    }
+    expect(requests).toHaveLength(0);
+  });
+
+  it('a JSON-RPC error is failure network', async () => {
+    const { bridge } = recording(() => Promise.reject(new BridgeError(-32601, 'refused')));
+    await expect(createViewHost(bridge, ui()).http(http('GET', '/api/jobs'), signal())).resolves.toEqual({
+      failure: 'network',
+    });
+    // A tool error the View has no status for did not arrive either.
+    const other = recording(() =>
+      Promise.resolve({
+        isError: true,
+        structuredContent: { status: 502, errors: [{ code: 'PLATFORM_UNAVAILABLE' }] },
+      }),
+    );
+    await expect(createViewHost(other.bridge, ui()).http(http('GET', '/api/jobs'), signal())).resolves.toEqual({
+      failure: 'network',
+    });
+    const late = recording(() =>
+      Promise.resolve({ isError: true, structuredContent: { status: 504, errors: [{ code: 'PLATFORM_TIMEOUT' }] } }),
+    );
+    await expect(createViewHost(late.bridge, ui()).http(http('GET', '/api/jobs'), signal())).resolves.toEqual({
+      failure: 'timeout',
+    });
+    // A malformed result is no answer.
+    const odd = recording(() => Promise.resolve({ structuredContent: { status: 'ok' } }));
+    await expect(createViewHost(odd.bridge, ui()).http(http('GET', '/api/jobs'), signal())).resolves.toEqual({
+      failure: 'network',
+    });
+  });
+
+  it('upload never falls back to fetch', async () => {
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    const { bridge, requests } = recording();
+    const host = createViewHost(bridge, ui());
+    const upload = {
+      kind: 'upload',
+      id: 'e9',
+      url: 'https://store.test/put',
+      headers: { 'content-type': 'text/plain' },
+      file: 'f1',
+      timeoutMs: 1000,
+    } as unknown as CoreEffect;
+    const pending = execute(host, upload, signal());
+    await expect(pending?.answer).resolves.toEqual({ failure: 'network' });
+    expect(fetched).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('the View never sends ui/message, ui/update-model-context or another tool', async () => {
+    const { bridge, requests, notifications } = recording();
+    const guarded = guardBridge(bridge);
+    await expect(guarded.request('ui/message', { content: [] })).rejects.toThrow();
+    await expect(guarded.request('ui/update-model-context', {})).rejects.toThrow();
+    await expect(guarded.request('tools/call', { name: 'listRecords', arguments: {} })).rejects.toThrow();
+    guarded.notify('ui/notifications/request-teardown', {});
+    expect(requests).toHaveLength(0);
+    expect(notifications).toHaveLength(0);
+
+    // A whole View: open, read, refresh, a context change.
+    const host = fakeHost(({ path }) => (path === '/api/jobs' ? relayed(200, { data: [], links: {} }) : relayed(404)));
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult({
+        sources: { jobs: { kind: 'query', collection: 'jobs', pageSize: 2, select: ['name'] } },
+        nodes: [
+          node('table', 'kn.data-table', {
+            source: 'jobs',
+            columns: [{ label: 'Name', path: ['attributes', 'name'] }],
+          }),
+        ],
+      }),
+    );
+    await settle();
+    await userEvent.click(screen.getByTestId('mcp-view-refresh'));
+    await settle();
+    host.emit('ui/notifications/host-context-changed', { theme: 'dark' });
+    await settle();
+    expect(host.relayed.length).toBeGreaterThan(0);
+    for (const message of host.sent) {
+      const allowed = message.kind === 'request' ? VIEW_REQUESTS : VIEW_NOTIFICATIONS;
+      expect(allowed).toContain(message.method);
+      if (message.method === 'tools/call') expect((message.params as { name: string }).name).toBe('view_request');
+    }
+  });
+
+  it('a persisted accordion still draws when its preference write is refused', async () => {
+    const host = fakeHost(({ path }) =>
+      path === '/api/me/setting-values' ? relayed(200, { data: [], links: {} }) : relayed(404),
+    );
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult({
+        nodes: [
+          node(
+            'acc',
+            'kn.accordion',
+            { label: 'Sections', persist: true },
+            {
+              items: [
+                node(
+                  'one',
+                  'kn.accordion-item',
+                  { key: 'one', title: 'First' },
+                  { children: [text('body', 'Inside')] },
+                ),
+              ],
+            },
+          ),
+        ],
+      }),
+    );
+    await settle();
+    const trigger = await screen.findByTestId('kn-accordion-trigger');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(trigger);
+    await settle();
+    // The preference read went through the relay; its write was answered 403 here and never sent.
+    expect(host.relayed.map((call) => call.path)).toContain('/api/me/setting-values');
+    expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
+    expect(screen.getByTestId('kn-accordion-trigger').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('kn-accordion')).toBeInTheDocument();
+    expect(screen.getByText('Inside')).toBeInTheDocument();
+    expect(screen.queryByTestId('mcp-view-signed-out')).toBeNull();
+  });
+
+  it('refresh re-opens the session and nothing polls', async () => {
+    const intervals = vi.spyOn(globalThis, 'setInterval');
+    const host = fakeHost(({ path }) =>
+      path === '/api/jobs'
+        ? relayed(200, { data: [{ type: 'jobs', id: 'j1', attributes: { name: 'A' } }], links: {} })
+        : relayed(404),
+    );
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult({
+        sources: { jobs: { kind: 'query', collection: 'jobs', pageSize: 2, select: ['name'] } },
+        nodes: [
+          node('table', 'kn.data-table', {
+            source: 'jobs',
+            columns: [{ label: 'Name', path: ['attributes', 'name'] }],
+          }),
+        ],
+      }),
+    );
+    await settle();
+    const reads = () => host.relayed.filter((call) => call.path === '/api/jobs').length;
+    expect(reads()).toBe(1);
+    await settle(40);
+    expect(reads()).toBe(1);
+    await userEvent.click(screen.getByTestId('mcp-view-refresh'));
+    await settle();
+    expect(reads()).toBe(2);
+    expect(screen.getAllByTestId('view-node-table-table-row')).toHaveLength(1);
+    await settle(40);
+    expect(reads()).toBe(2);
+    expect(intervals).not.toHaveBeenCalled();
+  });
+});

@@ -3,7 +3,8 @@
 scripts/monorepo/export.sh drives it; each subcommand is one step and runs from the repository root.
 
     export.py tree <commit> <area> <out>        git archive of <area>/ at <commit>, every listed
-                                                symlink dereferenced, mirror/ and the agent guides out
+                                                symlink dereferenced, mirror/, the agent guides and
+                                                every private packages/* out
     export.py copy <commit> <path> <out>        one more path of <commit> into <out> (a file or a tree)
     export.py cargo-manifest <commit> <area>    the area's Cargo.toml: <area>/mirror/Cargo.toml.in with
                                                 the SDK subset of the root [workspace.dependencies]
@@ -115,6 +116,11 @@ def tree(commit: str, area: str, out: Path) -> None:
             subprocess.run(['rm', '-rf', '--', str(path)], check=True)
         elif path.exists():
             path.unlink()
+    # A private workspace package is the monorepo's own (kn-dev's `@kn/mcp-view`, spec p8/08 R21:
+    # it reads kn-protocol in place) and is never released, so it is not part of the mirror.
+    for manifest in sorted(out.glob('packages/*/package.json')):
+        if json.loads(manifest.read_text()).get('private') is True:
+            subprocess.run(['rm', '-rf', '--', str(manifest.parent)], check=True)
     left = [str(path) for path in out.rglob('*') if path.is_symlink()]
     if left:
         raise Problem(f'symlinks left in the export: {", ".join(left)}')

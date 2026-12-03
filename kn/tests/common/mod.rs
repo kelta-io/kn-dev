@@ -40,8 +40,53 @@ pub fn migrate(url: &str, nats: &NatsServer) -> Output {
         .unwrap()
 }
 
+/// A `SERVER_PORT` for a `kn serve` child, free when picked. The child binds it seconds later,
+/// so the port must be one the OS never hands out in between: every `kn serve` binds its
+/// loopback listener on an ephemeral port (`127.0.0.1:0`), and so does every outgoing connection.
+/// A port from the ephemeral range, picked with `bind(0)` and released, could go to another
+/// test's loopback listener; this test's child would then fail to bind, and its readiness and
+/// requests would reach the other process's loopback listener, which has no edge (core's
+/// `No handler for POST /auth/acme/claim`). So the port is drawn at random from below the
+/// ephemeral range (Linux's `ip_local_port_range`, 32768 by default; 49152 on macOS) and above
+/// none of Kubernetes' NodePort range (30000–32767).
 pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    const LOW: u16 = 20_000;
+    let ephemeral = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+        .ok()
+        .and_then(|range| range.split_whitespace().next()?.parse::<u16>().ok())
+        .unwrap_or(32_768);
+    let high = ephemeral.min(30_000);
+    assert!(
+        high > LOW + 1_000,
+        "the ephemeral range starts at {ephemeral}: no room below it"
+    );
+    for _ in 0..1_000 {
+        let span = u128::from(high - LOW);
+        let port = LOW + u16::try_from(Uuid::new_v4().as_u128() % span).unwrap();
+        // Free on both addresses `kn serve` and its clients use.
+        if TcpListener::bind(("0.0.0.0", port)).is_ok() && TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free port in {LOW}..{high}");
+}
+
+/// The platform value of setting `key`, written before `kn serve` starts: every service's
+/// `settings load` startup task reads it, and readiness waits for each of them. A value written
+/// through the API after start reaches core at once (its own echo) but kn-identity only when the
+/// config broadcast arrives, so a call made right after the write can still find it unset.
+pub async fn seed_platform_setting(tdb: &TestDatabase, key: &str, value: &Value) {
+    sqlx::query(
+        "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+         VALUES ($1, 'platform', $2, $3::jsonb, now()) \
+         ON CONFLICT (scope, tier_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+    )
+    .bind(Uuid::now_v7())
+    .bind(key)
+    .bind(value.to_string())
+    .execute(&mut tdb.admin().await)
+    .await
+    .unwrap();
 }
 
 /// `GET path` over a fresh connection; the status code, or `None` when nothing answers.
@@ -152,11 +197,54 @@ impl Serve {
 
     /// `kn serve` on `port`, ready: every startup task of Core, Identity, Notify and the edge done.
     pub fn ready(url: &str, nats: &NatsServer, port: u16) -> Self {
-        let serve = Self::start(url, nats, port, "warn");
-        wait_for("readiness", Duration::from_secs(90), || {
-            status(port, "/actuator/health/readiness") == Some(200)
-        });
+        let mut serve = Self::start(url, nats, port, "warn");
+        serve.wait_ready(port);
         serve
+    }
+
+    /// Waits until readiness on `port` answers `200` while this child runs. A child that exited
+    /// (it could not bind `port`, say) fails the test with its log at once: whatever answers on
+    /// `port` then is another process.
+    pub fn wait_ready(&mut self, port: u16) {
+        let started = Instant::now();
+        loop {
+            self.fail_if_exited(port);
+            if status(port, "/actuator/health/readiness") == Some(200) {
+                // The child may have lost the port just before another listener answered.
+                self.fail_if_exited(port);
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(90),
+                "timed out waiting for readiness on {port}; serve logged:\n{}",
+                self.tail()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn fail_if_exited(&mut self, port: u16) {
+        let exited = self.child.as_mut().and_then(|child| child.try_wait().unwrap());
+        if let Some(code) = exited {
+            panic!(
+                "serve on {port} exited ({code}) before ready; its log:\n{}",
+                self.tail()
+            );
+        }
+    }
+
+    /// The last 40 lines serve logged.
+    fn tail(&mut self) -> String {
+        // The reader thread may still hold the last lines: take them, for at most two seconds.
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            match self.logged.recv_timeout(Duration::from_millis(200)) {
+                Ok(line) => self.seen.push(line),
+                Err(_) => break,
+            }
+        }
+        let from = self.seen.len().saturating_sub(40);
+        self.seen[from..].join("\n")
     }
 
     /// Reads the log until `done` holds for every line logged so far.
@@ -225,6 +313,11 @@ impl Serve {
 
 impl Drop for Serve {
     fn drop(&mut self) {
+        // A failed test shows what serve logged (`KN_LOG`; no secret reaches a log), so a flake
+        // names its cause.
+        if std::thread::panicking() && self.child.is_some() {
+            eprintln!("serve logged, last lines:\n{}", self.tail());
+        }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();

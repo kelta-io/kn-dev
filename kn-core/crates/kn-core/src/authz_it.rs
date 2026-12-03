@@ -1989,7 +1989,13 @@ async fn definitions_list_serves_each_schema(pool: PgPoolOptions, connect: PgCon
     );
     assert_eq!(schema["properties"]["owner"]["x-kn-ref"]["by"], json!("id"));
     assert_eq!(schema["required"], json!(["title", "owner"]));
-    assert_eq!(projects["attributes"], created, "the list and the create agree");
+    // A list item is the read's resource (`definition_reads::a_list_item_is_the_single_read`):
+    // the create's attributes plus what a read adds for its caller.
+    let mut read = projects["attributes"].clone();
+    for added in ["relatedLists", "formulaTimeZone"] {
+        assert!(read.as_object_mut().unwrap().remove(added).is_some(), "{added}");
+    }
+    assert_eq!(read, created, "the list and the create agree");
     let routes = data.iter().find(|r| r["id"] == json!("ui-routes")).unwrap();
     let (status, config) = h
         .get(
@@ -3306,6 +3312,7 @@ mod config_export;
 mod config_git;
 mod config_items;
 mod config_plan;
+mod definition_reads;
 mod delegated;
 mod document_config;
 mod documents;
@@ -3341,6 +3348,7 @@ pub(crate) mod platform_modules;
 mod record_access;
 mod record_tools;
 mod recovery;
+mod request_cpu;
 mod routes;
 mod run_as;
 mod run_identity;

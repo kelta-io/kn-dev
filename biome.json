@@ -24,6 +24,7 @@
       "!kn-sdk-web/packages/formula/wasm",
       "!kn-sdk-web/packages/formula/node",
       "!kn-sdk-web/packages/ui-core/wasm",
+      "!kn-sdk-web/packages/mcp-view/built",
       "!kn-sdk-web/packages/mfe-vite/node",
       "!kn-sdk-web/packages/extension/node",
       "!kn-sdk-web/packages/extension/stub/stub.js",

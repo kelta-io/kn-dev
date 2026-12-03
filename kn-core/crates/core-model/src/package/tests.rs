@@ -1520,3 +1520,53 @@ fn system_collection_agents_are_generated() {
     text.push('\n');
     check_generated("../kn-protocol/generated/system-collection-agents.json", &text);
 }
+
+/// The system collections of core's package, one by one.
+mod system_collections {
+    use super::*;
+
+    /// Kn-dev spec p8/09 R1: `metrics` is a config type of core's package (not a kernel
+    /// collection), keyed by an immutable `name`, read with `VIEW_SETUP`, written with
+    /// `CUSTOMIZE_APPLICATION`, and written by an agent through the config tools.
+    #[test]
+    fn metrics_has_agent_and_kind() {
+        let package = crate::package::core().unwrap();
+        let metrics = package
+            .collections
+            .iter()
+            .find(|c| c.name == "metrics")
+            .expect("core's package holds metrics");
+        assert!(crate::kernel::collections().iter().all(|k| k.name != "metrics"));
+        assert_eq!(metrics.kind, crate::spec::Kind::Config);
+        assert_eq!(metrics.tenancy, crate::spec::Tenancy::Tenant);
+        assert_eq!(metrics.table, "metric");
+        assert_eq!(metrics.natural_key, Some(vec!["name".to_owned()]));
+        assert_eq!(metrics.immutable_fields, vec!["name".to_owned()]);
+        assert_eq!(metrics.display_field.as_deref(), Some("displayName"));
+        assert_eq!(metrics.read_permission, Some(vec!["VIEW_SETUP".to_owned()]));
+        assert_eq!(metrics.write_permission, Some(vec!["CUSTOMIZE_APPLICATION".to_owned()]));
+        let agent = metrics.agent.as_ref().expect("metrics carries agent");
+        assert!(agent.read);
+        assert_eq!(agent.write, crate::spec::AgentWrite::Direct);
+        assert_eq!(agent_problems(metrics), Vec::<String>::new());
+        let names: Vec<&str> = metrics.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "name",
+                "displayName",
+                "description",
+                "synonyms",
+                "collection",
+                "measure",
+                "filter",
+                "timeField",
+                "dimensions",
+                "format",
+                "goodDirection",
+                "defaultRange",
+                "active",
+            ]
+        );
+    }
+}

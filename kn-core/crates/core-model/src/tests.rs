@@ -44,6 +44,7 @@ fn every_collection_is_served_at_api_name() {
             "ui-slot-assignments",
             "ui-themes",
             "ui-hierarchies",
+            "metrics",
             "ui-messages",
             "ui-views",
             "list-views",

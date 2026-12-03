@@ -14,7 +14,7 @@ what a page shows from data the server already authorized; it is not one.
 
 | Crate | Owns |
 |---|---|
-| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)` (a served manifest is flattened), `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers), `models/` (each key's model, `render-models/<key>.v1`; `data_table::CellMemo` memoizes cell texts; spec p2/44's `layout.rs` (tabs, accordion, card, alert, progress; the dismissals of `ui.layout.dismissed`), `stage_path.rs` (stages from a picklist or a lookup, the move `PATCH`) and `timeline.rs` (day groups in the user's zone), each tested on kn-protocol `ui/conformance/<control>/`; `signature` the stroke model of kn-dev spec p2/45 R18 on kn-protocol `ui/conformance/signature/strokes.json`, and its sign chain: the `ink.render` effect, answered like a pick, then kn-files), `format` (R33's specs and the `Locale` trait; `FixtureLocale` for fixtures), `fields` (R46's client rules), `theme` (R50's look), `routes` (R36's route match), `rich_text` (R49's canonical documents and HTML import) |
+| `crates/kn-ui-core` | The core, sans-I/O (R2). `UiCore::new(catalog, manifest, context)` (a served manifest is flattened), `handle(input, now) -> Output {patches, effects}`, `tree(session)`. `core` (sessions: open, the watch and its ack, the render read, admission, close, `401` sign-out; the settle loop), `controller` (the port of today's `ViewController`: bindings, state, sources, holds, actions, adapters), `project` (the render tree), `diff` (render-patch.v1's diff), `io` (effect ids, the pending table, the job queue), `egress` (**security path**: the only builder of `http` effects, `navigate`, `openExternal`; R44's URL policy: workspace-relative `/api/` or `/modules/` paths, the closed header set, `http`/`https`/`mailto`/`tel` external URLs, module redirect hosts, upload origins, manifest routes), `admission` (R3: `core_views::validate` over the served catalog, published; a node-local code draws one node as an error, every other error refuses the view), `normalize` (kn-dev spec p8/09 R18: a `metric` source's answer is the `metric-results` document, and each group of a bucketed one gains `label.<timeField>` by the bucket's unit in the request's zone and the runtime's locale; the controller sends one `GET …/metric-definitions/{metric}/results`, and a served catalog's `metric` answers "exists, any dimensions"), `check` (what the runtime reads of a definition: refs, source order, the node walk, per-node contract checks, the effective limits), `daterange` (the `date-range` presets and zone arithmetic on jiff), `values` (the JSON Schema subset state writes check), `json` (JS-compatible value helpers), `models/` (each key's model, `render-models/<key>.v1`; `data_table::CellMemo` memoizes cell texts; spec p2/44's `layout.rs` (tabs, accordion, card, alert, progress; the dismissals of `ui.layout.dismissed`), `stage_path.rs` (stages from a picklist or a lookup, the move `PATCH`) and `timeline.rs` (day groups in the user's zone), each tested on kn-protocol `ui/conformance/<control>/`; `signature` the stroke model of kn-dev spec p2/45 R18 on kn-protocol `ui/conformance/signature/strokes.json`, and its sign chain: the `ink.render` effect, answered like a pick, then kn-files), `format` (R33's specs and the `Locale` trait; `FixtureLocale` for fixtures), `fields` (R46's client rules), `theme` (R50's look), `routes` (R36's route match), `rich_text` (R49's canonical documents and HTML import) |
 | `crates/kn-ui-core-wasm` | **Security path.** The web boundary (R4, R11): `UiCore` with `new(catalogJson, manifestJson, contextJson, locale?)`, `handle(inputJson, now?) -> outputJson`, `tree(session)`, `theme()`, `matchRoute(path)`, `importHtml(html)`. Synchronous; the only host import is the optional `locale {format, plural}` |
 | `crates/kn-ui-core-ffi` | **Security path.** The native boundary (R5): uniffi `=0.32.2` in proc-macro mode (no UDL), the object `UiCore` with the web's calls (`theme`, `match_route`, `import_html` too), the foreign trait `HostLocale` and `CoreError`. `driver.rs` is R15's loop: the foreign traits `Host` (`answer`, `send`, `now`) and `PatchSink`, `attach` then the async `run` (effects in flight at once, `cancel` drops the foreign future), and a `ViewSession` per open view. Built with `panic = "unwind"` (the workspace's release profile does not abort), so a panic is an error at the boundary |
 
@@ -27,6 +27,11 @@ counters (`e<n>`, `s<n>`, UUIDs `00000000-0000-4000-8000-<n>`); time comes in wi
 Every `http` effect is followed by its guard `timer`; a guard that fires first cancels the
 request and fails it as a timeout. What the web ran as microtasks is the `io::Job` queue, drained
 in the settle loop until quiet.
+
+The record blocks of a session share their catalogs (`collection:<name>`, `field-types`). A call
+site that needs two or more unread definitions calls `Controller::collection_schemas` first: one
+`GET /api/collection-definitions?filter[name][in]=…` that each block's `collection_schema` then
+waits on (spec p2/46 R14). Keep a page to one read per resource.
 
 ## Sessions, targets and the manifest
 
@@ -89,10 +94,14 @@ in the settle loop until quiet.
 - `tests/fuzz_handle.rs` (R62): every fixture replayed with seeded mutations of one input; the
   core must not panic. 40 rounds per push; nightly runs the `#[ignore]`d 2,000
   (`KN_FUZZ_ROUNDS`). A failure names the fixture and the seed.
-- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms): six cases at
+- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms): seven cases at
   the spec's sizes, thresholds enforced, nightly
-  (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`. Every projection of a
-  table draws all its rows, so keep the per-row work (cells, row actions) cheap.
+  (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`.
+  `cargo bench -p kn-ui-core --bench core -- <text>` runs the cases whose name contains the text.
+  Every projection of a table draws all its rows, so keep the per-row work (cells, row actions)
+  cheap. Every `handle` projects and diffs the whole tree, so a model drawn once per node (a
+  `kn.record-field`, a section) borrows what it reads: never clone a schema, a record or a
+  definition per node (`record_detail::schema_ref`, `record_ref`; `wide_record_answer` holds it).
 - `scripts/ui_core_deps.py` (kn-dev root, R2): `cargo tree -e normal` of `kn-ui-core` and
   `kn-ui-core-wasm` names no `tokio`, `mio`, `socket2`, `hyper`, `reqwest`, `ring`, `openssl*`,
   `rustls`, `getrandom` or `uuid`.

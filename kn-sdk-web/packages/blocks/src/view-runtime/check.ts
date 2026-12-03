@@ -123,8 +123,9 @@ export function bindingRefs(binding: unknown, pointer = ''): BindingRef[] {
 
 /**
  * Every value held in a source's input: a record's `id`, a query's or an aggregate's filter values
- * (and an aggregate's `timeBucket`, kn-dev spec p2/43 R9), or a module route's `params` and `query`
- * (kn-dev spec p4/16 G1).
+ * (and an aggregate's `timeBucket`, kn-dev spec p2/43 R9), a metric's filter values, range and
+ * `timeBucket` (kn-dev spec p8/09 R18), or a module route's `params` and `query` (kn-dev spec p4/16
+ * G1).
  */
 export function sourceInputs(source: unknown): readonly { readonly value: unknown; readonly pointer: string }[] {
   if (!isRecord(source)) {
@@ -147,11 +148,24 @@ export function sourceInputs(source: unknown): readonly { readonly value: unknow
       pointer: `/filter/${field}/${operator}`,
     })),
   );
+  // A metric's range members and `timeBucket` may be bound too (kn-dev spec p8/09 R18).
+  if (source.kind === 'metric') {
+    return [
+      ...filters,
+      ...METRIC_INPUTS.filter((member) => source[member] !== undefined).map((member) => ({
+        value: source[member],
+        pointer: `/${member}`,
+      })),
+    ];
+  }
   // An aggregate's `timeBucket` may be bound too (kn-dev spec p2/43 R9).
   return source.kind === 'aggregate' && source.timeBucket !== undefined
     ? [...filters, { value: source.timeBucket, pointer: '/timeBucket' }]
     : filters;
 }
+
+/** A `metric` source's bindable members besides `filter/*` (kn-dev spec p8/09 R18). */
+const METRIC_INPUTS = ['rangePreset', 'rangeFrom', 'rangeTo', 'timeBucket'] as const;
 
 /** The source names a source's input depends on. */
 export function sourceDependencies(source: unknown): string[] {
@@ -470,6 +484,84 @@ function aggregateProblems(source: Readonly<Record<string, unknown>>, pointer: s
   return problems;
 }
 
+const METRIC_NAME = /^[a-z][a-z0-9_-]{0,99}$/;
+const METRIC_MEMBERS = [
+  'kind',
+  'metric',
+  'rangePreset',
+  'rangeFrom',
+  'rangeTo',
+  'timeBucket',
+  'groupBy',
+  'filter',
+  'compareTo',
+  'activation',
+];
+
+/**
+ * The shape of a `metric` source (kn-dev spec p8/09 R18), each problem at its member, as Core's
+ * validator reports it. Whether the metric exists and declares the dimensions named is the
+ * server's check (`serverOnly` in the corpus): the client answers every well-formed name as a
+ * metric with any dimensions.
+ */
+function metricProblems(source: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const problems: ViewProblem[] = [];
+  const invalid = (at: string): void => {
+    problems.push({ code: 'VIEW_SOURCE_INVALID', pointer: at });
+  };
+  for (const member of Object.keys(source)) {
+    if (!METRIC_MEMBERS.includes(member)) {
+      invalid(`${pointer}/${member}`);
+    }
+  }
+  if (typeof source.metric !== 'string' || !METRIC_NAME.test(source.metric)) {
+    invalid(`${pointer}/metric`);
+  }
+  for (const member of ['rangePreset', 'rangeFrom', 'rangeTo'] as const) {
+    const value = source[member];
+    if (
+      value !== undefined &&
+      !isBinding(value) &&
+      !(typeof value === 'string' && value.length >= 1 && value.length <= 64)
+    ) {
+      invalid(`${pointer}/${member}`);
+    }
+  }
+  if (
+    source.timeBucket !== undefined &&
+    !isBinding(source.timeBucket) &&
+    !(TIME_BUCKETS as readonly unknown[]).includes(source.timeBucket)
+  ) {
+    invalid(`${pointer}/timeBucket`);
+  }
+  if (
+    source.groupBy !== undefined &&
+    !(
+      Array.isArray(source.groupBy) &&
+      source.groupBy.length <= 5 &&
+      source.groupBy.every(isField) &&
+      new Set(source.groupBy).size === source.groupBy.length
+    )
+  ) {
+    invalid(`${pointer}/groupBy`);
+  }
+  if (source.compareTo !== undefined && source.compareTo !== 'previous' && source.compareTo !== 'previous-year') {
+    invalid(`${pointer}/compareTo`);
+  }
+  if (source.activation !== undefined && source.activation !== 'control' && source.activation !== 'consumer') {
+    invalid(`${pointer}/activation`);
+  }
+  if (source.filter !== undefined && !isRecord(source.filter)) {
+    invalid(`${pointer}/filter`);
+  }
+  for (const [field, operations] of Object.entries(isRecord(source.filter) ? source.filter : {})) {
+    if (!isField(field) || !isRecord(operations) || Object.keys(operations).length === 0) {
+      invalid(`${pointer}/filter/${field}`);
+    }
+  }
+  return problems;
+}
+
 const MODULE_ID = /^[a-z][a-z0-9-]{1,62}$/;
 const ROUTE_KEY = /^[a-z][a-z0-9-]{0,55}$/;
 const MODULE_ROUTE_MEMBERS = ['kind', 'module', 'route', 'params', 'query', 'pageSize', 'activation'];
@@ -532,6 +624,8 @@ function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope
       problems.push(...moduleRouteProblems(source, pointer));
     } else if (source.kind === 'aggregate') {
       problems.push(...aggregateProblems(source, pointer));
+    } else if (source.kind === 'metric') {
+      problems.push(...metricProblems(source, pointer));
     } else if (source.kind !== 'query' && source.kind !== 'record') {
       invalid(`${pointer}/kind`);
       continue;

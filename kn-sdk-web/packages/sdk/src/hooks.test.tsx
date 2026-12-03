@@ -5,6 +5,7 @@ import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createApiClient } from './http/client.ts';
 import {
   ApiProvider,
+  primeCollectionSchemas,
   recordKeys,
   useApi,
   useCollectionDefinition,
@@ -111,6 +112,41 @@ describe('hooks', () => {
     const { result } = renderHook(() => useCollectionDefinition('things'), { wrapper });
     await waitFor(() => expect(result.current.data?.name).toBe('things'));
     expect(calls[0]?.url.pathname).toBe('/example/api/collection-definitions/things');
+  });
+
+  it('primeCollectionSchemas fills the schema cache from a list or a single read', async () => {
+    const { calls, queries, wrapper } = setup(() => reply(500, undefined));
+    const definition = (name: string) => ({
+      type: 'collection-definitions',
+      id: name,
+      attributes: { name, fields: [] },
+    });
+    primeCollectionSchemas(queries, 'example', '/api/collection-definitions', [['filter[name][in]', 'a,b']], {
+      data: [definition('a'), definition('b')],
+    });
+    primeCollectionSchemas(queries, 'example', '/api/collection-definitions/c', [], { data: definition('c') });
+    // Partial documents and other resources are not the cached shape.
+    primeCollectionSchemas(
+      queries,
+      'example',
+      '/api/collection-definitions',
+      [['fields[collection-definitions]', 'name']],
+      {
+        data: [definition('d')],
+      },
+    );
+    primeCollectionSchemas(queries, 'example', '/api/collection-definitions/e', [['include', 'fieldRecords']], {
+      data: definition('e'),
+    });
+    primeCollectionSchemas(queries, 'example', '/api/things', [], { data: [definition('f')] });
+    for (const name of ['d', 'e', 'f'])
+      expect(queries.getQueryData(recordKeys.schema('example', name))).toBeUndefined();
+    const { result } = renderHook(() => [useCollectionDefinition('a'), useCollectionDefinition('c')] as const, {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current[1].data?.name).toBe('c'));
+    expect(result.current[0].data?.name).toBe('a');
+    expect(calls).toHaveLength(0);
   });
 
   it('useFieldTypes maps type keys to renderer keys', async () => {

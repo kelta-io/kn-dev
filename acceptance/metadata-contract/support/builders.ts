@@ -709,4 +709,27 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p8/09: a metric summing a collection of its own over a date-time field. `name` is
+  // `^[a-z][a-z0-9_-]*$`; `collection` and every field name are references by key (R6), so the
+  // metrics go before the collection.
+  metrics: {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      await createField(request, collectionId, { name: 'amount', type: 'INTEGER' });
+      await createField(request, collectionId, { name: 'happenedAt', type: 'DATETIME' });
+      await createField(request, collectionId, { name: 'stage', type: 'STRING' });
+      const prefix = uniqueName('acc-p809-metric').replaceAll('_', '-');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance metric', collection,
+          measure: { kind: 'sum', field: 'amount' }, timeField: 'happenedAt', dimensions: [{ field: 'stage' }],
+          format: { kind: 'number' }, goodDirection: 'up', defaultRange: '30d' }),
+        async cleanup() {
+          await dropNamed(request, 'metrics', 'name', prefix);
+          await dropCollection(request, collectionId);
+        },
+      };
+    },
+  },
 };

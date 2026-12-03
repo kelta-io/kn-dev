@@ -1,0 +1,25 @@
+{
+  "name": "@kn/mcp-view",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "kn-mcp's view app (kn-dev spec p8/08): one HTML document that draws a Kelta view inside an MCP Apps host. Built and committed; not released to the mirror.",
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "check": "node scripts/build.ts --check"
+  },
+  "devDependencies": {
+    "@kn/blocks": "workspace:*",
+    "@kn/formula": "workspace:*",
+    "@kn/sdk": "workspace:*",
+    "@kn/ui": "workspace:*",
+    "@kn/ui-core": "workspace:*",
+    "@tanstack/react-query": "5.104.5",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

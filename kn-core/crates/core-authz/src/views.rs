@@ -24,7 +24,8 @@ use core_model::canonical::{sha256_hex, to_canonical_string};
 use core_model::{Collection, SystemCollectionRegistry};
 use core_settings::api::RequestHead;
 use core_views::{
-    Area, Catalog, CollectionField, Descriptor, Input, Limits, ModuleRoute, Report, Severity, record_collections,
+    Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, Report, Severity,
+    record_collections,
 };
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -251,6 +252,9 @@ const MODULE_ROUTES: &str = "SELECT r.module_id, r.route_key, r.definition FROM 
      JOIN tenant_module m ON m.tenant_id = r.tenant_id AND m.id = r.tenant_module_id \
      WHERE r.tenant_id = $1 AND m.status = 'active' AND r.module_id = ANY($2)";
 const MODULE_OPERATIONS_READ: &str = core_settings::authz::VIEW_SETUP;
+/// The metrics a definition's `metric` sources name, active or not, with their dimensions (kn-dev
+/// spec p8/09 R1, R18): the `metrics` rows, which only `VIEW_SETUP` reads.
+const METRICS: &str = "SELECT name, dimensions FROM metric WHERE tenant_id = $1 AND name = ANY($2)";
 /// The direct actions among `$2` (kn-dev spec p6/06 C15): a key the install of its own module
 /// records in `direct_actions`, and that module's `flow-tools` row of kind `module`, as a direct
 /// call resolves it (spec p5/16 C3). The operation's first segment alone admits nothing.
@@ -800,6 +804,9 @@ impl Views {
         let known = Known {
             flows: flows_known,
             operations: operations_known,
+            // Kn-dev spec p8/09 R18: the `metrics` rows are `VIEW_SETUP`'s to read, as the
+            // manifests are; any other caller is answered "exists, any dimensions".
+            metrics: operations_known,
             applying: None,
             platform: self.authorization.platform_module_routes().map(|routes| &**routes),
         };
@@ -996,6 +1003,9 @@ struct TenantCatalog<'a> {
     /// The module routes the definition's `module-route` sources name that the tenant serves
     /// (kn-dev spec p4/16 G1); `None` when the caller may not learn them, as for direct actions.
     module_routes: Option<BTreeMap<(String, String), ModuleRoute>>,
+    /// The metrics the definition's `metric` sources name that exist, active or not, with their
+    /// dimensions (kn-dev spec p8/09 R18); `None` when the caller may not learn them.
+    metrics: Option<BTreeMap<String, Metric>>,
     registry: &'a SystemCollectionRegistry,
 }
 
@@ -1005,6 +1015,8 @@ struct Known<'k> {
     flows: bool,
     /// Whether direct actions (kn-dev spec p6/06 C15).
     operations: bool,
+    /// Whether metric names and dimensions (kn-dev spec p8/09 R18).
+    metrics: bool,
     /// The module a package apply installs and its version's direct actions: its install row is
     /// written after the package's rows, so its own views are checked against these alone.
     applying: Option<Applying<'k>>,
@@ -1108,6 +1120,11 @@ impl<'a> TenantCatalog<'a> {
         } else {
             None
         };
+        let metrics = if known.metrics {
+            Some(Self::metrics(tx, tenant, definition).await?)
+        } else {
+            None
+        };
         Ok(Self {
             components,
             routes: routes.into_iter().collect(),
@@ -1115,8 +1132,48 @@ impl<'a> TenantCatalog<'a> {
             flows,
             operations,
             module_routes,
+            metrics,
             registry,
         })
+    }
+
+    /// The metrics among the definition's `metric` sources (kn-dev spec p8/09 R18), active or not,
+    /// as flows are matched: one query bound to the names the definition uses ([`METRICS`]). A
+    /// dimension is its `field`; a malformed `dimensions` value declares none.
+    async fn metrics(
+        tx: &mut Tx<'_, '_>,
+        tenant: TenantId,
+        definition: &Value,
+    ) -> Result<BTreeMap<String, Metric>, WriteError> {
+        let named: Vec<String> = core_views::metric_sources(definition)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        if named.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let query = sqlx::query_as::<_, (String, Option<Value>)>(METRICS)
+            .bind(tenant.as_uuid())
+            .bind(named);
+        let rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        Ok(rows
+            .into_iter()
+            .map(|(name, dimensions)| {
+                let dimensions = dimensions
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|dimension| dimension.get("field")?.as_str().map(str::to_owned))
+                    .collect();
+                (
+                    name,
+                    Metric {
+                        dimensions: Some(dimensions),
+                    },
+                )
+            })
+            .collect())
     }
 
     /// The routes among the definition's `module-route` sources (kn-dev spec p4/16 G1). A route of
@@ -1281,6 +1338,15 @@ impl Catalog for TenantCatalog<'_> {
         }
     }
 
+    /// The metric as the tenant has it (kn-dev spec p8/09 R18). A caller who may not learn metrics
+    /// is answered "exists, any dimensions" for every well-formed name.
+    fn metric(&self, name: &str) -> Option<Metric> {
+        match &self.metrics {
+            None => Some(Metric { dimensions: None }),
+            Some(metrics) => metrics.get(name).cloned(),
+        }
+    }
+
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
         let collection = self.registry.get(collection)?;
         CollectionFormulas::logical_schema(collection)
@@ -1388,6 +1454,9 @@ impl ValidatorHook for ViewDefinition {
                 // A write that adds or changes a flow.launch passed the author limit first (C13).
                 flows: true,
                 operations,
+                // Kn-dev spec p8/09 R18: strict for every writer. A `ui-views` writer holds
+                // CUSTOMIZE_APPLICATION, which writes `metrics` rows too, so names are no secret.
+                metrics: true,
                 // The module this package apply installs, with its version's direct actions.
                 applying: apply.and_then(|apply| {
                     Some(Applying {

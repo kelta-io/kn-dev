@@ -491,6 +491,19 @@ codes:
     source: parameter
     since: p2/03
     description: "`GET /api/{collection}/_aggregate` whose `groupBy` yields more groups than the setting `query.aggregate.max-groups` (`<n>`). `source.parameter` is `groupBy` (spec p2/03 → Aggregate contract, C15)."
+  - code: METRIC_INVALID
+    status: 422
+    title: Unprocessable Entity
+    detail: "The metric does not match the collection's metadata: <problem>"
+    source: pointer
+    since: p8/09
+    description: "A create, update or applied item of the config type `metrics` fails the write check against the tenant's metadata as it is (kn-dev spec p8/09 R2–R5): the collection is not a user collection, a named field is missing, a formula or of the wrong type for its use (`sum`/`avg` numeric, `min`/`max` also a date, a dimension that does not admit `eq`, a `timeField` that is not a `DATE` or `DATETIME`), a ratio nests, the filter does not parse or type-check or holds a binding, there are more than `query.metrics.max-dimensions` dimensions, a `format` has a member R33 does not define, or `defaultRange` is not a date range preset key. One error per problem, each with `source.pointer` into the item (`/data/attributes/measure/numerator/field`); a plan (`plan_config`) shows them before any apply."
+  - code: METRIC_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "Metric not found: <name>"
+    since: p8/09
+    description: "`GET /api/metric-definitions/{name}` and its `results` and `drivers` (kn-dev spec p8/09 R7, R8): the name is unknown, the metric is inactive, or the caller may not query it (its collection is unreadable, or a field it names is hidden from the caller). The three are the same answer, so the route never tells a reader that a metric exists."
   - code: UNSUPPORTED_MEDIA_TYPE
     status: 415
     title: Unsupported Media Type

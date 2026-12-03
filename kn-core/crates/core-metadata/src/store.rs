@@ -202,14 +202,21 @@ pub(crate) fn table_of(tx: &Tx<'_, '_>, collection: &Collection) -> Result<Strin
 /// at most 100 arguments, so the pairs go in groups of 50. A `decimal` column goes in as its text,
 /// so a value a double cannot hold reads back exact (spec p2/05 D9).
 pub(crate) fn row_json(collection: &Collection) -> String {
+    row_json_of(collection, read_fields(collection))
+}
+
+/// The fields a read serves: every field but the computed and the encrypted.
+fn read_fields(collection: &Collection) -> impl Iterator<Item = &Field> {
+    collection
+        .fields
+        .iter()
+        .filter(|field| !field.entry.computed && !field.spec.encrypted)
+}
+
+/// [`row_json`] of `id` and `fields` only.
+fn row_json_of<'a>(collection: &Collection, fields: impl Iterator<Item = &'a Field>) -> String {
     let mut columns = vec!["id".to_owned()];
-    columns.extend(
-        collection
-            .fields
-            .iter()
-            .filter(|field| !field.entry.computed && !field.spec.encrypted)
-            .map(|f| f.column.clone()),
-    );
+    columns.extend(fields.map(|f| f.column.clone()));
     columns.dedup();
     let groups: Vec<String> = columns
         .chunks(50)
@@ -368,15 +375,20 @@ pub(crate) fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: 
 /// A row read back as JSON text keyed by column (`jsonb_build_object` of `id` and the columns)
 /// as a record keyed by field name, each value in its served form.
 pub fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteError> {
+    to_record_of(collection, read_fields(collection), row)
+}
+
+/// [`to_record`] of `id` and `fields` only.
+fn to_record_of<'a>(
+    collection: &Collection,
+    fields: impl Iterator<Item = &'a Field>,
+    row: &str,
+) -> Result<Record, WriteError> {
     let row: Map<String, Value> =
         serde_json::from_str(row).map_err(|e| WriteError::Internal(format!("row of {}: {e}", collection.table())))?;
     let mut record = Record::new();
     record.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
-    for field in collection
-        .fields
-        .iter()
-        .filter(|field| !field.entry.computed && !field.spec.encrypted)
-    {
+    for field in fields {
         let value = row.get(&field.column).cloned().unwrap_or(Value::Null);
         let value = if value.is_null() { value } else { field.served(&value) };
         record.insert(field.name().to_owned(), value);
@@ -433,6 +445,24 @@ pub async fn find(
     row.map(|r| to_record(collection, &r)).transpose()
 }
 
+/// The records `ids` of `collection` that exist, by id: [`find`] for a set, one read.
+pub async fn find_ids(tx: &mut Tx<'_, '_>, collection: &Collection, ids: &[Uuid]) -> Result<Vec<Record>, WriteError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" AND t.\"id\" = ANY(");
+    qb.push_bind(ids.to_vec());
+    qb.push(") ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
 /// Reads the record `id` of `collection` under `FOR NO KEY UPDATE`, if it exists: compatible with
 /// the `FOR KEY SHARE` of a child's foreign-key check, so a child's insert is not blocked and
 /// concurrent children queue here (spec p2/27).
@@ -482,6 +512,39 @@ pub async fn find_by(
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
     push_value(&mut qb, field, value)?;
     qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// The records of `collection` whose `field` equals one of `values`, by id: [`find_by`] for a
+/// set, one read. No value, no read.
+pub async fn find_in(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &str,
+    values: &[Value],
+) -> Result<Vec<Record>, WriteError> {
+    if values.is_empty() {
+        return Ok(Vec::new());
+    }
+    let field = collection
+        .field(field)
+        .ok_or_else(|| WriteError::Internal(format!("{} has no field {field}", collection.name())))?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    push_shared(&mut qb, collection);
+    qb.push(format!(" AND t.{} IN (", quote(&field.column)));
+    for (at, value) in values.iter().enumerate() {
+        if at > 0 {
+            qb.push(", ");
+        }
+        push_value(&mut qb, field, value)?;
+    }
+    qb.push(") ORDER BY t.\"id\"");
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
 }
@@ -539,6 +602,35 @@ pub async fn list(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Re
     qb.push(" ORDER BY t.\"id\"");
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// [`list`] with `id` and the fields `names` only, for a read that needs a few small fields of
+/// rows that also hold large ones. Each name must be a field a read serves (not computed, not
+/// encrypted): an unknown name is an error, so a renamed field cannot silently read as absent.
+pub async fn list_fields(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    names: &[&str],
+) -> Result<Vec<Record>, WriteError> {
+    let fields = names
+        .iter()
+        .map(|name| {
+            read_fields(collection)
+                .find(|field| field.name() == *name)
+                .ok_or_else(|| WriteError::Internal(format!("{} has no readable field {name}", collection.table())))
+        })
+        .collect::<Result<Vec<&Field>, _>>()?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json_of(collection, fields.iter().copied()),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter()
+        .map(|r| to_record_of(collection, fields.iter().copied(), r))
+        .collect()
 }
 
 /// A personal row is not config (spec p2/22 P3): a config read leaves it out.

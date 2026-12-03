@@ -1,0 +1,2818 @@
+[
+  {
+    "events": [],
+    "key": "kn.accordion",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "multiple": {
+          "default": false,
+          "type": "boolean"
+        },
+        "persist": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.accordion-item"
+        ],
+        "multiple": true,
+        "name": "items"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.accordion-item",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "defaultOpen": {
+          "default": false,
+          "type": "boolean"
+        },
+        "headingLevel": {
+          "default": 3,
+          "maximum": 6,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "title": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.alert",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "dismissState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "boolean"
+        },
+        "dismissible": {
+          "default": false,
+          "type": "boolean"
+        },
+        "persistDismiss": {
+          "default": false,
+          "type": "boolean"
+        },
+        "title": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "tone": {
+          "default": "info",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.action-button",
+          "kn.button",
+          "kn.module-route-button",
+          "kn.route-link"
+        ],
+        "multiple": true,
+        "name": "actions"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [
+      {
+        "name": "click"
+      }
+    ],
+    "key": "kn.button",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "asChild": {
+          "default": false,
+          "type": "boolean"
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "size": {
+          "default": "md",
+          "enum": [
+            "icon",
+            "md",
+            "sm"
+          ]
+        },
+        "variant": {
+          "default": "primary",
+          "enum": [
+            "danger",
+            "ghost",
+            "link",
+            "primary",
+            "secondary"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.card",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "emphasis": {
+          "default": "outline",
+          "enum": [
+            "outline",
+            "filled"
+          ],
+          "type": "string"
+        },
+        "headingLevel": {
+          "default": 3,
+          "maximum": 6,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "params": {
+          "additionalProperties": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "type": "object"
+        },
+        "route": {
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "actions"
+      },
+      {
+        "multiple": true,
+        "name": "children"
+      },
+      {
+        "multiple": true,
+        "name": "footer"
+      }
+    ],
+    "surface": "runtime",
+    "version": "2.0.0"
+  },
+  {
+    "events": [
+      {
+        "name": "select"
+      }
+    ],
+    "key": "kn.chart",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "default": "md",
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "type": "string"
+        },
+        "kind": {
+          "default": "bar",
+          "enum": [
+            "bar",
+            "line",
+            "area"
+          ],
+          "type": "string"
+        },
+        "maxPoints": {
+          "default": 500,
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxSeries": {
+          "default": 8,
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "measures": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "additionalProperties": false,
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "digits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": [
+                      "number",
+                      "integer",
+                      "percent",
+                      "duration",
+                      "bytes",
+                      "currency",
+                      "datetime",
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "enum": [
+                      "ms",
+                      "s",
+                      "min",
+                      "h"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "nulls": {
+          "default": "gap",
+          "enum": [
+            "gap",
+            "zero"
+          ],
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "selectState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "seriesBy": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "seriesLabel": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        },
+        "stacked": {
+          "default": false,
+          "type": "boolean"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "x": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "xLabel": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "xType": {
+          "default": "category",
+          "enum": [
+            "category",
+            "time"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "source",
+        "rows",
+        "x",
+        "measures"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.choice-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "options": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "state",
+        "label",
+        "options"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.dashboard",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "default": 4,
+          "enum": [
+            3,
+            4,
+            6
+          ],
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.dashboard-tile"
+        ],
+        "multiple": true,
+        "name": "tiles"
+      },
+      {
+        "multiple": true,
+        "name": "toolbar"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.dashboard-tile",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "span": {
+          "default": 1,
+          "maximum": 6,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.alert",
+          "kn.card",
+          "kn.chart",
+          "kn.map",
+          "kn.progress",
+          "kn.record-list",
+          "kn.stat",
+          "kn.timeline"
+        ],
+        "multiple": false,
+        "name": "child"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.data-table",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "default": "text",
+                "enum": [
+                  "text",
+                  "number",
+                  "duration",
+                  "datetime",
+                  "bytes",
+                  "status"
+                ],
+                "type": "string"
+              },
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "path": {
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "label",
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        },
+        "empty": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "rowActions": {
+          "items": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "navigate"
+                  },
+                  "label": {
+                    "maxLength": 200,
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "params": {
+                    "additionalProperties": {
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "type": "object"
+                  },
+                  "route": {
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "label",
+                  "route"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "fileName": {
+                    "items": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "maxItems": 16,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "kind": {
+                    "const": "moduleRoute"
+                  },
+                  "label": {
+                    "maxLength": 200,
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "DELETE"
+                    ],
+                    "type": "string"
+                  },
+                  "module": {
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                    "type": "string"
+                  },
+                  "params": {
+                    "items": {
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "route": {
+                    "pattern": "^[a-z][a-z0-9-]{0,55}$",
+                    "type": "string"
+                  },
+                  "save": {
+                    "type": "boolean"
+                  },
+                  "type": {
+                    "maxLength": 100,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "label",
+                  "module",
+                  "route"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "rowKey": {
+          "default": [
+            "id"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "select": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        }
+      },
+      "required": [
+        "source",
+        "columns"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.2.0"
+  },
+  {
+    "events": [],
+    "key": "kn.date-range-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "custom": {
+          "default": true,
+          "type": "boolean"
+        },
+        "defaultPreset": {
+          "default": "24h",
+          "enum": [
+            "1h",
+            "6h",
+            "24h",
+            "7d",
+            "30d",
+            "90d",
+            "today",
+            "yesterday",
+            "this-week",
+            "last-week",
+            "this-month",
+            "last-month",
+            "this-quarter",
+            "last-quarter",
+            "this-year",
+            "last-year"
+          ],
+          "type": "string"
+        },
+        "fromState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "granularity": {
+          "default": "datetime",
+          "enum": [
+            "datetime",
+            "date"
+          ],
+          "type": "string"
+        },
+        "inlinePresets": {
+          "default": 5,
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "presetState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "presets": {
+          "default": [
+            "24h",
+            "7d",
+            "30d",
+            "90d"
+          ],
+          "items": {
+            "enum": [
+              "1h",
+              "6h",
+              "24h",
+              "7d",
+              "30d",
+              "90d",
+              "today",
+              "yesterday",
+              "this-week",
+              "last-week",
+              "this-month",
+              "last-month",
+              "this-quarter",
+              "last-quarter",
+              "this-year",
+              "last-year"
+            ],
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "previousFromState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "previousToState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "toState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "fromState",
+        "toState"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "stateInit": "date-range",
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.empty-state",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "icon": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": false,
+        "name": "action"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.grid",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.interval-tree",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "default": [
+            "duration"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "id": {
+          "default": [
+            "id"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "label": {
+          "default": [
+            "name"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "parent": {
+          "default": [
+            "parentId"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "select": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        },
+        "start": {
+          "default": [
+            "start"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.page",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.page-header",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "titleTestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "actions"
+      },
+      {
+        "multiple": false,
+        "name": "description"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.progress",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "digits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "number",
+                "integer",
+                "percent",
+                "duration",
+                "bytes",
+                "currency",
+                "datetime",
+                "text"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "ms",
+                "s",
+                "min",
+                "h"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "default": "bar",
+          "enum": [
+            "bar",
+            "ring"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "max": {
+          "default": 100,
+          "maxLength": 100,
+          "type": [
+            "number",
+            "string",
+            "null"
+          ],
+          "x-kn-bindable": true
+        },
+        "min": {
+          "default": 0,
+          "maxLength": 100,
+          "type": [
+            "number",
+            "string",
+            "null"
+          ],
+          "x-kn-bindable": true
+        },
+        "semantics": {
+          "default": "progress",
+          "enum": [
+            "progress",
+            "meter"
+          ],
+          "type": "string"
+        },
+        "showValue": {
+          "default": true,
+          "type": "boolean"
+        },
+        "thresholds": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "tone": {
+                "enum": [
+                  "info",
+                  "success",
+                  "warning",
+                  "danger"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "tone"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "value": {
+          "maxLength": 100,
+          "type": [
+            "number",
+            "string",
+            "null"
+          ],
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.property-list",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "value": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.record-control",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "help": {
+          "maxLength": 500,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "span": {
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.record-field",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "help": {
+          "maxLength": 500,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "span": {
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.record-header",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "avatarField": {
+          "type": "string"
+        },
+        "metaFields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "titleFields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.record-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "displayFields": {
+          "items": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "filters": {
+          "additionalProperties": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "state",
+        "label",
+        "collection",
+        "displayFields"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.record-section",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "collapsed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "columns": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.related-list",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "field": {
+          "type": "string"
+        },
+        "limit": {
+          "default": 5,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "sortDirection": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "type": "string"
+        },
+        "sortField": {
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "required": [
+        "collection",
+        "field"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.section",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "actions"
+      },
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.slider-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "format": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "digits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "number",
+                "integer",
+                "percent",
+                "duration",
+                "bytes",
+                "currency",
+                "datetime",
+                "text"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "ms",
+                "s",
+                "min",
+                "h"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "marks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 40,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 11,
+          "type": "array"
+        },
+        "max": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showInput": {
+          "default": true,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "integer"
+        },
+        "step": {
+          "default": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.split-view",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "detailLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "emptyTitle": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "primaryLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "ratio": {
+          "default": 0.35,
+          "maximum": 0.6,
+          "minimum": 0.2,
+          "type": "number"
+        },
+        "resizable": {
+          "default": true,
+          "type": "boolean"
+        },
+        "selectionState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "selectionState"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "detail"
+      },
+      {
+        "multiple": true,
+        "name": "primary"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.stack",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "default": "column",
+          "enum": [
+            "column",
+            "row"
+          ]
+        },
+        "gap": {
+          "default": 3,
+          "enum": [
+            1,
+            2,
+            3,
+            4,
+            6
+          ],
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple",
+      "watch"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.2.0"
+  },
+  {
+    "events": [],
+    "key": "kn.stat",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "compare": {
+          "maxLength": 100,
+          "type": [
+            "number",
+            "string",
+            "null"
+          ],
+          "x-kn-bindable": true
+        },
+        "compareLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "delta": {
+          "default": "percent",
+          "enum": [
+            "percent",
+            "absolute"
+          ],
+          "type": "string"
+        },
+        "format": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "digits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "number",
+                "integer",
+                "percent",
+                "duration",
+                "bytes",
+                "currency",
+                "datetime",
+                "text"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "enum": [
+                "ms",
+                "s",
+                "min",
+                "h"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "goodDirection": {
+          "default": "up",
+          "enum": [
+            "up",
+            "down",
+            "none"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "value": {
+          "maxLength": 100,
+          "type": [
+            "number",
+            "string",
+            "null"
+          ],
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple",
+      "watch"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.2.0"
+  },
+  {
+    "events": [],
+    "key": "kn.tab",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "badge": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "icon": {
+          "maxLength": 64,
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.table",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.table-body",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.table-cell",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.table-head",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.table-header-cell",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.table-row",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [
+      {
+        "name": "change"
+      }
+    ],
+    "key": "kn.tabs",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "defaultTab": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "type": "string"
+        },
+        "fit": {
+          "default": "start",
+          "enum": [
+            "start",
+            "fill"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.tab"
+        ],
+        "multiple": true,
+        "name": "tabs"
+      }
+    ],
+    "surface": "runtime",
+    "version": "2.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.tag-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "displayFields": {
+          "items": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "free": {
+          "default": false,
+          "type": "boolean"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "maxItems": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "value": {
+                "maxLength": 200,
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
+        },
+        "placeholder": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string-array"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.text-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "maxLength": {
+          "maximum": 100000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "multiline": {
+          "default": false,
+          "type": "boolean"
+        },
+        "placeholder": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "rows": {
+          "default": 4,
+          "maximum": 20,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "state",
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.timeline",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "type": "boolean"
+        },
+        "actor": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "detail": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "groupByDay": {
+          "default": true,
+          "type": "boolean"
+        },
+        "icon": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "key": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "limit": {
+          "default": 5,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "order": {
+          "default": "desc",
+          "enum": [
+            "desc",
+            "asc"
+          ],
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "selectState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "source": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-source": true
+        },
+        "step": {
+          "default": 5,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "time": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "tone": {
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.toggle-input",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "field": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "offLabel": {
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "onLabel": {
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "required": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "boolean"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [
+      {
+        "name": "done"
+      },
+      {
+        "name": "submit"
+      }
+    ],
+    "key": "kn.wizard",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "submitLabel": {
+          "maxLength": 100,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "accepts": [
+          "kn.wizard-step"
+        ],
+        "multiple": true,
+        "name": "steps"
+      }
+    ],
+    "surface": "runtime",
+    "version": "2.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.wizard-step",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "key": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "valid": {
+          "type": "boolean",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "2.0.0"
+  }
+]

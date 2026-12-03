@@ -103,11 +103,11 @@ function Following({
 
 /**
  * Follows the approval events of the record `id` of `collection` while its record page is mounted.
- * It reads the record through the page's own query, so it adds no request; a record without
- * `meta.approval` holds nothing.
+ * It only observes the page's own record query, so it adds no request; a record without
+ * `meta.approval`, or a page whose assigned view reads the record through the core, holds nothing.
  */
 export function ApprovalEvents({ collection, id }: { readonly collection: string; readonly id: string }): ReactNode {
-  const { record } = useDetailRecord(collection, id);
+  const { record } = useDetailRecord(collection, id, { observe: true });
   const state = record.data === undefined ? null : approvalState(record.data.record);
   return state === null ? null : <Following collection={collection} id={id} state={state} />;
 }

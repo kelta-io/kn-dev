@@ -44,7 +44,9 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
     steps
 }
 
-/// The steps that need only the database, each in its own transactions: slice p1/03's
+/// The steps that need only the database, each in its own transactions: kn-dev spec p8/09 R1a's
+/// [`crate::collections::SYSTEM_NAMES_STEP`] (no tenant's user collection takes a system
+/// collection's name), then slice p1/03's
 /// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
 /// spec p2/18's [`crate::quota::REMOVE_API_CALL_TIER_SEEDS`], then kn-dev spec p4/16's
 /// [`crate::settings::REMOVE_MODULE_UI_SETTINGS`] (C4), then
@@ -64,6 +66,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// Later slices append theirs here.
 pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
+        // Kn-dev spec p8/09 R1a: before the package load, so it never installs over a collision.
+        crate::collections::system_names_step(Arc::new(print_line)),
         load_core_metadata_package(),
         crate::quota::remove_api_call_tier_seeds_step(),
         crate::settings::remove_module_ui_settings_step(),
@@ -543,6 +547,7 @@ mod tests {
             report.steps,
             [
                 PROVISION_STREAMS,
+                crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
@@ -838,6 +843,7 @@ mod tests {
             report.steps,
             [
                 PROVISION_STREAMS,
+                crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
@@ -1023,5 +1029,17 @@ mod tests {
         for name in ["KELTA_RECORDS", "KN_INVAL"] {
             assert!(nats.jetstream().get_stream(name).await.is_ok(), "{name} missing");
         }
+    }
+
+    /// Kn-dev spec p8/09 R1a: the system-name check is the first database step, right before
+    /// the package load, so the package is never installed over a collision.
+    #[test]
+    fn collision_check_runs_before_the_package_load() {
+        let names: Vec<&'static str> = database_steps(CoreSegments::new(None)).iter().map(Step::name).collect();
+        assert_eq!(
+            names[..2],
+            [crate::collections::SYSTEM_NAMES_STEP, core_metadata::loader::STEP]
+        );
+        assert_eq!(crate::collections::SYSTEM_NAMES_STEP, "check-system-name-collisions");
     }
 }

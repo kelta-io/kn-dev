@@ -695,7 +695,7 @@ fn a_malformed_route_row_does_not_stop_the_manifest() {
     let kept = conforming(
         UI_ROUTES,
         vec![good, wrong_permissions, bad_target, bad_area],
-        &config_schema(UI_ROUTES),
+        &RowSchema::new(config_schema(UI_ROUTES)),
     );
     let names: Vec<&str> = kept.iter().map(|row| text(row, "name")).collect();
     assert_eq!(names, ["core.app.home"]);
@@ -706,7 +706,7 @@ fn a_malformed_route_row_does_not_stop_the_manifest() {
             category(1, "dataModel", 10),
             row(json!({"id": "x", "name": "broken", "displayName": 5, "group": "core"})),
         ],
-        &config_schema(UI_SETUP_CATEGORIES),
+        &RowSchema::new(config_schema(UI_SETUP_CATEGORIES)),
     );
     assert_eq!(categories.len(), 1);
 
@@ -716,7 +716,7 @@ fn a_malformed_route_row_does_not_stop_the_manifest() {
             row(json!({"id": "a", "name": "app", "displayName": "App", "region": "app", "items": [], "ownerId": null})),
             row(json!({"id": "b", "name": "bad", "displayName": "Bad", "region": "app", "items": "nope"})),
         ],
-        &config_schema(UI_MENUS),
+        &RowSchema::new(config_schema(UI_MENUS)),
     );
     let names: Vec<&str> = menus.iter().map(|row| text(row, "name")).collect();
     assert_eq!(names, ["app"]);
@@ -879,4 +879,26 @@ fn watch_views_are_published_active_app_watch_rows_by_name() {
             json!({"name": "t.zeta", "title": "t.zeta title"}),
         ]
     );
+}
+
+/// Spec ops/request-latency Part H: the stamp is written from the document itself, never from a
+/// copy, and equals [`stamp`]: links, the version and an attributes member it empties are skipped.
+#[test]
+fn the_stamp_in_place_equals_the_copied_stamp() {
+    let body = json!({
+        "links": {"self": "/a/api/ui/manifest"},
+        "data": {
+            "type": "ui-manifests",
+            "id": "x",
+            "links": {"self": "/b"},
+            "attributes": {"z": 1, "a": [1.5, "\u{1}é"], "version": "old"},
+            "relationships": {"theme": {"data": null}}
+        },
+        "included": [{"type": "t", "id": "1", "links": {"self": "/c"}, "attributes": {"b": true}}, 3]
+    });
+    assert_eq!(stamp_in_place(&body), stamp(&body));
+    let only_version = json!({"data": {"type": "t", "id": "1", "attributes": {"version": "v"}}});
+    assert_eq!(stamp_in_place(&only_version), stamp(&only_version));
+    let document = manifest(&["VIEW_SETUP"]);
+    assert_eq!(stamp_in_place(&document), stamp(&document));
 }

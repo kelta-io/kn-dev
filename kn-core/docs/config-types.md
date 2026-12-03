@@ -46,6 +46,8 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
   embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
   (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`
   (`unique-constraints.v1`: each `fields[]` name, `within: "self"`).
+  The walker also follows `x-kn-ref` under `propertyNames`: each object key is a reference value
+  (kn-dev spec p8/09 R6: the field names of a metric's `filter`, `metric-definition.v1`).
 - A `JSON` field with `schemaFrom` validates against the schema in the row its sibling reference
   names (`setting-values.value` against the setting definition's `schema`).
 - `checks::config_type_problems` (P10–P15, run where `wiring` builds the registry) refuses a
@@ -305,6 +307,19 @@ Templates and assets); a field a template uses cannot be deleted (the `fields` d
 `document-template-field`, `409 IN_USE`), because a multi-hop path is no single graph edge.
 `document-assets` is `listOmit: ["content"]`: a list and a `_history` list leave the image out,
 a single read answers it (`CollectionSpec.listOmit`, core-api `records`).
+
+## Metrics (kn-dev spec p8/09)
+
+`metrics` is a config type of the core package (`readPermission` `VIEW_SETUP`, `writePermission`
+`CUSTOMIZE_APPLICATION`); its JSON members are `metric-definition.v1`'s. `core_authz::metrics` checks
+an item against the tenant's metadata as it is now (R2–R5) as a stage hook and, since p2/31 plans run
+no validators, `config_plan::compute_plan` runs the same check on every changed `metrics` item:
+`422 METRIC_INVALID` with `meta.problems` (items form: `/data/attributes/items/<i>/content/<member>`;
+files form: `/data/attributes/files`, the item named in the detail). The references (`collection`,
+`timeField` and every field name in `measure`, `filter` and `dimensions`) are `x-kn-ref`s, so deleting
+or retyping a field a metric uses is `409 IN_USE`. A view's literal `metric` source is a view → metric
+edge (`graph::view_edges`). Members read metrics through `GET /api/metric-definitions`
+(`docs/query.md` → Metrics).
 
 ## List views (p2/28)
 

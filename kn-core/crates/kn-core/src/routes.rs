@@ -282,6 +282,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);
+    // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
+    let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);
     let routes = core_modules::api::add(routes);
     let routes = core_modules::installs::api::add(routes);

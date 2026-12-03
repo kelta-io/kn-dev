@@ -1,0 +1,265 @@
+# Metrics (kn-dev spec p8/09 R7–R16). JSON:API 1.1 (spec p2/40); errors use the JSON:API error
+# envelope (`errors.yaml`). The `metrics` config rows themselves are the generic record API's and
+# the config tools' (`openapi/core/records.yaml`, `config*.yaml`), read with `VIEW_SETUP`; these
+# routes are every caller's readable view of them.
+openapi: 3.1.0
+info:
+  title: Kelta Next metrics API
+  version: 1.0.0
+  description: |
+    A metric is a tenant's own definition of a number over one user collection, saved as an item
+    of the config type `metrics` (`schemas/metadata/metric-definition.v1.schema.json`). These
+    routes list the metrics the caller may query and answer one over a range.
+
+    **Who may query (R7, R8).** A caller may query a metric exactly when it is active, the caller
+    may read its collection, and every field it names (measure, filter, `timeField`, dimensions)
+    is visible to the caller (spec p2/24), decided as the caller, a delegated token's meet
+    included (spec p5/01 C11). There is no per-metric permission. Any other metric, unknown,
+    inactive or unreadable, is the same `404` `METRIC_NOT_FOUND`.
+
+    **Results (R12).** A query is one or more `_aggregate` reads of the metric's collection in one
+    `REPEATABLE READ READ ONLY` transaction under one access-stage decision, so every `_aggregate`
+    rule holds: field security, `query.aggregate.max-group-by` (the time bucket counts), filled
+    buckets, ordering and `query.aggregate.max-groups`, which also bounds the answer's union of
+    keys (`400` `AGGREGATE_TOO_LARGE`). Nothing is cached in the service.
+
+    Every parameter name has a character outside `a-z` (JSON:API 1.1 implementation
+    parameters); any parameter an operation does not list is `400` `INVALID_QUERY` with
+    `source.parameter`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/metric-definitions:
+    get:
+      operationId: listMetricDefinitions
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-caller: member
+      summary: The metrics you may query, with their descriptions, synonyms, dimensions and format.
+      description: |
+        The active metrics whose collection and named fields the caller may read (R7), sorted by
+        `displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,
+        `displayName`, `synonyms` and `description`, case-insensitively: search by meaning
+        ("backlog", "revenue") before asking for a result. Each resource's `id` is the metric's
+        name. A metric's filters are never served: `measure` comes without its ratio sides'
+        `filter`, and the base `filter` is left out.
+      parameters:
+        - name: 'filter[q]'
+          in: query
+          required: false
+          description: Text matched case-insensitively against `name`, `displayName`, `synonyms` and `description`.
+          schema: { type: string, maxLength: 200 }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageSize' }
+      responses:
+        '200':
+          description: One page of `metric-definitions` resources.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-cache' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/metric-definition-resource.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/metric-definitions/{name}:
+    parameters:
+      - { $ref: '#/components/parameters/name' }
+    get:
+      operationId: getMetricDefinition
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-caller: member
+      summary: One metric you may query.
+      description: |
+        As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable
+        metric is `404` `METRIC_NOT_FOUND`.
+      responses:
+        '200':
+          description: The `metric-definitions` resource.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-cache' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/metric-definition-resource.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/metric-definitions/{name}/results:
+    parameters:
+      - { $ref: '#/components/parameters/name' }
+    get:
+      operationId: getMetricResults
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-caller: member
+      summary: A metric's value over a range, optionally by time bucket and dimension, with a comparison.
+      description: |
+        One `metric-results` resource (R9–R14): `total` over the whole range and `groups`, each
+        with `value` and, with `compareTo`, `previous`, `delta` and `deltaRatio`, as decimal
+        strings or `null`. Quote the metric's `displayName` and the answer's `range` when you
+        report it.
+
+        The range is `rangePreset` **or** `rangeFrom` and `rangeTo` (both); neither is the metric's
+        `defaultRange`. A metric with no `timeField` refuses `rangePreset`, `rangeFrom`,
+        `rangeTo`, `timeBucket` and `compareTo` (`400` `INVALID_QUERY`) and measures every row
+        under its filter. `groupBy` and `filter[{dimension}][{op}]` take only the metric's
+        declared dimensions (`400` `INVALID_QUERY` otherwise); a query filter narrows the
+        metric's own filter and never widens it. Group keys are labelled by the server (`label`):
+        a picklist option's label, a referenced record's display value read as the caller (its id
+        when the caller cannot read it), a boolean's or null key's copy in the caller's locale;
+        a time bucket's key is its start in `timeZone` and has no label.
+      parameters:
+        - { $ref: '#/components/parameters/rangePreset' }
+        - { $ref: '#/components/parameters/rangeFrom' }
+        - { $ref: '#/components/parameters/rangeTo' }
+        - { $ref: '#/components/parameters/timeZone' }
+        - name: timeBucket
+          in: query
+          required: false
+          description: |
+            Kn-dev spec p2/43 R1, R6: buckets the metric's `timeField` by this calendar unit, before
+            any `groupBy` dimension. `auto` picks the smallest unit with at most
+            `query.aggregate.auto-max-buckets` buckets over the range (`minute` and `hour` only for
+            a `DATETIME`); the answer's `timeBucket` names the unit used. A week starts on the
+            tenant's `calendar.week-start`.
+          schema: { type: string, enum: [minute, hour, day, week, month, quarter, year, auto] }
+        - name: groupBy
+          in: query
+          required: false
+          description: Comma-separated dimension fields of the metric, in order; each a declared dimension.
+          schema: { type: string }
+        - { $ref: '#/components/parameters/dimensionFilter' }
+        - { $ref: '#/components/parameters/compareTo' }
+      responses:
+        '200':
+          description: One `metric-results` resource.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - $ref: ../../schemas/core/metric-result.v1.schema.json#/$defs/document
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/metric-definitions/{name}/drivers:
+    parameters:
+      - { $ref: '#/components/parameters/name' }
+    get:
+      operationId: listMetricDrivers
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-caller: member
+      summary: What moved a metric between a range and its comparison, per dimension.
+      description: |
+        One `metric-drivers` resource (R15): for each declared dimension, up to
+        `query.metrics.max-driver-dimensions` in declared order, the values ranked by
+        `abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the
+        total's delta (`null` when the total's delta is 0). Use it to answer "why did it change?".
+        Takes the results' range, `timeZone`, dimension filters and `compareTo` (default
+        `previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;
+        any other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.
+      parameters:
+        - { $ref: '#/components/parameters/rangePreset' }
+        - { $ref: '#/components/parameters/rangeFrom' }
+        - { $ref: '#/components/parameters/rangeTo' }
+        - { $ref: '#/components/parameters/timeZone' }
+        - { $ref: '#/components/parameters/dimensionFilter' }
+        - { $ref: '#/components/parameters/compareTo' }
+      responses:
+        '200':
+          description: One `metric-drivers` resource.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - $ref: ../../schemas/core/metric-drivers.v1.schema.json#/$defs/document
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  parameters:
+    name:
+      name: name
+      in: path
+      required: true
+      description: The metric's name (its `id` in `metric-definitions`).
+      schema: { type: string, pattern: '^[a-z][a-z0-9_-]*$', maxLength: 100 }
+    rangePreset:
+      name: rangePreset
+      in: query
+      required: false
+      description: |
+        A key of `ui/date-range-presets.json` (`30d`, `this-month`, …), resolved in `timeZone` by
+        kn-dev spec p2/43 R30 with `calendar.week-start`. Not with `rangeFrom` or `rangeTo`.
+      schema: { type: string, maxLength: 32 }
+    rangeFrom:
+      name: rangeFrom
+      in: query
+      required: false
+      description: The range's inclusive start, with `rangeTo`; an RFC 3339 instant for a `DATETIME` time field, `YYYY-MM-DD` for a `DATE`.
+      schema: { type: string }
+    rangeTo:
+      name: rangeTo
+      in: query
+      required: false
+      description: The range's exclusive end, with `rangeFrom`, in the same form.
+      schema: { type: string }
+    timeZone:
+      name: timeZone
+      in: query
+      required: false
+      description: An IANA zone name or `UTC` (the default) that presets and buckets resolve in.
+      schema: { type: string, default: UTC }
+    compareTo:
+      name: compareTo
+      in: query
+      required: false
+      description: |
+        `previous`: kn-dev spec p2/43 R28's previous range (the same length, or the same calendar
+        span one unit earlier). `previous-year`: the range moved back one calendar year in
+        `timeZone`, the day of month clamped. With `timeBucket` the i-th previous bucket pairs
+        with the i-th current one.
+      schema: { type: string, enum: [previous, previous-year] }
+    dimensionFilter:
+      name: filter[{dimension}][{op}]
+      in: query
+      required: false
+      x-kn-name-pattern: '^filter\[([^\]]+)\]\[([^\]]*)\]$'
+      description: |
+        One filter on a declared dimension of the metric, in the list grammar (kn-dev spec p1/08
+        R14a, `openapi/core/records.yaml` `filter[{field}][{op}]`): `filter[team][eq]=…`. Several
+        are ANDed with the metric's own filter, so a query only narrows it. A field that is not a
+        declared dimension is `400` `INVALID_QUERY`.
+      schema: { type: string }
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.

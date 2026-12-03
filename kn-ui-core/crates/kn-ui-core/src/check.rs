@@ -104,8 +104,19 @@ pub(crate) fn source_inputs(source: Option<&Value>) -> Vec<(Value, String)> {
     {
         inputs.push((bucket.clone(), "/timeBucket".to_owned()));
     }
+    // Kn-dev spec p8/09 R18: a metric source's bindable members besides its filter.
+    if kind == Some("metric") {
+        for member in METRIC_INPUTS {
+            if let Some(value) = source.get(member) {
+                inputs.push((value.clone(), format!("/{member}")));
+            }
+        }
+    }
     inputs
 }
+
+/// A `metric` source's members that may be bound, besides `filter/*` (kn-dev spec p8/09 R18).
+pub(crate) const METRIC_INPUTS: [&str; 4] = ["rangePreset", "rangeFrom", "rangeTo", "timeBucket"];
 
 /// The source names a source's input depends on.
 pub(crate) fn source_dependencies(source: Option<&Value>) -> Vec<String> {
@@ -451,5 +462,47 @@ pub(crate) fn is_authoring(entry: &Value) -> bool {
     match entry.get("surface").and_then(Value::as_str) {
         None => entry.get("bundle").and_then(Value::as_str) == Some("setup"),
         Some(surface) => surface == "authoring",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{source_dependencies, source_inputs};
+
+    /// Kn-dev spec p8/09 R18: a metric source's inputs are its range members, its bucket and each
+    /// filter value, with their pointers; `metric`, `groupBy` and `compareTo` are literals and add
+    /// none. A source binding among them is a dependency.
+    #[test]
+    fn metric_bindings_are_inputs() {
+        let source = json!({
+            "kind": "metric",
+            "metric": "open-tickets",
+            "rangePreset": {"$state": "preset"},
+            "rangeFrom": {"$state": "from"},
+            "rangeTo": "2026-04-01T00:00:00Z",
+            "timeBucket": {"$source": "unit", "path": ["data", "unit"]},
+            "groupBy": ["team"],
+            "filter": {"team": {"eq": {"$route": "team"}}},
+            "compareTo": "previous"
+        });
+        let pointers: Vec<String> = source_inputs(Some(&source))
+            .into_iter()
+            .map(|(_, pointer)| pointer)
+            .collect();
+        assert_eq!(
+            pointers,
+            [
+                "/filter/team/eq",
+                "/rangePreset",
+                "/rangeFrom",
+                "/rangeTo",
+                "/timeBucket"
+            ]
+        );
+        assert_eq!(source_dependencies(Some(&source)), ["unit"]);
+        let bare = json!({"kind": "metric", "metric": "open-tickets"});
+        assert!(source_inputs(Some(&bare)).is_empty());
     }
 }

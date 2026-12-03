@@ -4,6 +4,7 @@ kn-apple/Sources/KeltaKit/Resources/catalog-blocks.json
 kn-apple/Sources/KeltaKit/Resources/catalog-shell.json
 kn-cli/src/commands/agent-tools.json
 kn-cli/src/commands/mcp/mcp-clients.json
+kn-core/crates/core-query/date-range-presets.json
 kn-core/crates/core-query/date-range-vectors
 kn-core/crates/core-wasm/wit
 kn-core/crates/documents-render/wit
@@ -19,8 +20,12 @@ kn-identity/crates/kn-identity/package
 kn-identity/crates/kn-identity/tests/fixtures/dpop-proof-vectors.json
 kn-mcp/crates/kn-mcp/agent
 kn-mcp/crates/kn-mcp/agent-schemas
+kn-mcp/crates/kn-mcp/mcp-schemas
 kn-mcp/crates/kn-mcp/module
 kn-mcp/crates/kn-mcp/schemas
+kn-mcp/crates/kn-mcp/ui-schemas
+kn-mcp/crates/kn-mcp/view-app
+kn-mcp/crates/kn-mcp/view-catalog
 kn-notify/crates/kn-notify/module
 kn-observability/crates/kn-observability/module
 kn-protocol/packages/core/records/components.json

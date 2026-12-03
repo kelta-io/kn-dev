@@ -96,6 +96,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/include.spec.ts` | `core.query.includes`, `core.query.sub-resources` |
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
+| `tests/metrics.spec.ts` | `core.query.metrics` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
@@ -681,6 +682,36 @@ Environment as for slice p2/03 above; `MEMBER_TOKEN` (optional) for `› a membe
 list`; `ALLOW_MUTATION=1` and the platform operator for the second half of `› week buckets start on
 calendar.week-start`, which sets tenant A's `calendar.week-start` and removes the value after. Tenant A
 needs the defaults of `query.aggregate.max-groups` (1000) and `query.aggregate.auto-max-buckets` (100).
+
+## Metrics (slice p8/09, draft)
+
+Spec: [`specs/p8/09-metrics.md`](../../specs/p8/09-metrics.md) §6. The config type `metrics` (rows
+`POST /api/metrics`, JSON:API, setup readers only) and its read routes `GET /api/metric-definitions`,
+`/{name}`, `/{name}/results` and `/{name}/drivers`, and the `metric` view source's save and validation
+rules. Kelta Next only; written with the spec, before the slice is built.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13–R15, R18's API cases |
+
+The describe takes `forSlice('p8/09')` (tag `@p8-09`). R1's `list_records` case, R7's delegated caller
+and R12's delegated case need kn-mcp and are in
+[`../platform-modules/tests/mcp-operations.spec.ts`](../platform-modules/README.md); R5's
+`plan_config` case is in `mcp-config.spec.ts` there; R18's browser cases are
+[`../ui-runtime/tests/metric-source.spec.ts`](../ui-runtime/README.md).
+
+Environment as for slice p2/03 above, and `MEMBER_TOKEN` (a Standard User) for the member cases.
+`ALLOW_MUTATION=1` and the platform operator (`PLATFORM_TOKEN`) for `› more than max-dimensions is
+METRIC_INVALID`, `› max-groups applies to the union of keys (AGGREGATE_TOO_LARGE)` and the second
+half of `› drivers rank values by abs(delta) and keep drivers-top`, which lower tenant A's
+`query.metrics.max-dimensions`, `query.aggregate.max-groups` or `query.metrics.drivers-top` and
+remove the value after, and for the second half of `› a boolean is labelled from ui-messages in
+users.locale`, which adds a `fr` text of `kn.value.true` and sets the member's `users.locale` to
+`fr_FR`, then restores both. `› a member's view validation with a metric is answered permissively`
+makes a user of its own profile (API_ACCESS and CUSTOMIZE_APPLICATION, no VIEW_SETUP) and calls as
+it through a PAT the admin mints; the user is deactivated after. Tenant A needs the defaults of
+`query.metrics.max-dimensions` (10) and `query.aggregate.max-groups` (1000), and the packaged `en`
+texts of `kn.value.true`, `kn.value.false` and `kn.chart.empty-key`.
 
 ## Push devices (slice p8/02)
 

@@ -163,10 +163,20 @@ export function RecordDetail({
   );
 }
 
-/** Shared with the route subscriber, which starts the record and its rendering metadata before an assigned view mounts. */
-export function useDetailRecord(collection: string, id: string | undefined) {
-  const schema = useCollectionDefinition(collection);
-  const renderers = useRenderers();
+export interface DetailRecordOptions {
+  /**
+   * Only read what another block of the page already asked for, never fetch: the route's approval
+   * events take the record from the page's own query. Under an assigned view the core reads the
+   * record, so a fetch here would read the definition, the field types and the record a second time.
+   */
+  readonly observe?: boolean;
+}
+
+/** The record a detail page shows, with its definition and include paths (shared with `RecordForm` and the route's approval events). */
+export function useDetailRecord(collection: string, id: string | undefined, options: DetailRecordOptions = {}) {
+  const fetch = options.observe !== true;
+  const schema = useCollectionDefinition(collection, { enabled: fetch });
+  const renderers = useRenderers({ enabled: fetch });
   const { permissions } = useBlocks();
   const include = useMemo(
     () =>
@@ -178,16 +188,15 @@ export function useDetailRecord(collection: string, id: string | undefined) {
         : [],
     [schema.data, permissions],
   );
-  // The route subscriber mounts before an assigned view finishes loading. Share that read.
   const compound = useRecord(collection, id ?? '', {
     include,
-    enabled: id !== undefined && include.length > 0,
+    enabled: fetch && id !== undefined && include.length > 0,
     staleTime: 1000,
   });
   // A tenant can limit include paths or restrict individual targets. The primary record remains usable.
   const refused = includeRefused(compound.error);
   const plain = useRecord(collection, id ?? '', {
-    enabled: id !== undefined && !!schema.data && (!include.length || refused),
+    enabled: fetch && id !== undefined && !!schema.data && (!include.length || refused),
     staleTime: 1000,
   });
   const record = include.length && !refused ? compound : plain;
@@ -1076,8 +1085,9 @@ function ModelRecordContext({
     () => (schema.data === undefined ? NO_FIELDS : readableFields(schema.data, permissions)),
     [schema.data, permissions],
   );
-  const records = useMemo(() => (record === undefined ? [] : [record]), [record]);
-  const references = useReferenceLabels(fields, records);
+  // The core labelled the record's references for its own nodes; every record block under a view
+  // draws the core's model, so reading the targets again here only repeated those reads (one
+  // definition and one record read per target). A reference still shows its relationship's label.
   const routes = page.routes ?? NO_ROUTES;
   const value = useMemo<RecordContextValue | null>(
     () =>
@@ -1091,12 +1101,13 @@ function ModelRecordContext({
             reload: async () => reload(),
             canEdit: !schema.data.readOnly && objectPermission(permissions, collection).canEdit && !locked,
             fields,
-            references,
+            references: NO_REFERENCES,
             routes,
           },
-    [collection, schema.data, record, etag, reload, permissions, locked, fields, references, routes],
+    [collection, schema.data, record, etag, reload, permissions, locked, fields, routes],
   );
   return <RecordContext.Provider value={value}>{children}</RecordContext.Provider>;
 }
 
 const NO_FIELDS: readonly CollectionSchemaField[] = [];
+const NO_REFERENCES: ReferenceLabels = new Map();

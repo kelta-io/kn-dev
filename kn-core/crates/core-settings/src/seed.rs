@@ -196,6 +196,16 @@ mod tests {
         ("query.aggregate.avg-scale", r#"6"#, "P T N", "platform", false),
         // Kn-dev spec p2/43 R8.
         ("query.aggregate.auto-max-buckets", r#"100"#, "P T N", "platform", false),
+        // Kn-dev spec p8/09 R20.
+        ("query.metrics.max-dimensions", r#"10"#, "P T N", "platform", false),
+        (
+            "query.metrics.max-driver-dimensions",
+            r#"5"#,
+            "P T N",
+            "platform",
+            false,
+        ),
+        ("query.metrics.drivers-top", r#"5"#, "P T N", "platform", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
@@ -1039,6 +1049,31 @@ mod tests {
         // The shell's file field reads the effective limit before it reads a file (C18).
         assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
+    /// Kn-dev spec p8/09 R20: the metric limits are seeded with their ranges and defaults, at
+    /// platform, tier and tenant scope, exposure platform.
+    #[test]
+    fn metrics_settings_have_bounds() {
+        let defs = embedded();
+        for (key, low, high, default) in [
+            ("query.metrics.max-dimensions", 1, 20, 10),
+            ("query.metrics.max-driver-dimensions", 1, 10, 5),
+            ("query.metrics.drivers-top", 1, 20, 5),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert_eq!(d.default, json!(default), "{key}");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default");
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert_eq!(sorted(d), scopes("P T N"), "{key} scopes");
+            assert_eq!(d.exposure, Exposure::Platform, "{key}");
+        }
     }
 
     /// Kn-dev spec p6/12 C23, C27, C35, C38: the documents limits are seeded with their ranges; a

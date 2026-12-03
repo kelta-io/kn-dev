@@ -1,0 +1,193 @@
+name: staging-deploy
+
+# Deploys every green main commit to staging (spec ops/homelab-staging S11). After `ci` passes on a
+# push to main, every image of that commit exists at ghcr.io/kelta-io/<image>:<commit> (built, or
+# re-tagged by `Re-tag unchanged images`). This job copies the images the staging app runs into the
+# staging registry by digest (`crane copy`, as staging-mirror does), then writes their digests into
+# the staging app's kustomization in the deploy repository and pushes. Argo's auto-sync runs the
+# migrate and bootstrap Jobs and rolls the Deployments.
+#
+# Which images: each `images:` entry of the kustomization whose newName is
+# <registry>/kn/<name>, where <name> is an image of monorepo/affects.toml. Any other entry (NATS, a
+# module's image) keeps its pin. The deployed commit is kept beside the kustomization in a file
+# `deployed-commit`; a run whose commit is not ahead of it (an older run finishing late) changes
+# nothing.
+#
+# A dispatch deploys main's head, or the `commit` input (a main commit whose `ci` run passed).
+#
+# Repository configuration (no host name lives in this repo, rule 0):
+#   secrets.KN_STAGING_REGISTRY           the registry host
+#   secrets.KN_STAGING_REGISTRY_USERNAME  a robot that may push to its `kn` project
+#   secrets.KN_STAGING_REGISTRY_PASSWORD  that robot's secret
+#   secrets.KN_STAGING_DEPLOY_KEY         an SSH deploy key with write access to the deploy repository
+#   vars.KN_STAGING_DEPLOY_REPO           the deploy repository, <owner>/<name>
+#   vars.KN_STAGING_DEPLOY_PATH           the staging app's directory in it
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "A main commit to deploy (default: main's head)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer pending run replaces an older pending one, and the ancestry check
+# below keeps a late older run from rolling staging back.
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+env:
+  # crane 0.20.6 (google/go-containerregistry release asset), by checksum.
+  CRANE_VERSION: v0.20.6
+  CRANE_SHA256: c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127
+
+jobs:
+  deploy:
+    name: deploy
+    if: >-
+      github.repository == 'kelta-io/kn-dev'
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.event == 'push'))
+    runs-on: kelta-small
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: The commit
+        id: commit
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          sha="${RUN_SHA:-$INPUT}"
+          [ -n "$sha" ] || sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq .sha)
+          # Only a main commit is deployed.
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status)
+          case "$status" in
+            ahead|identical) ;;
+            *) echo "::error::$sha is not on main ($status)"; exit 1 ;;
+          esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          sparse-checkout: monorepo
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+        with:
+          repository: ${{ vars.KN_STAGING_DEPLOY_REPO }}
+          ssh-key: ${{ secrets.KN_STAGING_DEPLOY_KEY }}
+          path: deploy
+      - name: crane
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/crane.tar.gz" \
+            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $dir/crane.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$dir/crane.tar.gz" -C "$RUNNER_TEMP/bin" crane
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Sign in to both registries
+        timeout-minutes: 2
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
+          REGISTRY_USERNAME: ${{ secrets.KN_STAGING_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.KN_STAGING_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$REGISTRY" ] && [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ] \
+            || { echo "::error::KN_STAGING_REGISTRY, _USERNAME and _PASSWORD must be set"; exit 1; }
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$REGISTRY_PASSWORD" | crane auth login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+      - name: Copy the images and push the pins
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
+          APP: ${{ vars.KN_STAGING_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          [ -n "$APP" ] || { echo "::error::KN_STAGING_DEPLOY_PATH must be set"; exit 1; }
+          kust="deploy/$APP/kustomization.yaml"
+          [ -f "$kust" ] || { echo "::error::no kustomization.yaml in the deploy repository's $APP"; exit 1; }
+          # kn-dev's images (monorepo/affects.toml [images.<name>]) that the app pins from <registry>/kn/.
+          ours=$(sed -n 's/^\[images\.\([a-z0-9-]*\)\]$/\1/p' monorepo/affects.toml)
+          names=()
+          while read -r name; do
+            if [ -n "$name" ] && grep -qx "$name" <<<"$ours"; then names+=("$name"); fi
+          done < <(sed -n "s|^ *newName: $REGISTRY/kn/\([a-z0-9-]*\)$|\1|p" "$kust")
+          [ "${#names[@]}" -ge 1 ] || { echo "::error::the kustomization pins none of kn-dev's images"; exit 1; }
+          {
+            echo "### Staging deploy of \`$SHA\`"
+            echo
+            echo "| Image | Digest |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          declare -A digests
+          for name in "${names[@]}"; do
+            source="ghcr.io/kelta-io/$name:$SHA"
+            digest=$(crane digest "$source")
+            crane copy "$source" "$REGISTRY/kn/$name:$SHA"
+            [ "$(crane digest "$REGISTRY/kn/$name:$SHA")" = "$digest" ] \
+              || { echo "::error::$name: the copy's digest differs from $digest"; exit 1; }
+            digests[$name]=$digest
+            echo "| $name | \`$digest\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          cd deploy
+          branch=$(git rev-parse --abbrev-ref HEAD)
+          git config user.name "kn-dev staging-deploy"
+          git config user.email "staging-deploy@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch -q origin "$branch"
+            git reset -q --hard FETCH_HEAD
+            if [ -f "$APP/deployed-commit" ]; then
+              deployed=$(tr -d '[:space:]' < "$APP/deployed-commit")
+              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$deployed...$SHA" --jq .status 2>/dev/null || echo unknown)
+              if [ "$status" = behind ] || [ "$status" = identical ]; then
+                echo "Staging already runs $deployed, at or after $SHA: nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+            for name in "${names[@]}"; do
+              # The digest line right after `newName: <registry>/kn/<name>`; nothing else changes.
+              sed -i "\|^ *newName: $REGISTRY/kn/$name\$|{n;s|^\( *digest: \)sha256:[0-9a-f]*\$|\1${digests[$name]}|}" \
+                "$APP/kustomization.yaml"
+              grep -A1 -x " *newName: $REGISTRY/kn/$name" "$APP/kustomization.yaml" | grep -q "${digests[$name]}" \
+                || { echo "::error::$name: the kustomization's digest line was not written"; exit 1; }
+            done
+            echo "$SHA" > "$APP/deployed-commit"
+            git add "$APP/kustomization.yaml" "$APP/deployed-commit"
+            if git diff --cached --quiet; then
+              echo "The pins are unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            git commit -q -m "chore($APP): deploy kn-dev main ${SHA:0:8}" \
+              -m "kn-dev staging-deploy, run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            if git push -q origin HEAD:"$branch"; then
+              echo "Pushed: staging deploys $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "The push was refused (attempt $attempt); fetching again."
+          done
+          echo "::error::could not push the pins after 3 attempts"
+          exit 1

@@ -4,6 +4,7 @@ export {
   type DeleteRecordInput,
   type FieldTypeCompanion,
   type FieldTypeEntry,
+  primeCollectionSchemas,
   type RecordWithEtag,
   recordKeys,
   recordsQuery,

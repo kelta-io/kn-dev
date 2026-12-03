@@ -44,6 +44,14 @@ pub(crate) fn request_span(method: &str, target: &[u8]) -> Span {
     )
 }
 
+/// `edge.upstream.connect`, a child of the entry span: from choosing the upstream until Pingora
+/// holds a connection to it, a pooled one (`reused = true`) or a new one. Its time is what a
+/// request waits for an upstream connection, which the entry span would otherwise show only as a
+/// gap before the upstream's own span.
+pub(crate) fn connect_span(entry: &Span) -> Span {
+    tracing::info_span!(parent: entry, "edge.upstream.connect", reused = Empty)
+}
+
 /// The path of a request target: everything before `?` or `#`, at most 2048 bytes, lossy UTF-8.
 /// An absolute-form target keeps only its path.
 fn path_of(target: &[u8]) -> String {

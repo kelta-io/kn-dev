@@ -5283,7 +5283,7 @@ export type ViewDefinitionLiteralOrBinding = (string | number | boolean | null |
 export type ViewDefinitionFilter = { [key: string]: { [key: string]: ViewDefinitionLiteralOrBinding } };
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/source`. */
-export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource);
+export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource | ViewDefinitionMetricSource);
 
 /**
  * `GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`).
@@ -5300,6 +5300,30 @@ export type ViewDefinitionAggregateSource = {
   minOf?: ViewDefinitionAggregateFields;
   maxOf?: ViewDefinitionAggregateFields;
   filter?: ViewDefinitionFilter;
+  activation?: ViewDefinitionActivation;
+};
+
+/**
+ * `GET /{slug}/api/metric-definitions/<metric>/results` as the signed-in caller (kn-dev spec p8/09 R9, R18), with the same activation, pending and error states as `query`. The runtime sends its own zone as `timeZone`, never one an author types, and each other member as the route's parameter of the same name; a `filter` as `filter[<dimension>][<op>]`. A bound member that resolves to null or `''` is not sent, and a `rangePreset` that resolves to a key wins over `rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s preset, from and to states can all be bound. The normalized result is the `metric-results` document (the server labels every key but a bucket's), and each group of a bucketed result gains `label.<timeField>`: the bucket's start in the runtime's zone and locale, formatted for its unit. The save and publish checks resolve against the tenant's metrics: a name with no metric, active or not, is `VIEW_SOURCE_UNRESOLVED` at `metric`, and a `groupBy` or `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID` there. A validation by a caller without `VIEW_SETUP`, and a client's check, answer every well-formed name as a metric with any dimensions. That the caller may read the metric is a run-time answer: an unreadable or inactive one is the route's `404 METRIC_NOT_FOUND`, the node's error. The literal `metric` is a config graph edge to `metrics`, so deleting the metric is `409 IN_USE`.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/metricSource`.
+ */
+export type ViewDefinitionMetricSource = {
+  kind: "metric";
+  /** A metric's `name`, always a literal. */
+  metric: string;
+  /** A key of `ui/date-range-presets.json`, resolved by the route in the runtime's zone. */
+  rangePreset?: (string | ViewDefinitionBinding);
+  /** The range's start: an RFC 3339 instant, or `YYYY-MM-DD` for a `DATE` time field. */
+  rangeFrom?: (string | ViewDefinitionBinding);
+  /** The range's exclusive end, as `rangeFrom`. */
+  rangeTo?: (string | ViewDefinitionBinding);
+  timeBucket?: ("minute" | "hour" | "day" | "week" | "month" | "quarter" | "year" | "auto" | ViewDefinitionBinding);
+  /** Dimension fields the metric declares. */
+  groupBy?: ViewDefinitionFieldName[];
+  /** On dimension fields the metric declares; it narrows the metric's own filter. */
+  filter?: ViewDefinitionFilter;
+  compareTo?: "previous" | "previous-year";
   activation?: ViewDefinitionActivation;
 };
 

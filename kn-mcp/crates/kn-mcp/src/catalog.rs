@@ -485,19 +485,7 @@ impl Catalog {
     /// # Errors
     /// The platform's [`ApiError`] of the definitions or the permissions read.
     pub async fn read(api: &dyn Api, limits: Limits, metrics: &Metrics) -> Result<Self, ApiError> {
-        let definitions = read_definitions(api, limits.max_collections).await;
-        metrics.catalog_read(CatalogPart::Definitions, definitions.is_ok());
-        let definitions = definitions?;
-        let permissions = api
-            .send(ApiCall::get(&["me", "permissions"], Vec::new()))
-            .await;
-        metrics.catalog_read(CatalogPart::Permissions, permissions.is_ok());
-        let attributes = permissions?
-            .pointer("/data/attributes")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let catalog = Self::of(&definitions, &attributes, limits.max_collections)
-            .with_max_seed_records(limits.max_seed_records);
+        let catalog = Self::read_records(api, limits, metrics).await?;
         if !catalog.reader {
             return Ok(catalog);
         }
@@ -510,6 +498,32 @@ impl Catalog {
         };
         metrics.catalog_read(CatalogPart::ConfigTypes, catalog.config_types.is_some());
         Ok(catalog)
+    }
+
+    /// The narrow read of the view app's relay (kn-dev spec p8/08 R16a): the definitions and
+    /// `/api/me/permissions` only, never the config types (nor, in the caller, `/api/me`, the
+    /// flows or the module actions).
+    ///
+    /// # Errors
+    /// The platform's [`ApiError`] of the definitions or the permissions read.
+    pub async fn read_records(
+        api: &dyn Api,
+        limits: Limits,
+        metrics: &Metrics,
+    ) -> Result<Self, ApiError> {
+        let definitions = read_definitions(api, limits.max_collections).await;
+        metrics.catalog_read(CatalogPart::Definitions, definitions.is_ok());
+        let definitions = definitions?;
+        let permissions = api
+            .send(ApiCall::get(&["me", "permissions"], Vec::new()))
+            .await;
+        metrics.catalog_read(CatalogPart::Permissions, permissions.is_ok());
+        let attributes = permissions?
+            .pointer("/data/attributes")
+            .cloned()
+            .unwrap_or(Value::Null);
+        Ok(Self::of(&definitions, &attributes, limits.max_collections)
+            .with_max_seed_records(limits.max_seed_records))
     }
 
     /// The caller's `principal-permissions` attributes, as served (spec p8/05 C4).

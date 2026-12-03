@@ -491,6 +491,17 @@
     },
     {
       "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "metrics",
+      "readOnly": false,
+      "source": "collections/metrics.json"
+    },
+    {
+      "agent": {
         "detail": "The module host writes it for a module's task calls.",
         "read": true,
         "reason": "module-principal",

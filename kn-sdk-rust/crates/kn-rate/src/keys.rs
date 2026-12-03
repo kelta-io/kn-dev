@@ -387,7 +387,7 @@ mod tests {
         assert!(keys[1].rate.is_zero());
     }
 
-    /// kn-dev spec p8/07 C17: the seeded URL-client budget matches only a URL client's
+    /// kn-dev spec p8/07 C17: a URL-client budget (an operator's rule, never seeded) matches only a URL client's
     /// authorization request; a registered client's authorize stays unlimited.
     #[test]
     fn a_url_client_rule_matches_only_url_client_requests() {

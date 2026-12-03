@@ -1422,3 +1422,60 @@ async fn ws_burst_2000_no_resets() {
     );
     assert_eq!(upstream.connections(), SOCKETS);
 }
+
+/// The time before the forward shows in the trace (staging, 2026-12-02: requests waited up to
+/// 1.5 s with no span to say where): the entry span covers the decision, `edge.decide` and its
+/// steps are its children, and `edge.upstream.connect` says how long the request waited for an
+/// upstream connection and whether it was a pooled one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn entry_span_holds_the_decision_and_the_upstream_connect() {
+    let traced = kn_telemetry::testing::Traced::new();
+    tracing::dispatcher::set_global_default(traced.dispatch().clone()).unwrap();
+    let upstream = Upstream::ok().await;
+    let edge = Running::start(upstream.addr, &[]).await;
+    let bearer = format!("Bearer {}", edge.token());
+    for _ in 0..2 {
+        let response = edge.get("/acme/api/users", &[("Authorization", &bearer)]).await;
+        assert_eq!(response.status, 200, "{}", response.text());
+    }
+    let seen = upstream.wait_for(2).await;
+
+    let spans = traced.spans();
+    let named = |name: &str| spans.iter().filter(|s| s.name == name).collect::<Vec<_>>();
+    let entries = named("edge.request");
+    assert_eq!(
+        entries.len(),
+        2,
+        "{:?}",
+        spans.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    let reused = |span: &&opentelemetry_sdk::trace::SpanData| {
+        span.attributes
+            .iter()
+            .find(|kv| kv.key.as_str() == "reused")
+            .map(|kv| kv.value.to_string())
+    };
+    let mut reuses = Vec::new();
+    for entry in &entries {
+        let id = entry.span_context.span_id();
+        let child = |name: &str, parent| {
+            spans
+                .iter()
+                .find(|s| s.name == name && s.parent_span_id == parent)
+                .unwrap_or_else(|| panic!("no {name} under its parent"))
+        };
+        let decide = child("edge.decide", id);
+        assert!(decide.start_time >= entry.start_time && decide.end_time <= entry.end_time);
+        child("edge.authenticate", decide.span_context.span_id());
+        let connect = child("edge.upstream.connect", id);
+        assert!(connect.start_time >= decide.end_time);
+        reuses.push(reused(&connect));
+        // The upstream's parent is still the entry span.
+        assert!(
+            seen.iter()
+                .any(|s| s.header("traceparent").is_some_and(|t| t.contains(&id.to_string())))
+        );
+    }
+    reuses.sort();
+    assert_eq!(reuses, [Some("false".to_owned()), Some("true".to_owned())]);
+}

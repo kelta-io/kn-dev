@@ -232,6 +232,46 @@ drawn with Retry and Cancel. A setup block's draft goes through `ViewDraftContex
 `previewViewUpgrade` runs pure component upgraders over a definition; `applyViewUpgrade` saves the
 result with `If-Match`, and a concurrent edit reaches the caller as `412`.
 
+### The `metric` source (kn-dev spec p8/09 R18, R19)
+
+A `metric` source reads a tenant's named metric, so a tile and an agent's answer give the same
+number: `{kind: "metric", metric, rangePreset?, rangeFrom?, rangeTo?, timeBucket?, groupBy?,
+filter?, compareTo?, activation?}`. The core sends `GET /api/metric-definitions/<metric>/results`
+with its own zone as `timeZone`. `metric` and `compareTo` (`previous` or `previous-year`) are
+literals; `rangePreset`, `rangeFrom`, `rangeTo`, `timeBucket` and each `filter` value may be bound.
+A bound member that resolves to null or `''` is not sent, and a resolved `rangePreset` wins over
+`rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s `presetState`, `fromState` and `toState`
+can all be bound. `groupBy` and `filter` name the metric's declared dimensions only.
+
+The result is the `metric-results` document: `data.attributes.total` (`value`, `previous`,
+`delta`, `deltaRatio`, decimal strings) and `groups`, each with the server's `label` of every
+dimension key. A bucketed result's groups also get `label.<timeField>` from the core, the
+bucket's start in the view's zone and locale. No block changes:
+
+```json
+{
+  "sources": {"open": {"kind": "metric", "metric": "open-tickets", "rangePreset": {"$state": "preset"}, "compareTo": "previous"},
+              "byDay": {"kind": "metric", "metric": "open-tickets", "rangePreset": {"$state": "preset"}, "timeBucket": "day"}},
+  "nodes": [
+    {"kind": "component", "id": "tile", "type": "kn.stat", "componentVersion": "1.2.0", "props": {
+      "label": "Open tickets",
+      "value": {"$source": "open", "path": ["data", "attributes", "total", "value"]},
+      "compare": {"$source": "open", "path": ["data", "attributes", "total", "previous"]},
+      "format": {"kind": "integer"}, "goodDirection": "down"}},
+    {"kind": "component", "id": "chart", "type": "kn.chart", "componentVersion": "1.0.0", "props": {
+      "title": "By day", "source": "byDay", "rows": ["data", "attributes", "groups"],
+      "x": ["key", "createdAt"], "xLabel": ["label", "createdAt"],
+      "measures": [{"value": ["value"], "label": "Open"}]}}
+  ]
+}
+```
+
+`kn.stat`'s `format` and `goodDirection` are not bindable: write the metric's own (from
+`GET /api/metric-definitions/<metric>`) as literals. The save check resolves the metric and its
+dimensions against the tenant (`VIEW_SOURCE_UNRESOLVED`, `VIEW_SOURCE_INVALID`); `check.ts` and
+the core check only the shape. A metric the reader may not read, or an inactive one, is the
+route's `404`, drawn as the node's error.
+
 ## `kn.module-route-button`
 
 `ModuleRouteButton` (kn-dev spec p4/12 C20; `src/module-route-button/`, a security path) calls a

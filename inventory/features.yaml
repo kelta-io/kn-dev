@@ -958,6 +958,27 @@
     Spec p2/43 adds time buckets: `timeBucket` (calendar units or `auto`) and `timeZone` on the first `groupBy` field, both bounds required, filled answers ordered by bucket, settings `query.aggregate.auto-max-buckets` and `calendar.week-start`; cases in `acceptance/api/tests/aggregate-time-buckets.spec.ts`.
     built: slice p2/43: kn-core `core_query::aggregate::buckets` (the calendar in jiff, bound thresholds grouped by `width_bucket`, the filled answer, `auto`), `docs/query.md` → Time buckets; unit tests `buckets::tests`.
 
+- id: core.query.metrics
+  name: "Metrics: named measures of a collection, queried by name with range, grain, breakdown, comparison and drivers"
+  area: core.query
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: dashboards (4,974 requests in 30 days, 13 tenants) repeat each number's definition per widget, and agents guess filters and date fields when they aggregate. A `metrics` config type names a measure of one collection once; `GET /api/metric-definitions/{name}/results` compiles it to `_aggregate` under the same read scope, and kn-mcp lists the reads as the generated `metrics` toolset"
+  target: { repo: kn-core, phase: 8 }
+  status: partial
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-core/docs/query.md"
+    - "kn-dev:kn-mcp/docs/agents/metrics.md"
+  tests:
+    - "kn-dev:acceptance/api/tests/metrics.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/metric-source.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset › *"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts › P8.09 metrics through the config tools › *"
+  notes: |
+    built: slice p8/09 (spec specs/p8/09-metrics.md, §5 answered 2026-12-01; security slice): the config type `metrics` (kn-core `metadata/system/collections/metrics.json`, migration 0118, core-authz `metrics` write check also run in config plans), core-query `metrics` and kn-core `metric_definitions` (four read routes over `_aggregate` in one read snapshot), the `metric` view source (core-views, core-authz views, kn-ui-core, `@kn/blocks`), the R1a migrate step `check-system-name-collisions`, kn-protocol `openapi/core/metrics.yaml` and the `metrics` toolset (kn-mcp 1.8.0). Unit tests: core-query `metrics::tests`, core-authz `metrics::tests`, core-metadata `graph::tests::metric_edges_from_x_kn_ref`, kn-core `records_it::metrics`, `collections::tests`, kn-ui-core `normalize::tests`, `admission::tests::served_metric_is_permissive`, `check::tests::metric_bindings_are_inputs`.
+    Black-box (written, not yet run against a stack; the row turns complete when they pass): the files above (`forSlice('p8/09')`). Not kn-analytics: the `analytics.*` rows stay `drop` (§5 Q1).
 - id: core.query.optimistic-locking
   name: "Optimistic locking (ETag / If-Match → 409)"
   area: core.query
@@ -5392,6 +5413,26 @@
     built: slice p8/05 (spec specs/p8/05-mcp-operation-tools.md): kn-protocol `generated/agent-tools.json` (scripts/agent-tools.mjs, written by agent-surface.mjs), `schemas/agent/toolsets.json`, `gate` / `toolset` / `destructive` on `x-kn-agent` (jsonapi-lint › agent); kn-mcp `operations.rs` (the generated set, gates, arguments, request, results) and `schema_deref.rs`, the settings `operation-toolsets` and `max-operation-tools`, manifest 1.5.0 with `GENERATE_DOCUMENTS`; the toolsets records, config, approvals, flows, documents, checks and me.
     planned: slice p8/05
     deferred: the `files` toolset, kn-files attachment reads through a delegated module route (C9) — slice p8/06 (specs/p8/05-mcp-operation-tools.md §10 N1)
+- id: mcp.view-app
+  name: "MCP view app: Kelta views drawn inside the agent's client (MCP Apps)"
+  area: mcp
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only: users work with Kelta from Claude Desktop next to their other sources, and today's tools answer in JSON the agent turns into markdown. kn-mcp's `show_view` returns a checked `view.v1` definition linked to the MCP Apps resource `ui://kn-mcp/view`, which runs kn-ui-core in the host's sandbox and reads its data through the app-only relay `view_request`, no wider than the caller's own tools"
+  target: { repo: kn-mcp, phase: 8 }
+  status: partial
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-mcp/docs/agents/view-app.md"
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-view.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-view-ui.spec.ts"
+  notes: |
+    built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
+    Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
+    deferred: saved views by name wait for a delegated `renderUiView` (§5 Q1).
+
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
   area: mcp
@@ -5408,6 +5449,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
   notes: |
     built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags.
+    slice p8/08: `show_view` and `view_request` add no operation or collection to the surface; `view_request` relays only `GET`s of tier `read` that the caller's own tools serve, refusing the security areas (spec specs/p8/08-mcp-view-app.md R14).
     p8/05 adds `gate`, `toolset` and `destructive` to the tag, the toolset list `schemas/agent/toolsets.json` and `generated/agent-tools.json`; the report gains a Toolset column (row `mcp.operation-tools`).
     p8/06 serves the "→ p8/06" rows: the security-administration reads are generated read tools, every plan-tier operation a `draft_` tool, and `mintClaimLink` is `never` (`secret`); the lint's R16 rule refuses a secret member in a plan-tier operation.
 - id: mcp.admin-read

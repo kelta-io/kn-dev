@@ -83,6 +83,20 @@ pub struct Settings {
     pub max_wait_seconds: u64,
     /// `operation-toolsets` and `max-operation-tools` (spec p8/05 C7).
     pub operations: operations::Limits,
+    /// `max-view-bytes` (kn-dev spec p8/08 R3, R19).
+    pub max_view_bytes: usize,
+    /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
+    pub workspace: Workspace,
+}
+
+/// Where the caller's workspace is (kn-dev spec p8/08 R4): `platform.public-base-url` without a
+/// trailing slash, and the call's tenant slug. Empty when unknown.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Workspace {
+    /// `platform.public-base-url`.
+    pub origin: String,
+    /// The tenant's slug.
+    pub slug: String,
 }
 
 impl Default for Settings {
@@ -96,6 +110,8 @@ impl Default for Settings {
             max_action_tools: 50,
             max_wait_seconds: 30,
             operations: operations::Limits::default(),
+            max_view_bytes: crate::view::DEFAULT_MAX_VIEW_BYTES,
+            workspace: Workspace::default(),
         }
     }
 }
@@ -118,6 +134,8 @@ impl Settings {
             max_seed_records: bounded("max-seed-records", 1, 1_000, d.max_seed_records),
             max_flows: bounded("max-flows", 1, 2_000, d.max_flows),
             max_action_tools: bounded("max-action-tools", 0, 200, d.max_action_tools),
+            max_view_bytes: bounded("max-view-bytes", 4_096, 262_144, d.max_view_bytes),
+            workspace: Workspace::default(),
             max_wait_seconds: values
                 .get("max-wait-seconds")
                 .and_then(Value::as_u64)
@@ -384,6 +402,7 @@ fn classify(message: &Map<String, Value>, version: &'static str) -> Parsed {
 pub struct Mcp {
     version: Arc<str>,
     metrics: Metrics,
+    origin: Arc<dyn Fn() -> Option<String> + Send + Sync>,
 }
 
 impl Default for Mcp {
@@ -398,7 +417,19 @@ impl Mcp {
         Self {
             version: Arc::from(version),
             metrics: Metrics::global(),
+            origin: Arc::new(|| None),
         }
+    }
+
+    /// These handlers with `origin`, read at each call: `platform.public-base-url`, the
+    /// workspace link of a view (kn-dev spec p8/08 R4).
+    #[must_use]
+    pub fn with_origin(
+        mut self,
+        origin: impl Fn() -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.origin = Arc::new(origin);
+        self
     }
 
     /// Registers the route [`ROUTE`] (an `sse` route) on `builder`.
@@ -438,7 +469,13 @@ impl Mcp {
             }
             Parsed::Call(rpc) => rpc,
         };
-        let settings = Settings::of(call.settings());
+        let mut settings = Settings::of(call.settings());
+        settings.workspace = Workspace {
+            origin: (self.origin)()
+                .map(|origin| origin.trim_end_matches('/').to_owned())
+                .unwrap_or_default(),
+            slug: call.tenant_slug().unwrap_or_default().to_owned(),
+        };
         let deadline = call.deadline().map(|deadline| {
             tokio::time::Instant::now()
                 + deadline.saturating_duration_since(std::time::Instant::now())
@@ -544,6 +581,8 @@ pub async fn answer(
             // and name (spec p8/05 C7).
             Ok((catalog, automation, operations)) => {
                 let mut tools = catalog.tools();
+                // Kn-dev spec p8/08 C5: the view tools follow the record and config tools.
+                tools.extend(crate::view::tools(&catalog));
                 tools.extend(automation.tools());
                 tools.extend(operations.tools());
                 Ok(json!({"tools": tools}))
@@ -641,6 +680,7 @@ async fn tools_call(
     // Spec p5/16 C19: a module-action tool's span and metrics name `module_action`, never its key.
     let label = TOOL_NAMES
         .iter()
+        .chain(crate::view::VIEW_TOOL_NAMES.iter())
         .chain(AUTOMATION_TOOL_NAMES.iter())
         .copied()
         .find(|t| *t == name)
@@ -655,10 +695,46 @@ async fn tools_call(
         return Err(unknown());
     };
     tracing::Span::current().record("mcp.tool", label);
+    // Kn-dev spec p8/08 R16a: the relay reads only the definitions and the permissions.
+    if name == crate::view::VIEW_REQUEST {
+        let catalog = Catalog::read_records(api, settings.limits(), metrics)
+            .await
+            .map_err(|error| platform(&error))?;
+        if !crate::view::listed(&catalog) {
+            return Err(unknown());
+        }
+        let operations = Operations::of(&catalog, &settings.operations);
+        let result = crate::view::relay(
+            &catalog,
+            &operations,
+            api,
+            &arguments,
+            settings.max_result_bytes,
+            deadline,
+            metrics,
+        )
+        .await;
+        return Ok(result.to_json());
+    }
     // Spec p5/16 C10: the catalog is rebuilt first, so a lost tool is unknown.
     let (catalog, automation, operations) = catalogs(api, settings, metrics)
         .await
         .map_err(|error| platform(&error))?;
+    if name == crate::view::SHOW_VIEW {
+        if !crate::view::listed(&catalog) {
+            return Err(unknown());
+        }
+        let started = std::time::Instant::now();
+        let result = crate::view::show(
+            &catalog,
+            &arguments,
+            settings.max_view_bytes,
+            settings.max_result_bytes,
+            &settings.workspace,
+        );
+        metrics.tool_call(crate::view::SHOW_VIEW, result.outcome, started.elapsed());
+        return Ok(result.to_json());
+    }
     let result = if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
         tools::call(
             &catalog,

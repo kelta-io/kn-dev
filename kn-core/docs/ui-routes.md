@@ -74,7 +74,11 @@ ETag after authorization and returns `304` if the current representation matches
 - Each included resource has its schema's fields only (no `id`, `enabled` or audit field in
   `attributes`) and `links.self` its record URL. `included` follows each relationship's order.
 - `401` without a session; `403` without `API_ACCESS` (the edge's `core.api` route checks it
-  first). Read in one `TenantTx`; no paging (route rows are config).
+  first). Read in one `TenantTx`; no paging (route rows are config). The `collections` and
+  `components` rows are read with only the fields the menus and the setup rule use
+  (`ui_manifest::COLLECTION_FIELDS`, `COMPONENT_FIELDS`, through `store::list_fields`); the row
+  schemas are prepared once (`ui_manifest::RowSchema`), and the stamp is hashed from the document
+  itself, never a copy (spec ops/request-latency Part H).
 
 - `attributes.home` (kn-dev spec p5/10 C15, `ui_manifest::home`): the route the caller lands on
   after sign-in, `core.app` for `INTERNAL`, `core.portal` for `PORTAL`, null when that row is not

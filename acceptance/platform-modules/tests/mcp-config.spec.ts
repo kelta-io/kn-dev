@@ -602,3 +602,50 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     }
   });
 });
+
+// Spec p8/09 R5: a metric's write check runs in the plan, so `plan_config` shows it before any
+// apply. Skips until the stack has built p8/09.
+test.describe('P8.09 metrics through the config tools', forSlice('p8/09'), () => {
+  let scratch: Scratch | null = null;
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName('acc_mcp_metrics'), ['title']);
+  });
+
+  test.afterAll(async ({ request }) => {
+    await dropScratch(request, admin, scratch);
+  });
+
+  test('plan_config shows METRIC_INVALID with pointers before apply', async ({ request }) => {
+    expect(scratch).not.toBeNull();
+    const name = uniqueName('acc-mcp-metric').replace(/_/g, '-');
+    // A sum of a text field and an unknown preset: two problems, each with its pointer into the item.
+    const items: Entry[] = [{
+      configType: 'metrics',
+      content: {
+        name,
+        displayName: 'Acceptance metric',
+        collection: (scratch as Scratch).name,
+        measure: { kind: 'sum', field: 'title' },
+        timeField: 'createdAt',
+        defaultRange: 'fortnight',
+        dimensions: [],
+      },
+    }];
+    const refused = await callTool(request, admin, 'plan_config', { items });
+    const error = expectToolError(refused, 422, 'METRIC_INVALID');
+    const errors = Array.isArray(refused.structuredContent.errors) ? refused.structuredContent.errors.filter(isRecord) : [];
+    const pointers = errors
+      .filter((entry) => entry.code === 'METRIC_INVALID')
+      .map((entry) => (isRecord(entry.source) ? String(entry.source.pointer ?? '') : ''));
+    expect(pointers.length, JSON.stringify(error)).toBeGreaterThanOrEqual(2);
+    for (const pointer of pointers) expect(pointer, JSON.stringify(refused.structuredContent)).toMatch(/^\/data\/attributes\/items\/0\//);
+    expect(pointers.some((pointer) => pointer.includes('measure'))).toBe(true);
+    expect(pointers.some((pointer) => pointer.includes('defaultRange'))).toBe(true);
+    // The plan wrote nothing.
+    const found = await call(request, admin, 'GET', `/api/admin/config/types/metrics/items?filter[key]=${encodeURIComponent(name)}`);
+    expect(found.status, show(found)).toBe(200);
+    expect(Array.isArray(found.body.data) ? found.body.data : [], show(found)).toEqual([]);
+  });
+});

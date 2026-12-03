@@ -27,7 +27,9 @@ serves (`compose.p8.test.yaml`, layered last on a Phase 5 or 6 test stack; `stac
 test overlay); run them with `KN_PHASE=8 KN_SLICES=p8/07`. They are of a later phase than any gate
 list, so each list's gate cases do not move, but `p5.yaml`'s `cases:` for `kn-auth` and
 `kn-platform-modules` counts them (`cases:` is everything `--list` names, later-phase cases
-included).
+included). The p8/08 cases (`platform-modules`' `tests/mcp-view.spec.ts` and
+`tests/mcp-view-ui.spec.ts`, `forSlice('p8/08')`) need no Phase 8 overlay; `mcp-view-ui` drives a
+test MCP Apps host (`support/mcp-view-host.ts`) in Chromium, and `p5.yaml` counts them the same way.
 
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs

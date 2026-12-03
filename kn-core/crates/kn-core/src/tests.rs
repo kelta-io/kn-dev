@@ -223,6 +223,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "list-views",
                     "member-quotas",
                     "message-templates",
+                    "metrics",
                     "ui-hierarchies",
                     "ui-menus",
                     "ui-messages",

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP Apps host-policy probe (__VARIANT__)</title>
+<script>
+  // Registered first, so every CSP violation the probes trigger is seen (kn-dev spec p8/08 R6a).
+  window.__violations = [];
+  document.addEventListener('securitypolicyviolation', (e) => {
+    window.__violations.push({
+      directive: e.effectiveDirective,
+      violated: e.violatedDirective,
+      blocked: e.blockedURI,
+      disposition: e.disposition,
+      policy: e.originalPolicy,
+    });
+  });
+</script>
+<style>
+  :root { color-scheme: light dark; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 12px; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { border-top: 1px solid #8884; padding: 3px 6px; vertical-align: top; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  .pass { color: #1a7f37; } .fail { color: #cf222e; } .info { color: #888; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; max-height: 320px; overflow: auto; background: #8881; padding: 6px; }
+</style>
+</head>
+<body>
+<h1>MCP Apps host-policy probe · <span id="variant">__VARIANT__</span></h1>
+<p id="status" class="info">Running…</p>
+<table id="summary"></table>
+<p class="info">Full report (also sent to the spike server):</p>
+<pre id="report"></pre>
+<script type="module">
+/*__GLUE__*/
+</script>
+<script type="module">
+const VARIANT = '__VARIANT__';
+const SMALL_WASM = '__SMALL_WASM__';
+const CORE_WASM = '__CORE_WASM__';
+
+const report = { variant: VARIANT, startedAt: new Date().toISOString(), host: {}, env: {}, csp: {}, wasm: {}, fonts: {}, messages: [] };
+const $ = (id) => document.getElementById(id);
+
+// ---- the host channel (MCP Apps 2026-01-26: JSON-RPC over postMessage to the parent) ----
+let nextId = 1;
+const pending = new Map();
+let toolResult;
+const toolResultSeen = new Promise((resolve) => { toolResult = resolve; });
+window.addEventListener('message', (event) => {
+  const m = event.data;
+  if (!m || m.jsonrpc !== '2.0') return;
+  report.messages.push({ origin: event.origin, method: m.method ?? null, id: m.id ?? null, kind: m.method ? 'from-host' : 'response' });
+  if (m.method === undefined && m.id !== undefined && pending.has(m.id)) {
+    const { resolve } = pending.get(m.id);
+    pending.delete(m.id);
+    resolve(m);
+    return;
+  }
+  if (m.method === 'ui/notifications/tool-result') toolResult(m.params);
+  if (m.method === 'ui/notifications/host-context-changed') report.host.contextChanged = m.params;
+  if (m.method !== undefined && m.id !== undefined) {
+    // A request from the host (ui/resource-teardown, ping): answer it.
+    window.parent.postMessage({ jsonrpc: '2.0', id: m.id, result: {} }, '*');
+  }
+});
+function request(method, params, ms = 10000) {
+  const id = nextId++;
+  window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+  return new Promise((resolve) => {
+    pending.set(id, { resolve });
+    setTimeout(() => {
+      if (pending.has(id)) {
+        pending.delete(id);
+        resolve({ timeout: true });
+      }
+    }, ms);
+  });
+}
+const notify = (method, params) => window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
+const errorText = (e) => (e && (e.name || e.message) ? `${e.name}: ${e.message}` : String(e));
+const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+async function probeEnv() {
+  const env = report.env;
+  env.href = location.href.slice(0, 200);
+  env.origin = self.origin;
+  env.ancestorOrigins = location.ancestorOrigins ? Array.from(location.ancestorOrigins) : null;
+  env.referrer = document.referrer;
+  env.userAgent = navigator.userAgent;
+  env.isSecureContext = self.isSecureContext;
+  env.crossOriginIsolated = self.crossOriginIsolated;
+  env.sharedArrayBuffer = typeof SharedArrayBuffer;
+  env.metaCsp = Array.from(document.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]')).map((m) => m.content);
+  try { env.allowedFeatures = document.featurePolicy?.allowedFeatures() ?? null; } catch (e) { env.allowedFeatures = errorText(e); }
+  try { localStorage.setItem('kn-probe', '1'); env.localStorage = 'ok'; } catch (e) { env.localStorage = errorText(e); }
+  try { document.cookie = 'kn-probe=1'; env.cookie = document.cookie.includes('kn-probe') ? 'ok' : 'ignored'; } catch (e) { env.cookie = errorText(e); }
+  // Sandbox hints: an opaque origin means no allow-same-origin; these tokens are not readable from inside.
+  env.sandboxHints = { opaqueOrigin: self.origin === 'null', topNavigationReadable: (() => { try { return typeof window.top.location.href; } catch (e) { return errorText(e); } })() };
+}
+
+async function probeCsp() {
+  const csp = report.csp;
+  try { csp.eval = eval('1 + 1') === 2 ? 'allowed' : 'odd'; } catch (e) { csp.eval = errorText(e); }
+  try { csp.newFunction = new Function('return 1')() === 1 ? 'allowed' : 'odd'; } catch (e) { csp.newFunction = errorText(e); }
+  // .invalid never resolves: an allowed fetch fails at DNS, a refused one at the CSP check.
+  try { await fetch('https://csp-probe.invalid/'); csp.fetchRemote = 'answered'; } catch (e) { csp.fetchRemote = errorText(e); }
+  const img = (src) => new Promise((resolve) => {
+    const i = new Image();
+    i.onload = () => resolve('loaded');
+    i.onerror = () => resolve('error');
+    i.src = src;
+    setTimeout(() => resolve('timeout'), 3000);
+  });
+  csp.imgData = await img('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==');
+  csp.imgRemote = await img('https://csp-probe.invalid/x.gif');
+  try {
+    const url = URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }));
+    csp.blobWorker = await new Promise((resolve) => {
+      const w = new Worker(url);
+      w.onmessage = () => resolve('ran');
+      w.onerror = (e) => resolve(`error ${e.message ?? ''}`);
+      setTimeout(() => resolve('timeout'), 3000);
+    });
+  } catch (e) { csp.blobWorker = errorText(e); }
+}
+
+async function probeFonts() {
+  const fonts = report.fonts;
+  // Not a real font on purpose: what matters is whether font-src lets a data: URL through. A
+  // violation event with directive font-src means the CSP refused it; none means it did not.
+  const before = window.__violations.length;
+  try {
+    const face = new FontFace('kn-probe', 'url(data:font/woff2;base64,d09GMgABAAAAAA==)');
+    await face.load();
+    fonts.fontFace = 'loaded';
+  } catch (e) { fonts.fontFace = errorText(e); }
+  const style = document.createElement('style');
+  style.textContent = "@font-face { font-family: kn-probe-css; src: url(data:font/woff2;base64,d09GMgABAAAAAA==) format('woff2'); }";
+  document.head.append(style);
+  try { await document.fonts.load('16px kn-probe-css'); fonts.cssFontFace = document.fonts.check('16px kn-probe-css') ? 'checked' : 'not-checked'; } catch (e) { fonts.cssFontFace = errorText(e); }
+  await settle(300);
+  fonts.fontSrcViolations = window.__violations.slice(before).filter((v) => v.directive === 'font-src').length;
+  fonts.dataFontsAllowedByCsp = fonts.fontSrcViolations === 0;
+}
+
+async function compile(name, b64) {
+  const w = {};
+  try {
+    const t0 = performance.now();
+    const bytes = bytesOf(b64);
+    w.bytes = bytes.length;
+    w.validate = WebAssembly.validate(bytes);
+    const t1 = performance.now();
+    const module = await WebAssembly.compile(bytes);
+    w.compile = 'ok';
+    w.decodeMs = Math.round(t1 - t0);
+    w.compileMs = Math.round(performance.now() - t1);
+    return { w, module, bytes };
+  } catch (e) {
+    w.compile = errorText(e);
+    return { w };
+  } finally {
+    report.wasm[name] = w;
+  }
+}
+
+async function probeWasm() {
+  const small = await compile('small', SMALL_WASM);
+  if (small.module) {
+    try {
+      const instance = await WebAssembly.instantiate(small.module);
+      small.w.call = instance.exports.add(2, 3) === 5 ? 'add(2,3)=5' : 'wrong';
+    } catch (e) { small.w.call = errorText(e); }
+  }
+  if (VARIANT !== 'core') return;
+  const core = await compile('core', CORE_WASM);
+  const glue = window.__knGlue;
+  if (!core.module || !glue) return;
+  try {
+    const t0 = performance.now();
+    await glue.init({ module_or_path: core.module });
+    core.w.instantiate = 'ok';
+    core.w.instantiateMs = Math.round(performance.now() - t0);
+  } catch (e) { core.w.instantiate = errorText(e); return; }
+  try {
+    new glue.UiCore('[]', '{}', '{}');
+    core.w.construct = 'ok';
+  } catch (e) {
+    // An empty manifest may be refused by the core itself; that is not a host-policy outcome.
+    core.w.construct = `refused by the core (not a host outcome): ${errorText(e).slice(0, 200)}`;
+  }
+}
+
+function draw(status) {
+  $('status').textContent = status;
+  const row = (k, v, cls) => `<tr><td>${k}</td><td class="${cls}">${String(v).replaceAll('<', '&lt;')}</td></tr>`;
+  const policies = [...new Set(window.__violations.map((v) => v.policy))];
+  const pass = (ok) => (ok ? 'pass' : 'fail');
+  const rows = [
+    row('host', `${report.host.hostInfo?.name ?? '?'} ${report.host.hostInfo?.version ?? ''} · protocol ${report.host.protocolVersion ?? '?'}`, 'info'),
+    row('CSP (from violations)', policies.join(' || ') || '(no violation seen)', 'info'),
+    row('CSP (meta)', (report.env.metaCsp ?? []).join(' || ') || '(none)', 'info'),
+    row('origin', `${report.env.origin} (opaque: ${report.env.sandboxHints?.opaqueOrigin})`, 'info'),
+    row('WASM 1 KiB compile', `${report.wasm.small?.compile} ${report.wasm.small?.call ?? ''}`, pass(report.wasm.small?.compile === 'ok')),
+  ];
+  if (VARIANT === 'core') {
+    const c = report.wasm.core ?? {};
+    rows.push(row('kn-ui-core compile', `${c.compile} (${c.compileMs ?? '?'} ms) · instantiate ${c.instantiate ?? '-'} · ${c.construct ?? ''}`, pass(c.compile === 'ok' && c.instantiate === 'ok')));
+  }
+  rows.push(row('data: fonts', report.fonts.dataFontsAllowedByCsp ? 'allowed by the CSP' : `refused (${report.fonts.fontSrcViolations} font-src violations)`, 'info'));
+  rows.push(row('eval / new Function', `${report.csp.eval} / ${report.csp.newFunction}`, 'info'));
+  rows.push(row('report sent', report.sent ?? 'not yet', pass(report.sent === 'recorded')));
+  $('summary').innerHTML = rows.join('');
+  $('report').textContent = JSON.stringify({ ...report, violations: window.__violations }, null, 2);
+  notify('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+}
+
+async function main() {
+  const init = await request('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'kn-mcp-app-spike', version: '0.1.0' },
+    appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+  });
+  if (init.timeout) report.host.initialize = 'timeout';
+  else if (init.error) report.host.initialize = init.error;
+  else {
+    report.host.initialize = 'ok';
+    Object.assign(report.host, init.result);
+    notify('ui/notifications/initialized', {});
+  }
+  draw('Probing…');
+  await probeEnv();
+  await probeCsp();
+  await probeFonts();
+  await probeWasm();
+  await settle(300);
+  const result = await Promise.race([toolResultSeen, settle(3000).then(() => 'none within 3 s')]);
+  report.host.toolResult = result;
+  report.violations = window.__violations;
+  report.finishedAt = new Date().toISOString();
+  const sent = await request('tools/call', { name: 'spike_report', arguments: { report } }, 15000);
+  report.sent = sent.timeout ? 'timeout' : sent.error ? `error ${JSON.stringify(sent.error)}` : sent.result?.isError ? 'tool error' : 'recorded';
+  draw('Done.');
+}
+main().catch((e) => draw(`Probe crashed: ${errorText(e)}`));
+</script>
+</body>
+</html>

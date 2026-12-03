@@ -235,8 +235,11 @@ argument (visible to every process).
   caller may see (the same set as `GET /api/collections`; spec p2/14 narrows both to the caller's
   readable collections), sorted by `name` unless `sort` is sent. It admits `filter[name]`,
   `sort` (`name`), `page[…]`, `fields[collection-definitions]` and `include` (`collection`,
-  `fields`), per spec 40 rule 2.3, and pages per rule 10. It is the generator's one read: one
-  paged call, not one per collection.
+  `fields`), per spec 40 rule 2.3, and pages per rule 10 (default page 100, largest 1000). It is
+  the generator's one read: one paged call, not one per collection. Each item is the resource
+  `GET /api/collection-definitions/{name}` serves the same caller (its `relatedLists`, its field
+  view, `formulaTimeZone`, its relationships), so a client may batch the definitions it needs as
+  `filter[name][in]=a,b,c` (spec ops/request-latency E).
 - **K6.** `schemaHash` changes exactly when `schema` does: a field added, removed, renamed or
   retyped, a constraint changed; two reads with no change between them give the same hash.
 - **K7. The record form agrees with the schema** (the rule the generator relies on): a record

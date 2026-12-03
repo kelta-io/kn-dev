@@ -1,0 +1,87 @@
+/* The view app's styles (kn-dev spec p8/08 R7, R8): Kelta's default theme, the system font
+   stack (no web font), and the fixed frame around the view. */
+@import "tailwindcss";
+@import "../../ui/src/styles/theme.css";
+@source "../../ui/src";
+@source "../../blocks/src";
+@source "./";
+
+body {
+  margin: 0;
+  background: var(--kn-color-bg);
+  color: var(--kn-color-fg);
+  font-family: var(--kn-font-sans);
+}
+
+.kn-view-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.kn-view-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--kn-color-muted-fg);
+  border-bottom: 1px solid var(--kn-color-border);
+  padding-bottom: 0.375rem;
+}
+
+.kn-view-refresh,
+.kn-view-dialog button {
+  font: inherit;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--kn-color-border);
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.kn-view-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.kn-view-toasts {
+  position: fixed;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.kn-view-toast {
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.25rem;
+  background: var(--kn-color-fg);
+  color: var(--kn-color-bg);
+  font-size: 0.8125rem;
+}
+
+.kn-view-dialog {
+  position: fixed;
+  inset: 25% 10% auto;
+  padding: 1rem;
+  border: 1px solid var(--kn-color-border);
+  border-radius: 0.5rem;
+  background: var(--kn-color-bg);
+}
+
+.kn-view-dialog-title {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.kn-view-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

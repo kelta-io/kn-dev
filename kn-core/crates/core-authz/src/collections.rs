@@ -421,7 +421,7 @@ async fn definition_once(
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
-    let (Some(collections), Some(fields)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
+    let (Some(collections), Some(_)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
     if let Some(authorization) = &state.authorization {
@@ -452,7 +452,9 @@ async fn definition_once(
             return Err(error.into());
         }
     };
-    let inputs = match crate::access::load(&mut tx, registry, &caller.principal).await {
+    // The access model decides which related lists show; with none, it is not read.
+    let wanted_access = read.as_ref().is_some_and(|(_, related)| !related.is_empty());
+    let inputs = match access_for(&mut tx, registry, &caller, wanted_access).await {
         Ok(inputs) => inputs,
         Err(error) => {
             tx.rollback().await?;
@@ -467,25 +469,66 @@ async fn definition_once(
             format!("Collection not found: {name}"),
         ));
     };
+    let links = LinkBuilder::new(&slug);
+    let zone = time_zone(&state, &caller).await?;
+    let (data, collection, field_resources) = served_definition(
+        &state,
+        &caller,
+        definition,
+        related,
+        inputs.as_ref(),
+        &zone,
+        &links,
+        wanted.as_ref(),
+    )?;
+    let mut included = Vec::new();
+    if with_collection {
+        included.push(collection);
+    }
+    if with_fields {
+        included.extend(field_resources);
+    }
+    let document_ = Document::resource(data).include(sparse_included(included, &other_fields));
+    Ok(crate::error::metadata_document(&head, document_.to_value()))
+}
+
+/// One definition as `caller` is served it: its `collection-definitions` resource (with the
+/// related lists the caller may read, its D2 projection and `formulaTimeZone`), its `collections`
+/// resource and its served `fields` resources, in field order. The single read and every list
+/// item are this one shape (spec p2/10 K5).
+#[allow(clippy::too_many_arguments)]
+fn served_definition(
+    state: &AuthzState,
+    caller: &Caller,
+    definition: collection_schema::Definition,
+    related: Vec<collection_schema::RelatedList>,
+    inputs: Option<&crate::access::Inputs>,
+    zone: &str,
+    links: &LinkBuilder,
+    wanted: Option<&BTreeSet<String>>,
+) -> Result<(Value, Value, Vec<Value>), ApiError> {
+    let registry = state.pipeline.registry();
+    let (Some(collections), Some(fields)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
+        return Err(ApiError::internal(&"the collections or fields collection is missing"));
+    };
     let collection_schema::Definition {
         attributes: mut schema,
         collection,
         fields: rows,
     } = definition;
+    let name = name_of_definition(&collection);
     if let Value::Object(attributes) = &mut schema {
-        attributes.insert("relatedLists".to_owned(), readable_related(&inputs, related));
+        attributes.insert("relatedLists".to_owned(), readable_related(inputs, related));
     }
-    let links = LinkBuilder::new(&slug);
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
-    let view = caller_view(&state, &caller, &name)?;
-    let mut schema = schema;
+    let view = caller_view(state, caller, &name)?;
     if let Some(view) = &view {
         core_metadata::collection_schema::project(&mut schema, &view.view);
     }
-    schema["formulaTimeZone"] = json!(time_zone(&state, &caller).await?);
+    schema["formulaTimeZone"] = json!(zone);
     let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
     let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
-    let collection = row_resource(collections, &collection, collection_scope, &links).map_err(internal)?;
+    let collection = row_resource(collections, &collection, collection_scope, links).map_err(internal)?;
     let schema_fields: Vec<&str> = schema
         .get("fields")
         .and_then(Value::as_array)
@@ -498,25 +541,26 @@ async fn definition_once(
         .iter()
         .filter_map(|n| rows.iter().find(|r| r.get("name").and_then(Value::as_str) == Some(*n)))
         .filter(|r| !removed(view.as_ref(), r))
-        .map(|r| row_resource(fields, r, field_scope, &links))
+        .map(|r| row_resource(fields, r, field_scope, links))
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
     let field_ids: Vec<String> = field_resources.iter().map(id_of).collect();
     let collection_id = id_of(&collection);
-    let data = definition_resource(schema, &collection_id, &field_ids, &links)?;
-    let data = match &wanted {
+    let data = definition_resource(schema, &collection_id, &field_ids, links)?;
+    let data = match wanted {
         Some(names) => sparse(data, names),
         None => data,
     };
-    let mut included = Vec::new();
-    if with_collection {
-        included.push(collection);
-    }
-    if with_fields {
-        included.extend(field_resources);
-    }
-    let document_ = Document::resource(data).include(sparse_included(included, &other_fields));
-    Ok(crate::error::metadata_document(&head, document_.to_value()))
+    Ok((data, collection, field_resources))
+}
+
+/// The `name` of a `collections` row.
+fn name_of_definition(collection: &core_metadata::store::Record) -> String {
+    collection
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Every `fields[<type>]` but `collection-definitions`'s own: the included types' fieldsets.
@@ -637,9 +681,26 @@ fn definition_fields(params: &QueryParams) -> Result<Option<BTreeSet<String>>, A
     Ok(Some(names.into_iter().map(str::to_owned).collect()))
 }
 
+/// The caller's access model when `wanted`, read in the request's transaction.
+async fn access_for(
+    tx: &mut kn_db::TenantTx<'_>,
+    registry: &core_model::SystemCollectionRegistry,
+    caller: &Caller,
+    wanted: bool,
+) -> Result<Option<crate::access::Inputs>, sqlx::Error> {
+    if !wanted {
+        return Ok(None);
+    }
+    crate::access::load(tx, registry, &caller.principal).await.map(Some)
+}
+
 /// The reverse references the caller may read (spec p2/34 R2): read on the child, and its reference
 /// field not hidden. Anything the access model does not list stays out.
-fn readable_related(inputs: &crate::access::Inputs, related: Vec<collection_schema::RelatedList>) -> Value {
+/// Without the access model (`None`: read only when there is a related list) none shows.
+fn readable_related(inputs: Option<&crate::access::Inputs>, related: Vec<collection_schema::RelatedList>) -> Value {
+    let Some(inputs) = inputs else {
+        return Value::Array(Vec::new());
+    };
     let readable = |item: &collection_schema::RelatedList| {
         inputs.collections.iter().any(|collection| {
             collection.name == item.collection
@@ -721,7 +782,7 @@ async fn definitions_once(
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
-    let (Some(collections), Some(fields)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
+    let (Some(collections), Some(_)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
     if let Some(authorization) = &state.authorization {
@@ -737,61 +798,65 @@ async fn definitions_once(
         )?;
     }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
-    let read = collection_schema::definitions(&mut Tx::Tenant(&mut tx), registry).await;
-    let read = match read {
+    // Filter and page on the names, then read and build only the page: a request for ten names
+    // must not read or build every collection's definition.
+    let read = async {
+        let active = collection_schema::active_collections(&mut Tx::Tenant(&mut tx), registry).await?;
+        let mut listed: Vec<String> = active
+            .names()
+            .filter(|name| names.iter().all(|set| set.contains(*name)))
+            .map(str::to_owned)
+            .collect();
+        if descending {
+            listed.reverse();
+        }
+        let total = u64::try_from(listed.len()).unwrap_or(u64::MAX);
+        let skip = usize::try_from(number.saturating_sub(1).saturating_mul(size)).unwrap_or(usize::MAX);
+        let take = usize::try_from(size).unwrap_or(usize::MAX);
+        let page: Vec<String> = listed.into_iter().skip(skip).take(take).collect();
+        let read = active.load(&mut Tx::Tenant(&mut tx), registry, &page).await?;
+        Ok::<_, core_metadata::WriteError>((total, page, read))
+    }
+    .await;
+    let (total, page, read) = match read {
         Ok(read) => read,
         Err(error) => {
             tx.rollback().await?;
             return Err(error.into());
         }
     };
+    // One read of the access model for the whole page (the related lists each item may show),
+    // none when no item has one.
+    let wanted_access = page.iter().any(|name| !read.related_lists(name).is_empty());
+    let inputs = match access_for(&mut tx, registry, &caller, wanted_access).await {
+        Ok(inputs) => inputs,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(ApiError::busy(&error));
+        }
+    };
     tx.commit().await?;
-    // Building a definition is the costly part, so filter and page on the names, then build only
-    // the page (a request for ten names must not build every collection's schema).
-    let mut listed: Vec<&str> = read
-        .names()
-        .filter(|name| names.iter().all(|set| set.contains(*name)))
-        .collect();
-    if descending {
-        listed.reverse();
-    }
-    let total = u64::try_from(listed.len()).unwrap_or(u64::MAX);
     let pages = total.div_ceil(size);
-    let skip = usize::try_from(number.saturating_sub(1).saturating_mul(size)).unwrap_or(usize::MAX);
-    let take = usize::try_from(size).unwrap_or(usize::MAX);
-    let all = listed
-        .into_iter()
-        .skip(skip)
-        .take(take)
-        .filter_map(|name| read.build(registry, name).transpose())
-        .collect::<Result<Vec<_>, _>>()?;
     let links = LinkBuilder::new(&slug);
-    let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
+    let zone = time_zone(&state, &caller).await?;
     let mut data = Vec::new();
     let mut included = Vec::new();
-    for definition in all {
-        let view = caller_view(&state, &caller, definition.name())?;
-        let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
-        let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
-        let collection =
-            row_resource(collections, &definition.collection, collection_scope, &links).map_err(internal)?;
-        let field_resources = definition
-            .fields
-            .iter()
-            .filter(|r| !removed(view.as_ref(), r))
-            .map(|r| row_resource(fields, r, field_scope, &links))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(internal)?;
-        let field_ids: Vec<String> = field_resources.iter().map(id_of).collect();
-        let mut attributes = definition.attributes;
-        if let Some(view) = &view {
-            core_metadata::collection_schema::project(&mut attributes, &view.view);
-        }
-        let resource_ = definition_resource(attributes, &id_of(&collection), &field_ids, &links)?;
-        data.push(match &wanted {
-            Some(names) => sparse(resource_, names),
-            None => resource_,
-        });
+    for name in &page {
+        let Some(definition) = read.build(registry, name)? else {
+            continue;
+        };
+        let related = read.related_lists(name);
+        let (resource_, collection, field_resources) = served_definition(
+            &state,
+            &caller,
+            definition,
+            related,
+            inputs.as_ref(),
+            &zone,
+            &links,
+            wanted.as_ref(),
+        )?;
+        data.push(resource_);
         if with_collection {
             included.push(collection);
         }

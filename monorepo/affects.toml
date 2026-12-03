@@ -134,6 +134,20 @@ jobs = ["apple"]
 glob = ["kn-sdk-web/packages/blocks/src/view-runtime/compiled.json", "kn-shell/src/views/compiled.json"]
 jobs = ["apple"]
 
+# kn-mcp's view app (kn-dev spec p8/08 R21): kn-mcp embeds the committed build, the catalog and the
+# result schemas through its links (and kn links kn-mcp), kn-ui-core's
+# only_excluded_blocks_write_or_use_ports reads the catalog; the MCP view app job rebuilds and
+# compares them. Before kn-protocol/ui/**: first match wins.
+[[path]]
+glob = ["kn-sdk-web/packages/mcp-view/built/**"]
+rust = ["kn-mcp", "kn"]
+jobs = ["mcp-view"]
+
+[[path]]
+glob = ["kn-protocol/ui/mcp-view/**", "kn-protocol/schemas/mcp/**"]
+rust = ["kn-mcp", "kn", "kn-ui-core"]
+jobs = ["protocol", "mcp-view"]
+
 # The UI contracts the apple renderer reads in place (theme tokens and scale, the menu actions,
 # the conformance fixtures): the protocol job, and the macOS job.
 [[path]]

@@ -1,0 +1,144 @@
+{
+  "name": "metrics",
+  "displayName": "Metrics",
+  "description": "A tenant's named measures (kn-dev spec p8/09 R1–R6): one number of one user collection, a count, sum, average, minimum or maximum, or a ratio of two, under a fixed filter, over an optional date field, with the dimensions a query may break it down by and the format it prints with. A write is checked against the collection as it is (422 METRIC_INVALID). Setup readers read these rows whole; members and agents read GET /api/metric-definitions, which lists only the metrics they may query.",
+  "table": "metric",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "description": "The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "description": "The number's label, for people and agents."
+    },
+    {
+      "name": "description",
+      "type": "TEXT",
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "What the number means, for people and agents."
+    },
+    {
+      "name": "synonyms",
+      "type": "JSON",
+      "description": "Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/properties/synonyms"
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The user collection it measures, by name. It cannot be deleted while a metric names it."
+    },
+    {
+      "name": "measure",
+      "type": "JSON",
+      "required": true,
+      "description": "What it computes per group: count; sum, avg, min or max of a field; or a ratio of two of those, each side with an optional filter of its own (kn-protocol metric-definition.v1).",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/measure"
+    },
+    {
+      "name": "filter",
+      "type": "JSON",
+      "description": "The list grammar's typed filter with literal values only: no binding, no $me, no relative date. Every query of the metric is under it; a query can only narrow it. Never served to readers, and never a place for a secret.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/filter"
+    },
+    {
+      "name": "timeField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      },
+      "description": "A DATE or DATETIME field of the collection: ranges and time buckets are over it. Absent: the metric measures every row under its filter and takes no range."
+    },
+    {
+      "name": "dimensions",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "description": "The fields a query may group and filter by, distinct, each admitting eq and not a formula, at most query.metrics.max-dimensions; a label is text or a $message key.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/dimensions"
+    },
+    {
+      "name": "format",
+      "type": "JSON",
+      "filled": true,
+      "description": "How the number prints (kn-protocol value-format.v1). Absent: percent for a ratio, else number, filled at write.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/$defs/format"
+    },
+    {
+      "name": "goodDirection",
+      "type": "STRING",
+      "required": true,
+      "default": "up",
+      "enum": [
+        "up",
+        "down",
+        "none"
+      ],
+      "description": "Which way of change is good, as kn.stat's goodDirection."
+    },
+    {
+      "name": "defaultRange",
+      "type": "STRING",
+      "required": true,
+      "default": "30d",
+      "validation": {
+        "maxLength": 32
+      },
+      "description": "A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves."
+    }
+  ]
+}

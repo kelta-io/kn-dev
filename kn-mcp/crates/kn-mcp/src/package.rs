@@ -122,6 +122,30 @@ mod tests {
         assert!(core_modules::seed::installs_natively(&manifest));
     }
 
+    /// kn-dev spec p8/08 R21: the consent an admin reads names the view app, and the view app
+    /// adds no grant: the delegated system grants are p8/06's generated ones (R2).
+    #[test]
+    fn consent_names_the_view_app() {
+        let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        let description = manifest["description"].as_str().unwrap();
+        assert!(
+            description.contains("shows Kelta views that read your data as you"),
+            "{description}"
+        );
+        assert_eq!(
+            manifest["permissions"]["delegated"]["system"],
+            serde_json::json!([
+                "VIEW_SETUP",
+                "CUSTOMIZE_APPLICATION",
+                "MANAGE_WORKFLOWS",
+                "GENERATE_DOCUMENTS",
+                "VIEW_CREDENTIALS",
+                "VIEW_EMAIL_LOG",
+                "SEND_EMAIL"
+            ])
+        );
+    }
+
     /// C6: the seed's checks pass, so `seed-mcp-module` registers it.
     #[test]
     fn the_seed_checks_pass() {

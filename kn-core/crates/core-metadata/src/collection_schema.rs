@@ -108,7 +108,8 @@ pub struct RelatedList {
 
 /// Every active `LOOKUP` or `MASTER_DETAIL` field of a user collection that targets `name`, by
 /// collection, then field. A system-maintained field (the audit fields) is no related list. The
-/// caller's access is core-authz's to apply.
+/// caller's access is core-authz's to apply. Two reads: the referencing fields, then their
+/// collections at once (a collection many others look up must not cost a read per reference).
 pub async fn related_lists(
     tx: &mut Tx<'_, '_>,
     registry: &SystemCollectionRegistry,
@@ -116,33 +117,53 @@ pub async fn related_lists(
 ) -> Result<Vec<RelatedList>, WriteError> {
     let (collections, fields) = kernel(registry)?;
     let rows = store::find_by(tx, fields, "referenceTarget", &json!(name)).await?;
-    let mut related = Vec::new();
-    for row in rows.iter().filter(|row| active(row)) {
-        let flag = |key: &str| row.get(key).and_then(Value::as_bool).unwrap_or(false);
-        if flag("systemMaintained") || row.get("relationshipType").is_none_or(Value::is_null) {
-            continue;
-        }
-        let id = row
-            .get("collectionId")
-            .and_then(Value::as_str)
-            .and_then(|id| uuid::Uuid::parse_str(id).ok());
-        let Some(id) = id else { continue };
-        let child = store::find(tx, collections, id, false).await?;
-        let Some(child) = child.filter(|child| active(child) && !is_system(child)) else {
-            continue;
-        };
-        related.push(RelatedList {
-            collection: name_of(&child).to_owned(),
-            display_name: child
-                .get("displayName")
-                .and_then(Value::as_str)
-                .unwrap_or_else(|| name_of(&child))
-                .to_owned(),
-            field: row.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
-        });
-    }
+    let ids: std::collections::BTreeSet<uuid::Uuid> = rows
+        .iter()
+        .filter(|row| references(row))
+        .filter_map(|row| row.get("collectionId").and_then(Value::as_str))
+        .filter_map(|id| uuid::Uuid::parse_str(id).ok())
+        .collect();
+    let ids: Vec<uuid::Uuid> = ids.into_iter().collect();
+    let children: BTreeMap<String, Record> = store::find_ids(tx, collections, &ids)
+        .await?
+        .into_iter()
+        .filter_map(|row| Some((row.get("id")?.as_str()?.to_owned(), row)))
+        .collect();
+    Ok(related_of(rows.iter(), |id| children.get(id)))
+}
+
+/// Whether field row `row` is a related list's reference: active, a relationship, not
+/// system-maintained.
+fn references(row: &Record) -> bool {
+    let flag = |key: &str| row.get(key).and_then(Value::as_bool).unwrap_or(false);
+    active(row) && !flag("systemMaintained") && row.get("relationshipType").is_some_and(|v| !v.is_null())
+}
+
+/// The related lists of the reference rows `rows` (each targets the one collection), the child
+/// of each found by its id with `child`; an inactive or system child is none. By collection,
+/// then field (spec p2/34 R2).
+fn related_of<'a>(
+    rows: impl Iterator<Item = &'a Record>,
+    child: impl Fn(&str) -> Option<&'a Record>,
+) -> Vec<RelatedList> {
+    let mut related: Vec<RelatedList> = rows
+        .filter(|row| references(row))
+        .filter_map(|row| {
+            let id = row.get("collectionId").and_then(Value::as_str)?;
+            let child = child(id).filter(|child| active(child) && !is_system(child))?;
+            Some(RelatedList {
+                collection: name_of(child).to_owned(),
+                display_name: child
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| name_of(child))
+                    .to_owned(),
+                field: row.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            })
+        })
+        .collect();
     related.sort_by(|a, b| (&a.collection, &a.field).cmp(&(&b.collection, &b.field)));
-    Ok(related)
+    related
 }
 
 async fn definition_where(
@@ -274,17 +295,21 @@ impl Definition {
     }
 }
 
-/// The rows every definition of a tenant is built from, read once. Reading them is cheap; building
+/// The rows the definitions it holds are built from, read once. Reading them is cheap; building
 /// a definition (its schema, its hash, each field's operators) is not, so a caller that serves
 /// part of the list builds only that part with [`Definitions::build`].
 #[derive(Debug)]
 pub struct Definitions {
     /// The active `collections` rows, by name (code point; spec p2/10 K5).
     rows: Vec<Record>,
-    /// Every `fields` row, by the id of its collection.
+    /// The `fields` rows of the loaded collections, by the id of their collection.
     by_collection: BTreeMap<String, Vec<Record>>,
     tenant_catalog: Option<FieldTypeCatalog>,
     users: BTreeMap<String, UserCollection>,
+    /// The related lists of the loaded collections, by name.
+    related: BTreeMap<String, Vec<RelatedList>>,
+    /// The names whose rows were read; `None`: every one.
+    loaded: Option<std::collections::BTreeSet<String>>,
 }
 
 impl Definitions {
@@ -293,11 +318,16 @@ impl Definitions {
         self.rows.iter().map(name_of)
     }
 
-    /// The definition of the active collection `name`; `None` when there is none.
+    /// The definition of the active collection `name`; `None` when there is none. A name
+    /// [`ActiveCollections::load`] did not read is an internal error, never a definition built
+    /// without its fields.
     pub fn build(&self, registry: &SystemCollectionRegistry, name: &str) -> Result<Option<Definition>, WriteError> {
         let Ok(at) = self.rows.binary_search_by(|row| name_of(row).cmp(name)) else {
             return Ok(None);
         };
+        if self.loaded.as_ref().is_some_and(|loaded| !loaded.contains(name)) {
+            return Err(WriteError::Internal(format!("the definition of {name} was not read")));
+        }
         let collection = &self.rows[at];
         let id = collection.get("id").and_then(Value::as_str).unwrap_or_default();
         let fields = self.by_collection.get(id).cloned().unwrap_or_default();
@@ -310,10 +340,116 @@ impl Definitions {
         )
         .map(Some)
     }
+
+    /// [`related_lists`] of a loaded `name`, from the rows already read.
+    pub fn related_lists(&self, name: &str) -> Vec<RelatedList> {
+        self.related.get(name).cloned().unwrap_or_default()
+    }
 }
 
-/// The rows of every active collection of the transaction's tenant, sorted by name. Three reads:
-/// the collections, the fields and the user definitions.
+/// The active collections of the transaction's tenant, sorted by name: what the definitions list
+/// filters and pages on before it reads any field (one read).
+#[derive(Debug)]
+pub struct ActiveCollections {
+    rows: Vec<Record>,
+}
+
+/// The active `collections` rows of the transaction's tenant, sorted by name.
+pub async fn active_collections(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+) -> Result<ActiveCollections, WriteError> {
+    let (collections, _) = kernel(registry)?;
+    let mut rows: Vec<Record> = store::list(tx, collections).await?.into_iter().filter(active).collect();
+    rows.sort_by(|a, b| name_of(a).cmp(name_of(b)));
+    Ok(ActiveCollections { rows })
+}
+
+impl ActiveCollections {
+    /// The names, in order (code point; spec p2/10 K5).
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.rows.iter().map(name_of)
+    }
+
+    /// The rows [`Definitions::build`] needs for `names` and nothing more: their fields, their
+    /// user definitions and the fields that reference them (their related lists). A fixed number of
+    /// reads, whatever the page size.
+    pub async fn load(
+        self,
+        tx: &mut Tx<'_, '_>,
+        registry: &SystemCollectionRegistry,
+        names: &[String],
+    ) -> Result<Definitions, WriteError> {
+        let (_, fields) = kernel(registry)?;
+        let wanted: std::collections::BTreeSet<String> = names.iter().cloned().collect();
+        let page: Vec<&Record> = self.rows.iter().filter(|row| wanted.contains(name_of(row))).collect();
+        let ids: Vec<Value> = page.iter().filter_map(|row| row.get("id").cloned()).collect();
+        let mut by_collection: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+        for field in store::find_in(tx, fields, "collectionId", &ids).await? {
+            if let Some(id) = field.get("collectionId").and_then(Value::as_str) {
+                by_collection.entry(id.to_owned()).or_default().push(field);
+            }
+        }
+        let user_ids: Vec<uuid::Uuid> = page
+            .iter()
+            .filter(|row| !is_system(row))
+            .filter_map(|row| row.get("id").and_then(Value::as_str))
+            .filter_map(|id| uuid::Uuid::parse_str(id).ok())
+            .collect();
+        let users = if user_ids.is_empty() {
+            BTreeMap::new()
+        } else {
+            definition::load_selected(tenant_tx(tx)?, &user_ids)
+                .await?
+                .into_iter()
+                .map(|c| (c.name.clone(), c))
+                .collect()
+        };
+        let tenant_catalog = if page.is_empty() {
+            None
+        } else {
+            catalog_of(tx, registry).await?
+        };
+        let targets: Vec<Value> = page.iter().map(|row| json!(name_of(row))).collect();
+        let references = store::find_in(tx, fields, "referenceTarget", &targets).await?;
+        let related = related_by_target(&self.rows, references.iter());
+        Ok(Definitions {
+            rows: self.rows,
+            by_collection,
+            tenant_catalog,
+            users,
+            related,
+            loaded: Some(wanted),
+        })
+    }
+}
+
+/// The related lists of every target `references` name, the children found among `rows`.
+fn related_by_target<'a>(
+    rows: &'a [Record],
+    references: impl Iterator<Item = &'a Record>,
+) -> BTreeMap<String, Vec<RelatedList>> {
+    let by_id: BTreeMap<&str, &Record> = rows
+        .iter()
+        .filter_map(|row| Some((row.get("id")?.as_str()?, row)))
+        .collect();
+    let mut by_target: BTreeMap<String, Vec<&Record>> = BTreeMap::new();
+    for row in references {
+        if let Some(target) = row.get("referenceTarget").and_then(Value::as_str) {
+            by_target.entry(target.to_owned()).or_default().push(row);
+        }
+    }
+    by_target
+        .into_iter()
+        .map(|(target, rows)| {
+            let related = related_of(rows.into_iter(), |id| by_id.get(id).copied());
+            (target, related)
+        })
+        .collect()
+}
+
+/// The rows of every active collection of the transaction's tenant, sorted by name. Four reads:
+/// the collections, the fields, the field types and the user definitions.
 pub async fn definitions(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistry) -> Result<Definitions, WriteError> {
     let (collections, fields) = kernel(registry)?;
     let mut rows: Vec<Record> = store::list(tx, collections).await?.into_iter().filter(active).collect();
@@ -330,11 +466,14 @@ pub async fn definitions(tx: &mut Tx<'_, '_>, registry: &SystemCollectionRegistr
         .into_iter()
         .map(|c| (c.name.clone(), c))
         .collect();
+    let related = related_by_target(&rows, by_collection.values().flatten());
     Ok(Definitions {
         rows,
         by_collection,
         tenant_catalog,
         users,
+        related,
+        loaded: None,
     })
 }
 
@@ -599,4 +738,69 @@ fn build(
         collection: collection.clone(),
         fields: served,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn record(value: Value) -> Record {
+        let Value::Object(map) = value else { panic!("an object") };
+        map
+    }
+
+    fn reference(id: &str, child: &str, field: &str, target: &str) -> Record {
+        record(
+            json!({"id": id, "collectionId": child, "name": field, "referenceTarget": target,
+            "relationshipType": "LOOKUP", "active": true, "systemMaintained": false}),
+        )
+    }
+
+    /// Spec p2/34 R2: an active, non-system relationship field of an active user collection is one
+    /// related list of its target, by collection then field; nothing else is.
+    #[test]
+    fn related_lists_follow_r2_from_rows_read_once() {
+        let rows = vec![
+            record(json!({"id": "1", "name": "tickets", "displayName": "Tickets"})),
+            record(json!({"id": "2", "name": "replies", "displayName": "Replies"})),
+            record(json!({"id": "3", "name": "notes"})),
+            record(json!({"id": "4", "name": "old", "active": false})),
+            record(json!({"id": "5", "name": "users", "systemCollection": true})),
+        ];
+        let mut inactive = reference("f4", "2", "draft", "tickets");
+        inactive.insert("active".into(), json!(false));
+        let mut audit = reference("f5", "2", "createdBy", "tickets");
+        audit.insert("systemMaintained".into(), json!(true));
+        let mut plain = reference("f6", "2", "label", "tickets");
+        plain.insert("relationshipType".into(), Value::Null);
+        let references = [
+            reference("f1", "2", "ticket", "tickets"),
+            reference("f2", "3", "ticket", "tickets"),
+            reference("f3", "2", "parent", "tickets"),
+            inactive,
+            audit,
+            plain,
+            reference("f7", "4", "ticket", "tickets"),
+            reference("f8", "5", "ticket", "tickets"),
+            reference("f9", "9", "ticket", "tickets"),
+            reference("f10", "1", "reply", "replies"),
+        ];
+        let related = related_by_target(&rows, references.iter());
+        let tickets: Vec<(&str, &str, &str)> = related["tickets"]
+            .iter()
+            .map(|r| (r.collection.as_str(), r.display_name.as_str(), r.field.as_str()))
+            .collect();
+        assert_eq!(
+            tickets,
+            [
+                ("notes", "notes", "ticket"),
+                ("replies", "Replies", "parent"),
+                ("replies", "Replies", "ticket")
+            ]
+        );
+        assert_eq!(related["replies"].len(), 1);
+        assert!(!related.contains_key("notes"));
+    }
 }

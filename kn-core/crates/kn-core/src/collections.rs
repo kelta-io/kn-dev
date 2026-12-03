@@ -170,6 +170,8 @@ pub fn enqueue_search_reindex_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step
 
 #[cfg(test)]
 mod it;
+#[cfg(test)]
+mod tests;
 
 /// The `migrate` step `check-reserved-collection-names` (spec p1/08 finding 22): reports each
 /// tenant collection whose name a release reserves (tenant id, collection) and fails, so a
@@ -209,4 +211,169 @@ pub fn reserved_names_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
             failures.into_result()
         })
     })
+}
+
+/// The `migrate` step of kn-dev spec p8/09 R1a: no tenant has a user collection named like a
+/// system collection of the package this version installs. It runs before
+/// `load-core-metadata-package`, so the package is never installed over a collision.
+pub const SYSTEM_NAMES_STEP: &str = "check-system-name-collisions";
+
+/// The startup task of the same check (R1a): `serve` stays not ready while a collision exists.
+pub const SYSTEM_NAMES_TASK: &str = "system name collisions";
+
+/// R1a's set: the package's system collection names minus the kernel's. It is not
+/// `wiring::reserved_segments()`, which stays package check 2's input.
+pub fn system_names(registry: &core_model::SystemCollectionRegistry) -> std::collections::BTreeSet<String> {
+    let kernel: std::collections::BTreeSet<String> =
+        core_model::kernel::collections().into_iter().map(|c| c.name).collect();
+    registry
+        .collections()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .filter(|name| !kernel.contains(name))
+        .collect()
+}
+
+/// One tenant's user collection that takes a system name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemNameCollision {
+    /// The tenant's id.
+    pub tenant: TenantId,
+    /// The tenant's slug.
+    pub slug: String,
+    /// The user collection's name.
+    pub collection: String,
+}
+
+impl std::fmt::Display for SystemNameCollision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "tenant {}: user collection {} takes the name of a system collection; rename it first",
+            self.slug, self.collection
+        )
+    }
+}
+
+/// Every collision of `names`, reading each tenant's user collections in its own `TenantTx`
+/// (rule 4). A tenant whose collections cannot be read is a failure, never a pass.
+pub async fn system_name_collisions(
+    db: &Db,
+    names: &std::collections::BTreeSet<String>,
+) -> Result<Vec<SystemNameCollision>, Failures> {
+    let tenants = {
+        let mut tx = db.begin_platform(REGISTRY_TX).await?;
+        let tenants = registry::read_all(&mut tx).await;
+        tx.rollback().await?;
+        tenants.map_err(|e| {
+            let mut failures = Failures::new();
+            failures.push(format!("list tenants: {e}"));
+            failures
+        })?
+    };
+    let mut found = Vec::new();
+    let mut failures = Failures::new();
+    for tenant in tenants.into_iter().filter(|t| t.status != TenantStatus::Decommissioned) {
+        let scope = tenant.scope();
+        let mut tx = db.begin_tenant(&scope).await?;
+        let collections = core_storage::definition::load_all(&mut tx).await;
+        tx.rollback().await?;
+        match collections {
+            Ok(collections) => {
+                found.extend(
+                    collections
+                        .into_iter()
+                        .filter(|c| names.contains(&c.name))
+                        .map(|c| SystemNameCollision {
+                            tenant: tenant.id,
+                            slug: tenant.slug.clone(),
+                            collection: c.name,
+                        }),
+                )
+            }
+            Err(error) => failures.push(format!("tenant {}: read collections: {error}", tenant.slug)),
+        }
+    }
+    failures.into_result()?;
+    found.sort_by(|a, b| (&a.slug, &a.collection).cmp(&(&b.slug, &b.collection)));
+    Ok(found)
+}
+
+/// The step [`SYSTEM_NAMES_STEP`] over `names`; each collision goes to `out` and fails the step.
+pub fn system_names_step_with(names: std::collections::BTreeSet<String>, out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    let names = Arc::new(names);
+    Step::new(SYSTEM_NAMES_STEP, move |db| {
+        let (names, out) = (names.clone(), out.clone());
+        Box::pin(async move {
+            let mut failures = Failures::new();
+            for collision in system_name_collisions(db, &names).await? {
+                let line = serde_json::json!({
+                    "step": SYSTEM_NAMES_STEP,
+                    "tenantId": collision.tenant.as_uuid().to_string(),
+                    "tenant": collision.slug,
+                    "collection": collision.collection,
+                    "problem": "the name is a system collection's",
+                });
+                out(&line.to_string());
+                failures.push(collision.to_string());
+            }
+            failures.into_result()
+        })
+    })
+}
+
+/// The step [`SYSTEM_NAMES_STEP`] over the embedded package's names. A package that fails its
+/// checks fails here with its problems, as the package load would.
+pub fn system_names_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    match crate::wiring::registry() {
+        Ok(registry) => system_names_step_with(system_names(&registry), out),
+        Err(problems) => Step::new(SYSTEM_NAMES_STEP, move |_db| {
+            let problems = problems.clone();
+            Box::pin(async move {
+                let mut failures = Failures::new();
+                for problem in problems {
+                    failures.push(problem);
+                }
+                failures.into_result()
+            })
+        }),
+    }
+}
+
+/// The startup task [`SYSTEM_NAMES_TASK`] (R1a): it fails, and is retried, while any tenant has
+/// a user collection named like a system collection, logging each one, so a skipped `migrate`
+/// never leaves the system collection served in place of the tenant's.
+pub fn system_names_check(
+    db: Db,
+    names: std::collections::BTreeSet<String>,
+    migrate_command: &'static str,
+) -> kn_service::StartupTask {
+    let names = Arc::new(names);
+    kn_service::StartupTask::new(SYSTEM_NAMES_TASK, move || {
+        let (db, names) = (db.clone(), names.clone());
+        async move { system_names_ready(&db, &names, migrate_command).await }
+    })
+}
+
+/// One attempt of [`SYSTEM_NAMES_TASK`]: `Ok` only when no tenant has a collision.
+pub(crate) async fn system_names_ready(
+    db: &Db,
+    names: &std::collections::BTreeSet<String>,
+    migrate_command: &str,
+) -> Result<(), kn_service::BoxError> {
+    let collisions = system_name_collisions(db, names)
+        .await
+        .map_err(|failures| kn_service::BoxError::from(failures.to_string()))?;
+    if collisions.is_empty() {
+        return Ok(());
+    }
+    for collision in &collisions {
+        tracing::error!(
+            tenant = %collision.slug,
+            collection = %collision.collection,
+            "a user collection takes the name of a system collection"
+        );
+    }
+    let named: Vec<String> = collisions.iter().map(ToString::to_string).collect();
+    Err(format!("{}; rename each, then run `{migrate_command}`", named.join("; ")).into())
 }

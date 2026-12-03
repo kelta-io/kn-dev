@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-252 operations, 61 system collections.
+256 operations, 62 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 73 |
+| tool read | 77 |
 | never (platform) | 41 |
 | tool plan | 25 |
 | never (caller-credential) | 24 |
@@ -168,6 +168,15 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/api/me` | getMe | tool read | me |  |
 | GET | `/api/me/permissions` | getMyPermissions | tool read | me |  |
+
+### core/metrics
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/metric-definitions` | listMetricDefinitions | tool read | metrics |  |
+| GET | `/api/metric-definitions/{name}` | getMetricDefinition | tool read | metrics |  |
+| GET | `/api/metric-definitions/{name}/drivers` | listMetricDrivers | tool read | metrics |  |
+| GET | `/api/metric-definitions/{name}/results` | getMetricResults | tool read | metrics |  |
 
 ### core/module-action-calls
 
@@ -570,6 +579,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | list-views | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | member-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | message-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| metrics | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | module-tasks (read-only) | log | yes | never | module-principal | The module host writes it for a module's task calls. |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |

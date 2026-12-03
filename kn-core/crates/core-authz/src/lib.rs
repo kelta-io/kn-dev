@@ -53,6 +53,7 @@ pub mod internal;
 pub mod list_views;
 pub mod loader;
 pub mod menu_counts;
+pub mod metrics;
 pub mod package_apply;
 pub mod pats;
 pub mod personal;

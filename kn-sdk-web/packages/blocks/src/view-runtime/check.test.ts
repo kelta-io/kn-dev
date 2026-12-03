@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogProblems, isAuthoring, portabilityProblems, structureProblems } from './check.ts';
+import { catalogProblems, isAuthoring, portabilityProblems, sourceInputs, structureProblems } from './check.ts';
 import { createViewRegistry } from './registry.tsx';
 
 const registry = createViewRegistry();
@@ -129,5 +129,59 @@ describe('portability (kn-dev spec ops/ui-portability R6, R8, R9, R12)', () => {
     expect(isAuthoring(authoring)).toBe(true);
     expect(isAuthoring({ ...authoring, surface: null, bundle: 'setup' })).toBe(true);
     expect(isAuthoring({ ...authoring, surface: 'runtime', bundle: 'setup' })).toBe(false);
+  });
+});
+
+describe('the metric source (kn-dev spec p8/09 R18)', () => {
+  const view = (source: unknown): unknown => ({
+    schemaVersion: 1,
+    state: { preset: { schema: { type: ['string', 'null'], maxLength: 40 }, default: null } },
+    sources: { m: source },
+    actions: {},
+    nodes: [],
+  });
+
+  it("a metric source's shape is checked", () => {
+    // A well-formed source passes, whatever the tenant's metrics: the server checks the name and
+    // the dimensions.
+    expect(
+      structureProblems(
+        view({
+          kind: 'metric',
+          metric: 'closed-tickets',
+          rangePreset: { $state: 'preset' },
+          timeBucket: 'week',
+          groupBy: ['region'],
+          filter: { owner: { eq: 'me' } },
+          compareTo: 'previous-year',
+        }),
+      ),
+    ).toEqual([]);
+    const problems = structureProblems(
+      view({
+        kind: 'metric',
+        metric: 'Open Tickets',
+        rangeFrom: 3,
+        timeBucket: 'fortnight',
+        groupBy: ['team', 'team'],
+        compareTo: 'last-week',
+        sumOf: ['amount'],
+        filter: { status: {} },
+      }),
+    );
+    for (const member of ['metric', 'rangeFrom', 'timeBucket', 'groupBy', 'compareTo', 'sumOf', 'filter/status']) {
+      expect(problems).toContainEqual({ code: 'VIEW_SOURCE_INVALID', pointer: `/sources/m/${member}` });
+    }
+    // Its range, bucket and filter values are the bindable inputs.
+    expect(
+      sourceInputs({
+        kind: 'metric',
+        metric: 'open-tickets',
+        rangeTo: { $state: 'to' },
+        timeBucket: 'day',
+        filter: { team: { eq: { $route: 'team' } } },
+        compareTo: 'previous',
+      }).map(({ pointer }) => pointer),
+    ).toEqual(['/filter/team/eq', '/rangeTo', '/timeBucket']);
   });
 });

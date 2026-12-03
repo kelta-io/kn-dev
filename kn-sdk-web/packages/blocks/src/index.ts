@@ -176,5 +176,5 @@ export { UploadButtonNode as UploadButton, type UploadButtonProps } from './uplo
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
 export { focusControl } from './web/focus.ts';
-export { clientHttp } from './web/host.ts';
+export { type CoreRead, clientHttp } from './web/host.ts';
 export { WizardNode as Wizard, WizardStepNode as WizardStep } from './wizard/Wizard.tsx';

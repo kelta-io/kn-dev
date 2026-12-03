@@ -375,6 +375,26 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p8/07 amendment 2026-12-02 (spec p2/18: no budget is finite on a fresh
+    /// install): the package seeds no path rule, so a stack without a rate admission authority
+    /// never answers `503` to a URL client's authorize request. Read from kn-protocol in place.
+    #[test]
+    fn ip_path_budgets_default_is_empty() {
+        let definitions: Value = serde_json::from_str(include_str!(
+            "../../kn-module/protocol/modules/kn-edge/package/platform/setting-definitions.json"
+        ))
+        .expect("the edge's setting definitions");
+        let records = definitions["records"].as_array().expect("records");
+        let record = records
+            .iter()
+            .find(|record| record["key"] == IP_PATH_BUDGETS)
+            .expect("the ip-path-budgets definition");
+        assert_eq!(record["default"], json!([]));
+        let policy = IpPolicy::read(&record["default"], &json!([]), &Value::Null, &Value::Null, &json!(10))
+            .expect("the default reads");
+        assert!(policy.is_unlimited());
+    }
+
     #[test]
     fn a_prefix_needs_a_segment_boundary() {
         let rule = rule("/a", None, 1, 1);

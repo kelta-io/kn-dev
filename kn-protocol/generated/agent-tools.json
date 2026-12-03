@@ -4034,6 +4034,306 @@
       "successMediaType": null
     },
     {
+      "name": "list_metric_definitions",
+      "operationId": "listMetricDefinitions",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions",
+      "file": "openapi/core/metrics.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      },
+      "summary": "The metrics you may query, with their descriptions, synonyms, dimensions and format.",
+      "description": "The active metrics whose collection and named fields the caller may read (R7), sorted by\n`displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,\n`displayName`, `synonyms` and `description`, case-insensitively: search by meaning\n(\"backlog\", \"revenue\") before asking for a result. Each resource's `id` is the metric's\nname. A metric's filters are never served: `measure` comes without its ratio sides'\n`filter`, and the base `filter` is left out.",
+      "parameters": [
+        {
+          "name": "filter[q]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "Text matched case-insensitively against `name`, `displayName`, `synonyms` and `description`.",
+          "schema": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_metric_definition",
+      "operationId": "getMetricDefinition",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}",
+      "file": "openapi/core/metrics.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      },
+      "summary": "One metric you may query.",
+      "description": "As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable\nmetric is `404` `METRIC_NOT_FOUND`.",
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "description": "The metric's name (its `id` in `metric-definitions`).",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 100
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_metric_drivers",
+      "operationId": "listMetricDrivers",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/drivers",
+      "file": "openapi/core/metrics.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      },
+      "summary": "What moved a metric between a range and its comparison, per dimension.",
+      "description": "One `metric-drivers` resource (R15): for each declared dimension, up to\n`query.metrics.max-driver-dimensions` in declared order, the values ranked by\n`abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the\ntotal's delta (`null` when the total's delta is 0). Use it to answer \"why did it change?\".\nTakes the results' range, `timeZone`, dimension filters and `compareTo` (default\n`previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;\nany other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.",
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "description": "The metric's name (its `id` in `metric-definitions`).",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "rangePreset",
+          "in": "query",
+          "required": false,
+          "description": "A key of `ui/date-range-presets.json` (`30d`, `this-month`, …), resolved in `timeZone` by\nkn-dev spec p2/43 R30 with `calendar.week-start`. Not with `rangeFrom` or `rangeTo`.\n",
+          "schema": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        {
+          "name": "rangeFrom",
+          "in": "query",
+          "required": false,
+          "description": "The range's inclusive start, with `rangeTo`; an RFC 3339 instant for a `DATETIME` time field, `YYYY-MM-DD` for a `DATE`.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rangeTo",
+          "in": "query",
+          "required": false,
+          "description": "The range's exclusive end, with `rangeFrom`, in the same form.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeZone",
+          "in": "query",
+          "required": false,
+          "description": "An IANA zone name or `UTC` (the default) that presets and buckets resolve in.",
+          "schema": {
+            "type": "string",
+            "default": "UTC"
+          }
+        },
+        {
+          "name": "filter[{dimension}][{op}]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One filter on a declared dimension of the metric, in the list grammar (kn-dev spec p1/08\nR14a, `openapi/core/records.yaml` `filter[{field}][{op}]`): `filter[team][eq]=…`. Several\nare ANDed with the metric's own filter, so a query only narrows it. A field that is not a\ndeclared dimension is `400` `INVALID_QUERY`.\n",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "compareTo",
+          "in": "query",
+          "required": false,
+          "description": "`previous`: kn-dev spec p2/43 R28's previous range (the same length, or the same calendar\nspan one unit earlier). `previous-year`: the range moved back one calendar year in\n`timeZone`, the day of month clamped. With `timeBucket` the i-th previous bucket pairs\nwith the i-th current one.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "previous",
+              "previous-year"
+            ]
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_metric_results",
+      "operationId": "getMetricResults",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/metric-definitions/{name}/results",
+      "file": "openapi/core/metrics.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "metrics"
+      },
+      "summary": "A metric's value over a range, optionally by time bucket and dimension, with a comparison.",
+      "description": "One `metric-results` resource (R9–R14): `total` over the whole range and `groups`, each\nwith `value` and, with `compareTo`, `previous`, `delta` and `deltaRatio`, as decimal\nstrings or `null`. Quote the metric's `displayName` and the answer's `range` when you\nreport it.\n\nThe range is `rangePreset` **or** `rangeFrom` and `rangeTo` (both); neither is the metric's\n`defaultRange`. A metric with no `timeField` refuses `rangePreset`, `rangeFrom`,\n`rangeTo`, `timeBucket` and `compareTo` (`400` `INVALID_QUERY`) and measures every row\nunder its filter. `groupBy` and `filter[{dimension}][{op}]` take only the metric's\ndeclared dimensions (`400` `INVALID_QUERY` otherwise); a query filter narrows the\nmetric's own filter and never widens it. Group keys are labelled by the server (`label`):\na picklist option's label, a referenced record's display value read as the caller (its id\nwhen the caller cannot read it), a boolean's or null key's copy in the caller's locale;\na time bucket's key is its start in ",
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "description": "The metric's name (its `id` in `metric-definitions`).",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "rangePreset",
+          "in": "query",
+          "required": false,
+          "description": "A key of `ui/date-range-presets.json` (`30d`, `this-month`, …), resolved in `timeZone` by\nkn-dev spec p2/43 R30 with `calendar.week-start`. Not with `rangeFrom` or `rangeTo`.\n",
+          "schema": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        {
+          "name": "rangeFrom",
+          "in": "query",
+          "required": false,
+          "description": "The range's inclusive start, with `rangeTo`; an RFC 3339 instant for a `DATETIME` time field, `YYYY-MM-DD` for a `DATE`.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rangeTo",
+          "in": "query",
+          "required": false,
+          "description": "The range's exclusive end, with `rangeFrom`, in the same form.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeZone",
+          "in": "query",
+          "required": false,
+          "description": "An IANA zone name or `UTC` (the default) that presets and buckets resolve in.",
+          "schema": {
+            "type": "string",
+            "default": "UTC"
+          }
+        },
+        {
+          "name": "timeBucket",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p2/43 R1, R6: buckets the metric's `timeField` by this calendar unit, before\nany `groupBy` dimension. `auto` picks the smallest unit with at most\n`query.aggregate.auto-max-buckets` buckets over the range (`minute` and `hour` only for\na `DATETIME`); the answer's `timeBucket` names the unit used. A week starts on the\ntenant's `calendar.week-start`.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "minute",
+              "hour",
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year",
+              "auto"
+            ]
+          }
+        },
+        {
+          "name": "groupBy",
+          "in": "query",
+          "required": false,
+          "description": "Comma-separated dimension fields of the metric, in order; each a declared dimension.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[{dimension}][{op}]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One filter on a declared dimension of the metric, in the list grammar (kn-dev spec p1/08\nR14a, `openapi/core/records.yaml` `filter[{field}][{op}]`): `filter[team][eq]=…`. Several\nare ANDed with the metric's own filter, so a query only narrows it. A field that is not a\ndeclared dimension is `400` `INVALID_QUERY`.\n",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "compareTo",
+          "in": "query",
+          "required": false,
+          "description": "`previous`: kn-dev spec p2/43 R28's previous range (the same length, or the same calendar\nspan one unit earlier). `previous-year`: the range moved back one calendar year in\n`timeZone`, the day of month clamped. With `timeBucket` the i-th previous bucket pairs\nwith the i-th current one.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "previous",
+              "previous-year"
+            ]
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "create_module_action_call",
       "operationId": "createModuleActionCall",
       "server": "/{tenantSlug}",

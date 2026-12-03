@@ -83,7 +83,24 @@ pub(crate) struct Outbound {
 /// One answer: the status and at most [`MAX_ANSWER_BYTES`] of body.
 pub(crate) struct Inbound {
     pub(crate) status: StatusCode,
+    pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
+}
+
+/// One answer of [`PlatformClient::request_answer`] (kn-dev spec p8/08 R15a): the status, the
+/// three headers a UI core's answer admits, and the body, whatever the status.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    /// The status, `2xx` or not.
+    pub status: StatusCode,
+    /// `ETag`.
+    pub etag: Option<String>,
+    /// `Location`.
+    pub location: Option<String>,
+    /// `Content-Type`.
+    pub content_type: Option<String>,
+    /// The body parsed as JSON; `None` when it is empty or not JSON.
+    pub body: Option<Value>,
 }
 
 /// Sends a request within its timeout, following no redirect and capping the answer.
@@ -113,6 +130,7 @@ async fn exchange(client: reqwest::Client, request: Outbound) -> Result<Inbound,
     }
     let mut response = builder.send().await.map_err(transport_error)?;
     let status = response.status();
+    let headers = response.headers().clone();
     if response
         .content_length()
         .is_some_and(|length| length > MAX_ANSWER_BYTES as u64)
@@ -128,6 +146,7 @@ async fn exchange(client: reqwest::Client, request: Outbound) -> Result<Inbound,
     }
     Ok(Inbound {
         status,
+        headers,
         body: Bytes::from(body),
     })
 }
@@ -322,6 +341,23 @@ impl PlatformClient<'_> {
         body: Option<Vec<u8>>,
         if_match: Option<&str>,
     ) -> Result<Inbound, ClientError> {
+        let inbound = self.exchange(method, url, body, if_match).await?;
+        if inbound.status.is_success() {
+            Ok(inbound)
+        } else {
+            Err(api_error(&inbound))
+        }
+    }
+
+    /// One request with the token, `Accept`, `traceparent` and an optional `If-Match`, whatever
+    /// the answer's status. The caller sets no other header.
+    async fn exchange(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+        if_match: Option<&str>,
+    ) -> Result<Inbound, ClientError> {
         let timeout = self.timeout();
         if timeout.is_zero() {
             return Err(ClientError::Timeout);
@@ -343,8 +379,7 @@ impl PlatformClient<'_> {
                 .map_err(|_| ClientError::Request("the ETag is not a header value".into()))?;
             headers.insert(http::header::IF_MATCH, value);
         }
-        let inbound = self
-            .api
+        self.api
             .transport
             .send(Outbound {
                 method,
@@ -353,12 +388,7 @@ impl PlatformClient<'_> {
                 body,
                 timeout,
             })
-            .await?;
-        if inbound.status.is_success() {
-            Ok(inbound)
-        } else {
-            Err(api_error(&inbound))
-        }
+            .await
     }
 
     async fn document(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> Result<Value, ClientError> {
@@ -441,6 +471,44 @@ impl PlatformClient<'_> {
             return Err(ClientError::Request("the path leaves the tenant base".into()));
         }
         Ok(url)
+    }
+
+    /// `method` of `/api/{segments…}` with `query`, as [`Self::request`] sends it (the same
+    /// confinement, timeout and token), answering the status, `ETag`, `Location`, `Content-Type`
+    /// and the body for every status (kn-dev spec p8/08 R15, R15a): a `4xx` or `5xx` is an
+    /// [`Answer`], not [`ClientError::Api`]. It takes no header: the client sets them all.
+    ///
+    /// # Errors
+    /// [`ClientError`] when there is no answer (timeout, transport, the answer cap).
+    pub async fn request_answer(
+        &self,
+        method: Method,
+        segments: &[&str],
+        query: &[(String, String)],
+    ) -> Result<Answer, ClientError> {
+        let mut url = self.url(segments)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let inbound = self.exchange(method, url, None, None).await?;
+        let header = |name: http::header::HeaderName| {
+            inbound
+                .headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        Ok(Answer {
+            status: inbound.status,
+            etag: header(http::header::ETAG),
+            location: header(http::header::LOCATION),
+            content_type: header(http::header::CONTENT_TYPE),
+            body: if inbound.body.is_empty() {
+                None
+            } else {
+                serde_json::from_slice(&inbound.body).ok()
+            },
+        })
     }
 
     /// `GET /api/{collection}/{id}`: the answer's document.
@@ -1349,6 +1417,7 @@ pub(crate) mod fake {
                 let (status, body) = answer?;
                 Ok(Inbound {
                     status: StatusCode::from_u16(status).unwrap(),
+                    headers: HeaderMap::new(),
                     body: if body.is_null() {
                         Bytes::new()
                     } else {
@@ -1681,6 +1750,104 @@ mod tests {
             .map(|request| request.uri.clone())
             .collect();
         assert_eq!(uris, ["/acme/api/orders/redirect", "/acme/api/orders/big"]);
+    }
+
+    /// Kn-dev spec p8/08 R15a: `request_answer` answers the status and exactly `ETag`,
+    /// `Location` and `Content-Type`, with the parsed body; the client sets the token and
+    /// `Accept` itself.
+    #[tokio::test]
+    async fn request_answer_returns_status_and_headers() {
+        let (base, requests) = serve(Arc::new(|_| {
+            (
+                StatusCode::OK,
+                [
+                    (http::header::CONTENT_TYPE, JSON_API),
+                    (http::header::ETAG, "\"dGFn\""),
+                    (http::header::LOCATION, "/acme/api/orders/1"),
+                    (http::header::CACHE_CONTROL, "no-store"),
+                ],
+                json!({"data": {"type": "orders", "id": "1"}}).to_string(),
+            )
+                .into_response()
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let answer = client
+            .request_answer(
+                Method::GET,
+                &["orders", "1"],
+                &[("fields[orders]".into(), "name".into())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            Answer {
+                status: StatusCode::OK,
+                etag: Some("\"dGFn\"".into()),
+                location: Some("/acme/api/orders/1".into()),
+                content_type: Some(JSON_API.into()),
+                body: Some(json!({"data": {"type": "orders", "id": "1"}})),
+            }
+        );
+        let seen = requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].uri, "/acme/api/orders/1?fields%5Borders%5D=name");
+        assert_eq!(seen[0].headers.get("authorization").unwrap(), "Bearer t");
+        assert_eq!(seen[0].headers.get("accept").unwrap(), JSON_API);
+    }
+
+    /// Kn-dev spec p8/08 R15a: `request`'s confinement holds: the path is under
+    /// `/{slug}/api/`, each segment is encoded once, and a redirect is answered, never followed.
+    #[tokio::test]
+    async fn request_answer_keeps_request_confinement() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.contains("redirect") {
+                (StatusCode::FOUND, [(http::header::LOCATION, "/elsewhere")]).into_response()
+            } else {
+                jsonapi(200, json!({"data": null}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let encoded = client
+            .request_answer(Method::GET, &["orders", "a/b ?#"], &[])
+            .await
+            .unwrap();
+        assert_eq!(encoded.status, StatusCode::OK);
+        let redirect = client
+            .request_answer(Method::GET, &["orders", "redirect"], &[])
+            .await
+            .unwrap();
+        assert_eq!(redirect.status, StatusCode::FOUND);
+        assert_eq!(redirect.location.as_deref(), Some("/elsewhere"));
+        assert_eq!(redirect.body, None);
+        let uris: Vec<String> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        assert_eq!(uris, ["/acme/api/orders/a%2Fb%20%3F%23", "/acme/api/orders/redirect"]);
+    }
+
+    /// Kn-dev spec p8/08 R15a: a `4xx` is an [`Answer`] with its status and body, unlike
+    /// `request`'s [`ClientError::Api`]; a call past its deadline is still an error.
+    #[tokio::test]
+    async fn request_answer_returns_a_non_2xx_answer() {
+        let (base, _) = serve(Arc::new(|_| {
+            jsonapi(404, json!({"errors": [{"status": "404", "code": "NOT_FOUND"}]}))
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let answer = client.request_answer(Method::GET, &["orders", "9"], &[]).await.unwrap();
+        assert_eq!(answer.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            answer.body,
+            Some(json!({"errors": [{"status": "404", "code": "NOT_FOUND"}]}))
+        );
+        assert!(matches!(
+            client.request(Method::GET, &["orders", "9"], &[], None).await,
+            Err(ClientError::Api { status, .. }) if status == StatusCode::NOT_FOUND
+        ));
     }
 
     /// C24: the token is never in a `Debug` or an error; it goes only as `Authorization`, with
