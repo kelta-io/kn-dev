@@ -97,6 +97,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/metrics.spec.ts` | `core.query.metrics` |
+| `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
@@ -693,6 +694,7 @@ rules. Kelta Next only; written with the spec, before the slice is built.
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13–R15, R18's API cases |
+| `tests/views/agent-views.spec.ts` | Playwright `request` spec: `› P8.10 agent views` (one user collection and `acc.<prefix>-…` views) | R1, R2, R6, R7, R8, R18's API case, K4, K5 (the delegated cases are `platform-modules`' `mcp-saved-views.spec.ts`; R4, R5 are kn-core's `authz_it::agent_views`) |
 
 The describe takes `forSlice('p8/09')` (tag `@p8-09`). R1's `list_records` case, R7's delegated caller
 and R12's delegated case need kn-mcp and are in

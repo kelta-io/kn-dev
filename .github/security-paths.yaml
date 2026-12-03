@@ -303,6 +303,9 @@ paths:
   - path: /kn-protocol/openapi/core/operation-plans.yaml
     spec: p8/06
     reason: "the operation plans: what an agent may draft and how a person's request is bound to the plan it carries out (kn-dev spec p8/06 R9, R10, R12)."
+  - path: /kn-protocol/openapi/core/agent-views.yaml
+    spec: p8/10
+    reason: "the agent views: three reads that admit a delegated request to view admission, with a view's requiredPermission held by the caller's own profile (kn-dev spec p8/10 R3-R5)."
   - path: /kn-protocol/openapi/internal/operation-plans.yaml
     spec: p8/06
     reason: "the reservation and outcome of a plan carried out in kn-identity or kn-notify: a mistake lets one plan run twice or under another caller (kn-dev spec p8/06 R12)."
@@ -528,6 +531,9 @@ paths:
   - path: /kn-ui-core/crates/kn-ui-core/src/egress/
     spec: p2/46
     reason: "the one module that builds http and upload effects and applies R44's URL policy: which paths a request names, which URLs open externally, which upload origins pass (R60)"
+  - path: /kn-ui-core/crates/kn-ui-core/src/read_only.rs
+    spec: p8/10
+    reason: "the read-only session: the guard the MCP view app's no-write rests on, so a View never sends anything but a GET (kn-dev spec p8/10 R14, R23)."
   - path: /kn-sdk-web/packages/ui-core/src/host/
     spec: p2/46
     reason: "the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)"

@@ -29,7 +29,9 @@ list, so each list's gate cases do not move, but `p5.yaml`'s `cases:` for `kn-au
 `kn-platform-modules` counts them (`cases:` is everything `--list` names, later-phase cases
 included). The p8/08 cases (`platform-modules`' `tests/mcp-view.spec.ts` and
 `tests/mcp-view-ui.spec.ts`, `forSlice('p8/08')`) need no Phase 8 overlay; `mcp-view-ui` drives a
-test MCP Apps host (`support/mcp-view-host.ts`) in Chromium, and `p5.yaml` counts them the same way.
+test MCP Apps host (`support/mcp-view-host.ts`) in Chromium, and `p5.yaml` counts them the same way. So do the p8/10 cases (`platform-modules`' `tests/mcp-saved-views.spec.ts` and
+`tests/mcp-saved-views-ui.spec.ts`, and `api`'s `tests/views/agent-views.spec.ts`, `forSlice('p8/10')`);
+`mcp-saved-views.spec.ts`'s delegated case uses the module fixture (`support/delegated.ts`).
 
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs
