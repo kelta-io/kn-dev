@@ -3,7 +3,8 @@
  * reason. Everything else of `@kn/blocks`' compiled runtime catalog with the `web` renderer and no
  * `bundle: setup` is the view app's catalog (`catalog.ts`). kn-ui-core's
  * `models::tests::only_excluded_blocks_write_or_use_ports` keeps the list honest from the core's
- * side: a block left in the catalog may send only `GET`s and the caller's own preferences.
+ * side: in a read-only session (kn-dev spec p8/10 R14), a block left in the catalog sends only
+ * `GET`s and asks no port.
  */
 export const EXCLUDED: Readonly<Record<string, string>> = {
   // A port the View does not offer.
@@ -18,8 +19,9 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.action-button': 'runs actions that write or navigate',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
-  // A block that writes by itself, with no view action.
-  'kn.record-detail': 'inline edit and Delete',
+  // A block that writes by itself, with no view action. `kn.record-detail` is drawn: the View's
+  // read-only session (kn-dev spec p8/10 R14, R16) turns its writes off, and its guard answers
+  // any request but a `GET` locally.
   'kn.stage-path': 'moves a record with PATCH',
   'kn.record-list': 'deletes records and writes its list views',
   'kn.tree': 'reparents records with PATCH',

@@ -122,6 +122,23 @@ mod tests {
         assert!(core_modules::seed::installs_natively(&manifest));
     }
 
+    /// Kn-dev spec p8/10 R22: the consent names the saved views and record pages admins offer,
+    /// and asks for no new grant: the three reads need only `API_ACCESS` and the meet.
+    #[test]
+    fn consent_names_saved_views() {
+        let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        let description = manifest["description"].as_str().unwrap();
+        assert!(
+            description.contains("and the saved views and record pages your admins offer"),
+            "{description}"
+        );
+        assert!(
+            crate::operations::claimed("getAgentView")
+                && crate::operations::claimed("getAgentRecordPage"),
+            "served by show_view and show_record, never by a generated tool"
+        );
+    }
+
     /// kn-dev spec p8/08 R21: the consent an admin reads names the view app, and the view app
     /// adds no grant: the delegated system grants are p8/06's generated ones (R2).
     #[test]

@@ -2222,6 +2222,8 @@ export type RenderModelRecordDetail = {
   trackHistory?: boolean;
   /** The header's favorite: the record's own page by the `detail` route, or null. */
   favorite?: (RenderModelRecordListLink | null);
+  /** Kn-dev spec p8/10 R18: only in a read-only session, the record's own page by the `detail` route (the header's "Open in Kelta"), or null; `favorite` is then null. */
+  open?: (RenderModelRecordListLink | null);
   menuLabel?: string;
   fields?: RenderModelRecordDetailField[];
   relatedLists?: RenderModelRecordDetailRelatedList[];

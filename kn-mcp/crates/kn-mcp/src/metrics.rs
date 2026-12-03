@@ -150,6 +150,48 @@ impl ViewRequestOutcome {
     }
 }
 
+/// One answer of `show_view {view}` or `show_record` (kn-dev spec p8/10 R13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedViewOutcome {
+    /// A saved view was shown.
+    Shown,
+    /// No offered view of that name for this caller.
+    NotFound,
+    /// The saved view or assigned page uses something the view app cannot show.
+    NotShowable,
+    /// `show_record` drew the default record page.
+    DefaultPage,
+    /// `show_record` drew an assigned record page.
+    AssignedPage,
+}
+
+impl SavedViewOutcome {
+    /// Every outcome.
+    pub const ALL: [Self; 5] = [
+        Self::Shown,
+        Self::NotFound,
+        Self::NotShowable,
+        Self::DefaultPage,
+        Self::AssignedPage,
+    ];
+
+    /// The label value.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shown => "shown",
+            Self::NotFound => "not-found",
+            Self::NotShowable => "not-showable",
+            Self::DefaultPage => "default-page",
+            Self::AssignedPage => "assigned-page",
+        }
+    }
+}
+
+/// The labels of `kn_mcp_saved_views_total`.
+pub fn saved_view_labels(outcome: SavedViewOutcome) -> [KeyValue; 1] {
+    [KeyValue::new("outcome", outcome.label())]
+}
+
 /// The labels of `kn_mcp_view_requests_total`.
 pub fn view_request_labels(outcome: ViewRequestOutcome) -> [KeyValue; 1] {
     [KeyValue::new("outcome", outcome.label())]
@@ -163,6 +205,7 @@ pub struct Metrics {
     tool_duration: Histogram<f64>,
     catalog_reads: Counter<u64>,
     view_requests: Counter<u64>,
+    saved_views: Counter<u64>,
 }
 
 impl Metrics {
@@ -193,6 +236,12 @@ impl Metrics {
                     "The view app's relay decisions by outcome (kn-dev spec p8/08 R17).",
                 )
                 .build(),
+            saved_views: meter
+                .u64_counter("kn.mcp.saved_views")
+                .with_description(
+                    "show_view {view} and show_record answers by outcome (kn-dev spec p8/10 R13).",
+                )
+                .build(),
         }
     }
 
@@ -218,6 +267,11 @@ impl Metrics {
     /// One relay decision of `view_request` (kn-dev spec p8/08 R17).
     pub fn view_request(&self, outcome: ViewRequestOutcome) {
         self.view_requests.add(1, &view_request_labels(outcome));
+    }
+
+    /// One answer of a saved view or a record page (kn-dev spec p8/10 R13).
+    pub fn saved_view(&self, outcome: SavedViewOutcome) {
+        self.saved_views.add(1, &saved_view_labels(outcome));
     }
 }
 
@@ -345,5 +399,37 @@ mod tests {
         for tool in crate::view::VIEW_TOOL_NAMES {
             assert_eq!(tool_labels(tool, ToolOutcome::Ok)[0].value.as_str(), tool);
         }
+    }
+
+    /// Kn-dev spec p8/10 R13: the saved-view outcomes are a closed list; no name, collection or
+    /// id is a label, and `show_record` labels as itself.
+    #[test]
+    fn saved_view_outcomes_are_closed_labels() {
+        let labels: Vec<String> = SavedViewOutcome::ALL
+            .iter()
+            .map(|outcome| {
+                let labels = saved_view_labels(*outcome);
+                assert_eq!(labels.len(), 1);
+                assert_eq!(labels[0].key.as_str(), "outcome");
+                labels[0].value.as_str().into_owned()
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "shown",
+                "not-found",
+                "not-showable",
+                "default-page",
+                "assigned-page"
+            ]
+        );
+        assert!(crate::view::VIEW_TOOL_NAMES.contains(&crate::view::SHOW_RECORD));
+        assert_eq!(
+            tool_labels(crate::view::SHOW_RECORD, ToolOutcome::Ok)[0]
+                .value
+                .as_str(),
+            "show_record"
+        );
     }
 }
