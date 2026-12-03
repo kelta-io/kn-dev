@@ -1440,7 +1440,17 @@ async fn entry_span_holds_the_decision_and_the_upstream_connect() {
     }
     let seen = upstream.wait_for(2).await;
 
-    let spans = traced.spans();
+    // A span is exported when it closes, and the entry span closes after the response has gone
+    // out (the edge's logging phase): the client can read its answer before the second entry
+    // span is recorded. Wait for both, under a deadline.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let spans = loop {
+        let spans = traced.spans();
+        if spans.iter().filter(|s| s.name == "edge.request").count() >= 2 || std::time::Instant::now() >= deadline {
+            break spans;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     let named = |name: &str| spans.iter().filter(|s| s.name == name).collect::<Vec<_>>();
     let entries = named("edge.request");
     assert_eq!(
