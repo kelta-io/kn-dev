@@ -3324,11 +3324,13 @@
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: custom pages › GET /api/pages/{slug}/render"
     - "kn-acc:api/tests/harness/page-render-authz.spec.ts"
     - "kn-acc:api/tests/harness/page-render-v2.spec.ts"
+    - "kn-dev:acceptance/api/tests/view-check-gaps.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
     Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
+    slice p8/11 (spec specs/p8/11-view-check-gaps.md): the validator refuses a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail` and an unbounded `timeBucket`; kn-core `core-views` (`binding::result_shape`, `record::placement`, `definition::bounded_range`), the corpus cases, `check.ts`. Black-box `view-check-gaps.spec.ts` written, not yet run against a stack.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -5431,6 +5433,7 @@
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
+    slice p8/11: `show_view` gets core-views' three new refusals with no kn-mcp code (`view::tests::the_view_check_refuses_what_would_draw_nothing`; `mcp-view.spec.ts`'s three `forSlice('p8/11')` cases); `kn://docs/view-app` names them and its chart example gains its range.
     deferred: saved views by name wait for a delegated `renderUiView` (§5 Q1).
 
 - id: mcp.agent-parity

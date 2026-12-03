@@ -14,6 +14,7 @@
 > - the monitoring pages that spec p5/18 ported (range presets, KPI tiles, metric charts).
 >
 > Kelta Next's own first consumer is kn-observability 1.2.0 (spec p4/16 C10, rows G3–G5).
+> **Later refusal:** [p8/11](../p8/11-view-check-gaps.md) R3 applies R3's bound rule to a view's `aggregate` source: a `timeBucket` without `gte`/`gt` and `lt`/`lte` on the first `groupBy` field is `VIEW_SOURCE_INVALID`, with R3's own text.
 
 "Spec pN/NN" names another slice, and its terms are used as defined there: p2/03 (`_aggregate`),
 p2/29 (the view runtime: sources, state, bindings, node errors), p2/35 (the builder), p4/16 (G1
