@@ -462,7 +462,13 @@ export interface UrlTokens {
 export async function signInUrlClient(
   request: APIRequestContext,
   playwright: Playwright,
-  options: { clientId?: string; redirectUri?: string; context?: APIRequestContext; user?: UrlAuthorize['user'] } = {},
+  options: {
+    clientId?: string;
+    redirectUri?: string;
+    context?: APIRequestContext;
+    user?: UrlAuthorize['user'];
+    scope?: string;
+  } = {},
 ): Promise<UrlTokens> {
   const clientId = options.clientId ?? familyClient();
   const redirectUri = options.redirectUri ?? CALLBACK;
@@ -473,6 +479,7 @@ export async function signInUrlClient(
     resources: [resourceValue],
     context: options.context,
     user: options.user,
+    scope: options.scope,
   });
   const answer = await redeem(request, clientId, redirectUri, codeOf(outcome), outcome.verifier as string);
   expect(answer.status, `token endpoint: ${String(answer.json.error ?? '')} ${String(answer.json.error_description ?? '')}`).toBe(200);

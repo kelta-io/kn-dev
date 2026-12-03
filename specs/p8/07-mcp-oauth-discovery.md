@@ -6,8 +6,8 @@
 > build departs from the text above, §10 says so and wins. **Amended 2026-12-02**, built in one PR
 > (§10 → Amendment 2026-12-02): Claude's connector, the first real client, failed on staging twice,
 > so C8's URL-client budget is no longer seeded finite and C9 ignores grant types kn-identity does
-> not offer instead of refusing the client. **Amended 2026-12-03** (§10 → Amendment 2026-12-03),
-> not yet built: C11 ignores a URL client's `scope` instead of refusing it, since Claude's
+> not offer instead of refusing the client. **Amended and built 2026-12-03** (§10 → Amendment
+> 2026-12-03), in one PR: C11 ignores a URL client's `scope` instead of refusing it, since Claude's
 > connector sends one.
 > **Security slice**: its code PR touches security paths and waits for Craig's review (CLAUDE.md
 > rule 10): all of `kn-identity/` (URL clients, the document fetch, `resource` at authorize and
@@ -442,7 +442,7 @@ cases; the runbook.
 
 ### Amendment 2026-12-03
 
-Found when the same connector, after the 2026-12-02 build, signed in to staging again. To be built
+Found when the same connector, after the 2026-12-02 build, signed in to staging again. Built
 in one kn-dev PR, a security PR: kn-identity's authorize path for a URL client and its tests, the
 acceptance case, kn-identity's `.claude/docs/connected-apps.md` → URL clients.
 

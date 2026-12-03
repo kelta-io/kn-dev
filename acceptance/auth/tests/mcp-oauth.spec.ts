@@ -202,10 +202,6 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
       await urlAuthorize(playwright, { clientId: familyClient(), redirectUri: CALLBACK, resources: [unknownResource(resource)] }),
       'invalid_target',
     );
-    expectErrorPage(
-      await urlAuthorize(playwright, { clientId: familyClient(), redirectUri: CALLBACK, resources: [resource], scope: 'openid' }),
-      'invalid_scope',
-    );
     await withoutMcpUser(playwright, request, async (user) => {
       expectErrorPage(
         await urlAuthorize(playwright, { clientId: familyClient(), redirectUri: CALLBACK, resources: [resource], user }),
@@ -280,13 +276,19 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
     });
   });
 
-  test('a scope with resource is invalid_scope', async ({ playwright }) => {
+  // Amendment 2026-12-03 (C11): a URL client's scope is ignored, never refused. Claude's connector
+  // asks for the issuer's whole `scopes_supported`, since kn-mcp's metadata names no scope.
+  test("a URL client's scope is ignored", async ({ request, playwright }) => {
     const client = familyClient();
-    for (const scope of ['openid', 'api', 'openid api']) {
-      expectErrorPage(await urlAuthorize(playwright, { clientId: client, redirectUri: CALLBACK, resources: [resource], scope }), `scope ${scope}`);
+    for (const scope of ['', 'openid', 'admin']) {
+      const outcome = await urlAuthorize(playwright, { clientId: client, redirectUri: CALLBACK, resources: [resource], scope, consent: 'stop' });
+      expect(outcome.consentPage !== null, `scope ${JSON.stringify(scope)} reaches consent`).toBe(true);
     }
-    const empty = await urlAuthorize(playwright, { clientId: client, redirectUri: CALLBACK, resources: [resource], scope: '', consent: 'stop' });
-    expect(empty.consentPage !== null, 'an empty scope is no scope').toBe(true);
+    const tokens = await signInUrlClient(request, playwright, { scope: 'openid profile email api' });
+    expect(tokens.outcome.consentPage !== null, 'the consent page').toBe(true);
+    expect(tokens.answer.json.id_token, 'no ID token').toBeUndefined();
+    expect(decodeJwt(tokens.access).claims.scope).toEqual([]);
+    expect((await mcpPing(request, tokens.access)).status, 'the token reaches its resource').toBe(200);
   });
 
   // -------------------------------------------------------------------------------------------
