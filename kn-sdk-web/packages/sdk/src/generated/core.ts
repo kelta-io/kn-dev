@@ -39,7 +39,7 @@
  * ui-setup-categories: 57e1ebfc52b67638d0eb4f330687e9266d092dfbf92892060783e55f031910b5
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: d0a3366d29babebe0e83a24a053865511fa0db9a4976180e148385f78bb45c13
- * ui-views: 7a6b3753f541066f21b1f9eea5085a373b3b0fa4ddab497446207d765f42256b
+ * ui-views: 42183550db3463da33d43532f42594bc9995d26779b98cde6b65f8f4efb5e14c
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
 import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens } from '@kn/sdk';
@@ -6836,6 +6836,12 @@ export interface UiViewsAttributes {
    */
   readonly formFactor: "standard" | "watch" | null;
   /**
+   * offeredToAgents
+   * Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).
+   * @default false
+   */
+  readonly offeredToAgents: boolean | null;
+  /**
    * definition
    * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
    */
@@ -6904,6 +6910,12 @@ export interface UiViewsCreate {
    */
     readonly formFactor?: "standard" | "watch" | null;
   /**
+   * offeredToAgents
+   * Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).
+   * @default false
+   */
+    readonly offeredToAgents?: boolean | null;
+  /**
    * definition
    * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
    */
@@ -6957,6 +6969,12 @@ export interface UiViewsUpdate {
    * @default "standard"
    */
     readonly formFactor?: "standard" | "watch" | null;
+  /**
+   * offeredToAgents
+   * Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).
+   * @default false
+   */
+    readonly offeredToAgents?: boolean | null;
   /**
    * definition
    * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.

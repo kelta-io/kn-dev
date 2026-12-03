@@ -670,6 +670,23 @@ failed_locations() {
 
 # Every step of the topology's plan, in order; every one runs even after a failure (the verdict
 # judges).
+# restore_images: pull again every pinned image that left the daemon since `prepare`. The stacks
+# share the runner node's Docker, where other jobs may remove an image no container uses yet: the
+# kit's image is first run hours into a run (gate run 46718814366 lost it, and 211 cases). A step
+# runs in the runner container, which has the daemon's socket but not this job's registry login,
+# so only the host can pull it back.
+restore_images() {
+  [[ "$LOCAL" != 1 ]] || return 0
+  local image images
+  images="$(pinned_images)" || die "cannot resolve the complete pinned image list" 2
+  while IFS= read -r image; do
+    if ! timeout -k 30 "$(limit pull)" docker image inspect -f '{{.Id}}' "$image" >/dev/null 2>&1; then
+      say "pull $image again: it left the daemon"
+      timeout -k 30 "$(limit pull)" docker pull -q "$image" >/dev/null || say "cannot pull $image again"
+    fi
+  done <<<"$images"
+}
+
 run_suites() {
   local topology="$1" stage="$2" plan count i
   plan="$stage/plan.json"
@@ -711,6 +728,7 @@ run_suites() {
     kind="$(jq -r '.kind' <<<"$step")"
     dir="$(jq -r '.dir' <<<"$step")"
     mapfile -t env < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
+    restore_images
     if [[ "$kind" == playwright ]]; then
       seconds="$(jq -r '.timeout' <<<"$step")"
       mapfile -t args < <(jq -r '.args[]' <<<"$step")

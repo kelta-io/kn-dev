@@ -850,6 +850,14 @@ export function RecordDetailNode({
           {approval.lockedLabel === null ? null : <VisuallyHidden>{approval.lockedLabel}</VisuallyHidden>}
         </Badge>
       )}
+      {model.open === undefined || model.open === null ? null : (
+        // Kn-dev spec p8/10 R18: a read-only session's own page, opened in Kelta.
+        <Button asChild variant="secondary" testId="open-in-kelta">
+          <RouteLink route={model.open.route} params={model.open.params}>
+            {t('blocks.detail.openInKelta')}
+          </RouteLink>
+        </Button>
+      )}
       {model.favorite === undefined || model.favorite === null ? null : (
         <FavoriteToggle route={model.favorite.route} params={model.favorite.params} />
       )}

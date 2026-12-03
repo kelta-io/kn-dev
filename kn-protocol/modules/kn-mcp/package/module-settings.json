@@ -138,6 +138,17 @@
         "maximum": 262144
       },
       "default": 65536
+    },
+    {
+      "key": "max-listed-views",
+      "displayName": "Most saved views show_view lists",
+      "description": "The most offered saved views show_view names in its input (kn-dev spec p8/10 R9); more are reached by name only. 0 turns show_view's saved-view input off.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 50
     }
   ]
 }

@@ -544,6 +544,7 @@ ui-views on AnyUpdate: ui-views.area
 ui-views on AnyUpdate: ui-views.definition
 ui-views on AnyUpdate: ui-views.formFactor
 ui-views on AnyUpdate: ui-views.name
+ui-views on AnyUpdate: ui-views.offeredToAgents
 ui-views on AnyUpdate: ui-views.published
 ui-views on AnyUpdate: ui-views.requiredPermission
 ui-views on Delete: ui-routes.name

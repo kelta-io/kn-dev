@@ -1378,6 +1378,105 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "get_agent_record_page",
+      "operationId": "getAgentRecordPage",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/agent-record-pages/{collection}",
+      "file": "openapi/core/agent-views.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "A collection's record page, as the app resolves it for you.",
+      "description": "R8: the caller's record page of `collection`, resolved as the manifest resolves\n`detail.page`: the applicable assignments (active, the caller's profile or none, area\n`app`), admitted by R4 without the `offeredToAgents` condition, then the profile's\nassignment before the general one. `page` `assigned` names the view; `page` `default` is\none `kn.page` holding one `kn.record-detail` of the collection, `id` bound to\n`{\"$route\": \"id\"}`, with the seeded `core.app.record` route's `routes`, `actions` and\n`slots`. `params` is `[\"id\"]`. A collection the caller cannot read, or a system\ncollection, is `404 COLLECTION_NOT_FOUND`. Admits no query parameter.",
+      "parameters": [
+        {
+          "name": "collection",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_agent_views",
+      "operationId": "listAgentViews",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/agent-views",
+      "file": "openapi/core/agent-views.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "The saved views offered to agents that you may open.",
+      "description": "R7: the views R4 admits for this caller, in one proof statement, without their\ndefinitions: `displayName`, `description` and `params` (the `$route` keys each binds),\nsorted by `displayName`, then `id`. Pages by `page[size]` (1–200, default 50) and\n`page[after]` (the last `id` of the previous page), with `links.next` while more follow.\nA tenant with no offered view answers an empty `data`.",
+      "parameters": [
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "1–200, default 50. Anything else is `400 INVALID_QUERY`.",
+          "schema": {
+            "type": "string",
+            "default": "50"
+          }
+        },
+        {
+          "name": "page[after]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "The last `id` of the previous page (`links.next` carries it).",
+          "schema": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/key"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_agent_view",
+      "operationId": "getAgentView",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/agent-views/{name}",
+      "file": "openapi/core/agent-views.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "One saved view offered to agents, with its definition and links.",
+      "description": "R6: one `agent-views` resource: `contractVersion` 1, `displayName`, `description`,\n`area`, `viewVersion`, `contentHash`, `definition` (as `renderUiView` serves it),\n`params` and `routes`. A view R4 does not admit (unknown, unpublished, inactive, not\noffered, foreign or denied) is the same `404 VIEW_NOT_FOUND` (K4). A failed proof is\n`503`. Admits no query parameter: any one is `400`.",
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/key"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_approval_assignments",
       "operationId": "listApprovalAssignments",
       "server": "/{tenantSlug}",
@@ -16543,6 +16642,12 @@
     "schemas/ui/ui-menu-items.v1.schema.json#/$defs/key": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9_.-]{1,201}$"
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/key": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "description": "A dotted natural key: a component, a route."
     },
     "schemas/vault/credential-test.v1.schema.json#/$defs/create": {
       "description": "The test request: no attribute, the credential as a relationship.",

@@ -282,6 +282,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-approvals/src/process.rs",
             "core-approvals/src/steps.rs",
             "core-approvals/src/submit.rs",
+            // Kn-dev spec p8/10 R8, R18: the route and slot rows the manifest reads, for an agent's
+            // record page and links; no record data.
+            "core-authz/src/agent_views.rs",
             "core-authz/src/api.rs",
             // Kn-dev spec p3/11: the submit gate reads the record its submitter must update.
             "core-authz/src/approvals.rs",
@@ -380,6 +383,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // caller's own assignment id; nothing else of either row.
             "core-approvals/src/meta.rs",
             "core-authz/src/access.rs",
+            // Kn-dev spec p8/10 R8: the component versions of the default record page.
+            "core-authz/src/agent_views.rs",
             "core-authz/src/api.rs",
             // The approval projection exposes a name for each visible submitter relationship.
             // The lookup selects names by tenant and by the IDs in those projected relationships.

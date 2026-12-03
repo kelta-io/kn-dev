@@ -80,6 +80,8 @@ struct Session {
     query: Map<String, Value>,
     setup: bool,
     preview: bool,
+    /// A read-only session (kn-dev spec p8/10 R14, `read_only.rs`): it never writes.
+    read_only: bool,
     generation: u64,
     phase: Phase,
     subscription: Option<String>,
@@ -202,9 +204,10 @@ struct Shared<'a> {
 impl Shared<'_> {
     /// The values a session's controller reads; `messages` is its own copy over the manifest's
     /// (a definition target's draft messages, R37).
-    fn env_for<'b>(&'b self, messages: Option<&'b Map<String, Value>>) -> Env<'b> {
+    fn env_for<'b>(&'b self, messages: Option<&'b Map<String, Value>>, read_only: bool) -> Env<'b> {
         Env {
             messages,
+            read_only,
             catalog: self.catalog,
             manifest: self.manifest,
             now: self.now,
@@ -522,6 +525,7 @@ impl UiCore {
                 .unwrap_or_default(),
             setup: area == Some("setup"),
             preview: input.get("preview") == Some(&Value::Bool(true)),
+            read_only: input.get("readOnly") == Some(&Value::Bool(true)),
             generation: 1,
             phase: if view.is_some() || local {
                 Phase::Watching
@@ -544,6 +548,9 @@ impl UiCore {
             },
             rewatch_delay: READMIT_BACKOFF_MS,
         };
+        if session.read_only {
+            self.io.read_only.insert(session.number);
+        }
         self.sessions.push(session);
         let index = self.sessions.len() - 1;
         if let Some(definition) = definition {
@@ -767,7 +774,7 @@ impl UiCore {
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref());
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
                     controller.block_picked(&mut self.io, &env, &node, &step, &files);
                 }
             }
@@ -790,7 +797,7 @@ impl UiCore {
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref());
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
                     controller.block_device_answered(&mut self.io, &env, &node, &step, &value);
                 }
             }
@@ -855,7 +862,7 @@ impl UiCore {
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref());
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
                     controller.block_fired(&mut self.io, &env, &node, &step);
                 }
             }
@@ -917,7 +924,7 @@ impl UiCore {
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref());
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
                     controller.block_answered(&mut self.io, &env, &node, &step, reply);
                 }
             }
@@ -934,7 +941,7 @@ impl UiCore {
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref());
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
                     controller.catalog_answered(&mut self.io, &env, &key, reply);
                 }
             }
@@ -1032,7 +1039,7 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let env = shared.env_for(messages.as_deref());
+        let env = shared.env_for(messages.as_deref(), self.sessions[index].read_only);
         let session = &mut self.sessions[index];
         session.phase = Phase::Open;
         session.admitted = content_hash.map(|content_hash| Admitted {
@@ -1048,6 +1055,7 @@ impl UiCore {
             session.preview,
             &env,
         );
+        controller.set_read_only(session.read_only);
         controller.area = if session.setup { "setup" } else { "app" };
         controller.query = session.query.clone();
         controller.view = session.view.clone();
@@ -1189,7 +1197,7 @@ impl UiCore {
             for session in &mut self.sessions {
                 if let Some(controller) = session.controller.as_mut() {
                     let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref());
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
                     controller.collection_changed(&mut self.io, &env, collection, record);
                 }
             }
@@ -1321,7 +1329,7 @@ impl UiCore {
             return;
         };
         let messages = controller.messages.clone();
-        let env = shared.env_for(messages.as_deref());
+        let env = shared.env_for(messages.as_deref(), controller.read_only());
         let id = str_of(input, "node").unwrap_or_default();
         let name = str_of(input, "name").unwrap_or_default();
         let payload = input.get("payload").cloned().unwrap_or_else(empty_object);
@@ -1518,7 +1526,22 @@ impl UiCore {
 
     /// Runs what the last input set going, until nothing moves: queued work, the holds of mounted
     /// nodes, and the first tree once every control source has answered or failed (R37).
+    /// The settle loop, with a read-only session's refused writes answered locally in it (kn-dev
+    /// spec p8/10 R14): a refused request never left the core, so its answer is the core's own.
     fn settle(&mut self) {
+        for _ in 0..200 {
+            self.settle_jobs();
+            let refused = std::mem::take(&mut self.io.refused);
+            if refused.is_empty() {
+                return;
+            }
+            for id in refused {
+                self.answer(id, &crate::read_only::refusal());
+            }
+        }
+    }
+
+    fn settle_jobs(&mut self) {
         let shared = Shared {
             catalog: &self.catalog,
             manifest: &self.manifest,
@@ -1536,7 +1559,7 @@ impl UiCore {
                     Job::Reconcile { controller } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
                             let messages = controller.messages.clone();
-                            let env = shared.env_for(messages.as_deref());
+                            let env = shared.env_for(messages.as_deref(), controller.read_only());
                             controller.reconcile(io, &env);
                         }
                     }
@@ -1547,7 +1570,7 @@ impl UiCore {
                     } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
                             let messages = controller.messages.clone();
-                            let env = shared.env_for(messages.as_deref());
+                            let env = shared.env_for(messages.as_deref(), controller.read_only());
                             controller.resume(io, &env, run, outcome);
                         }
                     }
@@ -1573,7 +1596,7 @@ impl UiCore {
                     continue;
                 };
                 let messages = controller.messages.clone();
-                let env = shared.env_for(messages.as_deref());
+                let env = shared.env_for(messages.as_deref(), controller.read_only());
                 let projection = project_holds(controller, &env, shared.renderer(), session.setup);
                 let stale: Vec<String> = session
                     .holds
@@ -1655,7 +1678,7 @@ fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
             root
         }
         (_, Some(controller)) if session.shown => {
-            let env = shared.env_for(controller.messages.as_deref());
+            let env = shared.env_for(controller.messages.as_deref(), controller.read_only());
             let projection = project(controller, &env, shared.renderer(), session.setup);
             let errors = controller
                 .failed_controls()

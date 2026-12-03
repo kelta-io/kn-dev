@@ -26,7 +26,9 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases); and `› OAuth` ([p8/07](../../specs/p8/07-mcp-oauth-discovery.md) §6, `forSlice('p8/07')`): the endpoint's challenge, its protected-resource metadata and a URL client's resource token calling tools (6 cases) |
 | `tests/mcp-automation.spec.ts` | [p5/16](../../specs/p5/16-mcp-automation-tools.md) §6: kn-mcp's flow, approval, search and module-action tools as the caller, and the direct action call's refusals (20 cases) |
 | `tests/mcp-operations.spec.ts` | [p8/05](../../specs/p8/05-mcp-operation-tools.md) §6: kn-mcp's generated operation tools as the caller: the catalog by toolset and gate, record history, revert and aggregate, approval decisions, flow cancel and signals, documents and checks, the member's own rows, and the toolsets setting (14 cases; C9's kn-files cases are deferred, spec §10 N1) |
-| `tests/mcp-view.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6: kn-mcp's view app over the API: `show_view` and `view_request` in the catalog, the definition check (R3), the result (R4), the resource `ui://kn-mcp/view`, and the relay's admission, answers and bounds (R13–R16; 43 cases) |
+| `tests/mcp-view.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6: kn-mcp's view app over the API: `show_view` and `view_request` in the catalog, the definition check (R3), the result (R4), the resource `ui://kn-mcp/view`, and the relay's admission, answers and bounds (R13–R16; 43 cases), and [p8/11](../../specs/p8/11-view-check-gaps.md)'s three `show_view` refusals (R1–R3, `forSlice('p8/11')`) |
+| `tests/mcp-saved-views.spec.ts` | [p8/10](../../specs/p8/10-mcp-saved-views.md) §6: saved views and record pages over JSON-RPC: `show_view {view}`'s listing (R9) and answers (R10, R11), `show_record` (R12), and a delegated token's `renderUiView` (K3) through the module fixture (17 cases) |
+| `tests/mcp-saved-views-ui.spec.ts` | [p8/10](../../specs/p8/10-mcp-saved-views.md) §6: the View in p8/08's test host draws a record page read-only, its tabs, links through `ui/open-link`, the read-only toast and the caption (R12, R14–R19; 12 cases) |
 | `tests/mcp-view-ui.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6 R23: the view app in a test page that plays the MCP Apps host under the recorded Claude Desktop policy: it draws, refuses a tool without `app` visibility, shows its error state, and the extension's default CSP |
 | `tests/mcp-admin.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: kn-mcp's admin reads through read-only delegated permissions (system collections, kn-identity's grant and delivery-work reads), the delegated refusals, plan-tier drafts and the consent (13 cases, two of them R7's kn-observability cases, skipped with p8/05 C9, spec p8/05 §10 N1) |
 | `tests/cli-approve.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: a person carries out an operation plan with `Kn-Operation-Plan` on their session: module and config bases, the sandbox refresh, every `PLAN_MISMATCH` reason, kn-identity's reported outcome, the audit, and the person's own authority (11 cases) |
@@ -155,6 +157,7 @@ KN_PHASE=5 KN_SLICES=p5/14 npx playwright test tests/mcp.spec.ts
 KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
 KN_PHASE=8 KN_SLICES=p8/05 npx playwright test tests/mcp-operations.spec.ts
 KN_PHASE=8 KN_SLICES=p8/08 npx playwright test tests/mcp-view.spec.ts tests/mcp-view-ui.spec.ts
+KN_PHASE=8 KN_SLICES=p8/10 npx playwright test tests/mcp-saved-views.spec.ts tests/mcp-saved-views-ui.spec.ts
 KN_PHASE=8 KN_SLICES=p8/09 npx playwright test tests/mcp-operations.spec.ts tests/mcp-config.spec.ts --grep @p8-09
 KN_PHASE=8 KN_SLICES=p8/05,p8/06 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/mcp-admin.spec.ts tests/cli-approve.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
@@ -229,6 +232,8 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/mcp-operations.spec.ts` | `mcp.operation-tools` |
 | `tests/mcp-view.spec.ts` | `mcp.view-app` |
 | `tests/mcp-view-ui.spec.ts` | `mcp.view-app` |
+| `tests/mcp-saved-views.spec.ts` | `mcp.view-app` |
+| `tests/mcp-saved-views-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-operations.spec.ts` › P8.09 kn-mcp metrics toolset | `core.query.metrics`, `mcp.agent-parity` |
 | `tests/mcp-config.spec.ts` › P8.09 metrics through the config tools | `core.query.metrics` |
 | `tests/mcp-admin.spec.ts` | `mcp.admin-read`, `identity.delegated-read`, `mcp.operation-plans`, `mcp.agent-parity` |

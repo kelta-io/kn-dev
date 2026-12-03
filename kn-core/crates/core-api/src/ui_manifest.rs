@@ -143,6 +143,41 @@ pub fn resolve(rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
         .collect()
 }
 
+/// Kn-dev spec p8/10 R8: the `detail.page` rows of `collection` that may apply to a caller of
+/// `profile`, as the manifest picks them: [`applicable`] without setup, area `app`. The caller
+/// drops the rows whose view the caller may not render, then calls [`record_page_winner`].
+pub fn record_page_candidates(
+    rows: Vec<Map<String, Value>>,
+    profile: Option<&str>,
+    collection: &str,
+) -> Vec<Map<String, Value>> {
+    applicable(rows, profile, false)
+        .into_iter()
+        .filter(|row| text(row, "slot") == "detail.page" && text(row, "collection") == collection && app_area(row))
+        .collect()
+}
+
+/// Kn-dev spec p8/10 R8: the record page among admitted candidates, by the manifest's
+/// [`resolve`]: the profile's row before the general one, then `sortOrder` and `name`.
+pub fn record_page_winner(admitted: Vec<Map<String, Value>>) -> Option<Map<String, Value>> {
+    resolve(admitted)
+        .into_iter()
+        .find(|row| text(row, "slot") == "detail.page")
+}
+
+/// Kn-dev spec p8/10 R18: the routes of `area` the manifest lists for `held`, from rows that
+/// already passed [`visible_routes`]: enabled and [`may_open`], as [`document`] filters them.
+/// The caller still drops a row whose view target the caller may not render.
+pub fn opened_routes(
+    rows: Vec<Map<String, Value>>,
+    area: &str,
+    held: impl Fn(&str) -> bool,
+) -> Vec<Map<String, Value>> {
+    rows.into_iter()
+        .filter(|row| text(row, "area") == area && enabled(row) && may_open(row, &held))
+        .collect()
+}
+
 /// The keys of authoring code: the catalog's `surface` says so (kn-dev spec ops/ui-portability R6;
 /// before it, `bundle: setup`, spec p2/33 C7). One rule with the writers: `core_views::portability`.
 pub fn setup_keys(components: &[Map<String, Value>]) -> BTreeSet<&str> {

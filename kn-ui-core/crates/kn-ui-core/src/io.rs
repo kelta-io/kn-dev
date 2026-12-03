@@ -2,7 +2,7 @@
 //! pending table an answer is matched against, and the job queue that orders what happens after
 //! an answer the way one turn of the web runtime does.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde_json::{Map, Value};
 
@@ -204,6 +204,11 @@ pub(crate) struct Io {
     pub(crate) pending: BTreeMap<u64, Pending>,
     pub(crate) jobs: VecDeque<Job>,
     pub(crate) confirm_open: bool,
+    /// The read-only sessions (kn-dev spec p8/10 R14), by number: no write of theirs leaves.
+    pub(crate) read_only: BTreeSet<u64>,
+    /// Requests of a read-only session the guard refused, by effect id: answered locally by the
+    /// settle loop, never emitted.
+    pub(crate) refused: Vec<u64>,
     /// R40: the collections held on the host's socket, by how many blocks hold each.
     collections: BTreeMap<String, u32>,
     next_effect: u64,

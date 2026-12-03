@@ -683,7 +683,7 @@ export type ViewRenderDocumentEffectiveLimits = {
 /** Source: `schemas/ui/view-validation.v1.schema.json#/$defs/diagnostic`. */
 export type ViewDiagnostic = {
   severity: "error" | "warning";
-  code: "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE";
+  code: "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE";
   /** A JSON pointer rooted at the definition. */
   pointer: string;
   message: string;
@@ -2222,6 +2222,8 @@ export type RenderModelRecordDetail = {
   trackHistory?: boolean;
   /** The header's favorite: the record's own page by the `detail` route, or null. */
   favorite?: (RenderModelRecordListLink | null);
+  /** Kn-dev spec p8/10 R18: only in a read-only session, the record's own page by the `detail` route (the header's "Open in Kelta"), or null; `favorite` is then null. */
+  open?: (RenderModelRecordListLink | null);
   menuLabel?: string;
   fields?: RenderModelRecordDetailField[];
   relatedLists?: RenderModelRecordDetailRelatedList[];
@@ -4370,7 +4372,7 @@ export type CoreInputQuery = { [key: string]: string };
 export type CoreInputSizeClass = "compact" | "regular" | "wide";
 
 /**
- * Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15).
+ * Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15). `readOnly` (default `false`, kn-dev spec p8/10 R14) opens a session that never writes: every collection reports no `create`, `edit` or `delete` and no writable field, record actions and favourites are absent, `submitForm` and `invoke` are `inert` while `navigate` runs, and an `http` effect whose method is not `GET` (an own-preference write too) is answered locally as `403 VIEW_REQUEST_REFUSED` (`meta.reason` `read-only`) and never emitted.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/open`.
  */
@@ -4401,6 +4403,8 @@ export type CoreInputOpen = {
   sizeClass?: CoreInputSizeClass;
   area?: "app" | "setup";
   preview?: boolean;
+  /** Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition. */
+  readOnly?: boolean;
 };
 
 /**
@@ -4656,7 +4660,7 @@ export type CoreEffectFocus = {
 };
 
 /**
- * A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15).
+ * A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15), or a read-only session's `submitForm`, `invoke` or record action (kn-dev spec p8/10 R14).
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/inert`.
  */
@@ -5201,6 +5205,7 @@ export type ViewDefinitionStateBinding = {
  */
 export type ViewDefinitionSourceBinding = {
   $source: ViewDefinitionName;
+  /** Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A path that stops early is valid; a `module-route` source's answer is the module's and stays unchecked. */
   path: ((number | string))[];
 };
 
@@ -5286,7 +5291,7 @@ export type ViewDefinitionFilter = { [key: string]: { [key: string]: ViewDefinit
 export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource | ViewDefinitionMetricSource);
 
 /**
- * `GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`).
+ * `GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`). A literal or bound `timeBucket` also needs, in `filter`, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) on the first `groupBy` field, each a literal or a binding: without them it is `VIEW_SOURCE_INVALID` at `filter` (at the source when there is no `filter`), with `_aggregate`'s own words, "timeBucket needs filter[<field>][gte] and filter[<field>][lt]" (kn-dev spec p8/11 R3).
  *
  * Source: `schemas/ui/view.v1.schema.json#/$defs/aggregateSource`.
  */

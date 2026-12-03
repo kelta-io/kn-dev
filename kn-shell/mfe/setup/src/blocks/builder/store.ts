@@ -46,6 +46,8 @@ export interface PageFields {
   readonly displayName: string;
   readonly description: string | null;
   readonly requiredPermission: string | null;
+  /** Agents may show this view by name (kn-dev spec p8/10 R1). */
+  readonly offeredToAgents: boolean;
 }
 
 export interface ViewRow extends PageFields {
@@ -123,7 +125,7 @@ export interface BuilderState {
 
 export const VALIDATION_DEBOUNCE_MS = 400;
 
-const NO_PAGE: PageFields = { displayName: '', description: null, requiredPermission: null };
+const NO_PAGE: PageFields = { displayName: '', description: null, requiredPermission: null, offeredToAgents: false };
 
 interface Resource {
   readonly id: string;
@@ -152,6 +154,7 @@ function rowOf(resource: Resource, etag: string | null): ViewRow {
     displayName: String(a.displayName ?? ''),
     description: typeof a.description === 'string' ? a.description : null,
     requiredPermission: typeof a.requiredPermission === 'string' ? a.requiredPermission : null,
+    offeredToAgents: a.offeredToAgents === true,
     definition: a.definition as ViewDefinition,
     etag,
   };
@@ -167,7 +170,10 @@ function refusalDetail(error: unknown): string | null {
 }
 
 const samePage = (a: PageFields, b: PageFields): boolean =>
-  a.displayName === b.displayName && a.description === b.description && a.requiredPermission === b.requiredPermission;
+  a.displayName === b.displayName &&
+  a.description === b.description &&
+  a.requiredPermission === b.requiredPermission &&
+  a.offeredToAgents === b.offeredToAgents;
 
 export class BuilderStore {
   private value: BuilderState = {
@@ -265,7 +271,12 @@ export class BuilderStore {
   private open(row: ViewRow): void {
     this.set({
       row,
-      page: { displayName: row.displayName, description: row.description, requiredPermission: row.requiredPermission },
+      page: {
+        displayName: row.displayName,
+        description: row.description,
+        requiredPermission: row.requiredPermission,
+        offeredToAgents: row.offeredToAgents,
+      },
       history: startHistory(row.definition),
       selected: null,
       conflict: false,

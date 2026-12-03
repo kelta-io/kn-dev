@@ -105,6 +105,9 @@ impl Io {
         {
             return None;
         }
+        if self.refuses(session, request.method) {
+            return Some(self.refuse(session, PendingKind::Http(cont)));
+        }
         let id = self.next_effect();
         let mut effect = object([
             ("kind", Value::from("http")),
@@ -158,6 +161,9 @@ impl Io {
                 .any(|(name, value)| !UPLOAD_HEADERS.contains(&name.as_str()) || !value.is_string())
         {
             return None;
+        }
+        if self.refuses(session, "PUT") {
+            return Some(self.refuse(session, PendingKind::Upload(cont)));
         }
         let id = self.next_effect();
         self.effects.push(object([

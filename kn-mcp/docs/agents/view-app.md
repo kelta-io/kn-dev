@@ -5,6 +5,26 @@ language as a `ui-views` row's `definition`, see `kn://docs/views`) drawn with K
 view loads its own data in the client, as the person, so its rows never pass through you. In a
 client that cannot draw views, the person sees the tool's text instead.
 
+## Showing a saved view or a record
+
+Your admins build the pages your person already uses. Show those first; write a definition only
+when none answers the question.
+
+- **One record:** `show_record` with `{collection, id}` draws that record's page as their Kelta
+  app draws it (its fields, tabs, related lists and history). When the person names a record by
+  text, find its id first with `search` or `list_records`. It reads no record itself: a record
+  that does not exist or that they cannot read shows the page's own not-found or denied state.
+- **An offered view:** `show_view` with `{view, params}` shows a saved view an admin offered to
+  agents. `show_view`'s description lists the offered names, each with its label and purpose;
+  when it says more exist, ask the person for the name. `params` are the `$route` values the view
+  binds: pass each one and nothing else (`INVALID_ARGUMENT` names them). A name that is not
+  offered to the person is `VIEW_NOT_FOUND`; a saved view that uses something the view app cannot
+  draw is `VIEW_NOT_SHOWABLE`, with one error per problem: tell the person an admin can change it.
+
+These pages are the same every time, and their links (a record field, a related-list row, "Open
+in Kelta") open the workspace in the person's browser. Their buttons that would change data draw,
+but only say to open Kelta: a view never writes.
+
 ## When to show a view
 
 Show a view instead of answering in text when the answer is:
@@ -16,7 +36,7 @@ Show a view instead of answering in text when the answer is:
 
 Answer short facts in text.
 
-## What a view can do
+## What a written view can do
 
 Views only read. A definition is refused (`VIEW_INVALID`, one error per problem at its pointer
 under `/definition`) when it has:
@@ -27,6 +47,19 @@ under `/definition`) when it has:
 - a source or field you cannot read (`VIEW_SOURCE_UNRESOLVED`): only your own non-system
   collections, as `list_collections` names them;
 - a block the view app does not draw (`VIEW_COMPONENT_UNKNOWN`).
+
+A definition is also refused when it would draw nothing (kn-dev spec p8/11):
+
+- a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID` at the segment).
+  A path starts at the source's whole result, a JSON:API document: `["data", "attributes",
+  "<field>"]` for a `record`, `aggregate` or `metric` source, `["data", 0, "attributes",
+  "<field>"]` for a `query` source (`meta` and `error` work too). A field the collection does not
+  have is `VIEW_SOURCE_UNRESOLVED`. A `kn.data-table` column's `path` starts at its row instead;
+- `kn.record-field`, `kn.record-header` or `kn.related-list` outside a `kn.record-detail`
+  (`VIEW_COMPONENT_PLACEMENT`): they show the record of the `kn.record-detail` around them;
+- an `aggregate` source with `timeBucket` and no bounded range (`VIEW_SOURCE_INVALID` at its
+  `filter`): give the first `groupBy` field a lower bound (`gte` or `gt`) and an upper bound (`lt`
+  or `lte`) in `filter`, literal or bound to a `kn.date-range-input`'s states.
 
 The view app draws `show_view`'s listed blocks (its description names them). It does not draw
 blocks that upload, scan, locate, show remote images or maps, write or navigate:
@@ -42,14 +75,14 @@ only when the person asks it to; ask again for fresh numbers.
 
 Replace `orders` and its fields with a collection and fields of `describe_collection`.
 
-A chart of a sum by month, an `aggregate` source with `timeBucket`:
+A chart of a sum by month over one year, an `aggregate` source with `timeBucket` and its range:
 
 ```json
 {
   "schemaVersion": 1,
   "state": {},
   "sources": {
-    "byMonth": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"], "timeBucket": "month", "sumOf": ["amount"]}
+    "byMonth": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"], "timeBucket": "month", "sumOf": ["amount"], "filter": {"closedAt": {"gte": "2026-01-01T00:00:00Z", "lt": "2027-01-01T00:00:00Z"}}}
   },
   "actions": {},
   "nodes": [

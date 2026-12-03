@@ -39,6 +39,7 @@ import { TabNode, TabsNode } from '../../blocks/src/layout/Tabs.tsx';
 import { ProgressNode } from '../../blocks/src/progress/Progress.tsx';
 import { PropertyListNode } from '../../blocks/src/property-list/PropertyList.tsx';
 import { RecordControlNode } from '../../blocks/src/RecordControl.tsx';
+import { RecordDetailNode } from '../../blocks/src/RecordDetail.tsx';
 import { RecordFieldNode } from '../../blocks/src/RecordField.tsx';
 import { RecordHeaderNode } from '../../blocks/src/RecordHeader.tsx';
 import { RecordInputNode } from '../../blocks/src/RecordInput.tsx';
@@ -151,6 +152,8 @@ export const PRIMITIVES: Readonly<Record<string, Implementation>> = {
 
 /** `@kn/blocks`' node components of the kept keys. */
 export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
+  // Kn-dev spec p8/10 R16: drawn in the View's read-only session.
+  'kn.record-detail': RecordDetailNode as never,
   'kn.record-section': RecordSectionNode as never,
   'kn.record-field': RecordFieldNode as never,
   'kn.record-control': RecordControlNode as never,

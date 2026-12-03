@@ -9,7 +9,7 @@
 //! caller's own catalog already serves that read (R13–R17): the relay adds a way to call the
 //! tools, not a power. Nothing is kept between requests (K2).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -22,7 +22,7 @@ use http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{Catalog, DESCRIBE_COLLECTION, GET_RECORD, LIST_RECORDS};
-use crate::metrics::{Metrics, ToolOutcome, ViewRequestOutcome};
+use crate::metrics::{Metrics, SavedViewOutcome, ToolOutcome, ViewRequestOutcome};
 use crate::operations::{self, GateCollection, Operations};
 use crate::platform::{Api, ApiCall};
 use crate::schema_deref;
@@ -31,11 +31,27 @@ use crate::transport::Workspace;
 
 /// The view tool (R1).
 pub const SHOW_VIEW: &str = "show_view";
+/// A collection's record page (kn-dev spec p8/10 R12).
+pub const SHOW_RECORD: &str = "show_record";
 /// The view app's relay tool (R13).
 pub const VIEW_REQUEST: &str = "view_request";
-/// The two view tools, in listing order (C5: hand-written meta tools, listed after the record
+/// The view tools, in listing order (C5: hand-written meta tools, listed after the record
 /// tools).
-pub const VIEW_TOOL_NAMES: [&str; 2] = [SHOW_VIEW, VIEW_REQUEST];
+pub const VIEW_TOOL_NAMES: [&str; 3] = [SHOW_VIEW, SHOW_RECORD, VIEW_REQUEST];
+/// The contract version kn-mcp sends (kn-dev spec p8/10 R10).
+pub const CONTRACT_VERSION: u64 = 2;
+/// No offered view of that name for this caller (kn-dev spec p8/10 R11).
+pub const VIEW_NOT_FOUND: &str = "VIEW_NOT_FOUND";
+/// A saved view or assigned page the view app cannot show (kn-dev spec p8/10 R11).
+pub const VIEW_NOT_SHOWABLE: &str = "VIEW_NOT_SHOWABLE";
+/// The default of the module setting `max-listed-views` (kn-dev spec p8/10 R9).
+pub const DEFAULT_MAX_LISTED_VIEWS: usize = 50;
+/// The most characters of a listed view's description in `show_view`'s (R9).
+pub const MAX_LISTED_DESCRIPTION: usize = 120;
+/// The caption origins (R10, R19).
+const ORIGIN_AGENT: &str = "agent";
+const ORIGIN_SAVED: &str = "saved";
+const ORIGIN_RECORD: &str = "record";
 /// The view app's UI resource (R6).
 pub const VIEW_URI: &str = "ui://kn-mcp/view";
 /// The MCP Apps media type (R6).
@@ -138,20 +154,85 @@ pub fn listed(catalog: &Catalog) -> bool {
     !catalog.enum_of(LIST_RECORDS).is_empty()
 }
 
-/// `tools/list`'s view tools for this caller: both or neither.
-pub fn tools(catalog: &Catalog) -> Vec<Value> {
+/// `tools/list`'s view tools for this caller: all or none. `saved` is the offered views read for
+/// this request (kn-dev spec p8/10 R9), `None` when the read is off or failed.
+pub fn tools(catalog: &Catalog, saved: Option<&SavedViews>) -> Vec<Value> {
     if !listed(catalog) {
         return Vec::new();
     }
-    vec![show_view_tool(), view_request_tool()]
+    vec![
+        show_view_tool(saved),
+        show_record_tool(catalog),
+        view_request_tool(),
+    ]
 }
 
-/// `show_view`'s input schema (R2).
-pub fn show_view_input() -> Value {
-    json!({
+/// One offered view as `GET /api/agent-views` lists it (kn-dev spec p8/10 R7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedView {
+    /// Its name: `show_view`'s `view`.
+    pub name: String,
+    /// Its label.
+    pub display_name: String,
+    /// What it is for.
+    pub description: Option<String>,
+}
+
+/// The offered views of one request (kn-dev spec p8/10 R9).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedViews {
+    /// The first page, in core's order.
+    pub views: Vec<SavedView>,
+    /// More views follow (`links.next`): `view` takes any name.
+    pub more: bool,
+}
+
+/// R9: the offered views of this caller, one page of `max` (the module setting
+/// `max-listed-views`). `None` for `0` and for a failed read, which leaves `view` out of the
+/// schema and fails nothing.
+pub async fn saved_views(api: &dyn Api, max: usize) -> Option<SavedViews> {
+    if max == 0 {
+        return None;
+    }
+    let call = ApiCall::get(
+        &["agent-views"],
+        vec![("page[size]".to_owned(), max.to_string())],
+    );
+    let document = api.send(call).await.ok()?;
+    let views = document
+        .get("data")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| {
+            Some(SavedView {
+                name: item.get("id")?.as_str()?.to_owned(),
+                display_name: item
+                    .pointer("/attributes/displayName")?
+                    .as_str()?
+                    .to_owned(),
+                description: item
+                    .pointer("/attributes/description")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            })
+        })
+        .collect();
+    let more = document
+        .pointer("/links/next")
+        .is_some_and(|next| next.is_string());
+    Some(SavedViews { views, more })
+}
+
+/// The key pattern of a view name (`view.v1` `$defs/key`).
+const VIEW_KEY_PATTERN: &str = "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$";
+
+/// `show_view`'s input schema (R2; kn-dev spec p8/10 R10): `definition` or `view`, never both
+/// (checked at the call: a top-level combinator is not drawn by every client). `view` is listed
+/// only with `saved`: an enum of the offered names, or any key-shaped name when more exist.
+pub fn show_view_input(saved: Option<&SavedViews>) -> Value {
+    let mut input = json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["definition"],
         "properties": {
             "definition": DEFINITION_SCHEMA.clone(),
             "title": {
@@ -163,25 +244,94 @@ pub fn show_view_input() -> Value {
             "params": {
                 "type": "object",
                 "additionalProperties": {"type": "string"},
-                "description": "The $route values the definition binds."
+                "description": "The $route values the definition or the saved view binds."
             }
         }
-    })
+    });
+    if let Some(saved) = saved {
+        let view = if saved.more || saved.views.is_empty() {
+            json!({"type": "string", "maxLength": 100, "pattern": VIEW_KEY_PATTERN,
+                "description": "A saved view's name, instead of a definition."})
+        } else {
+            let names: Vec<&str> = saved.views.iter().map(|v| v.name.as_str()).collect();
+            json!({"type": "string", "enum": names,
+                "description": "A saved view's name, instead of a definition."})
+        };
+        if !(saved.views.is_empty() && !saved.more) {
+            input["properties"]["view"] = view;
+        }
+    }
+    input
+}
+
+/// R9's part of `show_view`'s description: each offered view, `name: displayName — description`.
+fn saved_lines(saved: Option<&SavedViews>) -> String {
+    let Some(saved) = saved.filter(|saved| !saved.views.is_empty() || saved.more) else {
+        return String::new();
+    };
+    let mut text = String::from(
+        " Saved views your admins offer (pass the name as view, with its params, instead of a definition):",
+    );
+    for view in &saved.views {
+        let description = view
+            .description
+            .as_deref()
+            .map(|d| {
+                let cut: String = d.chars().take(MAX_LISTED_DESCRIPTION).collect();
+                format!(" — {cut}")
+            })
+            .unwrap_or_default();
+        text.push_str(&format!(
+            "\n- {}: {}{description}",
+            view.name, view.display_name
+        ));
+    }
+    if saved.more {
+        text.push_str("\nMore views exist; ask the person for the view's name.");
+    }
+    text
 }
 
 fn block_keys() -> String {
     COMPONENTS.keys().cloned().collect::<Vec<_>>().join(", ")
 }
 
-fn show_view_tool() -> Value {
+fn show_view_tool(saved: Option<&SavedViews>) -> Value {
     json!({
         "name": SHOW_VIEW,
         "title": "Show a view",
         "description": format!(
-            "Shows the person a Kelta view: a view.v1 definition (state, sources, actions, nodes) drawn in their client, which loads its data as them. Use it for a series, a breakdown, a list longer than about ten rows or a KPI, instead of a wall of text. Views only read: no navigate, submitForm or invoke action, no module-route source, no data-table rowActions. The blocks it draws: {}. Read kn://docs/view-app first; a definition that does not check is VIEW_INVALID with one error per problem at its pointer.",
-            block_keys()
+            "Shows the person a Kelta view in their client, which loads its data as them. Prefer a saved view (view) when one answers the question, and show_record for one record. Otherwise write a view.v1 definition (state, sources, actions, nodes): use it for a series, a breakdown, a list longer than about ten rows or a KPI, instead of a wall of text. A written view only reads: no navigate, submitForm or invoke action, no module-route source, no data-table rowActions. The blocks it draws: {}. Read kn://docs/view-app first; a definition that does not check is VIEW_INVALID with one error per problem at its pointer.{}",
+            block_keys(),
+            saved_lines(saved)
         ),
-        "inputSchema": show_view_input(),
+        "inputSchema": show_view_input(saved),
+        "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        "_meta": {"ui": {"resourceUri": VIEW_URI}},
+    })
+}
+
+/// `show_record`'s input (kn-dev spec p8/10 R12): `collection` with the caller's non-system
+/// readable collections as an enum, `id` a string of 1–200 characters.
+pub fn show_record_input(catalog: &Catalog) -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["collection", "id"],
+        "properties": {
+            "collection": {"type": "string", "enum": catalog.enum_of(SHOW_RECORD),
+                "description": "The record's collection."},
+            "id": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The record's id."}
+        }
+    })
+}
+
+fn show_record_tool(catalog: &Catalog) -> Value {
+    json!({
+        "name": SHOW_RECORD,
+        "title": "Show a record",
+        "description": "Shows the person one record's page, as their Kelta app draws it: the fields, tabs and related lists the page has for them. Call it for \"show me this record\". When the person names a record by text, find its id first with search or list_records. It does not read the record: if the record does not exist or you cannot read it, the page says so.",
+        "inputSchema": show_record_input(catalog),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI}},
     })
@@ -220,6 +370,12 @@ pub fn resource() -> Value {
 /// adapters, flows or module routes).
 pub struct ViewCatalog {
     collections: BTreeMap<String, Fields>,
+    /// Kn-dev spec p8/10 R11: an admin-written page's route names, for its `navigate` actions;
+    /// empty for a model-written view.
+    routes: BTreeSet<String>,
+    /// Kn-dev spec p8/10 R11 (2): an admin-written page's `submitForm` and `invoke` actions are
+    /// admitted (they draw inert), so their adapters and flows answer as found.
+    saved: bool,
 }
 
 struct Fields {
@@ -295,7 +451,20 @@ impl ViewCatalog {
             }
             collections.insert(name.to_owned(), Fields { list, types });
         }
-        Self { collections }
+        Self {
+            collections,
+            routes: BTreeSet::new(),
+            saved: false,
+        }
+    }
+
+    /// The catalog of an admin-written page (kn-dev spec p8/10 R11): `routes` are the answer's.
+    pub fn saved(catalog: &Catalog, routes: BTreeSet<String>) -> Self {
+        Self {
+            routes,
+            saved: true,
+            ..Self::of(catalog)
+        }
     }
 }
 
@@ -303,14 +472,14 @@ impl ViewCatalogTrait for ViewCatalog {
     fn component(&self, key: &str) -> Option<&Descriptor> {
         COMPONENTS.get(key)
     }
-    fn route(&self, _name: &str) -> bool {
-        false
+    fn route(&self, name: &str) -> bool {
+        self.routes.contains(name)
     }
     fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
-        false
+        self.saved
     }
     fn flow(&self, _name: &str) -> bool {
-        false
+        self.saved
     }
     fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
         None
@@ -350,6 +519,13 @@ fn child(at: &str, token: &str) -> String {
 /// R3's refusals beyond the checker: a `module-route` source, a `navigate`, `submitForm` or
 /// `invoke` action, a `kn.data-table` with `rowActions`, at their pointers.
 pub fn read_only_problems(definition: &Value) -> Vec<Problem> {
+    refusals(definition, false)
+}
+
+/// R3's refusals for a model-written view, or (`saved`, kn-dev spec p8/10 R11) for an
+/// admin-written page, whose actions are admitted: `navigate` to a listed route (the checker
+/// refuses any other) and `submitForm` and `invoke`, which draw inert.
+fn refusals(definition: &Value, saved: bool) -> Vec<Problem> {
     let mut found = Vec::new();
     if let Some(sources) = definition.get("sources").and_then(Value::as_object) {
         for (name, source) in sources {
@@ -366,6 +542,7 @@ pub fn read_only_problems(definition: &Value) -> Vec<Problem> {
         for (name, action) in actions {
             if let Some(kind @ ("navigate" | "submitForm" | "invoke")) =
                 action.get("kind").and_then(Value::as_str)
+                && !saved
             {
                 found.push(Problem {
                     code: VIEW_ACTION_INVALID.to_owned(),
@@ -406,7 +583,20 @@ fn walk_nodes(nodes: &Value, at: &str, found: &mut Vec<Problem>) {
 
 /// Every error of `definition` for this caller (R3): the checker's, then R3's own.
 pub fn check(catalog: &Catalog, definition: &Value) -> Vec<Problem> {
-    let view_catalog = ViewCatalog::of(catalog);
+    check_with(ViewCatalog::of(catalog), definition, false)
+}
+
+/// Kn-dev spec p8/10 R11: the check of an admin-written page: R3's, with `navigate` admitted to
+/// a route of `routes` and `submitForm` and `invoke` admitted (they draw inert).
+pub fn check_saved(
+    catalog: &Catalog,
+    definition: &Value,
+    routes: BTreeSet<String>,
+) -> Vec<Problem> {
+    check_with(ViewCatalog::saved(catalog, routes), definition, true)
+}
+
+fn check_with(view_catalog: ViewCatalog, definition: &Value, saved: bool) -> Vec<Problem> {
     let renderers = ["web".to_owned()];
     let report = core_views::validate(&Input {
         definition,
@@ -441,7 +631,7 @@ pub fn check(catalog: &Catalog, definition: &Value) -> Vec<Problem> {
             }
         }
     }
-    for problem in read_only_problems(definition) {
+    for problem in refusals(definition, saved) {
         if !problems.contains(&problem) {
             problems.push(problem);
         }
@@ -492,7 +682,9 @@ pub fn show(
     {
         return invalid(
             &child("", unknown),
-            format!("{unknown} is not an argument of show_view: definition, title, params"),
+            format!(
+                "{unknown} is not an argument of show_view with a definition: definition, title, params"
+            ),
         );
     }
     let Some(definition) = members.get("definition").filter(|d| d.is_object()) else {
@@ -519,33 +711,377 @@ pub fn show(
     if !found.is_empty() {
         return invalid_view(&found);
     }
-    let structured = json!({
-        "kind": "kn-view",
-        "contractVersion": 1,
-        "title": title,
-        "definition": definition,
-        "params": params,
-        "workspace": {"origin": workspace.origin, "slug": workspace.slug},
-        "permissions": catalog.permissions(),
-    });
-    let link = if workspace.origin.is_empty() || workspace.slug.is_empty() {
+    let link = workspace_link(workspace);
+    let text = format!(
+        "{title}\n\nThis view loads its data in the person's client, as them; this result holds no record data.{link}\nTo keep it as a page, call plan_config with a ui-views item whose definition is this one."
+    );
+    shown(
+        catalog,
+        workspace,
+        max_result_bytes,
+        Shown {
+            title,
+            definition,
+            params,
+            origin: ORIGIN_AGENT,
+            view: None,
+            routes: Vec::new(),
+            text,
+        },
+    )
+}
+
+/// p8/08 R4's workspace link line, empty when the workspace is unknown.
+fn workspace_link(workspace: &Workspace) -> String {
+    if workspace.origin.is_empty() || workspace.slug.is_empty() {
         String::new()
     } else {
         format!(
             "\nThe workspace: {}/{}/app",
             workspace.origin, workspace.slug
         )
-    };
-    let text = format!(
-        "{title}\n\nThis view loads its data in the person's client, as them; this result holds no record data.{link}\nTo keep it as a page, call plan_config with a ui-views item whose definition is this one."
-    );
-    let size = serde_json::to_vec(&structured).map_or(usize::MAX, |bytes| bytes.len()) + text.len();
+    }
+}
+
+/// What a View shows (kn-dev spec p8/10 R10).
+struct Shown<'a> {
+    title: String,
+    definition: &'a Value,
+    params: Map<String, Value>,
+    origin: &'static str,
+    view: Option<String>,
+    routes: Vec<Value>,
+    text: String,
+}
+
+/// The `kn-view` result of contract version 2 (kn-dev spec p8/10 R10), bounded by
+/// `max-result-bytes` (p8/08 K4).
+fn shown(
+    catalog: &Catalog,
+    workspace: &Workspace,
+    max_result_bytes: usize,
+    view: Shown<'_>,
+) -> ToolResult {
+    let structured = json!({
+        "kind": "kn-view",
+        "contractVersion": CONTRACT_VERSION,
+        "title": view.title,
+        "definition": view.definition,
+        "params": view.params,
+        "workspace": {"origin": workspace.origin, "slug": workspace.slug},
+        "permissions": catalog.permissions(),
+        "origin": view.origin,
+        "view": view.view,
+        "routes": view.routes,
+        "readOnly": true,
+    });
+    let size =
+        serde_json::to_vec(&structured).map_or(usize::MAX, |bytes| bytes.len()) + view.text.len();
     if size > max_result_bytes {
         return too_large(max_result_bytes, VIEW_HINT);
     }
     let mut result = ToolResult::ok(structured);
-    result.text = Some(text);
+    result.text = Some(view.text);
     result
+}
+
+/// `show_view` (R2–R5; kn-dev spec p8/10 R10): a definition, or a saved view's name.
+pub async fn show_view(
+    catalog: &Catalog,
+    api: &dyn Api,
+    arguments: &Value,
+    limits: (usize, usize),
+    workspace: &Workspace,
+    metrics: &Metrics,
+) -> ToolResult {
+    let (max_view_bytes, max_result_bytes) = limits;
+    let has = |key: &str| arguments.get(key).is_some();
+    match (has("definition"), has("view")) {
+        (true, true) => invalid(
+            "",
+            "Pass a definition or a saved view's name (view), not both",
+        ),
+        (false, false) => invalid("", "Pass a definition, or a saved view's name as view"),
+        (true, false) => show(
+            catalog,
+            arguments,
+            max_view_bytes,
+            max_result_bytes,
+            workspace,
+        ),
+        (false, true) => {
+            show_saved(
+                catalog,
+                api,
+                arguments,
+                max_result_bytes,
+                workspace,
+                metrics,
+            )
+            .await
+        }
+    }
+}
+
+/// The routes of an agent render (R18): `[{name, path}]`, as core answered them.
+fn routes_of(attributes: &Value) -> (Vec<Value>, BTreeSet<String>) {
+    let routes: Vec<Value> = attributes
+        .get("routes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|route| {
+            let name = route.get("name")?.as_str()?;
+            let path = route.get("path")?.as_str()?;
+            Some(json!({"name": name, "path": path}))
+        })
+        .collect();
+    let names = routes
+        .iter()
+        .filter_map(|route| route["name"].as_str().map(str::to_owned))
+        .collect();
+    (routes, names)
+}
+
+/// R11's refusal: status `422`, code `VIEW_NOT_SHOWABLE`, one error per problem under
+/// `/definition`.
+fn not_showable(problems: &[Problem]) -> ToolResult {
+    let errors: Vec<Value> = problems
+        .iter()
+        .map(|p| {
+            json!({
+                "status": "422",
+                "code": p.code,
+                "title": "This saved view uses something the view app cannot show here; an admin can change it",
+                "detail": p.message,
+                "source": {"pointer": format!("/definition{}", p.pointer)},
+            })
+        })
+        .collect();
+    ToolResult {
+        is_error: true,
+        structured: json!({"status": 422, "code": VIEW_NOT_SHOWABLE, "errors": errors}),
+        outcome: ToolOutcome::ToolError,
+        text: None,
+    }
+}
+
+/// Kn-dev spec p8/10 R11: `show_view {view, params?}`. Core admits the view on the meet; kn-mcp
+/// checks its definition with R3's checker and catalog, `navigate` to a listed route and
+/// `submitForm` and `invoke` admitted, and no `max-view-bytes`.
+async fn show_saved(
+    catalog: &Catalog,
+    api: &dyn Api,
+    arguments: &Value,
+    max_result_bytes: usize,
+    workspace: &Workspace,
+    metrics: &Metrics,
+) -> ToolResult {
+    let Some(members) = arguments.as_object() else {
+        return invalid("", "The arguments are an object");
+    };
+    if let Some(unknown) = members
+        .keys()
+        .find(|k| !["view", "params"].contains(&k.as_str()))
+    {
+        return invalid(
+            &child("", unknown),
+            format!("{unknown} is not an argument of show_view with a view: view, params"),
+        );
+    }
+    let Some(name) = members
+        .get("view")
+        .and_then(Value::as_str)
+        .filter(|name| name.len() <= 100 && is_view_key(name))
+    else {
+        return invalid("/view", "view is a saved view's name");
+    };
+    let params = match members.get("params") {
+        None => Map::new(),
+        Some(Value::Object(params)) if params.values().all(Value::is_string) => params.clone(),
+        Some(_) => return invalid("/params", "params is an object of string values"),
+    };
+    let document = match api
+        .send(ApiCall::get(&["agent-views", name], Vec::new()))
+        .await
+    {
+        Ok(document) => document,
+        Err(crate::platform::ApiError::Api { status, .. }) if status == StatusCode::NOT_FOUND => {
+            metrics.saved_view(SavedViewOutcome::NotFound);
+            return ToolResult::local(
+                StatusCode::NOT_FOUND,
+                VIEW_NOT_FOUND,
+                "No view with that name is offered to you; list the offered views in show_view's description".to_owned(),
+                Map::new(),
+            );
+        }
+        Err(error) => return platform_error(error, max_result_bytes, VIEW_HINT),
+    };
+    let attributes = document
+        .pointer("/data/attributes")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
+    let (routes, names) = routes_of(&attributes);
+    let found = check_saved(catalog, &definition, names);
+    if !found.is_empty() {
+        metrics.saved_view(SavedViewOutcome::NotShowable);
+        return not_showable(&found);
+    }
+    let bound: Vec<String> = attributes
+        .get("params")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect();
+    if let Some(problem) = params_problem(&params, &bound) {
+        return problem;
+    }
+    let title: String = attributes
+        .get("displayName")
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_TITLE)
+        .chars()
+        .take(120)
+        .collect();
+    let title = if title.is_empty() {
+        DEFAULT_TITLE.to_owned()
+    } else {
+        title
+    };
+    let text = format!(
+        "{title}\n\nYour saved view {name}, as you see it in Kelta. It loads its data in the person's client, as them; this result holds no record data.{}",
+        workspace_link(workspace)
+    );
+    metrics.saved_view(SavedViewOutcome::Shown);
+    shown(
+        catalog,
+        workspace,
+        max_result_bytes,
+        Shown {
+            title,
+            definition: &definition,
+            params,
+            origin: ORIGIN_SAVED,
+            view: Some(name.to_owned()),
+            routes,
+            text,
+        },
+    )
+}
+
+/// R11: every key of `params` is a bound key, and every bound key is passed.
+fn params_problem(params: &Map<String, Value>, bound: &[String]) -> Option<ToolResult> {
+    let named = if bound.is_empty() {
+        "none".to_owned()
+    } else {
+        bound.join(", ")
+    };
+    if let Some(extra) = params.keys().find(|key| !bound.contains(key)) {
+        return Some(invalid(
+            &child("/params", extra),
+            format!("The saved view does not bind {extra}; its params: {named}"),
+        ));
+    }
+    bound
+        .iter()
+        .find(|key| !params.contains_key(*key))
+        .map(|missing| {
+            invalid(
+                "/params",
+                format!("The saved view needs {missing}; its params: {named}"),
+            )
+        })
+}
+
+/// A dotted natural key (`view.v1` `$defs/key`).
+fn is_view_key(name: &str) -> bool {
+    let mut parts = name.split('.');
+    let part = |p: &str| {
+        let mut chars = p.chars();
+        chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    parts.next().is_some_and(part) && {
+        let rest: Vec<&str> = parts.collect();
+        !rest.is_empty() && rest.into_iter().all(part)
+    }
+}
+
+/// Kn-dev spec p8/10 R12: `show_record {collection, id}`. Core resolves the caller's record page
+/// of the collection; kn-mcp runs R11's check on it and reads no record.
+pub async fn show_record(
+    catalog: &Catalog,
+    api: &dyn Api,
+    arguments: &Value,
+    max_result_bytes: usize,
+    workspace: &Workspace,
+    metrics: &Metrics,
+) -> ToolResult {
+    let found = problems(&show_record_input(catalog), arguments);
+    if let Some((pointer, detail)) = found.into_iter().next() {
+        return invalid(&pointer, detail);
+    }
+    let (Some(collection), Some(id)) = (
+        arguments.get("collection").and_then(Value::as_str),
+        arguments.get("id").and_then(Value::as_str),
+    ) else {
+        return invalid("", "collection and id are strings");
+    };
+    let call = ApiCall::get(&["agent-record-pages", collection], Vec::new());
+    let document = match api.send(call).await {
+        Ok(document) => document,
+        Err(error) => return platform_error(error, max_result_bytes, VIEW_HINT),
+    };
+    let attributes = document
+        .pointer("/data/attributes")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
+    let (routes, names) = routes_of(&attributes);
+    let problems = check_saved(catalog, &definition, names);
+    if !problems.is_empty() {
+        metrics.saved_view(SavedViewOutcome::NotShowable);
+        return not_showable(&problems);
+    }
+    let assigned = attributes.get("page").and_then(Value::as_str) == Some("assigned");
+    metrics.saved_view(if assigned {
+        SavedViewOutcome::AssignedPage
+    } else {
+        SavedViewOutcome::DefaultPage
+    });
+    let title: String = catalog
+        .collection(collection)
+        .and_then(|c| c.display_name.clone())
+        .unwrap_or_else(|| collection.to_owned())
+        .chars()
+        .take(120)
+        .collect();
+    let mut params = Map::new();
+    params.insert("collection".into(), json!(collection));
+    params.insert("id".into(), json!(id));
+    let text = format!(
+        "{title}\n\nThe record's page, as the person's Kelta app draws it. It loads the record in the person's client, as them; this result holds no record data. If the record does not exist or you cannot read it, the page says so.{}",
+        workspace_link(workspace)
+    );
+    shown(
+        catalog,
+        workspace,
+        max_result_bytes,
+        Shown {
+            title,
+            definition: &definition,
+            params,
+            origin: ORIGIN_RECORD,
+            view: attributes
+                .get("view")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            routes,
+            text,
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1094,7 +1630,7 @@ mod tests {
     /// the root's members, and the other two arguments.
     #[test]
     fn input_schema_is_view_v1_dereferenced() {
-        let input = show_view_input();
+        let input = show_view_input(None);
         assert!(!schema_deref::has_ref(&input), "a $ref is left");
         let definition = &input["properties"]["definition"];
         let view: Value = serde_json::from_str(VIEW_SCHEMA).unwrap();
@@ -1108,8 +1644,15 @@ mod tests {
         assert_eq!(definition["required"], view["required"]);
         assert!(definition.get("$defs").is_none() && definition.get("$id").is_none());
         assert_eq!(input["additionalProperties"], json!(false));
-        assert_eq!(input["required"], json!(["definition"]));
-        let tool = show_view_tool();
+        assert!(
+            input.get("required").is_none(),
+            "definition or view, checked at the call"
+        );
+        assert!(
+            input["properties"].get("view").is_none(),
+            "no saved list read"
+        );
+        let tool = show_view_tool(None);
         assert_eq!(tool["_meta"], json!({"ui": {"resourceUri": VIEW_URI}}));
         assert_eq!(
             tool["annotations"],
@@ -1136,7 +1679,7 @@ mod tests {
     /// only system collections.
     #[test]
     fn listed_only_for_a_reader_of_a_user_collection() {
-        let names: Vec<String> = tools(&catalog())
+        let names: Vec<String> = tools(&catalog(), None)
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_owned())
             .collect();
@@ -1146,7 +1689,7 @@ mod tests {
             &permissions(&[("users", true)]),
             500,
         );
-        assert!(tools(&system_only).is_empty());
+        assert!(tools(&system_only, None).is_empty());
     }
 
     /// R3: the checker runs as publishing would, against the view app's own catalog and the
@@ -1156,14 +1699,11 @@ mod tests {
         let catalog = catalog();
         assert!(COMPONENTS.contains_key("kn.data-table"));
         // The catalog is the view app's: an excluded block is unknown.
-        for excluded in [
-            "kn.record-form",
-            "kn.map",
-            "kn.html-document",
-            "kn.record-detail",
-        ] {
+        for excluded in ["kn.record-form", "kn.map", "kn.html-document"] {
             assert!(!COMPONENTS.contains_key(excluded), "{excluded}");
         }
+        // Kn-dev spec p8/10 R16: the read-only session draws the record page.
+        assert!(COMPONENTS.contains_key("kn.record-detail"));
         let ok = view(
             json!([table("open")]),
             json!({"open": query("orders", &["name", "amount"])}),
@@ -1222,6 +1762,69 @@ mod tests {
                 "{expected} in {found:?}"
             );
         }
+    }
+
+    /// Kn-dev spec p8/11: `show_view` gets core-views' three refusals of a definition that would
+    /// draw nothing, with no kn-mcp code: a source path that misses the result's shape (or names
+    /// a field the collection lacks), a record block outside `kn.record-detail`, and an unbounded
+    /// `timeBucket`.
+    #[test]
+    fn the_view_check_refuses_what_would_draw_nothing() {
+        let stat = |path: Value| {
+            json!({"kind": "component", "id": "s", "type": "kn.stat", "componentVersion": "1.2.0",
+                "props": {"label": "Open", "value": {"$source": "open", "path": path}}, "slots": {}, "events": {}})
+        };
+        let sources = json!({"open": query("orders", &["name"])});
+        for (path, expected) in [
+            (
+                json!(["attributes", "name"]),
+                "VIEW_SOURCE_PATH_INVALID /nodes/0/props/value/path/0",
+            ),
+            (
+                json!(["data", "attributes", "name"]),
+                "VIEW_SOURCE_PATH_INVALID /nodes/0/props/value/path/1",
+            ),
+            (
+                json!(["data", 0, "attributes", "nope"]),
+                "VIEW_SOURCE_UNRESOLVED /nodes/0/props/value/path/3",
+            ),
+        ] {
+            assert_eq!(
+                codes(&check(
+                    &catalog(),
+                    &view(json!([stat(path)]), sources.clone(), json!({}))
+                )),
+                [expected]
+            );
+        }
+        assert_eq!(
+            codes(&check(
+                &catalog(),
+                &view(
+                    json!([stat(json!(["data", 0, "attributes", "name"]))]),
+                    sources,
+                    json!({})
+                )
+            )),
+            Vec::<String>::new()
+        );
+        let field = json!({"kind": "component", "id": "f", "type": "kn.record-field", "componentVersion": "1.1.0",
+            "props": {"field": "name"}, "slots": {}, "events": {}});
+        assert_eq!(
+            codes(&check(
+                &catalog(),
+                &view(json!([field]), json!({}), json!({}))
+            )),
+            ["VIEW_COMPONENT_PLACEMENT /nodes/0"]
+        );
+        let bucketed = json!({"m": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"],
+            "timeBucket": "month", "sumOf": ["amount"], "filter": {"closedAt": {"gte": "2026-01-01T00:00:00Z"}}}});
+        let problems = check(&catalog(), &view(json!([]), bucketed, json!({})));
+        assert_eq!(codes(&problems), ["VIEW_SOURCE_INVALID /sources/m/filter"]);
+        assert_eq!(
+            problems[0].message,
+            "timeBucket needs filter[closedAt][gte] and filter[closedAt][lt]"
+        );
     }
 
     /// R18: each example definition of `kn://docs/view-app` checks against a collection like
@@ -1296,7 +1899,11 @@ mod tests {
         assert_eq!(result["isError"], json!(false), "{response}");
         let structured = &result["structuredContent"];
         assert_eq!(structured["kind"], "kn-view");
-        assert_eq!(structured["contractVersion"], 1);
+        assert_eq!(structured["contractVersion"], 2);
+        assert_eq!(structured["origin"], "agent");
+        assert_eq!(structured["view"], Value::Null);
+        assert_eq!(structured["routes"], json!([]));
+        assert_eq!(structured["readOnly"], true);
         assert_eq!(structured["title"], "Open orders");
         assert_eq!(structured["definition"], definition);
         assert_eq!(
@@ -1829,5 +2436,543 @@ mod tests {
         .await;
         assert_eq!(response["result"]["isError"], json!(false));
         assert_eq!(response["result"]["structuredContent"]["status"], 404);
+    }
+
+    /// A platform keyed by path: each request's segments joined with `/` pick their answer;
+    /// every request is recorded with its query.
+    /// One recorded request: its path and query.
+    type Sent = (String, Vec<(String, String)>);
+
+    struct Routed {
+        answers: Vec<(&'static str, Result<Value, crate::platform::ApiError>)>,
+        requests: std::sync::Mutex<Vec<Sent>>,
+    }
+
+    impl Routed {
+        fn new(extra: Vec<(&'static str, Result<Value, crate::platform::ApiError>)>) -> Self {
+            let mut answers = extra;
+            answers.push((
+                "collection-definitions",
+                Ok(json!({"data": [definition("orders", false, orders_schema())]})),
+            ));
+            answers.push((
+                "me/permissions",
+                Ok(json!({"data": {"attributes": permissions(&[("orders", true)])}})),
+            ));
+            Self {
+                answers,
+                requests: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn paths(&self) -> Vec<String> {
+            self.requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(p, _)| p.clone())
+                .collect()
+        }
+    }
+
+    impl Api for Routed {
+        fn send<'a>(
+            &'a self,
+            call: ApiCall,
+        ) -> futures::future::BoxFuture<'a, Result<Value, crate::platform::ApiError>> {
+            let path = call.segments.join("/");
+            self.requests
+                .lock()
+                .unwrap()
+                .push((path.clone(), call.query.clone()));
+            let answer = self
+                .answers
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map(|(_, a)| a.clone())
+                .unwrap_or(Ok(json!({"data": []})));
+            Box::pin(async move { answer })
+        }
+    }
+
+    fn offered() -> Value {
+        json!({"data": [
+            {"type": "agent-views", "id": "tenant.pipeline", "attributes": {"displayName": "Pipeline", "description": "Deals by stage", "params": []}},
+            {"type": "agent-views", "id": "tenant.account", "attributes": {"displayName": "Account", "description": null, "params": ["id"]}}
+        ], "links": {"self": "/acme/api/agent-views", "next": null}})
+    }
+
+    fn agent_view(definition: Value, params: Value, routes: Value) -> Value {
+        json!({"data": {"type": "agent-views", "id": "tenant.pipeline", "attributes": {
+            "contractVersion": 1, "displayName": "Pipeline", "description": null, "area": "app",
+            "viewVersion": 3, "contentHash": "0".repeat(64), "definition": definition,
+            "params": params, "routes": routes}}})
+    }
+
+    fn list_rpc() -> Rpc {
+        Rpc {
+            id: json!(1),
+            method: "tools/list".to_owned(),
+            params: json!({}),
+            version: crate::transport::LATEST,
+        }
+    }
+
+    /// Kn-dev spec p8/10 R9: `tools/list` reads the offered views once, with the setting's page
+    /// size, and puts the names in `view`'s enum and the description; no other tool reads the
+    /// list, and `show_view {view}` reads only that view.
+    #[tokio::test]
+    async fn list_read_only_for_tools_list_and_show_view() {
+        let platform = Routed::new(vec![("agent-views", Ok(offered()))]);
+        let listed = answer(
+            &list_rpc(),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let tools = listed["result"]["tools"].as_array().unwrap();
+        let show = tools.iter().find(|t| t["name"] == SHOW_VIEW).unwrap();
+        assert_eq!(
+            show["inputSchema"]["properties"]["view"]["enum"],
+            json!(["tenant.pipeline", "tenant.account"])
+        );
+        let description = show["description"].as_str().unwrap();
+        assert!(
+            description.contains("- tenant.pipeline: Pipeline — Deals by stage"),
+            "{description}"
+        );
+        assert!(
+            description.contains("- tenant.account: Account"),
+            "{description}"
+        );
+        assert!(!description.contains("More views exist"), "{description}");
+        assert!(tools.iter().any(|t| t["name"] == SHOW_RECORD));
+        let reads: Vec<Sent> = platform
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(p, _)| p == "agent-views")
+            .cloned()
+            .collect();
+        assert_eq!(
+            reads,
+            [(
+                "agent-views".to_owned(),
+                vec![("page[size]".to_owned(), "50".to_owned())]
+            )]
+        );
+
+        let platform = Routed::new(vec![("agent-views", Ok(offered()))]);
+        answer(
+            &rpc("list_records", json!({"collection": "orders"})),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        assert!(
+            !platform
+                .paths()
+                .iter()
+                .any(|p| p.starts_with("agent-views")),
+            "{:?}",
+            platform.paths()
+        );
+
+        let definition = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            json!({}),
+        );
+        let platform = Routed::new(vec![(
+            "agent-views/tenant.pipeline",
+            Ok(agent_view(definition, json!([]), json!([]))),
+        )]);
+        let response = answer(
+            &rpc(SHOW_VIEW, json!({"view": "tenant.pipeline"})),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        assert_eq!(response["result"]["isError"], json!(false), "{response}");
+        let views: Vec<String> = platform
+            .paths()
+            .into_iter()
+            .filter(|p| p.starts_with("agent-views"))
+            .collect();
+        assert_eq!(views, ["agent-views/tenant.pipeline"]);
+
+        // 0 turns the input off; more than the cap makes it free-form and says so; a failed
+        // read leaves `view` out and keeps tools/list.
+        let off = Settings {
+            max_listed_views: 0,
+            ..settings()
+        };
+        let platform = Routed::new(vec![("agent-views", Ok(offered()))]);
+        let listed = answer(
+            &list_rpc(),
+            &platform,
+            &off,
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let show = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == SHOW_VIEW)
+            .unwrap()
+            .clone();
+        assert!(show["inputSchema"]["properties"].get("view").is_none());
+        assert!(!platform.paths().iter().any(|p| p == "agent-views"));
+        let mut more = offered();
+        more["links"]["next"] = json!("/acme/api/agent-views?page[after]=tenant.account");
+        let platform = Routed::new(vec![("agent-views", Ok(more))]);
+        let listed = answer(
+            &list_rpc(),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let show = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == SHOW_VIEW)
+            .unwrap()
+            .clone();
+        assert!(
+            show["inputSchema"]["properties"]["view"]
+                .get("enum")
+                .is_none()
+        );
+        assert!(show["inputSchema"]["properties"]["view"]["pattern"].is_string());
+        assert!(
+            show["description"]
+                .as_str()
+                .unwrap()
+                .contains("More views exist; ask the person for the view's name.")
+        );
+        let failed = Routed::new(vec![(
+            "agent-views",
+            Err(crate::platform::ApiError::Unavailable),
+        )]);
+        let listed = answer(
+            &list_rpc(),
+            &failed,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let show = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == SHOW_VIEW)
+            .unwrap()
+            .clone();
+        assert!(
+            show["inputSchema"]["properties"].get("view").is_none(),
+            "{listed}"
+        );
+    }
+
+    /// Kn-dev spec p8/10 R11: an admin-written page admits `navigate` to a listed route and
+    /// `submitForm` and `invoke` (inert); a route it does not list, a module-route source, an
+    /// excluded block and `rowActions` are still refused.
+    #[test]
+    fn saved_check_admits_navigate_and_inert_actions_only() {
+        let catalog = catalog();
+        let routes: BTreeSet<String> = ["core.app.record".to_owned()].into();
+        let actions = json!({
+            "open": {"kind": "navigate", "routeId": "core.app.record", "params": {"collection": "orders", "id": "x"}},
+            "save": {"kind": "submitForm", "nodeId": "t"},
+            "run": {"kind": "invoke", "adapter": "flow", "operation": "approve", "input": {}}
+        });
+        let ok = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            actions.clone(),
+        );
+        let saved = codes(&check_saved(&catalog, &ok, routes.clone()));
+        assert!(
+            saved
+                .iter()
+                .all(|c| !c.contains("/actions/open")
+                    && !c.starts_with("VIEW_ACTION_INVALID /actions")),
+            "{saved:?}"
+        );
+        let written = codes(&check(&catalog, &ok));
+        assert!(
+            written.contains(&"VIEW_ACTION_INVALID /actions/open/kind".to_owned()),
+            "{written:?}"
+        );
+        let elsewhere = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            json!({"go": {"kind": "navigate", "routeId": "core.app.records", "params": {}}}),
+        );
+        assert!(
+            codes(&check_saved(&catalog, &elsewhere, routes.clone()))
+                .contains(&"VIEW_ACTION_UNRESOLVED /actions/go/routeId".to_owned())
+        );
+        let module = view(
+            json!([]),
+            json!({"m": {"kind": "module-route", "module": "x", "route": "y"}}),
+            json!({}),
+        );
+        assert!(
+            codes(&check_saved(&catalog, &module, routes.clone()))
+                .contains(&"VIEW_SOURCE_INVALID /sources/m/kind".to_owned())
+        );
+        let mut rows = table("open");
+        rows["props"]["rowActions"] = json!([]);
+        let row_actions = view(
+            json!([rows]),
+            json!({"open": query("orders", &["name"])}),
+            json!({}),
+        );
+        assert!(
+            codes(&check_saved(&catalog, &row_actions, routes.clone()))
+                .contains(&"VIEW_ACTION_INVALID /nodes/0/props/rowActions".to_owned())
+        );
+        let form = view(
+            json!([{"kind": "component", "id": "f", "type": "kn.record-form", "componentVersion": "1.0.0", "props": {}, "slots": {}, "events": {}}]),
+            json!({}),
+            json!({}),
+        );
+        assert!(
+            !check_saved(&catalog, &form, routes).is_empty(),
+            "an excluded block"
+        );
+    }
+
+    /// Kn-dev spec p8/10 R10, R11: `show_view {view}` answers contract version 2 with `origin`
+    /// `saved`, the row's `displayName` and the routes; both arguments or a missing bound param
+    /// is INVALID_ARGUMENT, a 404 is VIEW_NOT_FOUND, a refused block is VIEW_NOT_SHOWABLE.
+    #[tokio::test]
+    async fn show_view_by_name() {
+        let definition = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            json!({}),
+        );
+        let routes = json!([{"name": "core.app.record", "path": "/app/o/:collection/:id"}]);
+        let platform = Routed::new(vec![(
+            "agent-views/tenant.pipeline",
+            Ok(agent_view(
+                definition.clone(),
+                json!(["id"]),
+                routes.clone(),
+            )),
+        )]);
+        let call = |arguments: Value| rpc(SHOW_VIEW, arguments);
+        let response = answer(
+            &call(json!({"view": "tenant.pipeline", "params": {"id": "a"}})),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let structured = &response["result"]["structuredContent"];
+        assert_eq!(structured["origin"], "saved", "{response}");
+        assert_eq!(structured["view"], "tenant.pipeline");
+        assert_eq!(structured["title"], "Pipeline");
+        assert_eq!(structured["routes"], routes);
+        assert_eq!(structured["params"], json!({"id": "a"}));
+        let schema: Value = serde_json::from_str(RESULT_SCHEMA).unwrap();
+        assert!(problems(&schema, structured).is_empty());
+        let text = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("Your saved view tenant.pipeline, as you see it in Kelta"),
+            "{text}"
+        );
+
+        for arguments in [
+            json!({"view": "tenant.pipeline"}),
+            json!({"view": "tenant.pipeline", "params": {"id": "a", "other": "b"}}),
+            json!({"view": "tenant.pipeline", "definition": definition}),
+            json!({}),
+        ] {
+            let response = answer(
+                &call(arguments.clone()),
+                &platform,
+                &settings(),
+                "1.10.0",
+                &Metrics::global(),
+                None,
+            )
+            .await;
+            assert_eq!(
+                response["result"]["structuredContent"]["errors"][0]["code"], "INVALID_ARGUMENT",
+                "{arguments} {response}"
+            );
+        }
+        let missing = Routed::new(vec![(
+            "agent-views/tenant.gone",
+            Err(crate::platform::ApiError::Api {
+                status: StatusCode::NOT_FOUND,
+                errors: vec![json!({"code": "VIEW_NOT_FOUND"})],
+            }),
+        )]);
+        let response = answer(
+            &call(json!({"view": "tenant.gone"})),
+            &missing,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        assert_eq!(
+            response["result"]["structuredContent"]["errors"][0]["code"], VIEW_NOT_FOUND,
+            "{response}"
+        );
+        let system = view(
+            json!([table("u")]),
+            json!({"u": query("users", &["email"])}),
+            json!({}),
+        );
+        let refused = Routed::new(vec![(
+            "agent-views/tenant.pipeline",
+            Ok(agent_view(system, json!([]), json!([]))),
+        )]);
+        let response = answer(
+            &call(json!({"view": "tenant.pipeline"})),
+            &refused,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let structured = &response["result"]["structuredContent"];
+        assert_eq!(structured["code"], VIEW_NOT_SHOWABLE, "{response}");
+        assert_eq!(
+            structured["errors"][0]["source"]["pointer"],
+            "/definition/sources/u/collection"
+        );
+    }
+
+    /// Kn-dev spec p8/10 R12: `show_record` answers `origin` `record` with `{collection, id}` and
+    /// reads no record; a collection outside the enum is INVALID_ARGUMENT before any read.
+    #[tokio::test]
+    async fn show_record_reads_no_record() {
+        let page = json!({"data": {"type": "agent-record-pages", "id": "orders", "attributes": {
+            "page": "default", "view": null, "params": ["id"],
+            "definition": {"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [{
+                "kind": "component", "id": "page", "type": "kn.page", "componentVersion": "1.1.0", "props": {},
+                "slots": {"children": [{"kind": "component", "id": "record", "type": "kn.record-detail",
+                    "componentVersion": "1.5.0", "props": {"collection": "orders", "id": {"$route": "id"}}, "slots": {}, "events": {}}]},
+                "events": {}}]},
+            "routes": [{"name": "core.app.record", "path": "/app/o/:collection/:id"}]}}});
+        let platform = Routed::new(vec![("agent-record-pages/orders", Ok(page))]);
+        let response = answer(
+            &rpc(SHOW_RECORD, json!({"collection": "orders", "id": "r1"})),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let structured = &response["result"]["structuredContent"];
+        assert_eq!(response["result"]["isError"], json!(false), "{response}");
+        assert_eq!(structured["origin"], "record");
+        assert_eq!(
+            structured["params"],
+            json!({"collection": "orders", "id": "r1"})
+        );
+        assert!(
+            !platform.paths().iter().any(|p| p.starts_with("orders")),
+            "{:?}",
+            platform.paths()
+        );
+        let text = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("If the record does not exist or you cannot read it, the page says so")
+        );
+        let platform = Routed::new(vec![]);
+        let response = answer(
+            &rpc(SHOW_RECORD, json!({"collection": "users", "id": "r1"})),
+            &platform,
+            &settings(),
+            "1.10.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        assert_eq!(
+            response["result"]["structuredContent"]["errors"][0]["code"], "INVALID_ARGUMENT",
+            "{response}"
+        );
+        assert!(
+            !platform
+                .paths()
+                .iter()
+                .any(|p| p.starts_with("agent-record-pages"))
+        );
+    }
+
+    /// Kn-dev spec p8/10 R20: the three agent-view operations are claimed by the hand-written
+    /// tools and never relayable, so a View cannot open another page by itself.
+    #[tokio::test]
+    async fn agent_view_operations_are_not_relayable() {
+        for operation in ["listAgentViews", "getAgentView", "getAgentRecordPage"] {
+            assert!(operations::claimed(operation), "{operation}");
+            assert!(
+                RELAY_OPERATIONS
+                    .iter()
+                    .any(|op| op.operation_id == operation),
+                "{operation} is a GET"
+            );
+        }
+        for path in [
+            "/api/agent-views",
+            "/api/agent-views/tenant.pipeline",
+            "/api/agent-record-pages/orders",
+        ] {
+            let platform = Routed::new(vec![]);
+            let response = answer(
+                &rpc(VIEW_REQUEST, json!({"method": "GET", "path": path})),
+                &platform,
+                &settings(),
+                "1.10.0",
+                &Metrics::global(),
+                None,
+            )
+            .await;
+            let structured = &response["result"]["structuredContent"];
+            assert_eq!(
+                structured["errors"][0]["code"], VIEW_REQUEST_REFUSED,
+                "{path}: {response}"
+            );
+            assert_eq!(
+                structured["errors"][0]["meta"]["reason"], "not-in-catalog",
+                "{path}"
+            );
+            assert!(
+                !platform.paths().iter().any(|p| p.starts_with("agent-")),
+                "{path}"
+            );
+        }
     }
 }

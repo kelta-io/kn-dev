@@ -103,6 +103,13 @@
       "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews."
     },
     {
+      "name": "offeredToAgents",
+      "type": "BOOLEAN",
+      "default": false,
+      "required": true,
+      "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE)."
+    },
+    {
       "name": "definition",
       "type": "JSON",
       "required": true,

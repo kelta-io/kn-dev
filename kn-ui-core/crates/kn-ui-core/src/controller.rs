@@ -32,6 +32,9 @@ pub(crate) enum Resolved {
 
 /// The host's values a controller reads (R10).
 pub(crate) struct Env<'a> {
+    /// The session is read-only (kn-dev spec p8/10 R14): every permission it asks reports no
+    /// write (`read_only.rs`).
+    pub(crate) read_only: bool,
     pub(crate) catalog: &'a BTreeMap<String, Value>,
     pub(crate) manifest: &'a Value,
     /// The session's own messages over the manifest's (a definition target's, R37).
@@ -299,6 +302,8 @@ pub(crate) struct Controller {
     next_serial: u64,
     next_run: u64,
     preview: bool,
+    /// A read-only session (kn-dev spec p8/10 R14, `read_only.rs`).
+    read_only: bool,
     /// `$formula` bindings compiled by expression and input types (R45); `None` for one that does
     /// not compile. At most [`MAX_COMPILED`]: past it the cache starts again.
     formulas: std::cell::RefCell<BTreeMap<String, Option<core_formula::CompiledFormula>>>,
@@ -461,6 +466,7 @@ impl Controller {
             next_serial: 0,
             next_run: 0,
             preview,
+            read_only: false,
             messages: None,
             formulas: std::cell::RefCell::new(BTreeMap::new()),
         };
@@ -2205,6 +2211,16 @@ impl Controller {
         self.preview
     }
 
+    /// Whether the session is read-only (kn-dev spec p8/10 R14): it never writes.
+    pub(crate) fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// Set once, by the core, before the controller starts.
+    pub(crate) fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
     pub(crate) fn block_props(&self, node: &str) -> Option<&Map<String, Value>> {
         self.block_props.get(node)
     }
@@ -2439,7 +2455,7 @@ impl Controller {
     /// A host-run record action of a block (`kn.record-detail`'s `action {key}`, R25): the host
     /// opens its own dialog for the record; in a preview it is reported inert.
     pub(crate) fn record_action(&self, io: &mut Io, node: &str, key: &str, record: Value) {
-        if self.preview {
+        if self.preview || crate::read_only::action_inert(self.read_only, "recordAction") {
             self.inert(io, "invoke");
             return;
         }
@@ -2452,7 +2468,7 @@ impl Controller {
         ]));
     }
 
-    fn inert(&self, io: &mut Io, action: &str) {
+    pub(crate) fn inert(&self, io: &mut Io, action: &str) {
         io.push(object([
             ("kind", Value::from("inert")),
             ("session", Value::from(format!("s{}", self.session))),
@@ -2530,7 +2546,7 @@ impl Controller {
                 _ => failed("VIEW_ACTION_UNRESOLVED", false),
             },
             Some("submitForm") => {
-                if self.preview {
+                if self.preview || crate::read_only::action_inert(self.read_only, "submitForm") {
                     self.inert(io, "submitForm");
                     return Some(StepOutcome::Done);
                 }
@@ -2548,7 +2564,7 @@ impl Controller {
                 crate::models::record_form::submit(self, io, env, &node, Some(run))
             }
             Some("invoke") => {
-                if self.preview {
+                if self.preview || crate::read_only::action_inert(self.read_only, "invoke") {
                     self.inert(io, "invoke");
                     return Some(StepOutcome::Done);
                 }

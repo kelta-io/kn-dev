@@ -10,9 +10,10 @@ list_flow_runs launch and read flows; submit_for_approval and list_approvals han
 search finds records by their text; and a tool named <module>.<action> calls a module's action.
 Tools named after API operations (list_record_versions, decide_approval_assignment, get_me, ...)
 act exactly as that operation does for you; kn://docs/operations explains their arguments.
-In clients that draw them, show_view shows the user a Kelta view (a chart, a table, stat tiles)
-that loads its data in their client, as them: prefer it to a long list or a series in text, and
-read kn://docs/view-app first.
+In clients that draw them, show_record shows one record's page and show_view a saved view your
+admins offer (by name) or a view you write (a chart, a table, stat tiles), loading its data in
+their client, as them: prefer them to a long list or a series in text, and read kn://docs/view-app
+first.
 Resources: kn://collections, kn://collections/{name}, kn://flows/{name}, and the guides
 kn://docs/api, kn://docs/records, kn://docs/collections, kn://docs/automation,
 kn://docs/operations and kn://docs/view-app.

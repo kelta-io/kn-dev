@@ -14,6 +14,13 @@ const PAGE_SCHEMA = (t: (key: string) => string): FormSchema => ({
     displayName: { type: 'string', title: t('core.builder.displayName'), 'x-kn-order': 0 },
     description: { type: 'string', title: t('core.builder.description'), 'x-kn-widget': 'textarea', 'x-kn-order': 1 },
     requiredPermission: { type: 'string', title: t('core.builder.requiredPermission'), 'x-kn-order': 2 },
+    // Kn-dev spec p8/10 R1: an app or portal view an agent may show by name.
+    offeredToAgents: {
+      type: 'boolean',
+      title: t('core.builder.offeredToAgents'),
+      description: t('core.builder.offeredToAgentsHelp'),
+      'x-kn-order': 3,
+    },
   },
 });
 
@@ -120,6 +127,7 @@ export function PageDrawer(): ReactNode {
               displayName: String(next.displayName ?? ''),
               description: typeof next.description === 'string' ? next.description : null,
               requiredPermission: typeof next.requiredPermission === 'string' ? next.requiredPermission : null,
+              offeredToAgents: next.offeredToAgents === true,
             })
           }
         />

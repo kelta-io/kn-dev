@@ -163,12 +163,15 @@ pub(crate) fn object_permission(env: &Env<'_>, collection: &str) -> ObjectPermis
             .and_then(Value::as_bool)
             .unwrap_or(true)
     };
-    ObjectPermission {
-        create: allowed("canCreate"),
-        read: allowed("canRead"),
-        edit: allowed("canEdit"),
-        delete: allowed("canDelete"),
-    }
+    crate::read_only::object_permission(
+        env,
+        ObjectPermission {
+            create: allowed("canCreate"),
+            read: allowed("canRead"),
+            edit: allowed("canEdit"),
+            delete: allowed("canDelete"),
+        },
+    )
 }
 
 /// A field missing from `fieldPermissions` is `VISIBLE` (spec p1/06 R27).
@@ -218,7 +221,8 @@ pub(crate) fn readable_field<'a>(
 /// (the field, the collection or for the caller), and on an existing record not immutable.
 pub(crate) fn is_editable(field: &Value, schema: &Value, env: &Env<'_>, update: bool) -> bool {
     let collection = str_of(schema, "name").unwrap_or_default();
-    !flag(field, "systemMaintained")
+    !env.read_only
+        && !flag(field, "systemMaintained")
         && !flag(field, "computed")
         && !flag(field, "readOnly")
         && !flag(schema, "readOnly")

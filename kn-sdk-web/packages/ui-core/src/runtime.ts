@@ -37,6 +37,8 @@ export interface OpenOptions {
   readonly sizeClass?: 'compact' | 'regular' | 'wide';
   readonly area?: 'app' | 'setup';
   readonly preview?: boolean;
+  /** A session that never writes (kn-dev spec p8/10 R14): set by a host that must only read. */
+  readonly readOnly?: boolean;
 }
 
 export interface CoreRuntimeOptions {

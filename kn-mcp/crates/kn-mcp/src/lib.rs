@@ -225,7 +225,8 @@ mod tests {
                 "max-seed-records",
                 "operation-toolsets",
                 "max-operation-tools",
-                "max-view-bytes"
+                "max-view-bytes",
+                "max-listed-views"
             ]
         );
         let defaults = core_modules::module_settings::defaults(&definitions);
@@ -237,6 +238,17 @@ mod tests {
             defaults["max-view-bytes"],
             crate::view::DEFAULT_MAX_VIEW_BYTES
         );
+        // Kn-dev spec p8/10 R9, R22: 0–200, 50 by default, as `Settings::of` reads it.
+        assert_eq!(
+            defaults["max-listed-views"],
+            crate::view::DEFAULT_MAX_LISTED_VIEWS
+        );
+        let listed = definitions
+            .iter()
+            .find(|d| d.key == "max-listed-views")
+            .unwrap();
+        assert_eq!(listed.schema["minimum"], 0);
+        assert_eq!(listed.schema["maximum"], 200);
         let seed = definitions
             .iter()
             .find(|d| d.key == "max-seed-records")
@@ -331,6 +343,7 @@ mod tests {
             "operation-toolsets": *crate::operations::TOOLSET_NAMES,
             "max-operation-tools": 200,
             "max-view-bytes": 262_144,
+            "max-listed-views": 200,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();

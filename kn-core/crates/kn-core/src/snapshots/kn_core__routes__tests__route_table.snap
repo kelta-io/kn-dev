@@ -1,5 +1,5 @@
 ---
-source: crates/kn-core/src/routes.rs
+source: kn-core/crates/kn-core/src/routes.rs
 expression: "lines.join(\"\\n\")"
 ---
 GET /actuator/health
@@ -42,6 +42,9 @@ GET /{slug}/api/ui/safe/views/{name}
 GET /{slug}/api/ui/safe/messages
 POST /{slug}/api/ui/safe/entries
 GET /{slug}/api/ui-views/{name}/render
+GET /{slug}/api/agent-views
+GET /{slug}/api/agent-views/{name}
+GET /{slug}/api/agent-record-pages/{collection}
 POST /{slug}/api/ui-view-validations
 GET /{slug}/api/admin/tenants
 POST /{slug}/api/admin/tenants

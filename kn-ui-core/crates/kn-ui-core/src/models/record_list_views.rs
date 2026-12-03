@@ -833,7 +833,10 @@ fn text_of(condition: &Value) -> String {
     }
 }
 
-/// A new value from outside (another view, a link) replaces the builder's rows.
+/// A new value from outside (another view, a link) replaces the builder's rows. Only a value that
+/// changed does: every read passes the state's filters, which lag what the rows emitted while the
+/// builder's debounce runs, and a read then must not drop the rows being written (gate run
+/// 46718814366, the web's `FilterBuilder` alike).
 fn sync_builder(controller: &mut Controller, io: &mut Io, node: &str, eff: &Effective) {
     let filters = eff.state["filters"].as_array().cloned().unwrap_or_default();
     let mut builder = controller
@@ -844,9 +847,16 @@ fn sync_builder(controller: &mut Controller, io: &mut Io, node: &str, eff: &Effe
                 ("rows", Value::Array(Vec::new())),
                 ("next", Value::from(0)),
                 ("emitted", Value::Null),
+                ("seen", Value::Null),
             ])
         });
-    if builder["emitted"] == Value::Array(filters.clone()) {
+    let value = Value::Array(filters.clone());
+    if builder.get("seen") == Some(&value) {
+        return;
+    }
+    builder["seen"] = value.clone();
+    if builder["emitted"] == value {
+        controller.set_local(io, node, "builder", builder);
         return;
     }
     let mut next = builder["next"].as_u64().unwrap_or(0);
@@ -889,6 +899,7 @@ fn builder_event(
                 ("rows", Value::Array(Vec::new())),
                 ("next", Value::from(0)),
                 ("emitted", Value::Array(Vec::new())),
+                ("seen", Value::Array(Vec::new())),
             ])
         });
     let mut rows = builder["rows"].as_array().cloned().unwrap_or_default();
