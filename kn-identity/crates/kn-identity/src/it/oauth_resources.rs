@@ -9,6 +9,7 @@ use super::*;
 use crate::clients::url::Document;
 use crate::it::consent as app_consent;
 use crate::settings::{PUBLIC_BASE_URL, RESOURCE_MAX_LIVE_GRANTS, URL_CLIENTS_ALLOWED_HOSTS, URL_CLIENTS_ENABLED};
+use crate::store::kv::Bucket;
 
 pub(crate) const URL_CLIENT: &str = "https://agent.example.test/oauth/client.json";
 pub(crate) const URL_REDIRECT: &str = "https://agent.example.test/callback";
@@ -292,7 +293,6 @@ async fn pre_consent_errors_never_redirect(pool: PgPoolOptions, connect: PgConne
         vec![("resource", unknown.as_str())],
         vec![("resource", RESOURCE), ("resource", RESOURCE)],
         vec![("resource", RESOURCE), ("prompt", "none")],
-        vec![("resource", RESOURCE), ("scope", "openid")],
         vec![("resource", RESOURCE), ("code_challenge_method", "plain")],
     ] {
         let answer = s.url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &extra).await;
@@ -342,33 +342,58 @@ async fn core_down_is_temporarily_unavailable(pool: PgPoolOptions, connect: PgCo
     assert!(answer.headers.get("location").is_none());
 }
 
-/// C11: `scope` with `resource` is `invalid_scope`, on the error page for a URL client.
+/// C11 (amendment 2026-12-03): a URL client's `scope` is ignored. No scope, an empty one, the
+/// issuer's whole `scopes_supported` and an unknown value all reach the consent page; the pending
+/// request, the code, the grant and the consent row hold no scope, and the token none either.
 #[sqlx::test(migrations = false)]
-async fn scope_with_resource_is_invalid_scope(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let (s, _) = url_stack(pool, connect, vec![]).await;
+async fn url_client_scope_is_ignored(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, ada) = url_stack(pool, connect, vec![]).await;
     let mut jar = s.signed_in(EMAIL).await;
-    let answer = s
-        .url_authorize(
-            &mut jar,
-            URL_CLIENT,
-            URL_REDIRECT,
-            &[("resource", RESOURCE), ("scope", "api")],
-        )
-        .await;
-    assert!(error_page(&answer), "{} {}", answer.status, answer.location());
-    let empty = s
-        .url_authorize(
-            &mut jar,
-            URL_CLIENT,
-            URL_REDIRECT,
-            &[("resource", RESOURCE), ("scope", "")],
-        )
-        .await;
-    assert!(
-        consent_request(&empty).is_some(),
-        "an empty scope is absent: {}",
-        empty.location()
-    );
+    let mut last = None;
+    for scope in [None, Some(""), Some("openid profile email api"), Some("admin")] {
+        let mut extra = vec![("resource", RESOURCE)];
+        if let Some(scope) = scope {
+            extra.push(("scope", scope));
+        }
+        let asked = s.url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &extra).await;
+        let request = consent_request(&asked)
+            .unwrap_or_else(|| panic!("{scope:?}: no consent page: {} {}", asked.status, asked.location()));
+        let stored = s.stored_request(&request).await.expect("the pending request");
+        assert!(stored.grant.scope.is_empty(), "{scope:?}: {:?}", stored.grant.scope);
+        assert!(stored.approved.is_empty(), "{scope:?}: {:?}", stored.approved);
+        let page = s.consent_page(&jar, &request).await;
+        assert_eq!(page.status, 200, "{scope:?}: {}", page.body);
+        last = Some(request);
+    }
+    // Approve the request that asked for the issuer's every scope.
+    let approved = s.decide(&jar, &last.unwrap(), "approve").await;
+    assert_eq!(approved.status, 303, "{}", approved.body);
+    let code = code_at(&approved, URL_REDIRECT).unwrap_or_else(|| panic!("no code: {}", approved.location()));
+    let stored =
+        s.h.state
+            .kv
+            .read::<crate::oidc::Code>(Bucket::Codes, &crate::oidc::code_key(&code), s.h.state.clock.now())
+            .await
+            .unwrap()
+            .expect("the code")
+            .value;
+    assert!(stored.grant.scope.is_empty(), "{:?}", stored.grant.scope);
+    let redeemed = s.redeem_url(&code, &[]).await;
+    assert_eq!(redeemed.status, 200, "{}", redeemed.body);
+    let answer = redeemed.json();
+    assert!(answer.get("id_token").is_none(), "{answer}");
+    let claims = claims_of(answer["access_token"].as_str().unwrap());
+    assert_eq!(claims["scope"], json!([]));
+    let mut admin = s.tdb.admin().await;
+    let grant_scopes: Vec<Vec<String>> =
+        sqlx::query_scalar("SELECT scope FROM identity.grant WHERE user_id = $1 AND client_id = $2")
+            .bind(ada.user_id)
+            .bind(URL_CLIENT)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(grant_scopes, vec![Vec::<String>::new()]);
+    assert_eq!(s.consents(ada.user_id).await, vec![(URL_CLIENT.to_owned(), Vec::new())]);
 }
 
 /// C13: the code and its grant bind the resource.

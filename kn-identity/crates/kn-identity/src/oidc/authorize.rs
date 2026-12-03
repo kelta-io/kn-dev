@@ -215,24 +215,24 @@ pub fn check_with(
         }
         _ => {}
     }
-    let scope_text = get("scope").unwrap_or_default();
+    // Kn-dev spec p8/07 C11 (amendment 2026-12-03): a request with `resource` (a URL client's)
+    // ignores `scope`: never checked, stored, shown or granted. A resource token carries no scope
+    // and its route's permission is the only gate, so a requested scope could widen nothing.
     let mut scope: Vec<String> = Vec::new();
-    for s in scope_text.split(' ').filter(|s| !s.is_empty()) {
-        if !scope.iter().any(|x| x == s) {
-            scope.push(s.to_owned());
+    if resource.is_none() {
+        let scope_text = get("scope").unwrap_or_default();
+        for s in scope_text.split(' ').filter(|s| !s.is_empty()) {
+            if !scope.iter().any(|x| x == s) {
+                scope.push(s.to_owned());
+            }
         }
-    }
-    if resource.is_some() {
-        // A resource token carries no scope (C11).
-        if !scope.is_empty() {
-            return Err(fail(&state, "invalid_scope", "A request with resource takes no scope."));
+        if !scope.iter().any(|s| s == "openid") || scope.iter().any(|s| !client.scopes.contains(s)) {
+            return Err(fail(
+                &state,
+                "invalid_scope",
+                "The scope must hold openid and only the client's scopes.",
+            ));
         }
-    } else if !scope.iter().any(|s| s == "openid") || scope.iter().any(|s| !client.scopes.contains(s)) {
-        return Err(fail(
-            &state,
-            "invalid_scope",
-            "The scope must hold openid and only the client's scopes.",
-        ));
     }
     let challenge = get("code_challenge");
     let method = get("code_challenge_method");
