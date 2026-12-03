@@ -346,5 +346,7 @@ build; the "after" numbers are recorded once the build is deployed there.
   sentences are shortened with the new phrase.
 - **K3.** The delegated `renderUiView` case is in `platform-modules`' `mcp-saved-views.spec.ts`
   (it needs the module fixture's delegated token), not in `api`'s `agent-views.spec.ts`.
-- **Size.** The View's document is about 5.24 MB raw with the record page (p8/08 R7's bound is
-  5 MiB raw, 1.6 MiB brotli; brotli is about 1.32 MB).
+- **Size.** With the record page and the read-only core the View went 2.7 KB over p8/08 R7's 5 MiB
+  raw bound. A read-only session never mounts the rich text editor, so the View's build resolves
+  `@kn/blocks`' `RichTextEditor.tsx` to `src/no-rich-text-editor.tsx` (`scripts/build.ts`,
+  `noRichTextEditor`), which drops Lexical: about 4.98 MB raw, 1.26 MB brotli.
