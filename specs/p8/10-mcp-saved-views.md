@@ -115,7 +115,10 @@ Out of scope:
   a read-only session (R14) and contract version 2 (R10);
 - **Workspace links from a model-written view:** it still has no routes (p8/08 R10), so it has no
   links. Only an admin-written page links into the workspace (§5 Q4);
-- **Realtime, uploads, the scanner, location, ink, remote images and maps:** as p8/08.
+- **Realtime, uploads, the scanner, location, ink, remote images and maps:** as p8/08;
+- **Validator gaps** that let a definition pass and then draw nothing (a `$source` path that misses
+  the result's shape, record blocks with no `kn.record-detail`, an unbounded `timeBucket`): the
+  sibling [p8/11](11-view-check-gaps.md), in `core-views`, so R11's check gets them too.
 
 New black-box cases are `acceptance/platform-modules/tests/mcp-saved-views.spec.ts` (JSON-RPC) and
 `mcp-saved-views-ui.spec.ts` (browser, p8/08 R23's test host), `forSlice('p8/10')`, and core cases in
