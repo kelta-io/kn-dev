@@ -1,4 +1,5 @@
 import type { JsonApiResource, PrincipalPermissions } from '@kn/sdk';
+import { Icon, useT, VisuallyHidden } from '@kn/ui';
 import {
   type ComponentPropsWithRef,
   type ComponentType,
@@ -43,6 +44,12 @@ export interface BlocksNavigation {
    * a native host opens the system browser. Required: no block falls back to `window.location`.
    */
   openExternal(target: ExternalTarget): void;
+  /**
+   * Kn-dev spec p8/10 R18: every route opens outside this page (the MCP view app opens the
+   * workspace in the person's browser). A `RouteLink` then shows an "Open in Kelta" icon and name,
+   * and every click goes to `navigate`, never to its `href`.
+   */
+  readonly opensOutside?: boolean;
 }
 
 /** An outside page to open (`BlocksNavigation.openExternal`). */
@@ -208,22 +215,36 @@ export interface RouteLinkProps extends Omit<ComponentPropsWithRef<'a'>, 'href'>
  * A link to a route: a real `href` (open in a new tab works), and a plain click navigates
  * through the shell's router. Other props reach the `a` (a `Button asChild` passes its own).
  */
-export function RouteLink({ route, params, testId, onClick, ...rest }: RouteLinkProps): ReactNode {
+export function RouteLink({ route, params, testId, onClick, children, ...rest }: RouteLinkProps): ReactNode {
   const { navigation } = useBlocks();
+  const t = useT();
+  const outside = navigation.opensOutside === true;
   function handleClick(event: MouseEvent<HTMLAnchorElement>): void {
     onClick?.(event);
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (outside) {
+      // The page opens outside: never follow the `href` in place, whatever the modifiers.
+      event.preventDefault();
+      navigation.navigate(route, params);
+      return;
+    }
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
     navigation.navigate(route, params);
   }
-  return <a data-testid={testId} {...rest} href={navigation.href(route, params)} onClick={handleClick} />;
+  return (
+    <a data-testid={testId} {...rest} href={navigation.href(route, params)} onClick={handleClick}>
+      {children}
+      {outside ? (
+        <>
+          <Icon name="external-link" className="ms-1 inline size-3" aria-hidden="true" />
+          <VisuallyHidden>{t('blocks.link.openInKelta')}</VisuallyHidden>
+        </>
+      ) : null}
+    </a>
+  );
 }

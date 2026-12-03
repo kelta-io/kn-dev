@@ -361,6 +361,17 @@
         }
       ]
     },
+    "open": {
+      "description": "Kn-dev spec p8/10 R18: only in a read-only session, the record's own page by the `detail` route (the header's \"Open in Kelta\"), or null; `favorite` is then null.",
+      "oneOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "menuLabel": {
       "type": "string"
     },

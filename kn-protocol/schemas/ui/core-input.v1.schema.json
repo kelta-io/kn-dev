@@ -23,7 +23,7 @@
       "type": "object",
       "required": ["kind", "target"],
       "additionalProperties": false,
-      "description": "Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15).",
+      "description": "Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15). `readOnly` (default `false`, kn-dev spec p8/10 R14) opens a session that never writes: every collection reports no `create`, `edit` or `delete` and no writable field, record actions and favourites are absent, `submitForm` and `invoke` are `inert` while `navigate` runs, and an `http` effect whose method is not `GET` (an own-preference write too) is answered locally as `403 VIEW_REQUEST_REFUSED` (`meta.reason` `read-only`) and never emitted.",
       "properties": {
         "kind": { "const": "open" },
         "target": {
@@ -72,7 +72,8 @@
         },
         "sizeClass": { "$ref": "#/$defs/sizeClass" },
         "area": { "enum": ["app", "setup"] },
-        "preview": { "type": "boolean" }
+        "preview": { "type": "boolean" },
+        "readOnly": { "type": "boolean", "default": false, "description": "Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition." }
       }
     },
     "answer": {

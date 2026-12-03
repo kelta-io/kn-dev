@@ -151,7 +151,7 @@
       "type": "object",
       "required": ["kind", "session", "action"],
       "additionalProperties": false,
-      "description": "A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15).",
+      "description": "A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15), or a read-only session's `submitForm`, `invoke` or record action (kn-dev spec p8/10 R14).",
       "properties": {
         "kind": { "const": "inert" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },

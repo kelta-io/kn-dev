@@ -1128,6 +1128,9 @@ pub(crate) fn model(
         ]),
     );
     model["menuLabel"] = text("blocks.detail.moreActions");
+    // Kn-dev spec p8/10 R14, R18: a read-only session's page has no menu, record actions or
+    // favourite, and links the record's own page in the workspace.
+    crate::read_only::record_detail(env, &mut model);
     if !has_body(controller, node) {
         let fields: Vec<Value> = page_fields(&schema, env)
             .iter()

@@ -3328,6 +3328,7 @@ mod internal;
 mod read_only;
 
 mod admin_views;
+mod agent_views;
 mod federated_users;
 mod list_views;
 mod menus;

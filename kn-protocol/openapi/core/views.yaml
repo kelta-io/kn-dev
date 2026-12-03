@@ -20,7 +20,7 @@ paths:
   /api/ui-views/{name}/render:
     get:
       operationId: renderUiView
-      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused."}
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. An agent shows a saved view or a record page through getAgentView and getAgentRecordPage (kn-dev spec p8/10)."}
       x-kn-caller: member
       summary: One admitted view definition.
       description: |

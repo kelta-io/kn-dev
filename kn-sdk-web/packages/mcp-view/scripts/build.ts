@@ -82,6 +82,25 @@ export function ownRegistry(): Plugin {
   };
 }
 
+/**
+ * Kn-dev spec p8/10 R14: a View session is read-only, so no field control is editable and the
+ * rich text editor never mounts. Every import of `@kn/blocks`' `RichTextEditor.tsx` resolves to
+ * `src/no-rich-text-editor.tsx`, which keeps Lexical out of the one file (R7's budget).
+ */
+export function noRichTextEditor(): Plugin {
+  const editor = join(pkg, '../blocks/src/RichTextEditor.tsx');
+  const stub = join(pkg, 'src/no-rich-text-editor.tsx');
+  return {
+    name: 'kn-mcp-view-no-rich-text-editor',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (importer === undefined || importer === stub || !source.endsWith('RichTextEditor.tsx')) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return resolved?.id === editor ? stub : null;
+    },
+  };
+}
+
 /** The bundled script and style of `src/main.tsx`. */
 async function bundle(): Promise<{ script: string; style: string }> {
   const output = (await build({
@@ -89,7 +108,7 @@ async function bundle(): Promise<{ script: string; style: string }> {
     root: pkg,
     logLevel: 'warn',
     mode: 'production',
-    plugins: [noWasmUrl(), ownRegistry(), react(), tailwindcss()],
+    plugins: [noWasmUrl(), ownRegistry(), noRichTextEditor(), react(), tailwindcss()],
     build: {
       write: false,
       target: 'es2023',

@@ -29,7 +29,7 @@
       "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
       "title": "definition",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 8
+      "x-kn-order": 9
     },
     "description": {
       "description": "What the view is for.",
@@ -70,6 +70,14 @@
       "x-kn-immutable": true,
       "x-kn-order": 0,
       "x-kn-unique": true
+    },
+    "offeredToAgents": {
+      "default": false,
+      "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
+      "title": "offeredToAgents",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 8
     },
     "published": {
       "default": false,

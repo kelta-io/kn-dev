@@ -23,6 +23,21 @@ describe('the view app catalog', () => {
     expect(protocol).toBe(built);
   });
 
+  it('kn.record-detail is kept', () => {
+    // Kn-dev spec p8/10 R16: the read-only session draws the record page and its child blocks.
+    const keys = coreCatalog().map((entry) => entry.key);
+    for (const key of [
+      'kn.record-detail',
+      'kn.record-header',
+      'kn.record-section',
+      'kn.record-field',
+      'kn.related-list',
+    ]) {
+      expect(keys, key).toContain(key);
+    }
+    expect(EXCLUDED_KEYS).not.toContain('kn.record-detail');
+  });
+
   it('every excluded key exists', () => {
     const keys = new Set(COMPILED.map((entry) => entry.key));
     for (const key of EXCLUDED_KEYS) expect(keys.has(key), key).toBe(true);

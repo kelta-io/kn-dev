@@ -19,6 +19,12 @@ setup screen. Its natural key is its `name` (dotted, such as `acme.order-page`).
 To show a definition to the person now, without saving it, call `show_view`
 (`kn://docs/view-app`).
 
+**Offering a view to agents.** `offeredToAgents: true` lets agents show the view by name
+(`show_view {view}`) to anyone who may open it in the app. Only a view of `area` `app` or `portal`
+with `formFactor` `standard` may be offered (`422 VIEW_NOT_OFFERABLE` at
+`/data/attributes/offeredToAgents`). A collection's record page (its `detail.page` assignment, or
+the default page) needs no flag: `show_record` shows it as the app does.
+
 `published: false` keeps a view a draft that only setup sees. A view's checks (the components
 exist at that version, props match their schemas, sources name collections and fields the author
 may read) run on the plan's apply as the person, so a plan step can be `unwritable` with

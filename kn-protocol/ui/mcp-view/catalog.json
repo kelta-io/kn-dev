@@ -1488,6 +1488,85 @@
   },
   {
     "events": [],
+    "key": "kn.record-detail",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "collection": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "edit": {
+              "type": "string"
+            },
+            "list": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "type": "object"
+        },
+        "slots": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "collection",
+        "id"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "body"
+      },
+      {
+        "multiple": true,
+        "name": "header"
+      },
+      {
+        "multiple": true,
+        "name": "rail"
+      },
+      {
+        "multiple": true,
+        "name": "tabs"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.5.0"
+  },
+  {
+    "events": [],
     "key": "kn.record-field",
     "placements": [
       "view"

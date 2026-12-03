@@ -33884,6 +33884,13 @@
           "type": "STRING"
         },
         {
+          "default": false,
+          "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
+          "name": "offeredToAgents",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
           "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
           "name": "definition",
           "required": true,
@@ -35438,6 +35445,18 @@
           "key": "core.builder.nothingSelected",
           "locale": "en",
           "text": "Select a component to edit it"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.offeredToAgents",
+          "locale": "en",
+          "text": "Agents may show this view"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.offeredToAgentsHelp",
+          "locale": "en",
+          "text": "Lets an AI agent show this view by name to anyone who may open it. App and portal views only."
         },
         {
           "area": "setup",

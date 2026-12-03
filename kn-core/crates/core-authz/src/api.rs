@@ -364,6 +364,21 @@ where
             &crate::views::NONE,
             enveloped(crate::views::render),
         )
+        .get_api(
+            "/{slug}/api/agent-views",
+            &crate::agent_views::LIST,
+            enveloped(crate::agent_views::list),
+        )
+        .get_api(
+            "/{slug}/api/agent-views/{name}",
+            &crate::agent_views::NONE,
+            enveloped(crate::agent_views::one),
+        )
+        .get_api(
+            "/{slug}/api/agent-record-pages/{collection}",
+            &crate::agent_views::NONE,
+            enveloped(crate::agent_views::record_page),
+        )
         .post_api(
             "/{slug}/api/ui-view-validations",
             &crate::views::NONE,
@@ -1038,15 +1053,15 @@ async fn manifest(
 }
 
 /// The generated config type schemas the manifest checks stored rows against (spec p2/41 R12).
-struct ManifestSchemas {
-    routes: ui_manifest::RowSchema,
+pub(crate) struct ManifestSchemas {
+    pub(crate) routes: ui_manifest::RowSchema,
     categories: ui_manifest::RowSchema,
     menus: ui_manifest::RowSchema,
 }
 
 /// Built once: they derive from the embedded collection definitions, which never change while
 /// the process runs, and hold no tenant row.
-fn manifest_schemas(registry: &core_model::SystemCollectionRegistry) -> &'static ManifestSchemas {
+pub(crate) fn manifest_schemas(registry: &core_model::SystemCollectionRegistry) -> &'static ManifestSchemas {
     static SCHEMAS: std::sync::OnceLock<ManifestSchemas> = std::sync::OnceLock::new();
     SCHEMAS.get_or_init(|| {
         let schema = |name: &str| {

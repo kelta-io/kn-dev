@@ -579,6 +579,12 @@ fn no_raw_profile_read_for_delegated() {
         // `callerHolds`), a named user for a system caller as `get_principal` does; no edge
         // request, delegated or not, reaches an `/internal/**` route.
         "kn-core/src/oauth_resources.rs",
+        // Kn-dev spec p8/10 R5: the one named exception for the agent views. Their proof
+        // statement (`views::AgentSession::admit`) reads a delegated caller's own profile for
+        // `API_ACCESS` and a view's `requiredPermission`, since `offeredToAgents` is the admin's
+        // consent for that view; the grant and the setup bit are `false`. `renderUiView` keeps
+        // refusing a delegated request.
+        "core-authz/src/agent_views.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",
@@ -592,6 +598,14 @@ fn no_raw_profile_read_for_delegated() {
         "the scan reads the sources: {found:?}"
     );
     let unreviewed: Vec<&String> = found.iter().filter(|path| !reviewed.contains(&path.as_str())).collect();
+    // Kn-dev spec p8/10 K3, R5: the shell's render still refuses a delegated request, and the
+    // agent reads take the grant as false for one.
+    let source = |file: &str| std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    assert!(
+        source("views.rs").contains("if caller.principal.delegation.is_some() {\n        return Err(not_found());")
+    );
+    assert!(source("views.rs").contains("let granted = observation.granted && !delegated;"));
+    assert!(source("agent_views.rs").contains("let delegated = caller.principal.delegation.is_some();"));
     assert!(
         unreviewed.is_empty(),
         "review each raw profile read for delegated requests: {unreviewed:?}"

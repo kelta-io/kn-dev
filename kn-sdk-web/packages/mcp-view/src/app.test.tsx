@@ -1,7 +1,7 @@
 /** The view app's boot and frame (kn-dev spec p8/08 R8), over the committed UI core WASM. */
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { COPY } from './app.tsx';
+import { COPY, viewResultOf } from './app.tsx';
 import { fakeHost, mountView, node, relayed, settle, viewResult } from './testing.tsx';
 
 const JOBS = [
@@ -54,6 +54,45 @@ describe('the view app', () => {
     await settle();
     expect(screen.getByTestId('mcp-view-caption').textContent).toBe(COPY.caption);
     expect(screen.getByTestId('mcp-view-caption').closest('[data-testid="mcp-view"]')).not.toBeNull();
+  });
+
+  it('contract versions 1 and 2 both open', async () => {
+    // Kn-dev spec p8/10 R10: version 2 adds origin, view, routes and readOnly.
+    expect(viewResultOf(viewResult({ nodes: [] }))?.origin).toBe('agent');
+    const second = viewResultOf(
+      viewResult(
+        { nodes: [] },
+        {
+          contractVersion: 2,
+          origin: 'saved',
+          view: 'tenant.pipeline',
+          readOnly: true,
+          routes: [{ name: 'core.app.record', path: '/app/o/:collection/:id' }, { name: 'bad' }],
+        },
+      ),
+    );
+    expect(second?.contractVersion).toBe(2);
+    expect(second?.view).toBe('tenant.pipeline');
+    expect(second?.routes).toEqual([{ name: 'core.app.record', path: '/app/o/:collection/:id' }]);
+    // A model-written view never links into the workspace, whatever it carries (Q4).
+    expect(
+      viewResultOf(
+        viewResult({ nodes: [] }, { contractVersion: 2, origin: 'agent', routes: [{ name: 'x', path: '/x' }] }),
+      )?.routes,
+    ).toEqual([]);
+    expect(viewResultOf(viewResult({ nodes: [] }, { contractVersion: 3 }))).toBeNull();
+    const host = fakeHost(() => relayed(404));
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult(
+        { nodes: [node('alert', 'kn.alert', { title: 'Hi' })] },
+        { contractVersion: 2, origin: 'saved', view: 'tenant.pipeline', routes: [], readOnly: true },
+      ),
+    );
+    await settle();
+    // R19: an admin-written page's caption.
+    expect(screen.getByTestId('mcp-view-caption').textContent).toBe(COPY.workspaceCaption);
   });
 
   it('a result that is not a Kelta view shows the error state', async () => {

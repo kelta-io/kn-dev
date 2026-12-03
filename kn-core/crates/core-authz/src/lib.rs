@@ -31,6 +31,7 @@
 
 pub mod access;
 pub mod agent_tier;
+pub mod agent_views;
 pub mod api;
 pub mod approvals;
 pub mod audit_log;

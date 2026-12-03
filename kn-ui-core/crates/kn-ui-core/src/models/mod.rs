@@ -149,13 +149,6 @@ pub(crate) mod tests {
         "location.locate",
     ];
 
-    /// The caller's own preference (`own_setting.rs`), the one write a kept block may send.
-    fn own_preference(effect: &Value) -> bool {
-        let path = effect["path"].as_str().unwrap_or_default();
-        matches!(effect["method"].as_str(), Some("POST" | "PATCH"))
-            && (path == "/api/me/setting-values" || path.starts_with("/api/me/setting-values/"))
-    }
-
     fn components<'a>(node: &'a Value, out: &mut Vec<&'a Value>) {
         if node["kind"] == "component" {
             out.push(node);
@@ -232,8 +225,9 @@ pub(crate) mod tests {
                     "body": {"data": [], "links": {}, "meta": {"page": {"total": 0}}},
                 }),
                 "http" => {
+                    // A read-only session's guard answers every write itself (kn-dev spec p8/10
+                    // R14): one reaching the host is the failure.
                     seen.push(effect.clone());
-                    // The View's own answer to a write (R11).
                     serde_json::json!({"status": 403, "headers": {}, "body": {"errors": [{"status": "403", "code": "VIEW_REQUEST_REFUSED"}]}})
                 }
                 kind if PORTS.contains(&kind) => {
@@ -254,11 +248,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// kn-dev spec p8/08 R9: a block the view app draws (kn-protocol `ui/mcp-view/catalog.json`)
-    /// sends only `GET`s and the caller's own preference, and asks for no host port. Every render
-    /// fixture is replayed, then every event this core's models match on (other than those the
-    /// definition wires to actions) is sent to each drawn node of a kept key with a few payloads,
-    /// and every request that follows is answered.
+    /// kn-dev spec p8/08 R9, p8/10 R16: a block the view app draws (kn-protocol
+    /// `ui/mcp-view/catalog.json`), in the read-only session the View opens, lets only `GET`s
+    /// reach the host and asks for no host port; there is no admitted case (the caller's own
+    /// preference is the guard's refusal now). Every render fixture is replayed with its opens
+    /// read-only, then every event this core's models match on (other than those the definition
+    /// wires to actions) is sent to each drawn node of a kept key with a few payloads, and every
+    /// request that follows is answered.
     #[test]
     fn only_excluded_blocks_write_or_use_ports() {
         let root = format!("{}/../../../kn-protocol/ui", env!("CARGO_MANIFEST_DIR"));
@@ -274,7 +270,9 @@ pub(crate) mod tests {
             .filter_map(|entry| entry["key"].as_str().map(str::to_owned))
             .collect();
         assert!(
-            kept.contains("kn.accordion") && !kept.contains("kn.record-form"),
+            kept.contains("kn.accordion")
+                && kept.contains("kn.record-detail")
+                && !kept.contains("kn.record-form"),
             "{kept:?}"
         );
 
@@ -311,7 +309,11 @@ pub(crate) mod tests {
             );
             let mut sessions = std::collections::BTreeSet::new();
             for step in fixture["steps"].as_array().into_iter().flatten() {
-                for patch in core.handle(&step["input"], Some(&now)).patches {
+                let mut input = step["input"].clone();
+                if input["kind"] == "open" {
+                    input["readOnly"] = Value::Bool(true);
+                }
+                for patch in core.handle(&input, Some(&now)).patches {
                     if let Some(session) = patch["session"].as_str() {
                         sessions.insert(session.to_owned());
                     }
@@ -373,8 +375,7 @@ pub(crate) mod tests {
                                     drive(&mut core, &now, effects, &mut seen);
                                 }
                             }
-                            for effect in seen.into_iter().filter(|effect| !own_preference(effect))
-                            {
+                            for effect in seen {
                                 writes.push(format!(
                                     "{}: {key} `{name}` sent {} {} {}",
                                     path.file_name().unwrap_or_default().to_string_lossy(),
@@ -406,8 +407,73 @@ pub(crate) mod tests {
             "kn.data-table",
             "kn.chart",
             "kn.wizard",
+            "kn.record-detail",
         ] {
             assert!(driven.contains(key), "no fixture drew {key}: {driven:?}");
+        }
+    }
+
+    fn editable_anywhere(value: &Value) -> bool {
+        match value {
+            Value::Object(map) => {
+                map.get("editable") == Some(&Value::Bool(true))
+                    || map.values().any(editable_anywhere)
+            }
+            Value::Array(items) => items.iter().any(editable_anywhere),
+            _ => false,
+        }
+    }
+
+    /// kn-dev spec p8/10 R16: `kn.record-detail` with a full page (every route, a record action,
+    /// every permission granted) draws no write control in a read-only session.
+    #[test]
+    fn read_only_record_detail_has_no_write_controls() {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-detail.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        let props = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+            ["nodes"][0]["props"];
+        props["routes"] = serde_json::json!({
+            "detail": "records.detail", "edit": "items.edit", "list": "records.list", "new": "items.edit",
+        });
+        props["actions"] = serde_json::json!(["items.approve"]);
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let mut core = crate::UiCore::new(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+        );
+        for step in fixture["steps"].as_array().into_iter().flatten().take(8) {
+            let mut input = step["input"].clone();
+            if input["kind"] == "open" {
+                input["readOnly"] = Value::Bool(true);
+            }
+            core.handle(&input, Some(&now));
+        }
+        let tree = core.tree("s1").expect("the session").clone();
+        let mut nodes = Vec::new();
+        components(&tree["root"], &mut nodes);
+        let detail = nodes
+            .iter()
+            .find(|node| node["key"] == "kn.record-detail")
+            .expect("the record page");
+        let model = &detail["model"];
+        assert_eq!(model["status"], "ready", "{model}");
+        assert!(model["edit"].is_null(), "no Edit: {model}");
+        assert_eq!(model["menu"], serde_json::json!([]), "no menu: {model}");
+        assert!(model["favorite"].is_null(), "no favourite: {model}");
+        assert!(!editable_anywhere(model), "no editable field: {model}");
+        for list in model["relatedLists"].as_array().into_iter().flatten() {
+            assert!(list.get("new").is_none_or(Value::is_null), "no New: {list}");
+        }
+        for node in &nodes {
+            assert!(!editable_anywhere(&node["model"]), "{node}");
         }
     }
 }

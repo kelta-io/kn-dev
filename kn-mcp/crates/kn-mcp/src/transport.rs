@@ -85,6 +85,8 @@ pub struct Settings {
     pub operations: operations::Limits,
     /// `max-view-bytes` (kn-dev spec p8/08 R3, R19).
     pub max_view_bytes: usize,
+    /// `max-listed-views` (kn-dev spec p8/10 R9): 0 turns `show_view`'s `view` off.
+    pub max_listed_views: usize,
     /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
     pub workspace: Workspace,
 }
@@ -111,6 +113,7 @@ impl Default for Settings {
             max_wait_seconds: 30,
             operations: operations::Limits::default(),
             max_view_bytes: crate::view::DEFAULT_MAX_VIEW_BYTES,
+            max_listed_views: crate::view::DEFAULT_MAX_LISTED_VIEWS,
             workspace: Workspace::default(),
         }
     }
@@ -135,6 +138,7 @@ impl Settings {
             max_flows: bounded("max-flows", 1, 2_000, d.max_flows),
             max_action_tools: bounded("max-action-tools", 0, 200, d.max_action_tools),
             max_view_bytes: bounded("max-view-bytes", 4_096, 262_144, d.max_view_bytes),
+            max_listed_views: bounded("max-listed-views", 0, 200, d.max_listed_views),
             workspace: Workspace::default(),
             max_wait_seconds: values
                 .get("max-wait-seconds")
@@ -581,8 +585,14 @@ pub async fn answer(
             // and name (spec p8/05 C7).
             Ok((catalog, automation, operations)) => {
                 let mut tools = catalog.tools();
-                // Kn-dev spec p8/08 C5: the view tools follow the record and config tools.
-                tools.extend(crate::view::tools(&catalog));
+                // Kn-dev spec p8/08 C5: the view tools follow the record and config tools. Kn-dev
+                // spec p8/10 R9: the offered views are read here, only for a caller who gets them.
+                let saved = if crate::view::listed(&catalog) {
+                    crate::view::saved_views(api, settings.max_listed_views).await
+                } else {
+                    None
+                };
+                tools.extend(crate::view::tools(&catalog, saved.as_ref()));
                 tools.extend(automation.tools());
                 tools.extend(operations.tools());
                 Ok(json!({"tools": tools}))
@@ -725,14 +735,33 @@ async fn tools_call(
             return Err(unknown());
         }
         let started = std::time::Instant::now();
-        let result = crate::view::show(
+        let result = crate::view::show_view(
             &catalog,
+            api,
             &arguments,
-            settings.max_view_bytes,
+            (settings.max_view_bytes, settings.max_result_bytes),
+            &settings.workspace,
+            metrics,
+        )
+        .await;
+        metrics.tool_call(crate::view::SHOW_VIEW, result.outcome, started.elapsed());
+        return Ok(result.to_json());
+    }
+    if name == crate::view::SHOW_RECORD {
+        if !crate::view::listed(&catalog) {
+            return Err(unknown());
+        }
+        let started = std::time::Instant::now();
+        let result = crate::view::show_record(
+            &catalog,
+            api,
+            &arguments,
             settings.max_result_bytes,
             &settings.workspace,
-        );
-        metrics.tool_call(crate::view::SHOW_VIEW, result.outcome, started.elapsed());
+            metrics,
+        )
+        .await;
+        metrics.tool_call(crate::view::SHOW_RECORD, result.outcome, started.elapsed());
         return Ok(result.to_json());
     }
     let result = if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {

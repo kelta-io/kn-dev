@@ -95,6 +95,9 @@ pub const CLAIMS: &[(&str, &[&str])] = &[
         &["listApprovalRequests", "listApprovalAssignments"],
     ),
     ("search", &["search"]),
+    // Kn-dev spec p8/10 R20: the offered views and a record page, never relayable.
+    ("show_view", &["listAgentViews", "getAgentView"]),
+    ("show_record", &["getAgentRecordPage"]),
     (
         crate::automation::MODULE_ACTION,
         &[

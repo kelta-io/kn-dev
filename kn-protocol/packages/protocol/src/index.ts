@@ -2222,6 +2222,8 @@ export type RenderModelRecordDetail = {
   trackHistory?: boolean;
   /** The header's favorite: the record's own page by the `detail` route, or null. */
   favorite?: (RenderModelRecordListLink | null);
+  /** Kn-dev spec p8/10 R18: only in a read-only session, the record's own page by the `detail` route (the header's "Open in Kelta"), or null; `favorite` is then null. */
+  open?: (RenderModelRecordListLink | null);
   menuLabel?: string;
   fields?: RenderModelRecordDetailField[];
   relatedLists?: RenderModelRecordDetailRelatedList[];
@@ -4370,7 +4372,7 @@ export type CoreInputQuery = { [key: string]: string };
 export type CoreInputSizeClass = "compact" | "regular" | "wide";
 
 /**
- * Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15).
+ * Opens a session (R37); the core names it `s<n>`. `area` is the route's (`setup` lets an authoring key resolve). `preview` makes `navigate`, `submitForm` and `invoke` inert: each is reported as the effect `inert` instead (spec p2/35 R15). `readOnly` (default `false`, kn-dev spec p8/10 R14) opens a session that never writes: every collection reports no `create`, `edit` or `delete` and no writable field, record actions and favourites are absent, `submitForm` and `invoke` are `inert` while `navigate` runs, and an `http` effect whose method is not `GET` (an own-preference write too) is answered locally as `403 VIEW_REQUEST_REFUSED` (`meta.reason` `read-only`) and never emitted.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/open`.
  */
@@ -4401,6 +4403,8 @@ export type CoreInputOpen = {
   sizeClass?: CoreInputSizeClass;
   area?: "app" | "setup";
   preview?: boolean;
+  /** Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition. */
+  readOnly?: boolean;
 };
 
 /**
@@ -4656,7 +4660,7 @@ export type CoreEffectFocus = {
 };
 
 /**
- * A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15).
+ * A preview session's `navigate`, `submitForm` or `invoke` that did not run (spec p2/35 R15), or a read-only session's `submitForm`, `invoke` or record action (kn-dev spec p8/10 R14).
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/inert`.
  */

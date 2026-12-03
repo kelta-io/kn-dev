@@ -5,6 +5,26 @@ language as a `ui-views` row's `definition`, see `kn://docs/views`) drawn with K
 view loads its own data in the client, as the person, so its rows never pass through you. In a
 client that cannot draw views, the person sees the tool's text instead.
 
+## Showing a saved view or a record
+
+Your admins build the pages your person already uses. Show those first; write a definition only
+when none answers the question.
+
+- **One record:** `show_record` with `{collection, id}` draws that record's page as their Kelta
+  app draws it (its fields, tabs, related lists and history). When the person names a record by
+  text, find its id first with `search` or `list_records`. It reads no record itself: a record
+  that does not exist or that they cannot read shows the page's own not-found or denied state.
+- **An offered view:** `show_view` with `{view, params}` shows a saved view an admin offered to
+  agents. `show_view`'s description lists the offered names, each with its label and purpose;
+  when it says more exist, ask the person for the name. `params` are the `$route` values the view
+  binds: pass each one and nothing else (`INVALID_ARGUMENT` names them). A name that is not
+  offered to the person is `VIEW_NOT_FOUND`; a saved view that uses something the view app cannot
+  draw is `VIEW_NOT_SHOWABLE`, with one error per problem: tell the person an admin can change it.
+
+These pages are the same every time, and their links (a record field, a related-list row, "Open
+in Kelta") open the workspace in the person's browser. Their buttons that would change data draw,
+but only say to open Kelta: a view never writes.
+
 ## When to show a view
 
 Show a view instead of answering in text when the answer is:
@@ -16,7 +36,7 @@ Show a view instead of answering in text when the answer is:
 
 Answer short facts in text.
 
-## What a view can do
+## What a written view can do
 
 Views only read. A definition is refused (`VIEW_INVALID`, one error per problem at its pointer
 under `/definition`) when it has:
