@@ -239,9 +239,13 @@ function bindingProblems(binding: unknown, pointer: string, scope: Scope, depth 
           !RESERVED.has(segment));
       return valid ? [] : [{ code: 'VIEW_BINDING_UNKNOWN', pointer: `${pointer}/path/${index}` }];
     });
-    return Object.hasOwn(scope.sources, binding.$source)
-      ? segments
-      : [...segments, { code: 'VIEW_SOURCE_UNRESOLVED', pointer }];
+    if (!Object.hasOwn(scope.sources, binding.$source)) {
+      return [...segments, { code: 'VIEW_SOURCE_UNRESOLVED', pointer }];
+    }
+    const source = scope.sources[binding.$source];
+    return segments.length === 0 && isRecord(source)
+      ? resultShapeProblems(binding.path, source.kind, pointer)
+      : segments;
   }
   if ('$message' in binding) {
     if (
@@ -261,6 +265,50 @@ function bindingProblems(binding: unknown, pointer: string, scope: Scope, depth 
     return mapProblems(binding.inputs, `${pointer}/inputs`, scope, depth);
   }
   return unknown;
+}
+
+/** JSON:API 1.1's top-level members, and `error` (the read's error). */
+const TOP_LEVEL = new Set(['data', 'included', 'links', 'meta', 'error']);
+/** A resource object's members. */
+const RESOURCE_MEMBERS = new Set(['type', 'id', 'attributes', 'relationships', 'links', 'meta']);
+
+/**
+ * Kn-dev spec p8/11 R1, as Core's `result_shape` reports it: a source binding's path starts at
+ * the whole result, whose shape a `record`, `query`, `aggregate` or `metric` source fixes. Whether
+ * an attribute is a field of the collection is the server's check (`serverOnly` in the corpus).
+ */
+function resultShapeProblems(path: readonly unknown[], kind: unknown, pointer: string): ViewProblem[] {
+  if (kind !== 'record' && kind !== 'query' && kind !== 'aggregate' && kind !== 'metric') {
+    return [];
+  }
+  const at = (index: number): ViewProblem[] => [
+    { code: 'VIEW_SOURCE_PATH_INVALID', pointer: `${pointer}/path/${index}` },
+  ];
+  const [first] = path;
+  if (first === undefined) {
+    return [];
+  }
+  if (typeof first !== 'string' || !TOP_LEVEL.has(first)) {
+    return at(0);
+  }
+  if (first !== 'data') {
+    return [];
+  }
+  let member = 1;
+  if (kind === 'query') {
+    if (path.length < 2) {
+      return [];
+    }
+    if (typeof path[1] !== 'number') {
+      return at(1);
+    }
+    member = 2;
+  }
+  if (path.length <= member) {
+    return [];
+  }
+  const segment = path[member];
+  return typeof segment === 'string' && RESOURCE_MEMBERS.has(segment) ? [] : at(member);
 }
 
 function mapProblems(map: unknown, pointer: string, scope: Scope, depth: number): ViewProblem[] {
@@ -479,6 +527,18 @@ function aggregateProblems(source: Readonly<Record<string, unknown>>, pointer: s
   for (const [field, operations] of Object.entries(isRecord(source.filter) ? source.filter : {})) {
     if (!isField(field) || !isRecord(operations) || Object.keys(operations).length === 0) {
       invalid(`${pointer}/filter/${field}`);
+    }
+  }
+  // Kn-dev spec p8/11 R3: a literal or bound `timeBucket` reads a bounded range of the first
+  // `groupBy` field.
+  const bucketed = isBinding(source.timeBucket) || (TIME_BUCKETS as readonly unknown[]).includes(source.timeBucket);
+  const first = Array.isArray(source.groupBy) && fields(source.groupBy, 5) ? source.groupBy[0] : undefined;
+  if (bucketed && typeof first === 'string') {
+    const range = isRecord(source.filter) ? source.filter[first] : undefined;
+    const has = (names: readonly string[]): boolean =>
+      isRecord(range) && names.some((name) => Object.hasOwn(range, name));
+    if (!has(['gte', 'gt']) || !has(['lt', 'lte'])) {
+      invalid(source.filter === undefined ? pointer : `${pointer}/filter`);
     }
   }
   return problems;
@@ -1113,11 +1173,18 @@ export function catalogProblems(
   const initialized = new Set<string>();
   // The `kn.record-form` nodes seen so far (pre-order): a value input's `field` sits in one.
   const forms: string[] = [];
+  // The `kn.record-detail` nodes seen so far: a record block shows the record of one (kn-dev spec
+  // p8/11 R2).
+  const details: string[] = [];
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
     }
     if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
+    if (node.type === 'kn.record-detail') details.push(`${pointer}/slots/`);
+    if (RECORD_BLOCKS.has(node.type) && !details.some((detail) => pointer.startsWith(detail))) {
+      problems.push({ code: 'VIEW_COMPONENT_PLACEMENT', pointer });
+    }
     const contract = contractOf(node.type);
     if (contract === undefined) {
       problems.push({ code: 'VIEW_COMPONENT_UNKNOWN', pointer: `${pointer}/type` });
@@ -1136,6 +1203,12 @@ export function catalogProblems(
   }
   return problems;
 }
+
+/**
+ * The blocks that show the record of their nearest `kn.record-detail` (kn-dev spec p8/11 R2).
+ * `kn.record-section` is a container, and `kn.record-control` keeps its own rule.
+ */
+const RECORD_BLOCKS = new Set(['kn.record-field', 'kn.record-header', 'kn.related-list']);
 
 /** The value inputs of kn-dev spec p2/45 R5 and R29. */
 const VALUE_INPUTS = new Set(['kn.toggle-input', 'kn.slider-input', 'kn.tag-input', 'kn.scan-input']);

@@ -1224,6 +1224,69 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p8/11: `show_view` gets core-views' three refusals of a definition that would
+    /// draw nothing, with no kn-mcp code: a source path that misses the result's shape (or names
+    /// a field the collection lacks), a record block outside `kn.record-detail`, and an unbounded
+    /// `timeBucket`.
+    #[test]
+    fn the_view_check_refuses_what_would_draw_nothing() {
+        let stat = |path: Value| {
+            json!({"kind": "component", "id": "s", "type": "kn.stat", "componentVersion": "1.2.0",
+                "props": {"label": "Open", "value": {"$source": "open", "path": path}}, "slots": {}, "events": {}})
+        };
+        let sources = json!({"open": query("orders", &["name"])});
+        for (path, expected) in [
+            (
+                json!(["attributes", "name"]),
+                "VIEW_SOURCE_PATH_INVALID /nodes/0/props/value/path/0",
+            ),
+            (
+                json!(["data", "attributes", "name"]),
+                "VIEW_SOURCE_PATH_INVALID /nodes/0/props/value/path/1",
+            ),
+            (
+                json!(["data", 0, "attributes", "nope"]),
+                "VIEW_SOURCE_UNRESOLVED /nodes/0/props/value/path/3",
+            ),
+        ] {
+            assert_eq!(
+                codes(&check(
+                    &catalog(),
+                    &view(json!([stat(path)]), sources.clone(), json!({}))
+                )),
+                [expected]
+            );
+        }
+        assert_eq!(
+            codes(&check(
+                &catalog(),
+                &view(
+                    json!([stat(json!(["data", 0, "attributes", "name"]))]),
+                    sources,
+                    json!({})
+                )
+            )),
+            Vec::<String>::new()
+        );
+        let field = json!({"kind": "component", "id": "f", "type": "kn.record-field", "componentVersion": "1.1.0",
+            "props": {"field": "name"}, "slots": {}, "events": {}});
+        assert_eq!(
+            codes(&check(
+                &catalog(),
+                &view(json!([field]), json!({}), json!({}))
+            )),
+            ["VIEW_COMPONENT_PLACEMENT /nodes/0"]
+        );
+        let bucketed = json!({"m": {"kind": "aggregate", "collection": "orders", "groupBy": ["closedAt"],
+            "timeBucket": "month", "sumOf": ["amount"], "filter": {"closedAt": {"gte": "2026-01-01T00:00:00Z"}}}});
+        let problems = check(&catalog(), &view(json!([]), bucketed, json!({})));
+        assert_eq!(codes(&problems), ["VIEW_SOURCE_INVALID /sources/m/filter"]);
+        assert_eq!(
+            problems[0].message,
+            "timeBucket needs filter[closedAt][gte] and filter[closedAt][lt]"
+        );
+    }
+
     /// R18: each example definition of `kn://docs/view-app` checks against a collection like
     /// the one it names.
     #[test]

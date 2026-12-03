@@ -3,7 +3,7 @@
 use core_formula::{Engine, FieldSchema, FieldType, Limits as FormulaLimits, ValueType};
 use serde_json::{Map, Value};
 
-use crate::definition::Walk;
+use crate::definition::{SourceFacts, Walk};
 use crate::{child, forbidden, is_name, state};
 
 /// Where a binding sits, which decides what it may reach.
@@ -109,6 +109,7 @@ fn source(members: &Map<String, Value>, pointer: &str, root: &str, position: Pos
             "The path has too many segments",
         );
     }
+    let mut all_safe = true;
     for (index, segment) in path.iter().enumerate() {
         let safe = match segment {
             Value::String(text) => !text.is_empty() && !forbidden(text),
@@ -116,6 +117,7 @@ fn source(members: &Map<String, Value>, pointer: &str, root: &str, position: Pos
             Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => false,
         };
         if !safe {
+            all_safe = false;
             walk.report.error(
                 UNKNOWN,
                 format!("{pointer}/path/{index}"),
@@ -127,6 +129,9 @@ fn source(members: &Map<String, Value>, pointer: &str, root: &str, position: Pos
         walk.reference("VIEW_SOURCE_UNRESOLVED", root, "The source is not declared");
         return;
     };
+    if all_safe {
+        result_shape(path, activation, pointer, walk);
+    }
     match position {
         Position::Visible if !activation.control => {
             walk.report.error(
@@ -146,6 +151,85 @@ fn source(members: &Map<String, Value>, pointer: &str, root: &str, position: Pos
             walk.edges.push((owner.to_owned(), name.to_owned()));
         }
         Position::Visible | Position::Text | Position::Value => {}
+    }
+}
+
+/// JSON:API 1.1's top-level members, and `error` (the read's error, kn-ui-core `resolve_source`).
+const TOP_LEVEL: [&str; 5] = ["data", "included", "links", "meta", "error"];
+/// A resource object's members (JSON:API 1.1 §7.2).
+const RESOURCE: [&str; 6] = ["type", "id", "attributes", "relationships", "links", "meta"];
+
+/// Kn-dev spec p8/11 R1: a source binding's path starts at the source's whole result, whose shape
+/// a `record`, `query`, `aggregate` or `metric` source fixes. A `module-route` source's answer is
+/// the module's and stays unchecked. A path that stops early is valid.
+fn result_shape(path: &[Value], source: SourceFacts<'_>, pointer: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_PATH_INVALID";
+    let (start, list) = match source.kind {
+        "record" => (
+            "A record source's result starts with data, meta or error: use [\"data\", \"attributes\", …]",
+            false,
+        ),
+        "query" => (
+            "A query source's result starts with data, meta or error: use [\"data\", 0, \"attributes\", …]",
+            true,
+        ),
+        "aggregate" => (
+            "An aggregate source's result starts with data, meta or error: use [\"data\", \"attributes\", \"groups\"]",
+            false,
+        ),
+        "metric" => (
+            "A metric source's result starts with data, meta or error: use [\"data\", \"attributes\", …]",
+            false,
+        ),
+        _ => return,
+    };
+    let at = |index: usize| format!("{pointer}/path/{index}");
+    let Some(first) = path.first() else { return };
+    if !first.as_str().is_some_and(|text| TOP_LEVEL.contains(&text)) {
+        walk.report.error(CODE, at(0), start);
+        return;
+    }
+    if first.as_str() != Some("data") {
+        return;
+    }
+    let mut member = 1;
+    if list {
+        match path.get(1) {
+            None => return,
+            Some(Value::Number(_)) => member = 2,
+            Some(_) => {
+                walk.report.error(
+                    CODE,
+                    at(1),
+                    "A query's data is a list of records: use an index, as [\"data\", 0, \"attributes\", …]",
+                );
+                return;
+            }
+        }
+    }
+    let Some(segment) = path.get(member) else { return };
+    if !segment.as_str().is_some_and(|text| RESOURCE.contains(&text)) {
+        walk.report.error(
+            CODE,
+            at(member),
+            "After data comes a member of a resource: type, id, attributes, relationships, links or meta",
+        );
+        return;
+    }
+    if segment.as_str() != Some("attributes") || !matches!(source.kind, "record" | "query") {
+        return;
+    }
+    let field = member + 1;
+    let Some(name) = path.get(field).and_then(Value::as_str) else {
+        return;
+    };
+    let known = walk.input.catalog.collection_fields(source.collection);
+    if known.is_some_and(|fields| !fields.iter().any(|item| item.name == name)) {
+        walk.reference(
+            "VIEW_SOURCE_UNRESOLVED",
+            &at(field),
+            "This field is not part of the source's collection",
+        );
     }
 }
 

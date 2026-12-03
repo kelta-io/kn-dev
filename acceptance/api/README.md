@@ -97,6 +97,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/metrics.spec.ts` | `core.query.metrics` |
+| `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
@@ -712,6 +713,21 @@ makes a user of its own profile (API_ACCESS and CUSTOMIZE_APPLICATION, no VIEW_S
 it through a PAT the admin mints; the user is deactivated after. Tenant A needs the defaults of
 `query.metrics.max-dimensions` (10) and `query.aggregate.max-groups` (1000), and the packaged `en`
 texts of `kn.value.true`, `kn.value.false` and `kn.chart.empty-key`.
+
+## View check gaps (slice p8/11)
+
+Spec: [`specs/p8/11-view-check-gaps.md`](../../specs/p8/11-view-check-gaps.md) §6. Three
+definitions the view check used to pass that the runtime could not draw: a `$source` path that
+misses the result's shape, record blocks outside `kn.record-detail`, and an `aggregate` source's
+`timeBucket` without a bounded range. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/view-check-gaps.spec.ts` | Playwright `request` spec: `› P8.11 view check gaps` (its own one-collection fixture) | R1 (validation), R3 (publish and validation) |
+
+The describe takes `forSlice('p8/11')` (tag `@p8-11`). The `show_view` cases of R1–R3 are in
+[`../platform-modules/tests/mcp-view.spec.ts`](../platform-modules/README.md). Environment as for
+slice p2/03 above.
 
 ## Push devices (slice p8/02)
 

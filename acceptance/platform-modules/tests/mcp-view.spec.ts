@@ -197,6 +197,36 @@ test.describe("P8.08 kn-mcp view app", forSlice("p8/08"), () => {
     expectInvalid(await callTool(request, admin, SHOW_VIEW, { definition }), "VIEW_SOURCE_INVALID", "/definition/sources/items/kind");
   });
 
+  // Spec p8/11: core-views' refusals of a definition that would draw nothing reach show_view.
+
+  test("a record path without data is VIEW_INVALID at its segment", forSlice("p8/11"), async ({ request }) => {
+    const one = { kind: "record", collection: sc().name, id: recordId, select: ["title"] };
+    const stat = {
+      kind: "component",
+      id: "title",
+      type: "kn.stat",
+      componentVersion: "1.2.0",
+      props: { label: "Title", value: { $source: "one", path: ["attributes", "title"] } },
+      slots: {},
+      events: {},
+    };
+    const definition = view([stat], { one });
+    expectInvalid(await callTool(request, admin, SHOW_VIEW, { definition }), "VIEW_SOURCE_PATH_INVALID", "/definition/nodes/0/props/value/path/0");
+  });
+
+  test("a top-level kn.record-field is VIEW_INVALID", forSlice("p8/11"), async ({ request }) => {
+    const field = { kind: "component", id: "title", type: "kn.record-field", componentVersion: "1.1.0", props: { field: "title" }, slots: {}, events: {} };
+    expectInvalid(await callTool(request, admin, SHOW_VIEW, { definition: view([field]) }), "VIEW_COMPONENT_PLACEMENT", "/definition/nodes/0");
+  });
+
+  test("an unbounded timeBucket is VIEW_SOURCE_INVALID at its filter", forSlice("p8/11"), async ({ request }) => {
+    const series = { kind: "aggregate", collection: sc().name, groupBy: ["createdAt"], timeBucket: "month", filter: { title: { eq: "first" } } };
+    const result = await callTool(request, admin, SHOW_VIEW, { definition: view([], { series }) });
+    expectInvalid(result, "VIEW_SOURCE_INVALID", "/definition/sources/series/filter");
+    const errors = Array.isArray(result.structuredContent.errors) ? result.structuredContent.errors.filter(isRecord) : [];
+    expect(errors.map((error) => error.detail)).toContain("timeBucket needs filter[createdAt][gte] and filter[createdAt][lt]");
+  });
+
   test("over max-view-bytes is INVALID_ARGUMENT", async ({ request }) => {
     await setSettings(request, admin, installId, { ...saved, "max-view-bytes": 4096 });
     try {
