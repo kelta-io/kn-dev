@@ -5835,6 +5835,48 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves between the favorite links.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled section with an h2 heading; each favorite is a link named by its title.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": null,
+      "description": "The caller's favorite pages and records, in the order they were added, each a link. A record the caller can no longer read is hidden.",
+      "displayName": "Favorites",
+      "events": [],
+      "icon": "star",
+      "key": "kn.favorites",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The caller has no favorite yet.",
+            "id": "favorites-empty"
+          }
+        ],
+        "root": "favorites-block"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "Every control has a visible label; the description and error are tied by aria-describedby, aria-invalid marks an error, and \"required\" is said in text.",
         "pattern": "group"
@@ -10399,6 +10441,48 @@
         "root": null
       },
       "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves between the record links.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled section with an h2 heading; each record is a link named by its display value.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": null,
+      "description": "The last records the caller opened in this browser, newest first, each a link. A record that is gone or no longer readable is dropped.",
+      "displayName": "Recent items",
+      "events": [],
+      "icon": "clock",
+      "key": "kn.recent-items",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "No record was opened yet.",
+            "id": "recent-empty"
+          }
+        ],
+        "root": "recent-items-block"
+      },
+      "version": "1.0.0"
     },
     {
       "a11y": {
@@ -17495,12 +17579,12 @@
     {
       "a11y": {
         "keyboard": [],
-        "notes": "One h1, the page title; focus moves to it after navigation.",
+        "notes": "One visually hidden h1, the page title; focus moves to it after navigation.",
         "pattern": "none"
       },
       "category": "pages",
       "codeExport": null,
-      "description": "The signed-in workspace's start page: the collections the caller may open and their recently viewed records.",
+      "description": "The default start page: nothing below the chrome. A tenant defines its home by retargeting the home route to a view.",
       "displayName": "App home",
       "events": [],
       "icon": "home",
@@ -17519,12 +17603,7 @@
       "slots": [],
       "surface": "runtime",
       "testIds": {
-        "parts": [
-          {
-            "description": "Shown when no record was viewed yet.",
-            "id": "recent-empty"
-          }
-        ],
+        "parts": [],
         "root": "app-home-page"
       },
       "version": "1.0.0"

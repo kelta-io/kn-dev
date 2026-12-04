@@ -22,7 +22,7 @@ deferred line) and "favorites on the home page" (`shell.end-user-shell` deferred
 command palette (spec p1/11 §4).
 
 Users get the navigation an admin built for their job: a top nav of links and one-level groups,
-an app switcher when there is more than one menu, their own favorites on the home page, and
+an app switcher when there is more than one menu, their own favorites in any view that places them, and
 Ctrl/Cmd+K to reach any page they may open. A path rename can never break a menu, because items
 name routes, not paths. This slice moves `acceptance/ui-runtime/`.
 
@@ -249,9 +249,12 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
   link in the personal menu; the first one creates it. A favorite stores route and params only,
   never a record's title (a saved title outlives the access that showed it, spec p1/11). The
   shell sends `If-Match`; on `409 STALE_WRITE` it reads the row and applies the change once more.
-- **Home** (`shell.app-home`): a "Favorites" section (`home-favorites`) above "Recent Items",
-  in stored order. Titles come from one read per collection (`filter[id][in]`). A record that
-  read does not return is hidden; the favorite stays, because access can come back.
+- **The block `kn.favorites`** (kn-shell's view block, `favorites-block`; 2026-12-03 it replaced
+  the default home's "Favorites" section, `home-favorites`, since the default home draws nothing,
+  spec p1/11 → Home): the favorites in stored order, an admin places it in any app view, a home
+  view included. Titles come from one read per collection (`filter[id][in]`). A record that read
+  does not return is hidden; the favorite stays, because access can come back. With none it says
+  so (`favorites-empty`).
 - **Command palette** (`command-palette`, `palette-input`, `palette-option-<route name>`): opened
   by Ctrl/Cmd+K or the header's search button, in both chromes. It searches the manifest only:
   routes without a path parameter (title, description, setup category), the active menu's links
@@ -292,7 +295,7 @@ the lockout guard, the manifest's expansion, the seeded rows, `MenuItems` and `k
 | R9 | A bad item fails the whole write with every position reported, and nothing is written. | `MenuTreeService.java` `TreeValidationException`; DOC `apply_menu` |
 | R10 | Authoring needs `CUSTOMIZE_APPLICATION`. | `W/controller/MenuTreeController.java:52`; `W/interceptor/GatewayStaticRoutes.java:75` |
 | R11 | Menu items may link a collection's list, with deep-link query state such as a view. | `navTabs.ts:27` `parseResourcePath` |
-| R12 | A user favorites a record or a collection and sees it on the home page, in any browser. | `UI/hooks/useFavorites.ts:13`; `UI/context/AppContext.tsx:180` |
+| R12 | A user favorites a record or a collection and sees it in a view's `kn.favorites` block (a tenant's home view, say), in any browser. | `UI/hooks/useFavorites.ts:13`; `UI/context/AppContext.tsx:180` |
 | R13 | A user holds at most 25 favorites by default. | `useFavorites.ts:22` |
 | R14 | Favorites and the app choice are private to the user, and a foreign write is refused. | `RC/model/system/UiSystemCollections.java:134` (owner scope ALL) |
 | R15 | Menus are per tenant; a tenant sees only its own. | RLS on `ui_menu`; inventory `core.ui-meta.menus` |
@@ -347,7 +350,7 @@ Black-box cases are in `acceptance/ui-runtime/tests/menus.spec.ts` (`@p2-22`).
 | R7, R8, C1 | `› a patch replaces the tree and writing it back changes nothing` | black-box |
 | R10, C8 | `› a member cannot read or write shared menus` | black-box |
 | R11 | `› a link carries its params and query to the URL` | black-box, browser |
-| R12, C5 | `› a favorite shows on the home page in another browser` | black-box, browser |
+| R12, C5 | `› a favorite shows in a kn.favorites block in another browser` | black-box, browser |
 | R13, P6 | `› favorites stop at the limit` | black-box |
 | R14, P1, P2 | `› personal rows stay out of the generic route` ; `› another user's personal menu is not found` | black-box |
 | R15 | `› another tenant's menu is not found` | black-box |

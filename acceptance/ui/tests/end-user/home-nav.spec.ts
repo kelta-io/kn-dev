@@ -3,9 +3,12 @@
  * `ui/tests/end-user/home.spec.ts` and `navigation.spec.ts` (inventory row
  * `shell.end-user-shell`), without "shows favorites section" and the menu-group case (Phase 2,
  * spec §4). The reference's navigation case hardcodes a slug; this one uses the configured one.
+ * Since 2026-12-03 the default home draws nothing below the chrome (spec 11 → Home): its Quick
+ * Actions are gone, and Recent Items is the view block `kn.recent-items`, placed here in a view.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { expect, requireSlices, tenantPath, test } from '../../support/ui';
+import { api, expect, requireSlices, tenantPath, test } from '../../support/ui';
+import { dropView, type TreeView, viewPath } from '../../support/tree';
 import { openAppNav } from '../../support/pages';
 import type { Page } from '@playwright/test';
 
@@ -23,24 +26,42 @@ test.describe('End-user home', () => {
     await expect(page.locator('main')).toBeVisible();
   });
 
-  test('shows quick create section', async ({ page, data }) => {
+  test('draws nothing below the chrome', async ({ page, data }) => {
     const collection = await data.titledCollection({canRead: true, canCreate: true});
     await gotoHome(page);
 
-    await expect(page.getByText('Quick Actions').first()).toBeVisible();
-    await page.getByRole('link', { name: `New ${collection.displayName}` }).click();
-    await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}/new$`));
+    const home = page.getByTestId('app-home-page');
+    await expect(home).toHaveText('Home');
+    await expect(home.getByRole('link')).toHaveCount(0);
+    await expect(page.getByText('Quick Actions')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: `New ${collection.displayName}` })).toHaveCount(0);
   });
 
-  test('shows recent records section', async ({ page, data }) => {
+  test('shows recent records in a kn.recent-items block', async ({ page, data }) => {
     const collection = await data.titledCollection({canRead: true, canCreate: true});
     const id = await data.createRecord(collection, { title: 'Recently Opened' });
-    await page.goto(tenantPath(`/app/o/${collection.name}/${id}`));
-    await expect(page.getByTestId('field-values')).toBeVisible();
+    let view: TreeView | null = null;
+    try {
+      const name = `acc.recent-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const made = await api(page.request, 'POST', '/api/ui-views', { data: { type: 'ui-views', attributes: {
+        name, displayName: 'Recent view', active: true, published: true, requiredPermission: null,
+        definition: { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [
+          { kind: 'component', id: 'recent', type: 'kn.recent-items', componentVersion: '1.0.0', props: {}, slots: {}, events: {} },
+        ] },
+      } } });
+      expect(made.status, `recent view: ${made.text.slice(0, 300)}`).toBe(201);
+      view = { id: String((made.body.data as { id: unknown }).id), name };
 
-    await gotoHome(page);
-    await expect(page.getByText('Recent Items').first()).toBeVisible();
-    await expect(page.getByRole('link', { name: /Recently Opened/ })).toBeVisible();
+      await page.goto(tenantPath(`/app/o/${collection.name}/${id}`));
+      await expect(page.getByTestId('field-values')).toBeVisible();
+
+      await page.goto(viewPath(view));
+      const block = page.getByTestId('recent-items-block');
+      await expect(block.getByText('Recent Items').first()).toBeVisible();
+      await expect(block.getByRole('link', { name: /Recently Opened/ })).toBeVisible();
+    } finally {
+      await dropView(page.request, view);
+    }
   });
 });
 

@@ -1,7 +1,8 @@
 /** Draft P2/22 cases (specs/p2/22-menus.md): menus, favorites, the palette. None has run. */
 import type { Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
-import { api, expect, required, signIn, test, type Json } from '../support/runtime';
+import { api, definition, expect, path, required, signIn, test, type Json } from '../support/runtime';
+import { Owned, makeView } from '../support/routing';
 import {
   attrs, createCollection, createRecord, createRow, jsonapi, dropCollection, dropRow, errorsOf, expectRefused, idOf, included,
   manifest, manifestMenu, memberToken, pointers, removeOwnSetting, requestedPaths, rows, routePath, tenantB, tenantPath, unique,
@@ -300,7 +301,11 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
     }
   });
 
-  test('a favorite shows on the home page in another browser', async ({ browser, request }) => {
+  test('a favorite shows in a kn.favorites block in another browser', async ({ browser, request }) => {
+    // The default home draws nothing (spec p1/11 → Home): the favorites are a block a view places.
+    const owned = new Owned(request);
+    const favorites: Json = { kind: 'component', id: 'favorites', type: 'kn.favorites', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
+    const view = await makeView(request, owned, definition([favorites]));
     const collection = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true }, { canRead: true });
     // A favorite's label is the record's display value; without a display field that is its id.
     const display = await api(request, 'PATCH', `/api/collections/${collection.id}`, { data: { type: 'collections', id: collection.id,
@@ -317,11 +322,12 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
       await expect(page.getByTestId('favorite-toggle')).toHaveAttribute('aria-pressed', 'true');
       const other = await second.newPage();
       await signIn(other, true);
-      await other.goto(tenantPath('/app/home'));
-      await expect(other.getByTestId('home-favorites')).toContainText('Favored record', { timeout: 15_000 });
+      await other.goto(path(view.name));
+      await expect(other.getByTestId('favorites-block')).toContainText('Favored record', { timeout: 15_000 });
     } finally {
       await first.close();
       await second.close();
+      await owned.drop();
       const token = memberToken();
       for (const row of rows((await api(request, 'GET', '/api/me/ui-menus', undefined, { token })).body)) {
         await dropRow(request, `/api/me/ui-menus/${String(row.id)}`, token);

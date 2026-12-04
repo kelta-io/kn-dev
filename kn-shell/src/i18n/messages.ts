@@ -106,12 +106,10 @@ export const shellMessages = {
   'shell.misconfigured.detail': 'The route {route} has parameters this page cannot use.',
 
   'shell.home.title': 'Home',
-  'shell.home.quickActions': 'Quick Actions',
-  'shell.home.newRecord': 'New {collection}',
-  'shell.home.noCollections': 'There is no collection to add records to yet.',
-  'shell.home.recent': 'Recent Items',
-  'shell.home.favorites': 'Favorites',
-  'shell.home.noRecent': 'Records you open appear here.',
+  'shell.favorites.title': 'Favorites',
+  'shell.favorites.empty': 'Pages and records you favorite appear here.',
+  'shell.recent.title': 'Recent Items',
+  'shell.recent.empty': 'Records you open appear here.',
 
   'shell.password.title': 'Change password',
   'shell.password.description': 'You stay signed in on this device after the change.',
