@@ -7,7 +7,7 @@ export const tabListDescriptor: ComponentDescriptor = {
   description: 'A tab list that switches between panels.',
   category: 'layout',
   icon: 'folder',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: {
     module: '@kn/ui',
@@ -41,6 +41,10 @@ export const tabListDescriptor: ComponentDescriptor = {
             },
             testId: {
               type: 'string',
+            },
+            count: {
+              type: 'integer',
+              minimum: 0,
             },
           },
           additionalProperties: false,

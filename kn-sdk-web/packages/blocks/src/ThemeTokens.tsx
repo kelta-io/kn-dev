@@ -18,6 +18,7 @@ import {
   Icon,
   Input,
   LIGHT,
+  pairBackground,
   Section,
   Surface,
   type TokenMap,
@@ -43,8 +44,13 @@ export interface ThemeTokensProps {
   readonly testId?: string | undefined;
 }
 
+interface CompleteTokens {
+  readonly light: TokenMap;
+  readonly dark: TokenMap;
+}
+
 /** Both maps complete: the built-in value fills a token the value lacks (a later catalog token). */
-function complete(value: UiThemeTokens | null | undefined): UiThemeTokens {
+function complete(value: UiThemeTokens | null | undefined): CompleteTokens {
   return { light: { ...LIGHT, ...value?.light }, dark: { ...DARK, ...value?.dark } };
 }
 
@@ -86,7 +92,7 @@ export function ThemeTokens({
   const id = useId();
   const incoming = JSON.stringify(value ?? null);
   const [seen, setSeen] = useState(incoming);
-  const [tokens, setTokens] = useState<UiThemeTokens>(() => complete(value));
+  const [tokens, setTokens] = useState<CompleteTokens>(() => complete(value));
   // What the user typed that is not a color yet, by `<mode>:<token>`.
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   if (seen !== incoming) {
@@ -172,17 +178,24 @@ function Contrast({ mode, map }: { readonly mode: Mode; readonly map: TokenMap }
   const t = useT();
   return (
     <ul aria-label={t('blocks.themeTokens.contrast')} className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
-      {CONTRAST_PAIRS.map(({ fg, bg, min }) => {
-        const ratio = contrastRatio(map[fg], map[bg]);
+      {CONTRAST_PAIRS.map((pair) => {
+        const { fg, bg, min, tint } = pair;
+        // A tone on its tint (kn-dev spec ops/ui-ledger R4): judged on the tone mixed into `bg`.
+        const ratio = contrastRatio(map[fg], pairBackground(map, pair) ?? map[bg]);
         const pass = ratio >= min;
+        const id = tint === undefined ? `${fg}-${bg}` : `${fg}-tint`;
         return (
           <li
-            key={`${fg}-${bg}`}
-            data-testid={`contrast-${fg}-${bg}-${mode}`}
+            key={id}
+            data-testid={`contrast-${id}-${mode}`}
             data-pass={pass}
             className="flex items-center justify-between gap-2 text-fg text-sm"
           >
-            <span>{t('blocks.themeTokens.pair', { fg, bg })}</span>
+            <span>
+              {tint === undefined
+                ? t('blocks.themeTokens.pair', { fg, bg })
+                : t('blocks.themeTokens.tintPair', { fg, tint: String(tint) })}
+            </span>
             <span className="flex items-center gap-2">
               <span className="font-mono">{t('blocks.themeTokens.ratio', { ratio: ratio.toFixed(2) })}</span>
               <Badge tone={pass ? 'success' : 'danger'}>

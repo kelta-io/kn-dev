@@ -658,7 +658,7 @@ Immutable: `name`.
 | `description` | `STRING` | `description` | ≤ 500 chars | What the theme is for. |
 | `tokens` | `JSON` | `tokens` | required | Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair. |
 | `logo` | `JSON` | `logo` |  | Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark. |
-| `density` | `STRING` | `density` | required, default `"compact"`, one of compact, normal, comfortable | The density when the caller's ui.density is null. |
+| `density` | `STRING` | `density` | required, default `"normal"`, one of compact, normal, comfortable | The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20). |
 | `defaultMode` | `STRING` | `default_mode` | required, default `"system"`, one of light, dark, system | The mode when the caller's ui.theme.mode is null. |
 
 ## `ui-hierarchies`

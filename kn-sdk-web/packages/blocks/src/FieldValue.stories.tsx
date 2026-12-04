@@ -31,7 +31,7 @@ export const EveryType: Story = () => {
       <dl className="grid grid-cols-[12rem_1fr] gap-x-6 gap-y-3 p-4 text-fg">
         {TASKS.fields.map((field) => (
           <div key={field.name} className="contents">
-            <dt className="text-muted-fg text-xs uppercase">{field.displayName}</dt>
+            <dt className="font-medium text-muted-fg text-xs">{field.displayName}</dt>
             <dd className="m-0">
               <FieldValue
                 field={field}
@@ -77,7 +77,7 @@ export const ExtendedTypes: Story = () => {
           .filter((field) => !field.systemMaintained)
           .map((field) => (
             <div key={field.name} className="contents">
-              <dt className="text-muted-fg text-xs uppercase">{field.displayName}</dt>
+              <dt className="font-medium text-muted-fg text-xs">{field.displayName}</dt>
               <dd className="m-0">
                 <FieldValue field={field} value={venue?.attributes[field.name]} attributes={venue?.attributes} map />
               </dd>

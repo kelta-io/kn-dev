@@ -173,7 +173,11 @@ export function TableBody({
       >
         {row.cells.map((cell, column) => {
           const value = (
-            <DisplayValue value={cell} className="inline-block max-w-80 truncate whitespace-nowrap align-middle" />
+            <DisplayValue
+              value={cell}
+              interactive={!(column === 0 && row.selected !== undefined)}
+              className="inline-block max-w-80 truncate whitespace-nowrap align-middle"
+            />
           );
           // With `selectState` (kn-dev spec p2/45 R38) the first cell's button is the keyboard path to choose.
           const shown =
@@ -193,6 +197,7 @@ export function TableBody({
             <TableCell
               key={columns[column]?.field ?? column}
               className={column === 0 ? STICKY_CELL : undefined}
+              data-numeric={cell.numeric === true ? true : undefined}
               title={cell.empty === true || cell.unavailable !== undefined ? undefined : cell.text}
             >
               {column === 0 && row.link !== null ? (

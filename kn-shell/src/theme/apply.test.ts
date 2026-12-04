@@ -62,6 +62,14 @@ describe('theme/apply › the manifest theme', () => {
     expect(toTheme(row({ tokens: { light: LIGHT } }))).toBeNull();
     expect(toTheme(row({ name: '' }))).toBeNull();
     expect(toTheme(null)).toBeNull();
+    // Kn-dev spec ops/ui-ledger R3: a theme stored before `info` is valid and draws the built-in info.
+    const { info: _light, ...light } = LIGHT;
+    const { info: _dark, ...dark } = DARK;
+    const old = toTheme(row({ tokens: { light: { ...light, primary: '#123456' }, dark } }));
+    expect(old?.tokens.light.info).toBe(LIGHT.info);
+    expect(old?.tokens.dark.info).toBe(DARK.info);
+    expect(old?.tokens.light.primary).toBe('#123456');
+    expect(toTheme(row({ tokens: { light: { ...LIGHT, info: 'blue' }, dark: DARK } }))).toBeNull();
     expect(toTheme('theme')).toBeNull();
   });
 
@@ -72,7 +80,7 @@ describe('theme/apply › the manifest theme', () => {
     expect(toTheme(row({ logo: { light: `https://a.example.com/${'x'.repeat(2048)}` } }))?.logo).toBeNull();
     expect(toTheme(row({ logo: null }))?.logo).toBeNull();
     const odd = toTheme(row({ density: 'roomy', defaultMode: 'sepia' }));
-    expect(odd?.density).toBe('compact');
+    expect(odd?.density).toBe('normal');
     expect(odd?.defaultMode).toBe('system');
   });
 

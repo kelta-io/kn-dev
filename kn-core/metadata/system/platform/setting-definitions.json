@@ -1754,7 +1754,7 @@
     {
       "key": "ui.theme.appearance",
       "label": "App appearance",
-      "description": "Choose the layout style for app pages in this workspace. Setup and portal pages keep their standard appearance.",
+      "description": "Deprecated: every page uses the standard appearance (kn-dev spec ops/ui-ledger C3). The value slate is still accepted and draws the standard appearance; a later release clears it.",
       "category": "ui.theme",
       "schema": {
         "type": "string",

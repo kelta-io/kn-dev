@@ -1,10 +1,13 @@
 import { Label as RadixLabel } from 'radix-ui';
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { cn } from './cn.ts';
+import { Icon } from './Icon.tsx';
 import { useT } from './i18n.tsx';
 
+// Kn-dev spec ops/ui-ledger R12: a 3:1 `input-border`; focus is a `primary` border with a 3 px
+// `ring` at 22%; an error is a `danger` border (the message below carries its icon and text).
 const control =
-  'w-full rounded-md border border-input-border bg-surface px-2.5 py-1 text-fg text-sm transition-[border-color,box-shadow] hover:border-ring focus-visible:border-ring placeholder:text-muted-fg disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger';
+  'w-full rounded-md border border-input-border bg-surface px-2.5 py-1 text-fg text-sm transition-[border-color,box-shadow] hover:border-fg/60 focus-visible:border-primary focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--kn-color-ring)_22%,transparent)] focus-visible:outline-none placeholder:text-muted-fg disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger read-only:bg-muted';
 
 export interface InputProps extends ComponentPropsWithRef<'input'> {
   readonly testId?: string | undefined;
@@ -48,7 +51,7 @@ export interface LabelProps extends ComponentPropsWithRef<'label'> {
 export function Label({ className, testId, required = false, children, ...rest }: LabelProps): ReactNode {
   const t = useT();
   return (
-    <RadixLabel.Root data-testid={testId} className={cn('font-medium text-fg text-sm', className)} {...rest}>
+    <RadixLabel.Root data-testid={testId} className={cn('font-medium text-muted-fg text-xs', className)} {...rest}>
       {children}
       {required ? <span className="ml-1 font-normal text-muted-fg normal-case">{`(${t('ui.required')})`}</span> : null}
     </RadixLabel.Root>
@@ -109,7 +112,8 @@ export function Field({
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} role="alert" className="text-danger text-xs">
+        <p id={errorId} role="alert" className="flex items-center gap-1 text-danger text-xs">
+          <Icon name="circle-alert" className="size-3.5 shrink-0" />
           {error}
         </p>
       ) : null}

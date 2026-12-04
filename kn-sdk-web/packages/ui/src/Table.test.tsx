@@ -38,4 +38,50 @@ describe('Table', () => {
     expect(onSort).toHaveBeenCalledOnce();
     expect(screen.getByTestId('row-0')).toHaveTextContent('tasksTasks');
   });
+
+  it('numeric cells are tabular and right-aligned', () => {
+    // Kn-dev spec ops/ui-ledger R9: a number's cell and header carry `data-numeric`.
+    render(
+      <Table aria-label="Amounts">
+        <TableHead>
+          <tr>
+            <TableHeaderCell data-numeric testId="amount-header">
+              Amount
+            </TableHeaderCell>
+          </tr>
+        </TableHead>
+        <TableBody>
+          <TableRow>
+            <TableCell data-numeric>1,250.00</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+    const cell = screen.getByText('1,250.00');
+    expect(cell.className).toContain('data-numeric:text-right');
+    expect(cell.className).toContain('data-numeric:tabular-nums');
+    expect(cell).toHaveAttribute('data-numeric');
+    expect(screen.getByTestId('amount-header').className).toContain('data-numeric:text-right');
+    expect(screen.getByRole('table').className).toContain('tabular-nums');
+  });
+
+  it('sorted header carries aria-sort', () => {
+    // R15: the sorted column is fg and semibold with an arrow and `aria-sort`; the others say none.
+    render(
+      <Table aria-label="Sorted">
+        <TableHead>
+          <tr>
+            <SortHeader label="Name" direction="descending" onSort={() => undefined} testId="sorted" />
+            <SortHeader label="Owner" direction="none" onSort={() => undefined} testId="unsorted" />
+          </tr>
+        </TableHead>
+      </Table>,
+    );
+    const sorted = screen.getByTestId('sorted');
+    expect(sorted).toHaveAttribute('aria-sort', 'descending');
+    expect(sorted.className).toContain('aria-[sort=descending]:font-semibold');
+    expect(sorted.className).toContain('aria-[sort=descending]:text-fg');
+    expect(sorted.querySelector('svg')).not.toBeNull();
+    expect(screen.getByTestId('unsorted')).toHaveAttribute('aria-sort', 'none');
+  });
 });

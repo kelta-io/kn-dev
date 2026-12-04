@@ -179,6 +179,7 @@
           "default": "neutral",
           "enum": [
             "danger",
+            "info",
             "neutral",
             "primary",
             "success",
@@ -201,7 +202,7 @@
       "parts": [],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -2150,6 +2151,10 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "count": {
+                "minimum": 0,
+                "type": "integer"
+              },
               "label": {
                 "type": "string"
               },
@@ -2195,7 +2200,7 @@
       "parts": [],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

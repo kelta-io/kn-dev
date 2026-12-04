@@ -1,12 +1,12 @@
 {
   "typography": {
     "family": { "body": "system", "heading": "system", "mono": "mono" },
-    "size": { "xs": 12, "sm": 13, "base": 16, "lg": 18, "xl": 20, "2xl": 24 },
+    "size": { "xs": 12, "sm": 13, "base": 14, "lg": 16, "xl": 22, "2xl": 28 },
     "weight": { "regular": 400, "medium": 500, "semibold": 600, "bold": 700 },
-    "lineHeight": 1.5
+    "lineHeight": 1.45
   },
   "spacing": { "unit": 4 },
-  "radius": { "none": 0, "sm": 2, "md": 4, "lg": 6 },
+  "radius": { "none": 0, "sm": 4, "md": 6, "lg": 8 },
   "chart": {
     "light": ["#4f46e5", "#0e7490", "#c2410c", "#15803d", "#be185d", "#7c3aed", "#a16207", "#475569"],
     "dark": ["#818cf8", "#22d3ee", "#fb923c", "#4ade80", "#f472b6", "#c4b5fd", "#facc15", "#94a3b8"]

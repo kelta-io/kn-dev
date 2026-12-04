@@ -1,20 +1,18 @@
-/* Slate paints the shared components within the opted-in app frame. Color comes from
-   the effective tenant theme, including its selected light or dark mode. */
-[data-ui-style="slate"] {
-  --kn-radius-sm: 0.3125rem;
-  --kn-radius-md: 0.4375rem;
-  --kn-radius-lg: 0.5625rem;
-  --kn-slate-gutter: clamp(0.875rem, 2.5vw, 2rem);
-  --kn-slate-panel-padding: clamp(0.875rem, 2vw, 1.25rem);
-  --kn-slate-subtle: color-mix(in srgb, var(--kn-color-surface) 82%, var(--kn-color-bg));
-  --kn-slate-divider: color-mix(in srgb, var(--kn-color-border) 78%, transparent);
+/* The default app frame (kn-dev spec ops/ui-ledger R21, C3): the page, panel, list and table
+   frame rules that the opt-in slate appearance used to scope to the app area, now the one look
+   everywhere. Color comes from the effective theme; radii from the scale. */
+:root {
+  --kn-frame-gutter: clamp(0.875rem, 2.5vw, 2rem);
+  --kn-frame-panel-padding: clamp(0.875rem, 2vw, 1.25rem);
+  --kn-frame-subtle: color-mix(in srgb, var(--kn-color-surface) 82%, var(--kn-color-bg));
+  --kn-frame-divider: color-mix(in srgb, var(--kn-color-border) 78%, transparent);
 }
 
-:where([data-ui-style="slate"]) {
+:where(html) {
   & .kn-app-bar {
     min-block-size: 3.5rem;
     column-gap: clamp(0.375rem, 1.4vw, 1rem);
-    padding-inline: var(--kn-slate-gutter);
+    padding-inline: var(--kn-frame-gutter);
   }
 
   & .kn-app-nav-item {
@@ -25,13 +23,13 @@
   }
 
   & .kn-app-nav-item[aria-current="page"] {
-    background: color-mix(in srgb, var(--kn-color-primary) 13%, transparent);
+    background: color-mix(in srgb, var(--kn-color-primary) 8%, transparent);
     color: var(--kn-color-primary);
   }
 
   & .kn-page {
     gap: 1rem;
-    padding: clamp(1.125rem, 2vw, 1.75rem) var(--kn-slate-gutter) 2rem;
+    padding: clamp(1.125rem, 2vw, 1.75rem) var(--kn-frame-gutter) 2rem;
   }
 
   & .kn-page-header {
@@ -65,7 +63,7 @@
   & .kn-page .kn-record-list {
     min-inline-size: 0;
     gap: 0.875rem;
-    padding: var(--kn-slate-panel-padding);
+    padding: var(--kn-frame-panel-padding);
     border: 1px solid var(--kn-color-border);
     border-radius: var(--kn-radius-lg);
     background: var(--kn-color-surface);
@@ -75,8 +73,9 @@
     overflow-wrap: anywhere;
   }
 
+  /* Labels are 12 px, weight 500, muted-fg, above their value (kn-dev spec ops/ui-ledger R10). */
   & .kn-record-detail .kn-record-field dt {
-    font-weight: 600;
+    font-weight: 500;
   }
 
   & .kn-record-detail .kn-approval-badge {
@@ -91,7 +90,7 @@
 
   & .kn-page .kn-record-list .kn-empty-state {
     padding: 1.125rem;
-    background: var(--kn-slate-subtle);
+    background: var(--kn-frame-subtle);
   }
 
   & .kn-grid .kn-section .kn-route-button {
@@ -117,7 +116,7 @@
   & .kn-list-filters {
     align-items: center;
     padding: 0.625rem 0.75rem;
-    border-block-start: 1px solid var(--kn-slate-divider);
+    border-block-start: 1px solid var(--kn-frame-divider);
   }
 
   & .kn-table-frame {
@@ -138,20 +137,6 @@
     height: max(var(--kn-table-row-height), 2.5rem);
   }
 
-  & .kn-table-frame tbody > tr:nth-child(even):not(:hover, :focus-within, [aria-selected="true"]) {
-    background: var(--kn-slate-subtle);
-  }
-
-  & :is(.kn-table-frame, .kn-record-detail .kn-record-field) .kn-picklist-value {
-    display: inline-block;
-    border-radius: var(--kn-radius-sm);
-    padding: 0.125rem 0.4375rem;
-    background: var(--kn-color-accent);
-    color: var(--kn-color-fg);
-    font-size: 0.75rem;
-    font-weight: 500;
-  }
-
   & .kn-record-form {
     max-inline-size: 66rem;
     min-inline-size: 0;
@@ -159,12 +144,12 @@
 
   & .kn-form-actions {
     padding-block-start: 0.75rem;
-    border-block-start: 1px solid var(--kn-slate-divider);
+    border-block-start: 1px solid var(--kn-frame-divider);
   }
 }
 
 @media (max-width: 48rem) {
-  :where([data-ui-style="slate"]) {
+  :where(html) {
     & .kn-app-bar {
       flex-wrap: wrap;
     }
@@ -185,7 +170,7 @@
 }
 
 @media (pointer: coarse) {
-  :where([data-ui-style="slate"]) :is(.kn-app-nav-item, .kn-page-actions > a, .kn-form-actions > :is(a, button)) {
+  :where(html) :is(.kn-app-nav-item, .kn-page-actions > a, .kn-form-actions > :is(a, button)) {
     min-block-size: 2.75rem;
   }
 }

@@ -18,14 +18,16 @@ const ICON: Readonly<Record<Tone, string>> = {
   warning: 'triangle-alert',
   danger: 'circle-alert',
 };
+// Kn-dev spec ops/ui-ledger R17: tinted per tone (the tone's 12% tint over the surface), with an
+// icon and a bold title; the text stays `fg`.
 const TONE_CLASS: Readonly<Record<Tone, string>> = {
-  info: 'border-primary bg-primary/10',
-  success: 'border-success bg-success/10',
-  warning: 'border-warning bg-warning/10',
-  danger: 'border-danger bg-danger/10',
+  info: 'border-info bg-[color-mix(in_srgb,var(--kn-color-info)_12%,var(--kn-color-surface))]',
+  success: 'border-success bg-[color-mix(in_srgb,var(--kn-color-success)_12%,var(--kn-color-surface))]',
+  warning: 'border-warning bg-[color-mix(in_srgb,var(--kn-color-warning)_12%,var(--kn-color-surface))]',
+  danger: 'border-danger bg-[color-mix(in_srgb,var(--kn-color-danger)_12%,var(--kn-color-surface))]',
 };
 const ICON_CLASS: Readonly<Record<Tone, string>> = {
-  info: 'text-primary',
+  info: 'text-info',
   success: 'text-success',
   warning: 'text-warning',
   danger: 'text-danger',
@@ -64,7 +66,7 @@ export function AlertNode({ props, model, slots, dispatch }: ViewComponentProps<
         data-testid="kn-alert"
         data-tone={tone}
         role={model?.role ?? 'status'}
-        className={cn('flex gap-3 rounded-md border-s-4 p-3 text-fg', TONE_CLASS[tone])}
+        className={cn('flex gap-3 rounded-lg border-s-4 p-3 text-fg', TONE_CLASS[tone])}
       >
         <Icon name={ICON[tone]} label={model?.toneLabel ?? tone} className={cn('mt-0.5', ICON_CLASS[tone])} />
         <div
@@ -72,7 +74,7 @@ export function AlertNode({ props, model, slots, dispatch }: ViewComponentProps<
         >
           <div className="flex flex-col gap-0.5">
             {title === null ? null : (
-              <p data-testid="kn-alert-title" className="m-0 font-medium text-sm">
+              <p data-testid="kn-alert-title" className="m-0 font-semibold text-sm">
                 {title}
               </p>
             )}

@@ -1,6 +1,10 @@
 # Shared enterprise UI refresh
 
 Status: implemented on `feature/ui-refresh`; ready for review. Requested 2026-11-02.
+Superseded in part by kn-dev spec [ops/ui-ledger](ui-ledger.md) (PR 1, 2026-12-04): the built-in
+colors are Ledger's (cool neutral canvas, blue actions, five tones), the scale's `base` is 14 and
+radii 4 / 6 / 8, and the built-in density is `normal` (40 px rows). Working text stays 13 px and
+`compact` stays a user choice.
 
 ## Purpose
 

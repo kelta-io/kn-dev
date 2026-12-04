@@ -72,6 +72,10 @@
             "fg": {
               "$ref": "#/$defs/color"
             },
+            "info": {
+              "$ref": "#/$defs/color",
+              "description": "The in-progress status tone (kn-dev spec ops/ui-ledger R3). Added after the first catalog, so optional: absent draws the built-in value, and its pairs are checked only when present."
+            },
             "input-border": {
               "$ref": "#/$defs/color"
             },
@@ -316,7 +320,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
       "additionalProperties": false,
-      "description": "A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.",
+      "description": "A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode; a pair with `tint` (a percent) is a tone on its tint, judged on `fg` mixed that share into `bg` in sRGB, rounded to #rrggbb (CSS `color-mix(in srgb, fg tint%, bg)`, kn-dev spec ops/ui-ledger R4), and a pair whose token a map lacks is not checked: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.",
       "properties": {
         "chart": {
           "$ref": "#/$defs/chart",
@@ -377,6 +381,11 @@
           "min": 4.5
         },
         {
+          "bg": "accent",
+          "fg": "muted-fg",
+          "min": 4.5
+        },
+        {
           "bg": "bg",
           "fg": "primary",
           "min": 4.5
@@ -418,6 +427,40 @@
         },
         {
           "bg": "bg",
+          "fg": "info",
+          "min": 4.5
+        },
+        {
+          "bg": "surface",
+          "fg": "info",
+          "min": 4.5
+        },
+        {
+          "bg": "surface",
+          "fg": "success",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "surface",
+          "fg": "info",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "surface",
+          "fg": "warning",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "surface",
+          "fg": "danger",
+          "min": 4.5,
+          "tint": 12
+        },
+        {
+          "bg": "bg",
           "fg": "ring",
           "min": 3
         },
@@ -428,6 +471,11 @@
         },
         {
           "bg": "bg",
+          "fg": "input-border",
+          "min": 3
+        },
+        {
+          "bg": "surface",
           "fg": "input-border",
           "min": 3
         }
@@ -453,8 +501,8 @@
       "x-kn-order": 6
     },
     "density": {
-      "default": "compact",
-      "description": "The density when the caller's ui.density is null.",
+      "default": "normal",
+      "description": "The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).",
       "enum": [
         "compact",
         "normal",

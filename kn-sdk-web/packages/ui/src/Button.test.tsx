@@ -39,6 +39,6 @@ describe('Button', () => {
     );
     const link = screen.getByRole('link', { name: 'New' });
     expect(link).toHaveAttribute('data-testid', 'new');
-    expect(link.className).toContain('border-border');
+    expect(link.className).toContain('shadow-e1');
   });
 });

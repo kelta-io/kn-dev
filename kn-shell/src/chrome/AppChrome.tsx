@@ -2,10 +2,11 @@
 // the mark, the workspace name, the active `app` menu, the app switcher, the command palette and
 // the user menu. The Views button shows the sum of its links' counts (kn-dev spec p3/12 C10). The
 // active menu is the one `ui.nav.menu` names, else the first. A choice writes
-// the user's own value; a user value that names no visible menu is removed.
+// the user's own value; a user value that names no visible menu is removed. The frame is the one
+// default (kn-dev spec ops/ui-ledger R21, C3): `ui.theme.appearance` is no longer read, so a
+// stored `slate` draws the default.
 import { useApi } from '@kn/sdk/react';
 import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
-import { useQuery } from '@tanstack/react-query';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { homeHierarchy } from '../pages/hierarchyMode.ts';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
@@ -21,7 +22,6 @@ import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 const HierarchyFrame = lazy(() => import('../pages/HierarchyPage.tsx').then((m) => ({ default: m.HierarchyFrame })));
-const APPEARANCE = 'ui.theme.appearance';
 const NAV_SETTING = 'ui.nav.menu';
 
 export function AppChrome(): ReactNode {
@@ -34,21 +34,6 @@ export function AppChrome(): ReactNode {
   const active = rows.find((row) => row.name === chosen) ?? rows[0];
   // Kn-dev spec p5/10: on a `portal` row the chrome shows the portal's items.
   const area = appChromeArea(useCurrentRow()?.area);
-  const appearance = useQuery({
-    queryKey: ['effective-setting', APPEARANCE],
-    enabled: area === 'app' && APPEARANCE in settings,
-    initialData: settings[APPEARANCE] ?? 'default',
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: 'always',
-    queryFn: async ({ signal }) => {
-      const response = await api.get<{ data: { attributes: { value: string } } }>(`/api/me/settings/${APPEARANCE}`, {
-        signal,
-      });
-      return response.data.data.attributes.value;
-    },
-  });
-  const slate = area === 'app' && appearance.data === 'slate';
   // The home route's `hierarchy: tree` keeps its hierarchy beside every app page (spec p2/22).
   const hierarchy = area === 'app' ? homeHierarchy(parseTarget(routes.get('core.app.home')?.target)) : null;
   const [showViews, setShowViews] = useState(false);
@@ -73,9 +58,9 @@ export function AppChrome(): ReactNode {
     writeOwnSetting(api, NAV_SETTING, name).catch(() => undefined);
   };
   return (
-    <div data-ui-style={slate ? 'slate' : undefined} className="flex min-h-screen flex-col bg-bg text-fg">
+    <div className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation />
-      <header className="kn-app-bar sticky top-0 z-20 flex min-h-12 items-center gap-1 sm:gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
+      <header className="kn-app-bar sticky top-0 z-20 flex min-h-14 items-center gap-1 sm:gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
         <div className="shrink-0 max-sm:[&_a>span]:sr-only">
           <Brand />
         </div>

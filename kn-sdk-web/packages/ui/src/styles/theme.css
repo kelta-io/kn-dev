@@ -2,7 +2,7 @@
    Utilities map to tokens (bg-bg, text-fg, bg-primary, border-input-border, …), so a token
    change restyles everything and no component names a raw color. */
 @import "./tokens.css";
-@import "./slate.css";
+@import "./frame.css";
 
 @source "../";
 
@@ -37,6 +37,7 @@
   --color-danger-fg: var(--kn-color-danger-fg);
   --color-success: var(--kn-color-success);
   --color-warning: var(--kn-color-warning);
+  --color-info: var(--kn-color-info);
   --color-ring: var(--kn-color-ring);
   --color-chart-1: var(--kn-chart-1);
   --color-chart-2: var(--kn-chart-2);
@@ -49,6 +50,11 @@
   --radius-sm: var(--kn-radius-sm);
   --radius-md: var(--kn-radius-md);
   --radius-lg: var(--kn-radius-lg);
+  /* Elevation (kn-dev spec ops/ui-ledger R16): e1 raised controls, e2 menus and popovers, e3
+     dialogs. Cards on the page background have none (e0). */
+  --shadow-e1: 0 1px 2px 0 rgb(16 24 40 / 0.06);
+  --shadow-e2: 0 4px 12px -2px rgb(16 24 40 / 0.12), 0 2px 4px -2px rgb(16 24 40 / 0.06);
+  --shadow-e3: 0 16px 32px -8px rgb(16 24 40 / 0.2), 0 4px 8px -4px rgb(16 24 40 / 0.08);
   --font-sans: var(--kn-font-sans);
   --font-mono: var(--kn-font-mono);
 }
@@ -80,6 +86,34 @@
     outline: 2px solid var(--kn-color-ring);
     outline-offset: 2px;
   }
+}
+
+/* Status tones (kn-dev spec ops/ui-ledger R4, R5): a tone's background is the tone mixed 12%
+   into the surface, so a tenant's tone color tints itself; neutral is muted-fg on accent.
+   tokens.test.ts and kn-core check each tone on its tint reaches 4.5:1. */
+@utility tone-success {
+  color: var(--kn-color-success);
+  background-color: color-mix(in srgb, var(--kn-color-success) 12%, var(--kn-color-surface));
+}
+@utility tone-info {
+  color: var(--kn-color-info);
+  background-color: color-mix(in srgb, var(--kn-color-info) 12%, var(--kn-color-surface));
+}
+@utility tone-warning {
+  color: var(--kn-color-warning);
+  background-color: color-mix(in srgb, var(--kn-color-warning) 12%, var(--kn-color-surface));
+}
+@utility tone-danger {
+  color: var(--kn-color-danger);
+  background-color: color-mix(in srgb, var(--kn-color-danger) 12%, var(--kn-color-surface));
+}
+@utility tone-primary {
+  color: var(--kn-color-primary);
+  background-color: color-mix(in srgb, var(--kn-color-primary) 12%, var(--kn-color-surface));
+}
+@utility tone-neutral {
+  color: var(--kn-color-muted-fg);
+  background-color: var(--kn-color-accent);
 }
 
 /* Motion off when the user asks (spec p1/11 → Accessibility); !important beats every component. */

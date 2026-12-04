@@ -1053,6 +1053,20 @@ mod tests {
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
     }
 
+    /// Kn-dev spec ops/ui-ledger C3, release N: slate folds into the default frame. A stored or
+    /// new `slate` is still accepted (expand), the definition says it changes nothing, and no
+    /// value outside the two is admitted; release N+1's data step clears it (contract).
+    #[test]
+    fn slate_is_accepted_and_ignored() {
+        let defs = embedded();
+        let d = find(&defs, "ui.theme.appearance").expect("ui.theme.appearance is seeded");
+        assert!(violations(d, json!("slate")).is_empty(), "slate is still accepted");
+        assert!(violations(d, json!("default")).is_empty());
+        assert!(!violations(d, json!("ledger")).is_empty(), "the enum stays closed");
+        assert_eq!(d.default, json!("default"));
+        assert!(d.description.starts_with("Deprecated"), "{}", d.description);
+    }
+
     /// Kn-dev spec p8/09 R20: the metric limits are seeded with their ranges and defaults, at
     /// platform, tier and tenant scope, exposure platform.
     #[test]

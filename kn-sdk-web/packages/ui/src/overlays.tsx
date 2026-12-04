@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { cn } from './cn.ts';
 import { Icon } from './Icon.tsx';
 
-const floating = 'z-50 rounded-md border border-border bg-surface p-1 text-fg shadow-lg';
+// Menus and popovers sit at elevation e2 (kn-dev spec ops/ui-ledger R16).
+const floating = 'z-50 rounded-lg border border-border bg-surface p-1 text-fg shadow-e2';
 
 export interface PopoverProps {
   /** The element that opens it (a `Button`). */
@@ -121,38 +122,55 @@ export function MenuRadioGroup({ value, onValueChange, options }: MenuRadioGroup
   );
 }
 
+export interface TabListTab {
+  readonly value: string;
+  readonly label: string;
+  readonly testId?: string;
+  /** A count beside the label (kn-dev spec ops/ui-ledger R13); zero stays visible. */
+  readonly count?: number;
+}
+
 export interface TabListProps {
   readonly wrap?: boolean;
   readonly value: string;
   readonly onValueChange: (value: string) => void;
-  readonly tabs: readonly { readonly value: string; readonly label: string; readonly testId?: string }[];
+  readonly tabs: readonly TabListTab[];
   readonly label: string;
   readonly testId?: string | undefined;
   readonly children?: ReactNode;
 }
 
+/** A neutral 20 px count pill with tabular figures (kn-dev spec ops/ui-ledger R14). */
+export function CountPill({ count }: { readonly count: number }): ReactNode {
+  return (
+    <span className="tone-neutral inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-medium text-xs tabular-nums leading-none">
+      {count}
+    </span>
+  );
+}
+
 /**
- * TabList (Radix Tabs). Keyboard: Left and Right move between tabs and select them; Home and End
- * jump. ARIA: `tablist` (labelled), `tab` with `aria-selected`, `tabpanel`.
+ * TabList (Radix Tabs), underline tabs (kn-dev spec ops/ui-ledger R13): the active tab is `fg`,
+ * semibold, over a 2 px `primary` underline. Keyboard: Left and Right move between tabs and
+ * select them; Home and End jump. ARIA: `tablist` (labelled), `tab` with `aria-selected`,
+ * `tabpanel`.
  */
 export function TabList({ value, onValueChange, tabs, label, testId, children, wrap }: TabListProps): ReactNode {
   return (
     <RadixTabs.Root value={value} onValueChange={onValueChange} data-testid={testId}>
       <RadixTabs.List
         aria-label={label}
-        className={cn(
-          'inline-flex max-w-full gap-1 rounded-lg border border-border bg-muted p-1',
-          wrap ? 'flex-wrap' : 'overflow-x-auto',
-        )}
+        className={cn('flex max-w-full gap-4 border-border border-b', wrap ? 'flex-wrap' : 'overflow-x-auto')}
       >
         {tabs.map((tab) => (
           <RadixTabs.Trigger
             key={tab.value}
             value={tab.value}
             data-testid={tab.testId}
-            className="whitespace-nowrap rounded-md px-3 py-1 font-medium text-muted-fg text-sm transition-colors hover:text-fg data-[state=active]:bg-surface data-[state=active]:text-fg data-[state=active]:shadow-xs"
+            className="-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 px-0.5 py-2 font-medium text-muted-fg text-sm transition-colors hover:text-fg data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-fg"
           >
             {tab.label}
+            {tab.count === undefined ? null : <CountPill count={tab.count} />}
           </RadixTabs.Trigger>
         ))}
       </RadixTabs.List>
@@ -162,7 +180,7 @@ export function TabList({ value, onValueChange, tabs, label, testId, children, w
 }
 
 export const TabsPanel = ({ value, children }: { readonly value: string; readonly children: ReactNode }): ReactNode => (
-  <RadixTabs.Content value={value} className="mt-2">
+  <RadixTabs.Content value={value} className="mt-3">
     {children}
   </RadixTabs.Content>
 );
@@ -183,7 +201,7 @@ export function Tooltip({ content, children }: TooltipProps): ReactNode {
       <RadixTooltip.Root>
         <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
         <RadixTooltip.Portal>
-          <RadixTooltip.Content sideOffset={4} className="z-50 rounded-md bg-fg px-2 py-1 text-bg text-xs">
+          <RadixTooltip.Content sideOffset={4} className="z-50 rounded-md bg-fg px-2 py-1 text-bg text-xs shadow-e2">
             {content}
           </RadixTooltip.Content>
         </RadixTooltip.Portal>

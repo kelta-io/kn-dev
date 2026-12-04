@@ -144,6 +144,21 @@ export {
   writeThemeMode,
 } from './theme.ts';
 export type { ColorToken, TokenMap } from './tokens.ts';
-export { applyTokens, COLOR_TOKENS, CONTRAST_PAIRS, contrastRatio, DARK, LIGHT, tokenVar } from './tokens.ts';
+export {
+  applyTokens,
+  COLOR_TOKENS,
+  CONTRAST_PAIRS,
+  type ContrastPair,
+  contrastRatio,
+  DARK,
+  LIGHT,
+  mixColors,
+  OPTIONAL_TOKENS,
+  pairBackground,
+  TINT_PERCENT,
+  TONES,
+  type Tone,
+  tokenVar,
+} from './tokens.ts';
 export type { VisuallyHiddenProps } from './VisuallyHidden.tsx';
 export { VisuallyHidden } from './VisuallyHidden.tsx';

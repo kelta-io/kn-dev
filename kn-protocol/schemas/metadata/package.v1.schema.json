@@ -3399,6 +3399,7 @@
                 "default": "neutral",
                 "enum": [
                   "danger",
+                  "info",
                   "neutral",
                   "primary",
                   "success",
@@ -3421,7 +3422,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -16227,6 +16228,10 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "label": {
                       "type": "string"
                     },
@@ -16272,7 +16277,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -34419,8 +34424,8 @@
           "type": "JSON"
         },
         {
-          "default": "compact",
-          "description": "The density when the caller's ui.density is null.",
+          "default": "normal",
+          "description": "The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).",
           "enum": [
             "compact",
             "normal",
@@ -59461,7 +59466,7 @@
           ],
           "category": "ui.theme",
           "default": "default",
-          "description": "Choose the layout style for app pages in this workspace. Setup and portal pages keep their standard appearance.",
+          "description": "Deprecated: every page uses the standard appearance (kn-dev spec ops/ui-ledger C3). The value slate is still accepted and draws the standard appearance; a later release clears it.",
           "exposure": "client",
           "key": "ui.theme.appearance",
           "label": "App appearance",

@@ -66,7 +66,7 @@ The design in spec p1/04 marked "(not in Phase 1, Q29)" lands here, with these c
 
 | Key | Schema, default | Scopes | Exposure | Notes |
 |---|---|---|---|---|
-| `ui.theme.appearance` | `default` or `slate`, `default` | tenant | client | Layout style for signed-in app pages. Edited through Setup settings. |
+| `ui.theme.appearance` | `default` or `slate`, `default` | tenant | client | Deprecated by kn-dev spec ops/ui-ledger C3: slate folded into the default frame. Release N accepts `slate` and draws the default; release N+1 clears the value. |
 | `ui.theme.active` | string or null, `null` | tenant, profile | client | a `ui-themes` name: `x-kn-ref` by key, `restrict`; null is the built-in theme |
 | `ui.theme.mode` | `light`, `dark`, `system` or null, `null` | profile, user | client, `userEditable` | null: the theme's `defaultMode` |
 | `ui.density` | `compact`, `normal`, `comfortable` or null, `null` | profile, user | client, `userEditable` | null: the theme's `density` |
@@ -84,15 +84,18 @@ at profile scope come with it.
 | `description` | `STRING` | ≤ 500 |
 | `tokens` | `JSON`, schema `ui-theme-tokens.v1` | required: `light` and `dark`, each a complete color map |
 | `logo` | `JSON` | optional `{ "light": url, "dark": url }`; `dark` defaults to `light` |
-| `density` | `STRING` | `compact`, `normal`, `comfortable`; default `compact`, the catalog's look today |
+| `density` | `STRING` | `compact`, `normal`, `comfortable`; default `normal` (kn-dev spec ops/ui-ledger R20; it was `compact`) |
 | `defaultMode` | `STRING` | `light`, `dark`, `system`; default `system` |
 
 `readPermission` is `VIEW_SETUP` or `CUSTOMIZE_APPLICATION`; `writePermission` is
 `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`. Callers get a theme through the manifest.
 
-- **Tokens.** Each map has exactly `@kn/ui`'s 16 `COLOR_TOKENS`. A value is `#rrggbb`, lower case,
-  and nothing else, so a value cannot carry CSS. A later catalog token is optional in the schema,
-  with the built-in value as its default.
+- **Tokens.** Each map has `@kn/ui`'s `COLOR_TOKENS` (17 since kn-dev spec ops/ui-ledger R3 added
+  `info`). A value is `#rrggbb`, lower case, and nothing else, so a value cannot carry CSS. A later
+  catalog token is optional in the schema, with the built-in value as its default: `info` is the
+  first, so a theme stored before it stays valid and draws the built-in `info`, and its pairs are
+  checked only when present. The tone-on-tint pairs (ui-ledger R4) carry `tint` in
+  `x-kn-contrast-pairs`.
 - **Complete maps.** The editor starts from the built-in maps and saves both, so a partial theme
   has no meaning and the server can judge one row alone. The server holds no copy of the defaults.
 - **Contrast.** Every pair of `CONTRAST_PAIRS`, in each mode, must reach its minimum. A failure is

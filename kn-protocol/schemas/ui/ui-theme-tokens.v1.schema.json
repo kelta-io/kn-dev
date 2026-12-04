@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
   "title": "UI theme tokens v1 (the tokens of a ui-themes row)",
-  "description": "A tenant theme's colors (kn-dev spec p2/23 \u2192 The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.",
+  "description": "A tenant theme's colors (kn-dev spec p2/23 \u2192 The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode; a pair with `tint` (a percent) is a tone on its tint, judged on `fg` mixed that share into `bg` in sRGB, rounded to #rrggbb (CSS `color-mix(in srgb, fg tint%, bg)`, kn-dev spec ops/ui-ledger R4), and a pair whose token a map lacks is not checked: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.",
   "type": "object",
   "required": [
     "light",
@@ -59,6 +59,11 @@
       "min": 4.5
     },
     {
+      "fg": "muted-fg",
+      "bg": "accent",
+      "min": 4.5
+    },
+    {
       "fg": "primary",
       "bg": "bg",
       "min": 4.5
@@ -99,6 +104,40 @@
       "min": 4.5
     },
     {
+      "fg": "info",
+      "bg": "bg",
+      "min": 4.5
+    },
+    {
+      "fg": "info",
+      "bg": "surface",
+      "min": 4.5
+    },
+    {
+      "fg": "success",
+      "bg": "surface",
+      "tint": 12,
+      "min": 4.5
+    },
+    {
+      "fg": "info",
+      "bg": "surface",
+      "tint": 12,
+      "min": 4.5
+    },
+    {
+      "fg": "warning",
+      "bg": "surface",
+      "tint": 12,
+      "min": 4.5
+    },
+    {
+      "fg": "danger",
+      "bg": "surface",
+      "tint": 12,
+      "min": 4.5
+    },
+    {
       "fg": "ring",
       "bg": "bg",
       "min": 3
@@ -111,6 +150,11 @@
     {
       "fg": "input-border",
       "bg": "bg",
+      "min": 3
+    },
+    {
+      "fg": "input-border",
+      "bg": "surface",
       "min": 3
     }
   ],
@@ -191,6 +235,10 @@
         },
         "warning": {
           "$ref": "#/$defs/color"
+        },
+        "info": {
+          "$ref": "#/$defs/color",
+          "description": "The in-progress status tone (kn-dev spec ops/ui-ledger R3). Added after the first catalog, so optional: absent draws the built-in value, and its pairs are checked only when present."
         },
         "ring": {
           "$ref": "#/$defs/color"
@@ -407,40 +455,42 @@
   "examples": [
     {
       "light": {
-        "bg": "#f7f8fc",
+        "bg": "#f4f6f8",
         "surface": "#ffffff",
-        "muted": "#f0f2f7",
-        "accent": "#e9ecf5",
-        "fg": "#1c2130",
-        "muted-fg": "#596277",
-        "border": "#dde2ed",
-        "input-border": "#7c8598",
-        "primary": "#5145cd",
-        "primary-hover": "#4338b0",
+        "muted": "#fafbfc",
+        "accent": "#e9ecf0",
+        "fg": "#161a21",
+        "muted-fg": "#5b6472",
+        "border": "#dce0e6",
+        "input-border": "#828a98",
+        "primary": "#3554d1",
+        "primary-hover": "#2a44b0",
         "primary-fg": "#ffffff",
-        "danger": "#b92338",
+        "danger": "#b42318",
         "danger-fg": "#ffffff",
-        "success": "#167348",
-        "warning": "#8a500b",
-        "ring": "#6355df"
+        "success": "#1c6b45",
+        "warning": "#8a5300",
+        "info": "#0b5a93",
+        "ring": "#3554d1"
       },
       "dark": {
-        "bg": "#111318",
-        "surface": "#1a1d25",
-        "muted": "#20242e",
-        "accent": "#2b3040",
-        "fg": "#eef0f7",
-        "muted-fg": "#a2abc0",
-        "border": "#303645",
-        "input-border": "#707c94",
-        "primary": "#b0a4ff",
-        "primary-hover": "#c8bfff",
-        "primary-fg": "#19152e",
-        "danger": "#ff8994",
-        "danger-fg": "#241216",
-        "success": "#70d6a2",
-        "warning": "#efc06c",
-        "ring": "#b0a4ff"
+        "bg": "#0f1217",
+        "surface": "#171b22",
+        "muted": "#1c2029",
+        "accent": "#262b35",
+        "fg": "#e8ebf0",
+        "muted-fg": "#9ca5b4",
+        "border": "#2c323d",
+        "input-border": "#6f7889",
+        "primary": "#8fa2ff",
+        "primary-hover": "#aab8ff",
+        "primary-fg": "#0f1530",
+        "danger": "#ff8f87",
+        "danger-fg": "#2a0f0d",
+        "success": "#5fd39b",
+        "warning": "#f0b75a",
+        "info": "#6cb8f0",
+        "ring": "#8fa2ff"
       }
     }
   ]

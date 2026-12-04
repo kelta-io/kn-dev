@@ -3104,9 +3104,16 @@
                         "text": "Alpha"
                       },
                       {
+                        "numeric": true,
                         "text": "⟦number:12|digits=3⟧"
                       },
                       {
+                        "badges": [
+                          {
+                            "text": "Open",
+                            "tone": "neutral"
+                          }
+                        ],
                         "text": "Open"
                       }
                     ],
@@ -3125,9 +3132,16 @@
                         "text": "Beta"
                       },
                       {
+                        "numeric": true,
                         "text": "⟦number:7|digits=3⟧"
                       },
                       {
+                        "badges": [
+                          {
+                            "text": "Open",
+                            "tone": "neutral"
+                          }
+                        ],
                         "text": "Open"
                       }
                     ],
@@ -3219,9 +3233,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -3240,9 +3261,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -3806,9 +3834,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -3827,9 +3862,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -4317,9 +4359,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -4338,9 +4387,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -4869,9 +4925,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -4890,9 +4953,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -5388,9 +5458,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -5409,9 +5486,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -5911,9 +5995,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -5932,9 +6023,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -6460,9 +6558,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -6481,9 +6586,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -6973,9 +7085,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -6994,9 +7113,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -7624,9 +7750,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -7645,9 +7778,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -8152,9 +8292,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -8173,9 +8320,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -8733,9 +8887,16 @@
                               "text": "Alpha"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -8754,9 +8915,16 @@
                               "text": "Beta"
                             },
                             {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             },
                             {
+                              "badges": [
+                                {
+                                  "text": "Open",
+                                  "tone": "neutral"
+                                }
+                              ],
                               "text": "Open"
                             }
                           ],
@@ -9312,6 +9480,7 @@
                           {
                             "label": "amount",
                             "value": {
+                              "numeric": true,
                               "text": "⟦number:12|digits=3⟧"
                             }
                           }
@@ -9331,6 +9500,7 @@
                           {
                             "label": "amount",
                             "value": {
+                              "numeric": true,
                               "text": "⟦number:7|digits=3⟧"
                             }
                           }
@@ -9412,6 +9582,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -9431,6 +9602,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -9889,6 +10061,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -9908,6 +10081,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -10409,6 +10583,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -10428,6 +10603,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -10919,6 +11095,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -10938,6 +11115,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -11389,6 +11567,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -11408,6 +11587,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -11873,6 +12053,7 @@
                       {
                         "label": "amount",
                         "value": {
+                          "numeric": true,
                           "text": "⟦number:12|digits=3⟧"
                         }
                       }
@@ -11898,6 +12079,7 @@
                     {
                       "label": "amount",
                       "value": {
+                        "numeric": true,
                         "text": "⟦number:7|digits=3⟧"
                       }
                     }
@@ -11951,6 +12133,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -11977,6 +12160,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -12489,6 +12673,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -12515,6 +12700,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -12980,6 +13166,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -13006,6 +13193,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -13501,6 +13689,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -13527,6 +13716,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -14019,6 +14209,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -14045,6 +14236,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -14515,6 +14707,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -14541,6 +14734,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -15080,6 +15274,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -15106,6 +15301,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -15635,6 +15831,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -15661,6 +15858,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -16153,6 +16351,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -16179,6 +16378,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -16731,6 +16931,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -16757,6 +16958,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -17235,6 +17437,7 @@
                     {
                       "label": "amount",
                       "value": {
+                        "numeric": true,
                         "text": "⟦number:7|digits=3⟧"
                       }
                     }
@@ -17294,6 +17497,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -17313,6 +17517,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }
@@ -17820,6 +18025,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:12|digits=3⟧"
                                   }
                                 }
@@ -17839,6 +18045,7 @@
                                 {
                                   "label": "amount",
                                   "value": {
+                                    "numeric": true,
                                     "text": "⟦number:7|digits=3⟧"
                                   }
                                 }

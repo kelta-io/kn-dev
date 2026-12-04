@@ -64,7 +64,7 @@ export function TabsNode({ props, model, slots, dispatch }: ViewComponentProps<R
         <div
           role="tablist"
           aria-label={label}
-          className={cn('flex gap-1 border-border border-b', size === 'compact' ? 'overflow-x-auto' : 'flex-wrap')}
+          className={cn('flex gap-4 border-border border-b', size === 'compact' ? 'overflow-x-auto' : 'flex-wrap')}
         >
           {tabs.map((tab, index) => (
             <button
@@ -85,15 +85,20 @@ export function TabsNode({ props, model, slots, dispatch }: ViewComponentProps<R
                 if (!tab.selected) dispatch('select', { key: tab.key });
               }}
               className={cn(
-                '-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-1.5 text-sm',
+                // Kn-dev spec ops/ui-ledger R13: underline tabs; the active one fg, semibold, 2 px primary.
+                '-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 py-2 text-sm',
                 props.fit === 'fill' && size !== 'compact' ? 'flex-1 justify-center' : '',
-                tab.selected ? 'border-primary font-medium text-fg' : 'border-transparent text-muted-fg hover:text-fg',
+                tab.selected
+                  ? 'border-primary font-semibold text-fg'
+                  : 'border-transparent font-medium text-muted-fg hover:text-fg',
               )}
             >
               {tab.icon === null ? null : <Icon name={tab.icon} />}
               <span>{tab.label ?? tab.key}</span>
               {tab.badge === null || tab.badge === '' ? null : (
-                <span className="rounded-full bg-muted px-1.5 text-xs">{tab.badge}</span>
+                <span className="tone-neutral inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-medium text-xs tabular-nums leading-none">
+                  {tab.badge}
+                </span>
               )}
             </button>
           ))}

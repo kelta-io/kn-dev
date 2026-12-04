@@ -188,7 +188,7 @@ mod tests {
         let look: serde_json::Value =
             serde_json::from_str(&core.theme().expect("the look")).expect("JSON");
         assert_eq!(look["resolved"], "dark");
-        assert_eq!(look["density"], "compact");
+        assert_eq!(look["density"], "normal", "kn-dev spec ops/ui-ledger R20");
     }
 
     #[test]

@@ -118,6 +118,7 @@
             "danger-fg",
             "success",
             "warning",
+            "info",
             "ring"
           ]
         },

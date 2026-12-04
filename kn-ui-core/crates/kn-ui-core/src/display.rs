@@ -2,7 +2,9 @@
 //! display text of a value by its type's `formatter ?? renderer` key, through the host's
 //! `format(spec)`, with what a renderer needs beside it (a link, a reference's route, a rich-text
 //! document on a record's detail). And a record's route (`recordRouteFor`), from the manifest's
-//! routes.
+//! routes. What each type shows is decided here, not in a renderer (kn-dev spec ops/ui-ledger
+//! R18, R19): a picklist's tone badges, a boolean's check, a date's age, a JSON object's rows, an
+//! email's or URL's copy button. A renderer only styles them.
 
 use std::collections::BTreeMap;
 
@@ -160,6 +162,99 @@ pub(crate) fn record_route(env: &Env<'_>, area: &str, collection: &str, id: &str
     ]))
 }
 
+/// The tones a picklist value may carry (kn-dev spec ops/ui-ledger R5, C5); anything else is
+/// `neutral`.
+const TONES: [&str; 5] = ["success", "info", "warning", "danger", "neutral"];
+
+/// At most this many top-level keys of a JSON object show as rows (R18); the rest are counted.
+pub(crate) const JSON_ROWS: usize = 8;
+
+/// A picklist value as a badge: its label, its tone (else `neutral`) and its free `color`, which a
+/// renderer draws as the dot only (C5).
+fn badge(options: Option<&Vec<Value>>, value: &Value) -> Value {
+    let option =
+        options.and_then(|options| options.iter().find(|option| option["value"] == *value));
+    let text = option
+        .and_then(|option| str_of(option, "label"))
+        .map_or_else(|| as_text(Some(value)), str::to_owned);
+    let tone = option
+        .and_then(|option| str_of(option, "tone"))
+        .filter(|tone| TONES.contains(tone))
+        .unwrap_or("neutral");
+    let mut badge = object([("text", Value::from(text)), ("tone", Value::from(tone))]);
+    if let Some(color) = option
+        .and_then(|option| str_of(option, "color"))
+        .filter(|color| {
+            color.len() == 7
+                && color.starts_with('#')
+                && color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    {
+        badge["color"] = Value::from(color);
+    }
+    badge
+}
+
+/// A JSON object's top-level keys as rows (R18): each key with its value as one line (a scalar's
+/// text, anything else compact JSON), at most `JSON_ROWS`, and how many are left. `None` for
+/// anything but a non-empty object.
+pub(crate) fn json_rows(value: &Value) -> Option<(Vec<Value>, usize)> {
+    let members = value.as_object().filter(|members| !members.is_empty())?;
+    let rows = members
+        .iter()
+        .take(JSON_ROWS)
+        .map(|(key, member)| {
+            let text = match member {
+                Value::Object(_) | Value::Array(_) => member.to_string(),
+                other => as_text(Some(other)),
+            };
+            object([
+                ("key", Value::from(key.clone())),
+                ("text", Value::from(text)),
+            ])
+        })
+        .collect();
+    Some((rows, members.len().saturating_sub(JSON_ROWS)))
+}
+
+/// A day's age from today in the view's zone (R18): `today`, `n days ago` up to 44 days, then
+/// months up to a year, then years; the future the same way with `in …`. `None` when either day
+/// cannot be read or the catalog has no message for it (`@kn/blocks`' `blocks.value.age*` and
+/// `blocks.value.in*`).
+pub(crate) fn age(env: &Env<'_>, day: jiff::civil::Date) -> Option<String> {
+    let zone = crate::daterange::time_zone(env.time_zone).unwrap_or(jiff::tz::TimeZone::UTC);
+    let today = env
+        .now
+        .parse::<jiff::Timestamp>()
+        .ok()?
+        .to_zoned(zone)
+        .date();
+    // A civil date's span is in days by default.
+    let days = today.since(day).ok()?.get_days();
+    let (past, count) = (days >= 0, u64::from(days.unsigned_abs()));
+    if count == 0 {
+        return env.message("blocks.value.ageToday", &Map::new());
+    }
+    let (unit, count) = if count < 45 {
+        ("Days", count)
+    } else if count < 365 {
+        ("Months", (count / 30).max(1))
+    } else {
+        ("Years", count / 365)
+    };
+    let key = format!("blocks.value.{}{unit}", if past { "age" } else { "in" });
+    env.message(
+        &key,
+        &Map::from_iter([("count".to_owned(), Value::from(count))]),
+    )
+}
+
+/// A formatted number (R9): tabular figures, aligned right in a table cell.
+fn numeric(mut shown: Value) -> Value {
+    shown["numeric"] = Value::Bool(true);
+    shown
+}
+
 /// A `url` value's link: only `http`, `https` and `ftp`.
 fn link_target(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
@@ -170,10 +265,12 @@ fn link_target(text: &str) -> Option<String> {
         .then(|| text.to_owned())
 }
 
-/// What a field's value shows as: `{text}`, plus `href` (phone, email, url), `link` (a
-/// reference's `{route, params}`), `unavailable` (a reference that could not be read),
-/// `richText` (on a record's detail, the document), `error` (a computed field's formula error),
-/// and `multiline` / `code` (textarea, json) for the renderer's layout.
+/// What a field's value shows as: `{text}`, plus `href` (phone, email, url) and `copy` (email,
+/// url), `link` (a reference's `{route, params}`), `unavailable` (a reference that could not be
+/// read), `richText` (on a record's detail, the document), `error` (a computed field's formula
+/// error), `numeric` (numbers), `badges` (picklists), `check` (booleans), `age` (dates), `rows` and `more` (a JSON
+/// object), and `multiline` / `code` (textarea, json) for the renderer's layout
+/// (`render-models/kn.record-list.v1` `$defs/display`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn field_display(
     env: &Env<'_>,
@@ -245,58 +342,88 @@ pub(crate) fn field_display(
                 Value::Array(values) => values.clone(),
                 other => vec![other.clone()],
             };
-            let labels: Vec<String> = values
+            let badges: Vec<Value> = values.iter().map(|each| badge(options, each)).collect();
+            let labels: Vec<&str> = badges
                 .iter()
-                .map(|each| {
-                    options
-                        .and_then(|options| options.iter().find(|option| option["value"] == *each))
-                        .and_then(|option| str_of(option, "label"))
-                        .map_or_else(|| as_text(Some(each)), str::to_owned)
-                })
+                .filter_map(|badge| str_of(badge, "text"))
                 .collect();
-            text(labels.join(", "))
+            let mut shown = text(labels.join(", "));
+            shown["badges"] = Value::Array(badges);
+            shown
         }
-        "checkbox" => text(message(
-            env,
-            if value == Value::Bool(true) {
-                "blocks.value.yes"
-            } else {
-                "blocks.value.no"
-            },
-            &[],
-        )),
+        "checkbox" => {
+            // R18: true is a check and "Yes"; false a dash, with "No" as its text for assistive
+            // technology.
+            let yes = value == Value::Bool(true);
+            let mut shown = text(message(
+                env,
+                if yes {
+                    "blocks.value.yes"
+                } else {
+                    "blocks.value.no"
+                },
+                &[],
+            ));
+            shown["check"] = Value::Bool(yes);
+            shown
+        }
         "integer" | "number" => {
             if crate::exact::Decimal::from_json(&value).is_some() {
-                text(number(serde_json::json!({"kind": "number"})))
+                numeric(text(number(serde_json::json!({"kind": "number"}))))
             } else {
                 text(as_text(Some(&value)))
             }
         }
         "date" => {
             let shown = as_text(Some(&value));
-            if shown.len() == 10 && shown.parse::<jiff::civil::Date>().is_ok() {
-                text(env.locale.format(&object([
-                    ("kind", Value::from("date")),
-                    ("value", Value::from(shown)),
-                ])))
-            } else {
-                text(shown)
+            match shown
+                .parse::<jiff::civil::Date>()
+                .ok()
+                .filter(|_| shown.len() == 10)
+            {
+                Some(day) => {
+                    let mut out = text(env.locale.format(&object([
+                        ("kind", Value::from("date")),
+                        ("value", Value::from(shown)),
+                    ])));
+                    if let Some(age) = age(env, day) {
+                        out["age"] = Value::from(age);
+                    }
+                    out
+                }
+                None => text(shown),
             }
         }
-        "datetime" => {
-            if crate::format::instant_of(&value).is_some() {
-                text(number(serde_json::json!({"kind": "datetime"})))
-            } else {
-                text(as_text(Some(&value)))
+        "datetime" => match crate::format::instant_of(&value) {
+            Some(instant) => {
+                let mut out = text(number(serde_json::json!({"kind": "datetime"})));
+                let zone =
+                    crate::daterange::time_zone(env.time_zone).unwrap_or(jiff::tz::TimeZone::UTC);
+                if let Some(age) = age(env, instant.to_zoned(zone).date()) {
+                    out["age"] = Value::from(age);
+                }
+                out
             }
+            None => text(as_text(Some(&value))),
+        },
+        "json" => {
+            // R18: the raw value stays `text` (the "View raw" toggle); a non-empty object also
+            // shows its top-level keys as rows.
+            let mut shown = object([
+                (
+                    "text",
+                    Value::from(serde_json::to_string_pretty(&value).unwrap_or_default()),
+                ),
+                ("code", Value::Bool(true)),
+            ]);
+            if let Some((rows, more)) = json_rows(&value) {
+                shown["rows"] = Value::Array(rows);
+                if more > 0 {
+                    shown["more"] = Value::from(more);
+                }
+            }
+            shown
         }
-        "json" => object([
-            (
-                "text",
-                Value::from(serde_json::to_string_pretty(&value).unwrap_or_default()),
-            ),
-            ("code", Value::Bool(true)),
-        ]),
         "currency" => {
             if crate::exact::Decimal::from_json(&value).is_none() {
                 return text(as_text(Some(&value)));
@@ -313,19 +440,19 @@ pub(crate) fn field_display(
             // the code as written; none is the amount alone.
             match code {
                 Some(code) if code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic()) => {
-                    text(number(
+                    numeric(text(number(
                         serde_json::json!({"kind": "currency", "currency": code, "digits": 2}),
-                    ))
+                    )))
                 }
-                Some(code) => text(format!("{} {code}", number(two))),
-                None => text(number(two)),
+                Some(code) => numeric(text(format!("{} {code}", number(two)))),
+                None => numeric(text(number(two))),
             }
         }
         "percent" => {
             if crate::exact::Decimal::from_json(&value).is_none() {
                 return text(as_text(Some(&value)));
             }
-            text(format!("{}%", number(two)))
+            numeric(text(format!("{}%", number(two))))
         }
         kind @ ("phone" | "email" | "url") => {
             let shown = as_text(Some(&value));
@@ -335,6 +462,12 @@ pub(crate) fn field_display(
                 _ => link_target(&shown),
             };
             match href.filter(|_| linked) {
+                // R18: an email or URL link has a copy button beside it.
+                Some(href) if kind != "phone" => object([
+                    ("text", Value::from(shown)),
+                    ("href", Value::from(href)),
+                    ("copy", Value::Bool(true)),
+                ]),
                 Some(href) => object([("text", Value::from(shown)), ("href", Value::from(href))]),
                 None => text(shown),
             }
@@ -410,3 +543,6 @@ pub(crate) fn field_display(
         }),
     }
 }
+
+#[cfg(test)]
+mod tests;

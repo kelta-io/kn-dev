@@ -75,8 +75,8 @@
         "normal",
         "comfortable"
       ],
-      "default": "compact",
-      "description": "The density when the caller's ui.density is null."
+      "default": "normal",
+      "description": "The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20)."
     },
     {
       "name": "defaultMode",

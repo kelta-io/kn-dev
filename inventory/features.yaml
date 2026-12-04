@@ -7612,7 +7612,11 @@
     - kn-shell/src/views/documents.test.tsx
     - acceptance/ui-runtime/tests/record-pages.spec.ts
     - acceptance/ui-runtime/tests/routes.spec.ts
+    - kn-ui-core/crates/kn-ui-core/src/display/tests.rs
+    - kn-sdk-web/packages/blocks/src/FieldValue.test.tsx
+    - kn-apple/Tests/KeltaKitTests/Render/FieldValueTests.swift
   notes: |
+    Ledger (specs/ops/ui-ledger.md) PR 1, 2026-12-04: the built-in theme's colors, `info`, the tone-on-tint pairs, the scale defaults (shared with native), the `normal` density default and the field display members (tone badges, check, age, JSON rows, copy, numeric) decided in kn-ui-core for every renderer.
     Built so far (all five PRs of the spec's order): descriptor `surface`/`renderers` (R1–R5), the web renderer manifest and the coverage and prop checks in CI (R13–R15), the Biome browser-globals guard (R16, R17); the kn-core publish check keyed on `surface` and the platform setting `ui.portability.required-renderers` (`VIEW_RENDERER_MISSING`, `routeRendererMissing`, `slotRendererMissing`) with its client mirror (R6–R12); the host ports (R18–R24, R33, R34): `sectionContent` decides a record section from data, a failed save focuses through a ref, the user setting `ui.layout.collapsed` keeps section collapse (`UserPrefs`), theme resolution is pure behind `Theme.apply`, `openExternal` is required, and files go through the `Files` port (`webFiles` on the web); rich text as a `rich-text.v1` document (R25–R32: `kn-rich-text`, the `rich-text` codec, the `rich-text-ast` migrate step, the TS mirror and editor; spec §9); the theme scale (R35, R36): `ui-theme-tokens.v1`'s optional `scale`, checked by kn-core, the built-in scale in `kn-protocol/ui/theme-scale-defaults.json`, `@kn/ui`'s CSS variables from it, and the shell applying a theme's scale through `Theme.apply`.
     Spec specs/ops/ui-portability.md (2026-11-27); its test map lists the Kelta Next tests. `check.py` reads slices only from `specs/p*/`, so this ops slice shows as "named by no slice" until it is built.
     Kelta Next only: today's Kelta has no native client. Native renderers are Phase 8 (plan W7); this row covers the contract and its enforcement (W1).

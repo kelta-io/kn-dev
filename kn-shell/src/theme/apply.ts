@@ -12,6 +12,10 @@ import {
   type ChartPalette,
   COLOR_TOKENS,
   type ColorToken,
+  DARK,
+  DEFAULT_DENSITY,
+  LIGHT,
+  OPTIONAL_TOKENS,
   type ResolvedMode,
   type ThemeMode,
   type ThemeScale,
@@ -53,15 +57,19 @@ const MAX_URL = 2048;
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
-/** A complete map of `COLOR_TOKENS`, each `#rrggbb` in lower case; anything else is null. */
-function toTokenMap(value: unknown): TokenMap | null {
+/**
+ * A complete map of `COLOR_TOKENS`, each `#rrggbb` in lower case; anything else is null. A token a
+ * later catalog added (`OPTIONAL_TOKENS`, kn-dev spec ops/ui-ledger R3) may be absent: it is the
+ * mode's built-in value.
+ */
+function toTokenMap(value: unknown, builtIn: TokenMap): TokenMap | null {
   const map = record(value);
   if (map === null) {
     return null;
   }
   const tokens: Partial<Record<ColorToken, string>> = {};
   for (const token of COLOR_TOKENS) {
-    const color = map[token];
+    const color = map[token] === undefined && OPTIONAL_TOKENS.includes(token) ? builtIn[token] : map[token];
     if (typeof color !== 'string' || !HEX.test(color)) {
       return null;
     }
@@ -97,12 +105,12 @@ function toLogo(value: unknown): ThemeLogo | null {
 export function toTheme(attributes: unknown): UiTheme | null {
   const a = record(attributes);
   const tokens = record(a?.tokens);
-  const light = toTokenMap(tokens?.light);
-  const dark = toTokenMap(tokens?.dark);
+  const light = toTokenMap(tokens?.light, LIGHT);
+  const dark = toTokenMap(tokens?.dark, DARK);
   if (a === null || typeof a.name !== 'string' || a.name === '' || light === null || dark === null) {
     return null;
   }
-  const density = DENSITIES.find((value) => value === a.density) ?? 'compact';
+  const density = DENSITIES.find((value) => value === a.density) ?? DEFAULT_DENSITY;
   const defaultMode = MODES.find((value) => value === a.defaultMode) ?? 'system';
   const scale = toScale(tokens?.scale);
   const chart = toChartPalette(tokens?.chart);

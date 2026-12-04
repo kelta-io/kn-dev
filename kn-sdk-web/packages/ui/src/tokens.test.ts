@@ -2,7 +2,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCALE, FONT_STACKS, scaleVariables, toScale } from './scale.ts';
-import { applyTokens, COLOR_TOKENS, CONTRAST_PAIRS, contrastRatio, DARK, LIGHT, tokenVar } from './tokens.ts';
+import {
+  applyTokens,
+  COLOR_TOKENS,
+  CONTRAST_PAIRS,
+  contrastRatio,
+  DARK,
+  LIGHT,
+  mixColors,
+  OPTIONAL_TOKENS,
+  pairBackground,
+  TINT_PERCENT,
+  TONES,
+  tokenVar,
+} from './tokens.ts';
 
 const css = readFileSync(join(import.meta.dirname, 'styles', 'tokens.css'), 'utf8');
 /** kn-protocol's `ui-theme-tokens.v1`, read in place through `@kn/sdk`'s `src/schemas/` symlink (spec p2/23). */
@@ -21,39 +34,47 @@ function block(selector: string): Map<string, string> {
 }
 
 describe('tokens', () => {
-  it('status text meets AA on the tinted badge backgrounds in both themes', () => {
-    for (const map of [LIGHT, DARK]) {
-      for (const token of ['primary', 'success', 'warning', 'danger'] as const) {
-        for (const surface of [map.bg, map.surface]) {
-          const tint = `#${[1, 3, 5]
-            .map((offset) =>
-              Math.round(
-                Number.parseInt(map[token].slice(offset, offset + 2), 16) * 0.1 +
-                  Number.parseInt(surface.slice(offset, offset + 2), 16) * 0.9,
-              )
-                .toString(16)
-                .padStart(2, '0'),
-            )
-            .join('')}`;
-          expect(contrastRatio(map[token], tint), `${token} badge on ${surface}`).toBeGreaterThanOrEqual(4.5);
-        }
-      }
-    }
-  });
-
-  it('every token pair meets AA contrast', () => {
+  it('every contrast pair passes in light and dark', () => {
     for (const [theme, map] of [
       ['light', LIGHT],
       ['dark', DARK],
     ] as const) {
       for (const pair of CONTRAST_PAIRS) {
-        const ratio = contrastRatio(map[pair.fg], map[pair.bg]);
+        const background = pairBackground(map, pair) ?? '';
+        const ratio = contrastRatio(map[pair.fg], background);
         expect(ratio, `${theme}: ${pair.fg} on ${pair.bg} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(pair.min);
       }
     }
   });
 
-  it('tokens.css carries the values of tokens.ts in every theme block', () => {
+  it('the dark map passes every pair', () => {
+    // Kn-dev spec ops/ui-ledger R2: the approved dark map, lowest input-border on surface.
+    const ratios = CONTRAST_PAIRS.map((pair) => contrastRatio(DARK[pair.fg], pairBackground(DARK, pair) ?? ''));
+    expect(Math.min(...ratios)).toBeCloseTo(3.88, 2);
+  });
+
+  it('each tone on its tint reaches 4.5', () => {
+    // R4: a tone's background is color-mix(in srgb, tone 12%, surface), in both modes.
+    for (const map of [LIGHT, DARK]) {
+      for (const tone of ['success', 'info', 'warning', 'danger'] as const) {
+        const tint = mixColors(map[tone], map.surface, TINT_PERCENT);
+        expect(contrastRatio(map[tone], tint), `${tone} on ${tint}`).toBeGreaterThanOrEqual(4.5);
+        expect(CONTRAST_PAIRS).toContainEqual({ fg: tone, bg: 'surface', tint: TINT_PERCENT, min: 4.5 });
+      }
+      // The neutral tone is muted-fg on accent (R5).
+      expect(contrastRatio(map['muted-fg'], map.accent)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(TONES).toEqual(['success', 'info', 'warning', 'danger', 'neutral']);
+  });
+
+  it('a pair whose token a map lacks has no background to judge', () => {
+    const { info: _info, ...withoutInfo } = LIGHT;
+    expect(pairBackground(withoutInfo, { fg: 'info', bg: 'surface', tint: 12, min: 4.5 })).toBeUndefined();
+    expect(pairBackground(withoutInfo, { fg: 'info', bg: 'surface', min: 4.5 })).toBe(LIGHT.surface);
+    expect(mixColors('#000000', '#ffffff', 12)).toBe('#e0e0e0');
+  });
+
+  it('CSS variables equal tokens.ts', () => {
     const light = block(':root,');
     const dark = block('[data-theme="dark"]');
     const system = block(':root:not([data-theme="light"])');
@@ -68,8 +89,12 @@ describe('tokens', () => {
     // Spec p2/23 R3: kn-core judges a theme by the annotation, the catalog by CONTRAST_PAIRS.
     expect(CONTRAST_PAIRS).toEqual(themeSchema['x-kn-contrast-pairs']);
     expect(themeSchema.examples[0]).toEqual({ light: LIGHT, dark: DARK });
-    expect(themeSchema.$defs.colorMap.required).toEqual([...COLOR_TOKENS]);
+    // A later token is optional, with the built-in value as its default (spec p2/23; ui-ledger R3).
+    expect(themeSchema.$defs.colorMap.required).toEqual(
+      COLOR_TOKENS.filter((token) => !OPTIONAL_TOKENS.includes(token)),
+    );
     expect(Object.keys(themeSchema.$defs.colorMap.properties)).toEqual([...COLOR_TOKENS]);
+    expect(OPTIONAL_TOKENS).toEqual(['info']);
   });
 
   it('a token map is applied through CSSOM and inserts no style element', () => {
@@ -102,6 +127,10 @@ describe('scale (kn-dev spec ops/ui-portability R35, R36)', () => {
     const scale = (themeSchema as unknown as { $defs: Record<string, { required: string[] }> }).$defs;
     expect(Object.keys(DEFAULT_SCALE).sort()).toEqual([...(scale.scale?.required ?? [])].sort());
     expect(DEFAULT_SCALE.typography.size.sm).toBe(13);
+    // Kn-dev spec ops/ui-ledger R7: field values on a record use base (14).
+    expect(DEFAULT_SCALE.typography.size.base).toBe(14);
+    expect(DEFAULT_SCALE.radius).toEqual({ none: 0, sm: 4, md: 6, lg: 8 });
+    expect(DEFAULT_SCALE.typography.lineHeight).toBe(1.45);
   });
 
   it('a family names a platform stack, never a web font', () => {

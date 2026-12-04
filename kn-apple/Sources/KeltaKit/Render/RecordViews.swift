@@ -10,14 +10,17 @@ import SwiftUI
 // MARK: Shared pieces
 
 /// How one value shows (`record-list` `$defs/display`): text, a link to a record's route, an
-/// `href`, rich text, an error or empty.
+/// `href`, rich text, an error or empty; and kn-dev spec ops/ui-ledger R18's tone badges, check,
+/// JSON rows, copy button and age, which the core decided (R19). Only the styling is Swift's.
 struct DisplayValue: View {
     let value: JSONValue?
     let session: RenderSession
     var linked = true
+    @State private var showRaw = false
 
     var body: some View {
         let text = value?["text"]?.string ?? ""
+        let parts = DisplayParts(value)
         if let document = value?["richText"], document.object != nil {
             RichTextView(document: document)
         } else if let error = value?["error"]?.string {
@@ -26,21 +29,106 @@ struct DisplayValue: View {
             Text(unavailable).italic().foregroundStyle(.secondary)
         } else if value?["empty"]?.bool == true {
             Text(text.isEmpty ? "—" : text).foregroundStyle(.secondary)
+        } else if !parts.badges.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(Array(parts.badges.enumerated()), id: \.offset) { _, badge in ToneBadge(badge: badge) }
+            }
+        } else if let check = parts.check {
+            if check {
+                Label(text, systemImage: "checkmark").foregroundStyle(ThemeColor(.success))
+            } else {
+                Text(verbatim: "—").foregroundStyle(.secondary).accessibilityLabel(text)
+            }
+        } else if !parts.rows.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                if showRaw {
+                    Text(text).font(.caption.monospaced()).textSelection(.enabled)
+                } else {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                        ForEach(parts.rows, id: \.key) { row in
+                            GridRow {
+                                Text(row.key).foregroundStyle(.secondary)
+                                Text(row.text).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .font(.caption.monospaced())
+                    if parts.more > 0 {
+                        Text(session.copy.plural("blocks.value.jsonMore", count: String(parts.more)))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Button(session.copy.text(showRaw ? "blocks.value.viewRows" : "blocks.value.viewRaw")) { showRaw.toggle() }
+                    .buttonStyle(.borderless).font(.caption)
+            }
         } else if linked, let link = value?["link"], link.object != nil {
             Button(text) { session.follow(link) }
                 .buttonStyle(.borderless)
                 .accessibilityAddTraits(.isLink)
                 .accessibilityRemoveTraits(.isButton)
         } else if linked, let href = value?["href"]?.string {
-            Button(text) { session.openHref(href) }
-                .buttonStyle(.borderless)
-                .accessibilityAddTraits(.isLink)
-                .accessibilityRemoveTraits(.isButton)
+            HStack(spacing: 4) {
+                Button(text) { session.openHref(href) }
+                    .buttonStyle(.borderless)
+                    .accessibilityAddTraits(.isLink)
+                    .accessibilityRemoveTraits(.isButton)
+                if parts.copy {
+                    Button {
+                        Pasteboard.copy(text)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(session.copy.format("blocks.value.copy", ["value": text]))
+                }
+            }
         } else if value?["code"]?.bool == true {
             Text(text).font(.callout.monospaced()).textSelection(.enabled)
+        } else if let age = parts.age {
+            HStack(spacing: 8) {
+                Text(text).textSelection(.enabled)
+                Text(age).font(.caption).foregroundStyle(.secondary)
+            }
+        } else if parts.numeric {
+            // R9: tabular figures.
+            Text(text).monospacedDigit().textSelection(.enabled)
         } else {
             Text(text).textSelection(.enabled)
         }
+    }
+}
+
+/// A picklist value's badge (R14, C5): the tone's text on its 12% tint and a dot; a free `color`
+/// colours only the dot.
+struct ToneBadge: View {
+    let badge: DisplayParts.Badge
+
+    var body: some View {
+        let tone = badge.tone.token
+        HStack(spacing: 6) {
+            Circle()
+                .fill(badge.color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(tone.map { ThemeColor($0) } ?? ThemeColor(.mutedFg)))
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
+            Text(badge.text).font(.caption.weight(.medium))
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 22)
+        .foregroundStyle(tone.map { ThemeColor($0) } ?? ThemeColor(.mutedFg))
+        .background(Capsule().fill(tone.map { ThemeColor($0) } ?? ThemeColor(.accent)).opacity(tone == nil ? 1 : 0.12))
+    }
+}
+
+/// The system pasteboard: a copy button's one write.
+enum Pasteboard {
+    static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }
 

@@ -64,7 +64,7 @@ export function effectiveMode(setting: unknown, theme: Pick<ThemeSource, 'defaul
   return isThemeMode(setting) ? setting : (theme?.defaultMode ?? 'system');
 }
 
-/** The density to show: the user value, else the theme's, else `compact` (p2/23 R7). */
+/** The density to show: the user value, else the theme's, else `normal` (p2/23 R7; ui-ledger R20). */
 export function effectiveDensity(setting: unknown, theme: Pick<ThemeSource, 'density'> | null): Density {
   return isDensity(setting) ? setting : (theme?.density ?? DEFAULT_DENSITY);
 }

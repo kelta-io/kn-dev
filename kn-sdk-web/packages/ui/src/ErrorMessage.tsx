@@ -35,9 +35,9 @@ export function ErrorMessage({
     <div
       data-testid={testId}
       role="alert"
-      className="flex flex-col gap-2 rounded-lg border border-danger bg-bg p-4 text-fg"
+      className="flex flex-col gap-2 rounded-lg border border-danger/40 bg-[color-mix(in_srgb,var(--kn-color-danger)_12%,var(--kn-color-surface))] p-4 text-fg"
     >
-      <p className="flex items-center gap-2 font-medium">
+      <p className="flex items-center gap-2 font-semibold">
         <Icon name="circle-alert" className="text-danger" />
         {title ?? t('ui.error.title')}
       </p>

@@ -353,7 +353,7 @@ export type ListViewModes = {
 /**
  * UI theme tokens v1 (the tokens of a ui-themes row)
  *
- * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.
+ * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode; a pair with `tint` (a percent) is a tone on its tint, judged on `fg` mixed that share into `bg` in sRGB, rounded to #rrggbb (CSS `color-mix(in srgb, fg tint%, bg)`, kn-dev spec ops/ui-ledger R4), and a pair whose token a map lacks is not checked: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it. The optional `scale` (kn-dev spec ops/ui-portability R35) is mode-independent and complete when present; its values are logical points. The optional `chart` palette (kn-dev spec p2/43 R34) has eight colours per mode; `x-kn-chart-contrast` is the contrast each must reach against that mode's background token (WCAG 1.4.11): kn-core refuses a colour below it, the pointer at the colour.
  *
  * Source: `schemas/ui/ui-theme-tokens.v1.schema.json`.
  */
@@ -3903,6 +3903,8 @@ export type UiThemeTokensColorMap = {
   "danger-fg": UiThemeTokensColor;
   success: UiThemeTokensColor;
   warning: UiThemeTokensColor;
+  /** The in-progress status tone (kn-dev spec ops/ui-ledger R3). Added after the first catalog, so optional: absent draws the built-in value, and its pairs are checked only when present. */
+  info?: UiThemeTokensColor;
   ring: UiThemeTokensColor;
 };
 
@@ -5418,7 +5420,7 @@ export type DocumentTemplatePath = string;
  *
  * Source: `schemas/documents/document-template.v1.schema.json#/$defs/color`.
  */
-export type DocumentTemplateColor = ("bg" | "surface" | "muted" | "accent" | "fg" | "muted-fg" | "border" | "input-border" | "primary" | "primary-hover" | "primary-fg" | "danger" | "danger-fg" | "success" | "warning" | "ring" | string);
+export type DocumentTemplateColor = ("bg" | "surface" | "muted" | "accent" | "fg" | "muted-fg" | "border" | "input-border" | "primary" | "primary-hover" | "primary-fg" | "danger" | "danger-fg" | "success" | "warning" | "info" | "ring" | string);
 
 /**
  * Text marks.
@@ -7257,7 +7259,10 @@ export type PicklistOptionsOption = {
   /** Defaults to value. */
   label?: string;
   active?: boolean;
+  /** A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5). */
   color?: string;
+  /** The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral. */
+  tone?: "success" | "info" | "warning" | "danger" | "neutral";
 };
 
 /**
@@ -8308,7 +8313,7 @@ export type RenderModelRecordListLink = {
 };
 
 /**
- * How one value shows: `text`, and `href` (phone, email, an http(s)/ftp url), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty`, `multiline` (textarea), `code` (json).
+ * How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a free `color` is the dot only), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display`.
  */
@@ -8322,6 +8327,20 @@ export type RenderModelRecordListDisplay = {
   empty?: true;
   multiline?: true;
   code?: true;
+  copy?: true;
+  rows?: {
+    key: string;
+    text: string;
+  }[];
+  more?: number;
+  badges?: ({
+    text: string;
+    tone: "success" | "info" | "warning" | "danger" | "neutral";
+    color?: string;
+  })[];
+  check?: boolean;
+  age?: string;
+  numeric?: true;
 };
 
 /**

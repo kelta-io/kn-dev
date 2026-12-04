@@ -73,7 +73,7 @@ describe('theme resolution (kn-dev spec ops/ui-portability R21)', () => {
     expect(resolveTheme({ mode: 'sepia', density: 'roomy', theme: null, prefersDark: true })).toEqual({
       mode: 'system',
       resolved: 'dark',
-      density: 'compact',
+      density: 'normal',
       tokens: null,
       scale: null,
       chart: null,

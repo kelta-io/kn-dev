@@ -20,7 +20,8 @@ export function toast(message: string, tone: ToastTone = 'neutral'): void {
     <div
       role="status"
       className={cn(
-        'w-80 rounded-lg border bg-bg px-4 py-3 text-fg text-sm shadow-md',
+        // Kn-dev spec ops/ui-ledger R17: toasts are dark (the `fg` color as the surface) with one action.
+        'w-80 rounded-lg border border-fg bg-fg px-4 py-3 text-bg text-sm shadow-e3',
         tone === 'success' ? 'border-success' : tone === 'danger' ? 'border-danger' : 'border-border',
       )}
     >

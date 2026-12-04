@@ -5,7 +5,10 @@
 //! `schema` documents the value but is not checked by the pipeline. The pairs come from that schema's
 //! `x-kn-contrast-pairs` annotation, so kn-core holds no copy of the catalog: a failing pair is
 //! one `400` error with `source.pointer` at the foreground token and `meta` naming the pair, the
-//! ratio and the minimum (Q2: refused, never warned).
+//! ratio and the minimum (Q2: refused, never warned). A pair with `tint` is a tone on its tint
+//! (kn-dev spec ops/ui-ledger R4): its background is the tone mixed that share into `bg`. A pair
+//! whose token the map lacks is not checked: `info` is optional (ui-ledger R3), and the schema
+//! reports a missing required token.
 
 use std::sync::{Arc, LazyLock};
 
@@ -45,6 +48,8 @@ pub struct Pair {
     pub bg: String,
     /// The WCAG 2.x contrast it must reach.
     pub min: f64,
+    /// A tone on its tint: the background is `fg` mixed this percent into `bg`.
+    pub tint: Option<f64>,
 }
 
 /// The pairs of `ui-theme-tokens.v1`'s `x-kn-contrast-pairs`, read once from the embedded schema.
@@ -61,6 +66,7 @@ pub fn pairs() -> &'static [Pair] {
                             fg: pair.get("fg")?.as_str()?.to_owned(),
                             bg: pair.get("bg")?.as_str()?.to_owned(),
                             min: pair.get("min")?.as_f64()?,
+                            tint: pair.get("tint").and_then(Value::as_f64),
                         })
                     })
                     .collect()
@@ -89,6 +95,29 @@ fn luminance(hex: &str) -> Option<f64> {
     Some(0.2126 * channel(part(0)?) + 0.7152 * channel(part(2)?) + 0.0722 * channel(part(4)?))
 }
 
+/// `a` mixed `percent`% into `b`, channel by channel in sRGB, rounded to `#rrggbb` (`@kn/ui`'s
+/// `mixColors`, CSS `color-mix(in srgb, a percent%, b)`), or `None` for anything but two colors.
+pub fn mix(a: &str, b: &str, percent: f64) -> Option<String> {
+    let channels = |hex: &str| -> Option<[f64; 3]> {
+        let digits = hex.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let part = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok().map(f64::from);
+        Some([part(0)?, part(2)?, part(4)?])
+    };
+    let (a, b) = (channels(a)?, channels(b)?);
+    let mixed: Vec<String> = (0..3)
+        .map(|i| {
+            // A channel of two bytes stays in 0..=255, so the cast cannot truncate.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let value = ((a[i] * percent + b[i] * (100.0 - percent)) / 100.0).round() as u8;
+            format!("{value:02x}")
+        })
+        .collect();
+    Some(format!("#{}", mixed.concat()))
+}
+
 /// The WCAG 2.x contrast ratio of two `#rrggbb` colors (as `@kn/ui`'s `contrastRatio`).
 pub fn contrast_ratio(a: &str, b: &str) -> Option<f64> {
     let (a, b) = (luminance(a)?, luminance(b)?);
@@ -115,7 +144,11 @@ pub fn check(tokens: &Value) -> Vec<FieldError> {
             let (Some(fg), Some(bg)) = (color(&pair.fg), color(&pair.bg)) else {
                 continue;
             };
-            let Some(ratio) = contrast_ratio(fg, bg) else {
+            let background = match pair.tint {
+                Some(tint) => mix(fg, bg, tint),
+                None => Some(bg.to_owned()),
+            };
+            let Some(ratio) = background.and_then(|bg| contrast_ratio(fg, &bg)) else {
                 continue;
             };
             if ratio < pair.min {
@@ -125,14 +158,20 @@ pub fn check(tokens: &Value) -> Vec<FieldError> {
                 meta.insert("background".into(), json!(pair.bg));
                 meta.insert("ratio".into(), json!(reported(ratio)));
                 meta.insert("minimum".into(), json!(pair.min));
+                let on = match pair.tint {
+                    Some(tint) => {
+                        meta.insert("tint".into(), json!(tint));
+                        format!("its {tint}% tint on {}", pair.bg)
+                    }
+                    None => pair.bg.clone(),
+                };
                 errors.push(
                     FieldError::new(
                         &format!("tokens/{mode}/{}", pair.fg),
                         CONTRAST,
                         format!(
-                            "{} on {} in {mode} mode has contrast {:.2}, below {}",
+                            "{} on {on} in {mode} mode has contrast {:.2}, below {}",
                             pair.fg,
-                            pair.bg,
                             reported(ratio),
                             pair.min
                         ),

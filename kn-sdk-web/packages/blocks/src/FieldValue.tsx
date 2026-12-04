@@ -8,6 +8,7 @@ import { type ReferenceTarget, useRenderers } from './hooks.ts';
 import { MAP_SIZE, mapImageUrl } from './map.ts';
 import { RichTextView } from './RichTextView.tsx';
 import { documentOf, oneLine } from './richText.ts';
+import { AgeText, CheckValue, CopyButton, JsonRows, ToneBadges, toneOf } from './ValueParts.tsx';
 
 const PdfDocument = lazy(() => import('./PdfDocument.tsx').then((m) => ({ default: m.PdfDocument })));
 
@@ -81,6 +82,65 @@ function linkTarget(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** At most this many top-level keys of a JSON object show as rows (kn-ui-core `JSON_ROWS`, R18). */
+export const JSON_ROWS = 8;
+
+/** A JSON object's top-level keys as rows, as kn-ui-core's `json_rows` (R18); null for anything else. */
+export function jsonRows(value: unknown): { rows: { key: string; text: string }[]; more: number } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    return null;
+  }
+  const rows = entries.slice(0, JSON_ROWS).map(([key, member]) => ({
+    key,
+    text: typeof member === 'object' && member !== null ? JSON.stringify(member) : String(member),
+  }));
+  return { rows, more: Math.max(0, entries.length - JSON_ROWS) };
+}
+
+/** Whole days from `day` (a `YYYY-MM-DD`) to `today`; negative in the future. */
+function daysBetween(day: string, today: string): number | null {
+  const a = Date.parse(`${day}T00:00:00Z`);
+  const b = Date.parse(`${today}T00:00:00Z`);
+  return Number.isNaN(a) || Number.isNaN(b) ? null : Math.round((b - a) / 86_400_000);
+}
+
+/** A day's age as kn-ui-core's `age` (R18): today, days up to 44, months, then years. */
+export function ageOf(t: ReturnType<typeof useT>, day: string, today: string): string | undefined {
+  const days = daysBetween(day, today);
+  if (days === null) {
+    return undefined;
+  }
+  const count = Math.abs(days);
+  if (count === 0) {
+    return t('blocks.value.ageToday');
+  }
+  const [unit, n] =
+    count < 45
+      ? ['Days', count]
+      : count < 365
+        ? ['Months', Math.max(1, Math.floor(count / 30))]
+        : ['Years', Math.floor(count / 365)];
+  return t(`blocks.value.${days >= 0 ? 'age' : 'in'}${unit}`, { count: n });
+}
+
+/** Today's calendar day in the browser's zone, as `YYYY-MM-DD`. */
+function today(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** A date-time's calendar day in the browser's zone. */
+function localDay(value: unknown): string | null {
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime())
+    ? null
+    : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function formatDate(value: unknown): string {
@@ -170,20 +230,22 @@ export function FieldValue({
   switch (renderer) {
     case 'picklist':
     case 'multi_picklist': {
+      // Kn-dev spec ops/ui-ledger R18, C5: each value a tone badge; a free color is the dot only.
       const values = Array.isArray(value) ? value : [value];
-      return (
-        <span data-testid={testId} className={cn(renderer === 'picklist' && 'kn-picklist-value', className)}>
-          {values
-            .map((value) => field.picklist?.values?.find((option) => option.value === value)?.label ?? String(value))
-            .join(', ')}
-        </span>
-      );
+      const badges = values.map((each) => {
+        const option = field.picklist?.values?.find((candidate) => candidate.value === each);
+        return { text: option?.label ?? String(each), tone: toneOf(option?.tone), color: option?.color };
+      });
+      return <ToneBadges badges={badges} testId={testId} className={className} />;
     }
     case 'checkbox':
       return (
-        <span data-testid={testId} className={className}>
-          {value === true ? t('blocks.value.yes') : t('blocks.value.no')}
-        </span>
+        <CheckValue
+          checked={value === true}
+          text={value === true ? t('blocks.value.yes') : t('blocks.value.no')}
+          testId={testId}
+          className={className}
+        />
       );
     case 'integer':
     case 'number':
@@ -196,20 +258,37 @@ export function FieldValue({
       return (
         <span data-testid={testId} className={className}>
           {formatDate(value)}
+          <AgeText age={ageOf(t, String(value), today())} />
         </span>
       );
-    case 'datetime':
+    case 'datetime': {
+      const day = localDay(value);
       return (
         <span data-testid={testId} className={className}>
           {formatDateTime(value)}
+          <AgeText age={day === null ? undefined : ageOf(t, day, today())} />
         </span>
       );
-    case 'json':
-      return (
+    }
+    case 'json': {
+      // R18: an object's top-level keys as rows, with a "View raw" toggle; anything else raw.
+      const raw = JSON.stringify(value, null, 2);
+      const shown = jsonRows(value);
+      return shown === null ? (
         <pre data-testid={testId} className={cn('m-0 whitespace-pre-wrap font-mono text-xs', className)}>
-          {JSON.stringify(value, null, 2)}
+          {raw}
         </pre>
+      ) : (
+        <JsonRows
+          rows={shown.rows}
+          more={shown.more}
+          raw={raw}
+          toggle={linkReference}
+          testId={testId}
+          className={className}
+        />
       );
+    }
     case 'currency': {
       const suffix = companionsOf(field)[0];
       const code = suffix === undefined ? null : attributes?.[companionAttribute(field, suffix)];
@@ -237,7 +316,7 @@ export function FieldValue({
           </span>
         );
       }
-      return (
+      const link = (
         <a
           data-testid={testId}
           href={href}
@@ -246,6 +325,15 @@ export function FieldValue({
         >
           {text}
         </a>
+      );
+      // R18: an email or URL link has a copy button beside it.
+      return renderer === 'phone' ? (
+        link
+      ) : (
+        <span className="inline-flex items-center">
+          {link}
+          <CopyButton value={text} testId={testId} />
+        </span>
       );
     }
     case 'rich_text': {

@@ -7,7 +7,7 @@ export const badgeDescriptor: ComponentDescriptor = {
   description: 'A short status label with a tone.',
   category: 'primitives',
   icon: 'star',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: {
     module: '@kn/ui',
@@ -17,7 +17,7 @@ export const badgeDescriptor: ComponentDescriptor = {
     type: 'object',
     properties: {
       tone: {
-        enum: ['danger', 'neutral', 'primary', 'success', 'warning'],
+        enum: ['danger', 'info', 'neutral', 'primary', 'success', 'warning'],
         title: 'Tone',
         default: 'neutral',
         'x-kn-order': 0,

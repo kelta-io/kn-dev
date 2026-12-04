@@ -25,6 +25,10 @@ Descriptor lint (R15): a `runtime` descriptor's `propsSchema` has no prop named 
 `style` or `html` at any depth: a runtime page's look comes from tokens, not CSS. Code-only
 descriptors are not checked.
 
+No web font (kn-dev spec ops/ui-ledger R8, Q1; ops/ui-portability R35): no source file of
+kn-sdk-web or kn-shell holds `@font-face` or a web font host's URL, so the shell needs no
+`font-src` and the native renderers draw the same platform faces.
+
     python3 scripts/ui_portability.py            # the checkout's catalog and manifests
     python3 scripts/ui_portability.py --catalog C --manifest web=M --menu-schema S
 
@@ -57,6 +61,12 @@ WATCH = 'watch'
 # Renderers that draw no `ui-menus`, so R14 (c) does not apply: the watch's home is the
 # manifest's `watchViews`, not a menu (spec p8/02 W5).
 NO_MENUS = frozenset({WATCH})
+
+# The source trees the web font guard reads (ui-ledger R8), and what it refuses there.
+FONT_SOURCES = (ROOT / 'kn-sdk-web/packages', ROOT / 'kn-shell/src', ROOT / 'kn-shell/mfe', ROOT / 'kn-shell/index.html')
+FONT_SUFFIXES = frozenset({'.css', '.ts', '.tsx', '.html', '.mjs', '.js'})
+FONT_SKIP = ('node_modules', 'dist', 'built', 'wasm', 'coverage')
+WEB_FONT_MARKERS = ('@font-face', 'fonts.googleapis.com', 'fonts.gstatic.com', 'use.typekit.net', 'fonts.bunny.net')
 
 PLACEMENTS = ('record-action', 'route', 'slot', 'view')
 FORBIDDEN_PROPS = ('className', 'html', 'style')
@@ -179,6 +189,30 @@ def lint_problems(records: List[dict]) -> List[str]:
     return problems
 
 
+def web_font_problems(files: Iterable[tuple]) -> List[str]:
+    """R8: each `(path, text)` holding `@font-face` or a web font host is a problem."""
+    problems = []
+    for path, text in files:
+        for marker in WEB_FONT_MARKERS:
+            if marker in text:
+                problems.append(f'R8: {path} holds {marker}: Ledger uses platform fonts only, no web font')
+    return problems
+
+
+def source_files(roots: Iterable[Path] = FONT_SOURCES) -> Iterable[tuple]:
+    for root in roots:
+        paths = [root] if root.is_file() else sorted(root.rglob('*'))
+        for path in paths:
+            if not path.is_file() or path.suffix not in FONT_SUFFIXES:
+                continue
+            if any(part in FONT_SKIP for part in path.relative_to(ROOT).parts):
+                continue
+            # A test may name `@font-face` to assert its absence.
+            if '.test.' in path.name or '.spec.' in path.name:
+                continue
+            yield path.relative_to(ROOT), path.read_text(errors='replace')
+
+
 def check(catalog: dict, manifests: Dict[str, dict], menu_schema: dict, definitions: Optional[dict] = None) -> List[str]:
     records = catalog.get('records', [])
     return (
@@ -208,12 +242,12 @@ def main(argv: List[str]) -> int:
         manifests,
         json.loads(args.menu_schema.read_text()),
         json.loads(args.setting_definitions.read_text()),
-    )
+    ) + web_font_problems(source_files())
     for problem in problems:
         print(f'ui-portability: {problem}', file=sys.stderr)
     if problems:
         return 1
-    print(f'ui-portability: R1–R3, R14, R15 and W1 pass ({len(manifests)} manifest(s))')
+    print(f'ui-portability: R1–R3, R14, R15, W1 and ui-ledger R8 pass ({len(manifests)} manifest(s))')
     return 0
 
 

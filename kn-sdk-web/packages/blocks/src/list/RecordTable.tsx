@@ -20,7 +20,7 @@ import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'r
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
 import { fieldLabel, isSortable } from '../fields.ts';
-import { type ReferenceLabels, referenceOf } from '../hooks.ts';
+import { type ReferenceLabels, referenceOf, useRenderers } from '../hooks.ts';
 import type { RelatedColumn } from './related-columns.ts';
 import type { SortLevel } from './state.ts';
 
@@ -65,6 +65,8 @@ export function groupTestId(key: string | null): string {
   return `group-header-${key ?? '—'}`;
 }
 
+const NUMERIC: ReadonlySet<string> = new Set(['integer', 'number', 'currency', 'percent']);
+
 export function RecordTable({
   collection,
   label,
@@ -85,6 +87,9 @@ export function RecordTable({
   groups,
 }: RecordTableProps): ReactNode {
   const t = useT();
+  const { formatterOf } = useRenderers();
+  // Kn-dev spec ops/ui-ledger R9: a number's cells and header are tabular and right-aligned.
+  const numeric = (field: CollectionSchemaField) => NUMERIC.has(formatterOf(field)) || undefined;
   const messages = useMessages();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const includedById = new Map(included?.map((record) => [`${record.type}/${record.id}`, record] as const));
@@ -126,6 +131,7 @@ export function RecordTable({
             <TableCell
               key={field.name}
               className={column === 0 ? STICKY_CELL : undefined}
+              data-numeric={numeric(related?.field ?? field)}
               title={
                 target?.label ??
                 (value === null || value === undefined
@@ -276,7 +282,8 @@ export function SortableHeader({
         onKeyDown={onKeyDown}
         className={cn(
           'inline-flex min-h-6 w-full items-center gap-2 rounded-sm text-left transition-colors hover:text-fg',
-          direction !== undefined && 'text-primary',
+          // Kn-dev spec ops/ui-ledger R15: the sorted column is fg and semibold, with its arrow.
+          direction !== undefined && 'font-semibold text-fg',
         )}
       >
         {label}

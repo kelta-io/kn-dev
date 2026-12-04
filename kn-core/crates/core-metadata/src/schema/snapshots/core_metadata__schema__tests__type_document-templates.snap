@@ -81,6 +81,7 @@ expression: to_canonical_pretty(schema)
                 "danger-fg",
                 "success",
                 "warning",
+                "info",
                 "ring"
               ],
               "type": "string"
