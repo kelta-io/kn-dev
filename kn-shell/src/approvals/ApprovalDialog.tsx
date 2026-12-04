@@ -4,7 +4,7 @@
 // cancel ask their question in an alert dialog, whose confirm is that confirmation. One write; on
 // success the record reloads (its timeline with it) and a toast says what happened. A refusal shows
 // in the dialog (`approval-error`) and keeps the comment.
-import { type RecordActionProps, useBlocks } from '@kn/blocks';
+import { type RecordActionProps, useBlocks, useRecordPage } from '@kn/blocks';
 import { recordKeys, useApi } from '@kn/sdk/react';
 import { AlertDialog, Button, Dialog, ErrorMessage, Field, Textarea, toast, useT } from '@kn/ui';
 import { useQueryClient } from '@tanstack/react-query';
@@ -49,7 +49,13 @@ export function ApprovalDialog({
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<ApprovalRefusal | null>(null);
 
+  const { current } = useRecordPage();
   const reload = (): void => {
+    // The block that shows the record reloads it its own way (the core's page, ui-ledger R23).
+    if (current?.collection === collection && current.record.id === record.id) {
+      current.reload();
+      return;
+    }
     void queries.invalidateQueries({ queryKey: recordKeys.one(client.slug, collection, record.id) });
   };
 

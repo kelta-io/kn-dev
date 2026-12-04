@@ -80,6 +80,10 @@ pub struct Picklist {
     /// Optional controller whitelist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependency: Option<Dependency>,
+    /// The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default
+    /// record page draws it as a badge and a stage path. Presentation only; no record rule reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<bool>,
 }
 
 /// The first option configuration defect. Unicode scalar counts match JSON Schema lengths.
@@ -320,6 +324,21 @@ mod tests {
             serde_json::to_value(&option).unwrap(),
             json!({"value":"x","active":true,"tone":"info"})
         );
+    }
+    /// Kn-dev spec ops/ui-ledger R23: `stage` is an optional flag on either source form, kept as
+    /// written and refused when it is not a boolean.
+    #[test]
+    fn stage_is_an_optional_flag() {
+        let marked: Picklist = serde_json::from_value(json!({"values":[{"value":"open"}],"stage":true})).unwrap();
+        assert_eq!(marked.stage, Some(true));
+        assert_eq!(
+            serde_json::to_value(&marked).unwrap(),
+            json!({"values":[{"value":"open","active":true}],"stage":true})
+        );
+        let global: Picklist = serde_json::from_value(json!({"global":"ticket_status","stage":true})).unwrap();
+        assert_eq!(global.stage, Some(true));
+        assert_eq!(config().stage, None);
+        assert!(serde_json::from_value::<Picklist>(json!({"values":[],"stage":"yes"})).is_err());
     }
     #[test]
     fn unrestricted_still_rejects_empty_and_obeys_dependency_whitelist() {

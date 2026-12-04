@@ -303,9 +303,15 @@ export class RecordDetailPage {
     await waitForContentReady(this.page, this.fieldValues);
   }
 
-  /** Opens the record page's Activity section: collapsed below the fields, its timeline loaded on open (#740). */
+  /**
+   * Opens the record page's Activity section, collapsed and its timeline loaded on open (#740):
+   * the default page's side column item (kn-dev spec ops/ui-ledger R23), else the panel below the
+   * fields.
+   */
   async openActivity(): Promise<void> {
-    await this.page.locator('summary', { hasText: /^Activity$/ }).click();
+    const item = this.page.getByTestId('kn-accordion-trigger').filter({ hasText: /^Activity$/ });
+    const panel = this.page.locator('summary', { hasText: /^Activity$/ });
+    await item.or(panel).first().click();
   }
 
   async delete(): Promise<void> {

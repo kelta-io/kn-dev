@@ -11149,7 +11149,7 @@
     {
       "a11y": {
         "keyboard": [],
-        "notes": "The title is the h1; the avatar is an image named by the title.",
+        "notes": "The title is the h1; the avatar is an image named by the title. The status badge shows a dot and a label, never color alone; key fields are a description list.",
         "pattern": "none"
       },
       "category": "data",
@@ -11157,7 +11157,7 @@
         "module": "@kn/blocks",
         "name": "RecordHeader"
       },
-      "description": "The page's h1 from chosen fields, with an avatar and meta values.",
+      "description": "The page's h1 from chosen fields, with an avatar, a status badge beside it, a strip of key fields and meta values.",
       "displayName": "Record header",
       "events": [],
       "icon": "file",
@@ -11168,11 +11168,33 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "actions": {
+            "description": "Record actions of the page drawn as buttons beside the title; the first is primary.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Actions",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 5
+          },
           "avatarField": {
             "description": "A field holding an image URL.",
             "title": "Avatar field",
             "type": "string",
             "x-kn-order": 1
+          },
+          "highlightFields": {
+            "description": "Up to six fields drawn as a labelled strip under the title; an empty one drops.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Key fields",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 4
           },
           "metaFields": {
             "description": "Shown under the title; an empty one drops.",
@@ -11183,6 +11205,12 @@
             "type": "array",
             "uniqueItems": true,
             "x-kn-order": 2
+          },
+          "statusField": {
+            "description": "A picklist field drawn as a tone badge beside the title; an empty one drops.",
+            "title": "Status field",
+            "type": "string",
+            "x-kn-order": 3
           },
           "titleFields": {
             "description": "Joined by a space into the h1; without a value, the display value.",
@@ -11205,10 +11233,23 @@
       "slots": [],
       "surface": "runtime",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "An action button: data-key its key.",
+            "id": "record-header-action"
+          },
+          {
+            "description": "The strip of key fields.",
+            "id": "record-header-highlights"
+          },
+          {
+            "description": "The status field's badge.",
+            "id": "record-header-status"
+          }
+        ],
         "root": "record-header"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -11725,6 +11766,14 @@
             "id": "filter-builder"
           },
           {
+            "description": "With `views`: an applied filter chip's remove button (kn-dev spec ops/ui-ledger R25).",
+            "id": "filter-chip-remove-{index}"
+          },
+          {
+            "description": "With `views`: an applied filter as a chip: field, operator and value.",
+            "id": "filter-chip-{index}"
+          },
+          {
             "description": "With `views`: a condition's remove button.",
             "id": "filter-remove-{index}"
           },
@@ -11783,6 +11832,14 @@
           {
             "description": "With `views`: a card's \"Move to…\" menu, when the caller may edit the lane field.",
             "id": "kanban-move-{id}"
+          },
+          {
+            "description": "With `views` and a host density: the user's row density (kn-dev spec ops/ui-ledger R25).",
+            "id": "list-density"
+          },
+          {
+            "description": "With `views`: the applied filters as chips, when there are any.",
+            "id": "list-filter-chips"
           },
           {
             "description": "Shown instead of the list when a fixed filter cannot be sent.",
@@ -11875,7 +11932,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.9.0"
+      "version": "1.10.0"
     },
     {
       "a11y": {
@@ -12067,6 +12124,17 @@
             "type": "integer",
             "x-kn-order": 1
           },
+          "count": {
+            "description": "As a tab of a record page: a count beside its title, such as a related list's size; usually a source binding. Zero stays visible.",
+            "minimum": 0,
+            "title": "Count",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
           "title": {
             "maxLength": 200,
             "title": "Title",
@@ -12093,7 +12161,7 @@
         "parts": [],
         "root": "record-section"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

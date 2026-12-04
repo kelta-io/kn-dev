@@ -1,7 +1,7 @@
 import type { RenderModelRecordListDisplay, RenderModelRecordListError } from '@kn/protocol';
 import type { CollectionSchema, CollectionSchemaField, JsonApiResource } from '@kn/sdk';
 import { cn, ErrorMessage, useT } from '@kn/ui';
-import { createContext, type ReactNode, useContext, useMemo } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { RouteLink, type RouteNames, type RouteParams, useBlocks } from './context.tsx';
 import type { ReferenceLabels } from './hooks.ts';
 import type { FieldEditor } from './RecordForm.tsx';
@@ -26,6 +26,17 @@ export interface RecordSlotTab {
   readonly content: ReactNode;
 }
 
+/**
+ * The record a page's record block shows, published to its page (kn-dev spec ops/ui-ledger R23):
+ * host code beside the block (approval events, a record action's dialog) reads its state and
+ * reloads it the way the block reads it, whether the standalone block or the core draws it.
+ */
+export interface RecordPageRecord {
+  readonly collection: string;
+  readonly record: JsonApiResource;
+  readonly reload: () => void;
+}
+
 export interface RecordPageProviderProps {
   /** The sibling routes of the page's blocks, when a view names none. */
   readonly routes?: RouteNames | undefined;
@@ -47,7 +58,12 @@ export interface RecordPageProviderProps {
   readonly children: ReactNode;
 }
 
-type RecordPageValue = Omit<RecordPageProviderProps, 'children'>;
+type RecordPageValue = Omit<RecordPageProviderProps, 'children'> & {
+  /** The record the page's record block published, if any. */
+  readonly current?: RecordPageRecord | null | undefined;
+  /** A record block publishes its record here (and `null` when it goes). */
+  readonly publish?: ((current: RecordPageRecord | null) => void) | undefined;
+};
 
 const NO_PAGE: RecordPageValue = {};
 const RecordPage = createContext<RecordPageValue>(NO_PAGE);
@@ -69,9 +85,10 @@ export function RecordPageProvider({
   sections,
   children,
 }: RecordPageProviderProps): ReactNode {
+  const [current, publish] = useState<RecordPageRecord | null>(null);
   const value = useMemo(
-    () => ({ routes, actions, slotActions, tabs, tab, onTabChange, rail, toolbar, sections }),
-    [routes, actions, slotActions, tabs, tab, onTabChange, rail, toolbar, sections],
+    () => ({ routes, actions, slotActions, tabs, tab, onTabChange, rail, toolbar, sections, current, publish }),
+    [routes, actions, slotActions, tabs, tab, onTabChange, rail, toolbar, sections, current],
   );
   return <RecordPage.Provider value={value}>{children}</RecordPage.Provider>;
 }
@@ -131,6 +148,8 @@ export function useRecordForm(): RecordFormContextValue | null {
 export interface SectionTab {
   readonly name: string;
   readonly label: string;
+  /** A count beside the label, zero included (kn-dev spec ops/ui-ledger R13). */
+  readonly count?: number | undefined;
 }
 
 /** Takes a section as a tab; returns its removal. Null outside the `tabs` slot. */

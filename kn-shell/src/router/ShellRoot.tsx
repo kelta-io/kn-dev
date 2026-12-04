@@ -1,9 +1,9 @@
 // The root of the route tree: what every page gets from the shell (the blocks' navigation,
 // permissions, record actions, fallbacks, the signed-in user and the realtime registry; the menus'
 // count slots), the route announcer, and the error page of a failed lazy page (C16).
-import { type BlocksFallbacks, BlocksProvider, type RecordAction, webFiles } from '@kn/blocks';
+import { type BlocksDensity, type BlocksFallbacks, BlocksProvider, type RecordAction, webFiles } from '@kn/blocks';
 import { ErrorMessage, LiveRegion, Page, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Outlet, useRouteError } from 'react-router';
 import { NewVersionError, reloadForNewVersion } from '../boot/chunk.ts';
 import { MenuCountContext, MenuCountSlots, maxMenuCounts } from '../chrome/MenuCount.tsx';
@@ -11,6 +11,7 @@ import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
 import { useRealtimeRegistry } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
+import { useTheme } from '../theme/provider.tsx';
 import { CoreRuntimeProvider } from '../views/CoreRuntimeProvider.tsx';
 import { useRouteEffects } from './effects.ts';
 import { useManifestWatcher } from './manifest.ts';
@@ -35,6 +36,13 @@ export function ShellRoot({
   // The setup host re-reads the manifest on the timer even with a healthy socket (spec p2/33 R27).
   const watcher = useManifestWatcher();
   const setupHost = useCurrentRow()?.area === 'setup';
+  // The user's density, offered to a list beside its columns (kn-dev spec ops/ui-ledger R25): a
+  // choice applies at once and is written as the user's own `ui.density`, as the user menu's is.
+  const { density: densityValue, chooseDensity } = useTheme();
+  const density = useMemo<BlocksDensity>(
+    () => ({ value: densityValue, choose: chooseDensity }),
+    [densityValue, chooseDensity],
+  );
   useEffect(() => watcher?.setupHost(setupHost), [watcher, setupHost]);
   return (
     <BlocksProvider
@@ -47,6 +55,7 @@ export function ShellRoot({
       realtime={realtime}
       moduleRoutes={moduleRoutes}
       files={webFiles}
+      density={density}
     >
       <CoreRuntimeProvider>
         <MenuCountContext.Provider value={countSlots}>

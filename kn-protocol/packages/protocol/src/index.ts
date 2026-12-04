@@ -967,6 +967,8 @@ export type PicklistOptions = {
   /** Display order. Machine values must be unique by exact case-sensitive equality; no normalization. */
   values?: PicklistOptionsOption[];
   restricted?: boolean;
+  /** The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins. */
+  stage?: boolean;
   global?: string;
   /** Controller is an active scalar PICKLIST of this collection; chains allowed, cycles forbidden. Keys/items exist in their sources, including inactive values. Missing controller or mapping allows no nonempty dependent choice. */
   dependency?: {
@@ -2183,7 +2185,7 @@ export type RenderModelRecordControl = ({
 /**
  * kn.record-detail render model v1
  *
- * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's. `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
+ * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's, each without what the other slots place themselves (a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth: kn-dev spec ops/ui-ledger R23). `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json`.
  */
@@ -2232,10 +2234,14 @@ export type RenderModelRecordDetail = {
   groups?: {
     name: string;
     label: string;
+    /** A section tab's `count` prop as resolved (kn-dev spec ops/ui-ledger R13, R23): drawn beside the label, zero included; absent while unresolved or for Details and History. */
+    count?: number;
   }[];
   /** The `tabs` slot's groups (a section whose children are all sections), by node id: drawn below the fields as collapsible groups of their own tabs, not in `groups`. */
   relatedGroups?: string[];
   rail?: boolean;
+  /** Kn-dev spec ops/ui-ledger R23: present when a node in the detail's slots is the record's activity (`kn.timeline` with `activity`); the renderer leaves its own activity panel out. */
+  activityPlaced?: true;
   railLabel?: string;
   conflict?: {
     title: string;
@@ -2344,7 +2350,7 @@ export type RenderModelRecordForm = {
 /**
  * kn.record-header render model v1
  *
- * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text.
+ * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5, ops/ui-ledger R22): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text. With 1.2.0's props: `badge` the readable `statusField`'s label and display (null when empty or unreadable), `highlights` each non-empty readable `highlightFields` entry (six at most), `actions` each `actions` key the nearest detail lists as a record action, with its `recordActions.<key>` label; the renderer sends `action {key}`, which the detail runs as its own. Each is present only when its prop is.
  *
  * Source: `schemas/ui/render-models/kn.record-header.v1.schema.json`.
  */
@@ -2358,6 +2364,20 @@ export type RenderModelRecordHeader = ({
     field: string;
     label: string;
     value: RenderModelRecordListDisplay;
+  }[];
+  badge?: (null | {
+    field: string;
+    label: string;
+    value: RenderModelRecordListDisplay;
+  });
+  highlights?: {
+    field: string;
+    label: string;
+    value: RenderModelRecordListDisplay;
+  }[];
+  actions?: {
+    key: string;
+    label: string;
   }[];
 });
 
@@ -2668,6 +2688,8 @@ export type RenderModelRecordSection = {
   groupTabs?: {
     name: string;
     label: string;
+    /** A section tab's `count` prop as resolved (kn-dev spec ops/ui-ledger R13, R23): drawn beside the label, zero included; absent while unresolved or for Details and History. */
+    count?: number;
   }[];
   groupTab?: string | null;
 };

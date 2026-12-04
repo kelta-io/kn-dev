@@ -413,6 +413,145 @@ pub(crate) mod tests {
         }
     }
 
+    /// The slots fixture's page with `kn.record-header` 1.2.0's props on its header and a count on
+    /// its first tab, driven to its first answers; answers the core and the session's tree.
+    fn ledger_page() -> (crate::UiCore, Value, String) {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-detail.slots.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        for entry in fixture["catalog"].as_array_mut().into_iter().flatten() {
+            let key = entry["key"].as_str().unwrap_or_default().to_owned();
+            let properties = &mut entry["props"]["properties"];
+            match key.as_str() {
+                "kn.record-header" => {
+                    properties["statusField"] = serde_json::json!({"type": "string"});
+                    properties["highlightFields"] = serde_json::json!({"type": "array", "items": {"type": "string"}, "maxItems": 6});
+                    properties["actions"] =
+                        serde_json::json!({"type": "array", "items": {"type": "string"}});
+                }
+                "kn.record-section" => {
+                    properties["count"] =
+                        serde_json::json!({"type": ["integer", "null"], "x-kn-bindable": true});
+                }
+                _ => {}
+            }
+        }
+        let definition = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]
+            ["definition"]["nodes"][0];
+        definition["props"]["actions"] = serde_json::json!(["items.approve"]);
+        definition["slots"]["header"][0]["props"] = serde_json::json!({
+            "titleFields": ["name"],
+            "statusField": "code",
+            "highlightFields": ["amount", "nope", "owner", "createdAt"],
+            "actions": ["gone", "items.approve"],
+        });
+        definition["slots"]["tabs"][0]["props"]["count"] = Value::from(0);
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let mut core = crate::UiCore::new(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+        );
+        for step in fixture["steps"].as_array().into_iter().flatten().take(9) {
+            core.handle(&step["input"], Some(&now));
+        }
+        let tree = core.tree("s1").expect("the session").clone();
+        (core, tree, now)
+    }
+
+    fn model_of<'a>(tree: &'a Value, key: &str) -> &'a Value {
+        let mut nodes = Vec::new();
+        components(&tree["root"], &mut nodes);
+        nodes
+            .into_iter()
+            .find(|node| node["key"] == key)
+            .map_or(&Value::Null, |node| &node["model"])
+    }
+
+    /// Kn-dev spec ops/ui-ledger R22: 1.2.0's header draws the status field's badge, the readable
+    /// non-empty key fields (an unknown one drops) and the actions its detail lists.
+    #[test]
+    fn record_header_status_key_fields_and_actions() {
+        let (_, tree, _) = ledger_page();
+        let model = model_of(&tree, "kn.record-header");
+        assert_eq!(model["status"], "ready", "{model}");
+        assert_eq!(model["title"], "Alpha");
+        assert_eq!(model["badge"]["field"], "code", "{model}");
+        let fields: Vec<&str> = model["highlights"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["field"].as_str())
+            .collect();
+        assert_eq!(fields, ["amount", "owner", "createdAt"], "{model}");
+        let actions: Vec<&str> = model["actions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["key"].as_str())
+            .collect();
+        assert_eq!(actions, ["items.approve"], "{model}");
+        assert_eq!(model["meta"], serde_json::json!([]));
+    }
+
+    /// Kn-dev spec ops/ui-ledger R13, R23: a section tab's resolved `count` reaches the detail's
+    /// tabs, zero included; a tab without one has none.
+    #[test]
+    fn a_section_tab_carries_its_count() {
+        let (_, tree, _) = ledger_page();
+        let model = model_of(&tree, "kn.record-detail");
+        let groups = model["groups"].as_array().expect("tabs");
+        let more = groups
+            .iter()
+            .find(|group| group["name"] == "more")
+            .expect("more");
+        assert_eq!(more["count"], 0, "{model}");
+        assert!(groups[0].get("count").is_none(), "{model}");
+    }
+
+    /// Kn-dev spec ops/ui-ledger R22: a header action is its detail's record action (the host's
+    /// `recordAction` effect with the record), and only a listed one.
+    #[test]
+    fn a_header_action_runs_the_details_record_action() {
+        let (mut core, tree, now) = ledger_page();
+        let mut nodes = Vec::new();
+        components(&tree["root"], &mut nodes);
+        let header = nodes
+            .iter()
+            .find(|node| node["key"] == "kn.record-header")
+            .and_then(|node| node["id"].as_str())
+            .expect("the header")
+            .to_owned();
+        let send = |core: &mut crate::UiCore, key: &str| {
+            let input = serde_json::json!({"kind": "event", "session": "s1", "generation": "2",
+                "node": header, "name": "action", "payload": {"key": key}});
+            core.handle(&input, Some(&now))
+        };
+        let output = send(&mut core, "items.approve").to_json();
+        let effects = output["effects"].as_array().cloned().unwrap_or_default();
+        let action = effects
+            .iter()
+            .find(|effect| effect["kind"] == "recordAction")
+            .unwrap_or_else(|| panic!("{output}"));
+        assert_eq!(action["key"], "items.approve");
+        assert_eq!(action["record"]["id"], "r1");
+        let output = send(&mut core, "gone").to_json();
+        assert!(
+            !output["effects"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|effect| effect["kind"] == "recordAction"),
+            "{output}"
+        );
+    }
+
     fn editable_anywhere(value: &Value) -> bool {
         match value {
             Value::Object(map) => {

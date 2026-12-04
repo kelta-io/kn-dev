@@ -15,11 +15,13 @@ import { useApi, useDeleteRecord, useRecords } from '@kn/sdk/react';
 import {
   Button,
   Checkbox,
+  DENSITIES,
   Dialog,
   EmptyState,
   ErrorMessage,
   Icon,
   Input,
+  isDensity,
   Label,
   Menu,
   NativeSelect,
@@ -757,6 +759,7 @@ export function RecordListViews({
                 </NativeSelect>
               </div>
             ) : null}
+            <DensityPicker />
             <ListModePicker value={queuedMode ?? mode} onChange={onMode} />
             <ColumnChooser
               collection={collection}
@@ -783,6 +786,13 @@ export function RecordListViews({
             onChange={(filters) => change({ filter: filters })}
           />
         </div>
+        <FilterChips
+          fields={readable}
+          filters={state.filters === 'invalid' ? [] : state.filters}
+          onRemove={(index) =>
+            change({ filter: (state.filters === 'invalid' ? [] : state.filters).filter((_, at) => at !== index) })
+          }
+        />
       </div>
       {views.failed ? (
         <p data-testid="views-error" className="m-0 text-muted-fg text-sm">
@@ -851,6 +861,88 @@ function Busy(): ReactNode {
 }
 
 /** The filter builder, writing the URL 300 ms after the last change, as the search does. */
+/**
+ * The list's density (kn-dev spec ops/ui-ledger R25): the user's own `ui.density`, through the
+ * host's port, beside the columns. Without the port there is none.
+ */
+function DensityPicker(): ReactNode {
+  const t = useT();
+  const { density } = useBlocks();
+  const id = useId();
+  if (density === undefined) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{t('blocks.list.density')}</Label>
+      <NativeSelect
+        id={id}
+        testId="list-density"
+        value={density.value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (isDensity(next)) density.choose(next);
+        }}
+      >
+        {DENSITIES.map((value) => (
+          <option key={value} value={value}>
+            {t(`blocks.list.density.${value}`)}
+          </option>
+        ))}
+      </NativeSelect>
+    </div>
+  );
+}
+
+/**
+ * The applied filters as chips (kn-dev spec ops/ui-ledger R25): field, operator and value, each
+ * with its own remove button; the builder below edits them.
+ */
+function FilterChips({
+  fields,
+  filters,
+  onRemove,
+}: {
+  readonly fields: readonly CollectionSchemaField[];
+  readonly filters: readonly Condition[];
+  readonly onRemove: (index: number) => void;
+}): ReactNode {
+  const t = useT();
+  if (filters.length === 0) return null;
+  return (
+    <ul
+      data-testid="list-filter-chips"
+      aria-label={t('blocks.list.appliedFilters')}
+      className="m-0 flex list-none flex-wrap gap-2 p-0"
+    >
+      {filters.map((filter, index) => {
+        const field = fields.find((candidate) => candidate.name === filter.field);
+        const label = field === undefined ? filter.field : fieldLabel(field);
+        const value = Array.isArray(filter.value) ? filter.value.join(', ') : String(filter.value);
+        const text = `${label} ${t(`blocks.filterBuilder.op.${filter.op}`)} ${value}`;
+        return (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: conditions repeat; their place is their identity
+            key={index}
+            data-testid={`filter-chip-${index}`}
+            className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-surface pr-1 pl-3 text-fg text-xs"
+          >
+            <span>{text}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-5"
+              testId={`filter-chip-remove-${index}`}
+              aria-label={t('blocks.list.removeFilter', { filter: text })}
+              onClick={() => onRemove(index)}
+            >
+              <Icon name="x" />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function DebouncedFilters({
   collection,
   value,

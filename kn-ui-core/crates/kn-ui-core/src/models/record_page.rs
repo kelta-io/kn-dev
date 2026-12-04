@@ -308,29 +308,31 @@ pub(crate) fn header_model(
         .map(|name| pick(&[name.to_owned()]))
         .unwrap_or_default();
     let references = references_of(controller, &detail);
-    let meta: Vec<Value> = pick(&names("metaFields"))
-        .iter()
-        .map(|field| {
-            object([
-                ("field", Value::from(name_of(field))),
-                ("label", Value::from(field_label(field))),
-                (
-                    "value",
-                    field_display(
-                        env,
-                        controller.area,
-                        field,
-                        record,
-                        &types,
-                        &references,
-                        false,
-                        true,
+    let entries = |fields: &[&Value]| -> Vec<Value> {
+        fields
+            .iter()
+            .map(|field| {
+                object([
+                    ("field", Value::from(name_of(field))),
+                    ("label", Value::from(field_label(field))),
+                    (
+                        "value",
+                        field_display(
+                            env,
+                            controller.area,
+                            field,
+                            record,
+                            &types,
+                            &references,
+                            false,
+                            true,
+                        ),
                     ),
-                ),
-            ])
-        })
-        .collect();
-    object([
+                ])
+            })
+            .collect()
+    };
+    let mut model = object([
         ("status", Value::from("ready")),
         ("title", Value::from(title)),
         (
@@ -339,8 +341,76 @@ pub(crate) fn header_model(
                 Value::from(crate::fields::as_text(field_value(record, name_of(field))))
             }),
         ),
-        ("meta", Value::Array(meta)),
-    ])
+        ("meta", Value::Array(entries(&pick(&names("metaFields"))))),
+    ]);
+    // Kn-dev spec ops/ui-ledger R22 (1.2.0): each member only when its prop is given, so a 1.1.0
+    // header's model is as it was.
+    if let Some(name) = props.get("statusField").and_then(Value::as_str) {
+        model["badge"] = entries(&pick(&[name.to_owned()]))
+            .into_iter()
+            .next()
+            .unwrap_or(Value::Null);
+    }
+    if props.contains_key("highlightFields") {
+        let mut wanted = names("highlightFields");
+        wanted.truncate(MAX_HIGHLIGHTS);
+        model["highlights"] = Value::Array(entries(&pick(&wanted)));
+    }
+    if props.contains_key("actions") {
+        model["actions"] = Value::Array(header_actions(env, props, &detail_props));
+    }
+    model
+}
+
+/// At most this many key fields under the title (kn-dev spec ops/ui-ledger R22).
+const MAX_HIGHLIGHTS: usize = 6;
+
+/// The header's `actions` (R22): each key its detail lists as a record action, in the header's
+/// order, with the detail's label.
+fn header_actions(
+    env: &Env<'_>,
+    props: &Map<String, Value>,
+    detail_props: &Map<String, Value>,
+) -> Vec<Value> {
+    let listed = record_detail::record_actions(env, detail_props);
+    props
+        .get("actions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|key| listed.iter().find(|action| action["key"] == key).cloned())
+        .collect()
+}
+
+/// A header's `action {key}` (R22): the detail's own record action, when the header lists it.
+pub(crate) fn header_event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    name: &str,
+    payload: &Value,
+) -> bool {
+    if name != "action" {
+        return false;
+    }
+    let Some(detail) = detail_of(controller, node) else {
+        return true;
+    };
+    let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
+    let key = payload
+        .get("key")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let shown = header_actions(env, props, &detail_props)
+        .iter()
+        .any(|action| action["key"] == key);
+    if let (true, Some(record)) = (shown, record_of(controller, &detail)) {
+        controller.record_action(io, &detail, key, record);
+    }
+    true
 }
 
 // ---- kn.record-section ----
@@ -768,6 +838,8 @@ pub(crate) fn start_default_related(
     } else {
         default_related(schema)
     };
+    // A related list the view places elsewhere (kn-dev spec ops/ui-ledger R23) is not read twice.
+    let placed = record_detail::Placed::of(controller, node).related;
     // Every related list's definition, in one read when there are several.
     let mut collections: Vec<String> = defaults
         .iter()
@@ -788,6 +860,9 @@ pub(crate) fn start_default_related(
     }
     controller.collection_schemas(io, collections.iter().map(String::as_str));
     for (index, related) in defaults.iter().enumerate() {
+        if placed.contains(&(related.collection.clone(), related.field.clone())) {
+            continue;
+        }
         related_read(
             controller,
             io,
@@ -1019,10 +1094,14 @@ pub(crate) fn default_related_models(
 ) -> Vec<Value> {
     let props = controller.block_props(node).cloned().unwrap_or_default();
     let list = crate::models::record_list::route_name(&props, "list");
+    let placed = record_detail::Placed::of(controller, node).related;
     default_related(schema)
         .iter()
         .enumerate()
         .filter(|(_, related)| readable(env, related))
+        .filter(|(_, related)| {
+            !placed.contains(&(related.collection.clone(), related.field.clone()))
+        })
         .map(|(index, related)| {
             let mut model = related_model(
                 controller,

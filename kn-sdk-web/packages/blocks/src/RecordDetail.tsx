@@ -35,6 +35,7 @@ import {
   Suspense,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -258,7 +259,15 @@ function RecordDetailBody({
   const [openAction, setOpenAction] = useState<RecordAction | null>(null);
   const [version, setVersion] = useState(() => versionParam(navigation.query?.('version')));
   const [openedTab, setOpenedTab] = useState<string | undefined>(undefined);
-  const { onTabChange } = page;
+  const { onTabChange, publish } = page;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  // The record, published to the page for host code beside the block (ui-ledger R23).
+  useEffect(() => {
+    if (publish === undefined) return;
+    publish({ collection, record, reload: () => void reloadRef.current() });
+    return () => publish(null);
+  }, [publish, collection, record]);
   const selection = useMemo<RecordVersionSelection>(
     () => ({
       version,
@@ -534,7 +543,8 @@ function RecordTabs({
       }}
       tabs={[
         { value: DETAILS_TAB, label: t('blocks.detail.details') },
-        ...[...ownTabs, ...slotTabs].map(({ name, label }) => ({ value: name, label })),
+        ...ownTabs.map(({ name, label, count }) => ({ value: name, label, ...(count === undefined ? {} : { count }) })),
+        ...slotTabs.map(({ name, label }) => ({ value: name, label })),
       ]}
     >
       <TabsPanel value={DETAILS_TAB}>
@@ -565,7 +575,7 @@ function WithRail({
 }): ReactNode {
   const t = useT();
   return (
-    <div className={cn('grid gap-4', shown && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
+    <div className={cn('grid gap-4', shown && 'min-[960px]:grid-cols-[minmax(0,1fr)_20rem]')}>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
       <aside data-testid="record-rail" aria-label={t('blocks.detail.rail')} hidden={!shown}>
         <div className="flex flex-col gap-3">{rail}</div>
@@ -768,7 +778,17 @@ export function RecordDetailNode({
   const [showActivity, setShowActivity] = useState(false);
   const [openAction, setOpenAction] = useState<RecordAction | null>(null);
   const [version, setVersion] = useState(() => versionParam(navigation.query?.('version')));
-  const { onTabChange } = page;
+  const { onTabChange, publish } = page;
+  // The record, published to the page for host code beside the block (ui-ledger R23).
+  const shown = model?.status === 'ready' ? (model.record as JsonApiResource | undefined) : undefined;
+  const shownCollection = model?.collection ?? '';
+  const send = useRef(dispatch);
+  send.current = dispatch;
+  useEffect(() => {
+    if (publish === undefined || shown === undefined) return;
+    publish({ collection: shownCollection, record: shown, reload: () => send.current('reloadRecord') });
+    return () => publish(null);
+  }, [publish, shown, shownCollection]);
   const selection = useMemo<RecordVersionSelection>(
     () => ({
       version,
@@ -955,7 +975,12 @@ export function RecordDetailNode({
           }
           page.onTabChange?.(name);
         }}
-        tabs={tabs.map(({ name, label }) => ({ value: name, label }))}
+        tabs={tabs.map((tab) => ({
+          value: tab.name,
+          label: tab.label,
+          // A section tab's count (kn-dev spec ops/ui-ledger R13, R23), zero included.
+          ...('count' in tab && typeof tab.count === 'number' ? { count: tab.count } : {}),
+        }))}
       >
         <TabsPanel value={DETAILS_TAB}>
           <div className="flex flex-col gap-4">{main}</div>
@@ -997,10 +1022,11 @@ export function RecordDetailNode({
             ) : (
               <PageHeader title={model.title ?? ''} actions={headerActions} />
             )}
-            <div className={cn('grid gap-4', railShown && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
+            {/* The rail sits beside the main column from 960 px, under it below (ui-ledger R24); nothing sticks. */}
+            <div className={cn('grid gap-4', railShown && 'min-[960px]:grid-cols-[minmax(0,1fr)_20rem]')}>
               <div className="flex min-w-0 flex-col gap-4">
                 {content}
-                {model.systemCollection === false && record !== undefined ? (
+                {model.systemCollection === false && model.activityPlaced !== true && record !== undefined ? (
                   <details
                     className="mt-4 rounded-lg border border-border p-4"
                     onToggle={(event) => setShowActivity(event.currentTarget.open)}

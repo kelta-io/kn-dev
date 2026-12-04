@@ -44,6 +44,40 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('the default list page (kn-dev spec ops/ui-ledger R25)', () => {
+  it('has a view picker, filter chips, density and column controls, and no summary tiles', async () => {
+    const choose = vi.fn();
+    const filter = JSON.stringify([{ field: 'stage', op: 'eq', value: 'won' }]);
+    const { navigate } = renderBlock(<RecordList collection="deals" routes={ROUTES} views />, {
+      server: dealsServer(),
+      query: { filter },
+      current: PAGE,
+      density: { value: 'normal', choose },
+    });
+    await waitFor(() => expect(screen.getAllByTestId(/^row-/)).toHaveLength(1));
+    expect(screen.getByTestId('view-selector')).toBeInTheDocument();
+    expect(screen.getByTestId('column-chooser')).toBeInTheDocument();
+    expect(screen.queryByTestId('kn-stat')).toBeNull();
+    const density = screen.getByTestId('list-density');
+    expect(density).toHaveValue('normal');
+    await userEvent.selectOptions(density, 'compact');
+    expect(choose).toHaveBeenCalledWith('compact');
+    const chip = screen.getByTestId('filter-chip-0');
+    expect(chip).toHaveTextContent(/stage/i);
+    expect(chip).toHaveTextContent('won');
+    await userEvent.click(screen.getByTestId('filter-chip-remove-0'));
+    // The condition leaves the URL: no filter is left.
+    await waitFor(() => expect(JSON.parse(lastQuery(navigate)?.filter ?? '[]')).toEqual([]));
+  });
+
+  it('offers no density without the host port', async () => {
+    renderBlock(<RecordList collection="deals" routes={ROUTES} views />, { server: dealsServer() });
+    await waitFor(() => expect(screen.getAllByTestId(/^row-/).length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('list-density')).toBeNull();
+    expect(screen.queryByTestId('list-filter-chips')).toBeNull();
+  });
+});
+
 describe('RecordList with views', () => {
   it('opens a clean URL on the personal default, over the shared default', async () => {
     const server = dealsServer({

@@ -13799,6 +13799,11 @@
           "type": "boolean",
           "default": true
         },
+        "stage": {
+          "type": "boolean",
+          "default": false,
+          "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins."
+        },
         "global": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$",

@@ -153,10 +153,13 @@ fn place<'a>(name: &'a str, at: &str, page: &mut Page<'a, '_>, walk: &mut Walk<'
 
 fn header<'a>(node: &'a Value, at: &str, page: &Page<'a, '_>, walk: &mut Walk<'_>) {
     let props = child(at, "props");
-    if let Some(name) = literal(node, "avatarField") {
-        page.known(name, &child(&props, "avatarField"), walk);
+    // Kn-dev spec ops/ui-ledger R22: `statusField` and `highlightFields` (1.2.0) name fields too.
+    for single in ["avatarField", "statusField"] {
+        if let Some(name) = literal(node, single) {
+            page.known(name, &child(&props, single), walk);
+        }
     }
-    for list in ["titleFields", "metaFields"] {
+    for list in ["titleFields", "metaFields", "highlightFields"] {
         for (index, name) in prop(node, list)
             .and_then(Value::as_array)
             .into_iter()

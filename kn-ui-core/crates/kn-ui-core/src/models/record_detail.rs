@@ -93,7 +93,7 @@ pub(crate) fn with_page_fallbacks(
 }
 
 /// The route's record actions (`props.actions`), each with its `recordActions.<key>` label.
-fn record_actions(env: &Env<'_>, props: &Map<String, Value>) -> Vec<Value> {
+pub(crate) fn record_actions(env: &Env<'_>, props: &Map<String, Value>) -> Vec<Value> {
     props
         .get("actions")
         .and_then(Value::as_array)
@@ -990,10 +990,16 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
         }
         let id = str_of(&child, "id").unwrap_or_default();
         let title = child["props"]["title"].as_str().unwrap_or(id);
-        tabs.push(object([
-            ("name", Value::from(id)),
-            ("label", Value::from(title)),
-        ]));
+        let mut tab = object([("name", Value::from(id)), ("label", Value::from(title))]);
+        // Kn-dev spec ops/ui-ledger R13, R23: a section tab's `count`, once it resolves to a
+        // whole number (a source's `total`); zero stays.
+        if let Some(count) = child["props"].get("count")
+            && let Resolved::Value(value) = controller.resolve(count, env)
+            && let Some(count) = value.as_u64()
+        {
+            tab["count"] = Value::from(count);
+        }
+        tabs.push(tab);
     }
     if schema["trackHistory"] == Value::Bool(true) {
         tabs.push(object([
@@ -1016,6 +1022,70 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
     ])];
     all.extend(tabs);
     all
+}
+
+/// What a detail's slots place themselves (kn-dev spec ops/ui-ledger R23): the fields of its
+/// `kn.record-field` and `kn.record-control` nodes and the `(collection, field)` of its
+/// `kn.related-list` nodes, by their literal props, at any depth. The generated body (an empty
+/// `body` slot) leaves them out, so a view that places a field or a related list elsewhere (the
+/// rail, a tab) does not show it twice.
+#[derive(Default)]
+pub(crate) struct Placed {
+    pub(crate) fields: std::collections::BTreeSet<String>,
+    pub(crate) related: std::collections::BTreeSet<(String, String)>,
+}
+
+impl Placed {
+    pub(crate) fn of(controller: &Controller, node: &str) -> Self {
+        let mut placed = Self::default();
+        for slot in ["header", "body", "tabs", "rail"] {
+            for child in slot_nodes(controller, node, slot).unwrap_or_default() {
+                placed.add(&child);
+            }
+        }
+        placed
+    }
+
+    fn add(&mut self, node: &Value) {
+        let props = &node["props"];
+        match str_of(node, "type") {
+            Some(record_page::FIELD_KEY | "kn.record-control") => {
+                if let Some(field) = props["field"].as_str() {
+                    self.fields.insert(field.to_owned());
+                }
+            }
+            Some(record_page::RELATED_KEY) => {
+                if let (Some(collection), Some(field)) =
+                    (props["collection"].as_str(), props["field"].as_str())
+                {
+                    self.related
+                        .insert((collection.to_owned(), field.to_owned()));
+                }
+            }
+            _ => {}
+        }
+        for children in node["slots"]
+            .as_object()
+            .into_iter()
+            .flat_map(|slots| slots.values())
+        {
+            for child in children.as_array().into_iter().flatten() {
+                self.add(child);
+            }
+        }
+    }
+}
+
+/// Whether `node` or a node in its slots is the record's activity (`kn.timeline` `activity`).
+fn places_activity(node: &Value) -> bool {
+    (str_of(node, "type") == Some("kn.timeline") && node["props"]["activity"] == Value::Bool(true))
+        || node["slots"].as_object().is_some_and(|slots| {
+            slots
+                .values()
+                .filter_map(Value::as_array)
+                .flatten()
+                .any(places_activity)
+        })
 }
 
 pub(crate) fn model(
@@ -1132,8 +1202,10 @@ pub(crate) fn model(
     // favourite, and links the record's own page in the workspace.
     crate::read_only::record_detail(env, &mut model);
     if !has_body(controller, node) {
+        let placed = Placed::of(controller, node);
         let fields: Vec<Value> = page_fields(&schema, env)
             .iter()
+            .filter(|field| !placed.fields.contains(name_of(field)))
             .map(|field| field_model(controller, env, node, field, true))
             .collect();
         model["fields"] = Value::Array(fields);
@@ -1178,6 +1250,16 @@ pub(crate) fn model(
     }
     let rail = slot_nodes(controller, node, "rail").unwrap_or_default();
     model["rail"] = Value::Bool(!rail.is_empty() && record_page::any_shows(controller, env, &rail));
+    // Kn-dev spec ops/ui-ledger R23: a view that places the record's activity (`kn.timeline`
+    // with `activity`) shows it there, so the page's own activity panel stays out.
+    if ["header", "body", "tabs", "rail"].iter().any(|slot| {
+        slot_nodes(controller, node, slot)
+            .unwrap_or_default()
+            .iter()
+            .any(places_activity)
+    }) {
+        model["activityPlaced"] = Value::Bool(true);
+    }
     model["railLabel"] = text("blocks.detail.rail");
     if controller.local(node, "conflict") == Some(&Value::Bool(true)) {
         model["conflict"] = object([
@@ -1191,4 +1273,48 @@ pub(crate) fn model(
         model["deleting"] = deleting;
     }
     model
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Placed, places_activity};
+
+    /// Kn-dev spec ops/ui-ledger R23: what the slots place (fields, controls, related lists, at any
+    /// depth, by literal props) is what the generated body leaves out.
+    #[test]
+    fn the_slots_place_fields_and_related_lists_at_any_depth() {
+        let mut placed = Placed::default();
+        placed.add(
+            &json!({"type": "kn.card", "props": {}, "slots": {"children": [
+                {"type": "kn.record-section", "props": {}, "slots": {"children": [
+                    {"type": "kn.record-field", "props": {"field": "createdAt"}, "slots": {}},
+                    {"type": "kn.record-field", "props": {"field": {"$state": "x"}}, "slots": {}}
+                ]}}
+            ]}}),
+        );
+        placed.add(&json!({"type": "kn.record-section", "props": {}, "slots": {"children": [
+            {"type": "kn.related-list", "props": {"collection": "tasks", "field": "deal"}, "slots": {}}
+        ]}}));
+        assert_eq!(placed.fields.into_iter().collect::<Vec<_>>(), ["createdAt"]);
+        assert_eq!(
+            placed.related.into_iter().collect::<Vec<_>>(),
+            [("tasks".to_owned(), "deal".to_owned())]
+        );
+    }
+
+    /// Kn-dev spec ops/ui-ledger R23: the record's activity is placed by a `kn.timeline` with
+    /// `activity`, at any depth; a sourced timeline is not the record's activity.
+    #[test]
+    fn activity_is_placed_by_an_activity_timeline_at_any_depth() {
+        let timeline = |activity: bool| json!({"type": "kn.timeline", "props": {"activity": activity}, "slots": {}});
+        let card = |child: serde_json::Value| json!({"type": "kn.card", "props": {}, "slots": {"children": [child]}});
+        assert!(places_activity(&timeline(true)));
+        assert!(places_activity(&card(card(timeline(true)))));
+        assert!(!places_activity(&card(timeline(false))));
+        assert!(!places_activity(
+            &json!({"type": "kn.stat", "props": {}, "slots": {}})
+        ));
+    }
 }

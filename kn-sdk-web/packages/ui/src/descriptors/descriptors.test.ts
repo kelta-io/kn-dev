@@ -14,6 +14,9 @@ describeDescriptors({
   providerSources: [],
   codeOnly: {
     'kn.combobox': { search: 'The options for a query: a data source, set by the code that renders it.' },
+    'kn.page-header': {
+      badge: "A record's status badge beside the heading, drawn by the record header: React content, never metadata.",
+    },
     'kn.tab-list': { wrap: "The shell's layout choice for a host with many tabs, never metadata." },
   },
 });

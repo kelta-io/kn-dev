@@ -28,25 +28,37 @@ export interface PageHeaderProps {
   readonly title: string;
   readonly description?: ReactNode;
   readonly actions?: ReactNode;
+  /** Beside the heading, outside it: a record's status badge (kn-dev spec ops/ui-ledger R22). */
+  readonly badge?: ReactNode;
   readonly titleTestId?: string;
   readonly testId?: string | undefined;
 }
 
-export function PageHeader({ title, description, actions, titleTestId, testId }: PageHeaderProps): ReactNode {
+export function PageHeader({ title, description, actions, badge, titleTestId, testId }: PageHeaderProps): ReactNode {
   const Heading = useContext(PageDepth) > 1 ? 'h2' : 'h1';
+  const heading = (
+    <Heading
+      data-testid={titleTestId}
+      tabIndex={-1}
+      className="font-semibold text-xl text-fg tracking-tight outline-none"
+    >
+      {title}
+    </Heading>
+  );
   return (
     <header
       data-testid={testId}
       className="kn-page-header flex flex-wrap items-center justify-between gap-3 border-border border-b pb-3"
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <Heading
-          data-testid={titleTestId}
-          tabIndex={-1}
-          className="font-semibold text-xl text-fg tracking-tight outline-none"
-        >
-          {title}
-        </Heading>
+        {badge === undefined || badge === null ? (
+          heading
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {heading}
+            {badge}
+          </div>
+        )}
         {description === undefined ? null : <div className="text-muted-fg text-sm">{description}</div>}
       </div>
       {actions === undefined ? null : (

@@ -21,7 +21,7 @@ import {
   textList,
 } from '../router/params.ts';
 import { useShell } from '../shell/context.tsx';
-import { AssignedView, useRouteSlots, useTabParam } from '../slots/slots.tsx';
+import { AssignedView, DefaultRecordPage, useRouteSlots, useTabParam } from '../slots/slots.tsx';
 import { hierarchyMode, scopeFilter } from './hierarchyMode.ts';
 import { useHierarchySelection } from './hierarchySelection.ts';
 
@@ -107,7 +107,15 @@ export function RecordDetailPage(props: PageProps): ReactNode {
     return <Misconfigured route={route} />;
   }
   const actions = textList(props.actions);
-  const standard = <RecordDetail collection={collection} id={id} routes={routes} actions={actions} />;
+  // Without a `detail.page` view, the collection's default record page (kn-dev spec
+  // ops/ui-ledger R23); the standalone page is its fallback.
+  const standard = (
+    <DefaultRecordPage
+      collection={collection}
+      id={id}
+      fallback={<RecordDetail collection={collection} id={id} routes={routes} actions={actions} />}
+    />
+  );
   const view = slots.page('detail.page');
   return (
     <RecordPageProvider

@@ -290,6 +290,9 @@ pub(crate) fn event(
         "kn.record-field" => {
             record_page::field_event(controller, io, env, node, props, name, payload)
         }
+        "kn.record-header" => {
+            record_page::header_event(controller, io, env, node, props, name, payload)
+        }
         "kn.record-section" => {
             record_page::section_event(controller, io, env, node, props, name, payload)
         }

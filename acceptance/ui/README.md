@@ -93,6 +93,8 @@ form, so it is an entry too.
 | `tests/admin/collection-fields.spec.ts` | `core.metadata.fields`, `core.metadata.field-types` |
 | `tests/end-user/record-crud.spec.ts` | `shell.record-pages`, `core.query.record-crud` |
 | `tests/end-user/record-list.spec.ts` | `shell.record-pages`, `core.query.list-query` |
+| `tests/record-page.spec.ts` | `shell.record-pages`, `shell.ui-portability` |
+| `tests/list-view.spec.ts` | `shell.record-pages`, `core.ui-meta.list-views` |
 | `tests/end-user/home-nav.spec.ts` | `shell.end-user-shell` |
 | `tests/end-user/realtime.spec.ts` | `edge.realtime` |
 | `tests/end-user/record-history.spec.ts` | `core.audit.record-versions`, `shell.activity-timeline` |
