@@ -1,0 +1,179 @@
+# ops — Ledger: the built-in design system
+
+> **Status:** 🟡 Spec reviewed (2026-12-03). §5 answered by Craig (2026-12-03): "Accept all five",
+> each as recommended. Craig approved the dark artboard (Q5, 2026-12-03): ready to build. Design: the Ledger
+> canvas (Foundations, Components, Record page, List view, Dark), private to Craig until shared.
+> **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `kn-ui-core/`,
+> `kn-apple/`) · **Extractor session:** the session that adds this file · **Implementer session:**
+> a separate session per §7 PR.
+> **Reference:** none. Today's Kelta has no design system to keep. The starting point is Kelta
+> Next's own look: `@kn/ui` tokens and scale (spec p1/11, p2/23, ops/ui-portability R35–R36),
+> the slate appearance and ui-refresh (spec ops/ui-refresh). Every claim about kn-dev was checked
+> at `0333b3f4`.
+
+## 1. Scope
+
+Inventory rows: `shell.ui-portability` (theme defaults), `core.ui-meta.saved-views-favorites`
+(themes). No new row: this changes how existing components look, not what they do.
+
+Pages look generic today: plain labels, segmented pill tabs, raw JSON braces, no status or key
+fields at the top of a record. Ledger is a data-first look for people who live in records all
+day. This slice makes Ledger the **built-in theme**: the values a tenant gets with no theme of its
+own. Every Ledger value goes through the existing token, scale and density machinery, so a tenant
+theme still overrides it without a deploy (rule 1), and the Apple renderer picks up the same
+colors and sizes from the same data.
+
+It moves no gate suite. `acceptance/ui-runtime` and `acceptance/ui` stay green. The visual
+baselines of kn-sdk-web's browser tests are re-reviewed and replaced.
+
+What already exists and is reused, not rebuilt:
+
+| Ledger needs | Already there |
+|---|---|
+| Color tokens, light and dark, tenant-overridable | `@kn/ui` `COLOR_TOKENS` (16), `ui-themes`, `CONTRAST_PAIRS` checked by kn-core (p2/23) |
+| Type, spacing and radius scale shared with native | `kn-protocol/ui/theme-scale-defaults.json`, `scale` in `ui-theme-tokens.v1` (ops/ui-portability R35, R36) |
+| Row densities 32 / 40 / 48 | `ui.density` `compact` / `normal` / `comfortable`, `data-density` (p2/23) |
+| Stage path, timeline, stat tiles, property list, badge with tone | `kn.stage-path`, `kn.timeline`, `kn.stat`, `kn.property-list`, `kn.badge` |
+| Record page layout from metadata | `defaultRecordView` (p2/34), record-page slots, `kn.tabs` |
+
+## 2. Behavior to keep (the rules this slice builds)
+
+### A. Color
+
+| # | Rule | Source |
+|---|---|---|
+| R1 | The built-in light map becomes Ledger's: `bg #f4f6f8`, `surface #ffffff`, `muted #fafbfc`, `accent #e9ecf0`, `fg #161a21`, `muted-fg #5b6472`, `border #dce0e6`, `input-border #828a98` (3.2:1 on `bg`; the canvas's `#878f9d` is 3.01, too close), `primary #3554d1`, `primary-hover #2a44b0`, `primary-fg #ffffff`, `danger #b42318`, `danger-fg #ffffff`, `success #1c6b45`, `warning #8a5300`, `ring #3554d1`. `tokens.ts`, `tokens.css` and the `ui-theme-tokens.v1` examples change together (`tokens.test.ts` holds them equal). | Ledger Foundations |
+| R2 | The built-in dark map (same hues, raised lightness): `bg #0f1217`, `surface #171b22`, `muted #1c2029`, `accent #262b35`, `fg #e8ebf0`, `muted-fg #9ca5b4`, `border #2c323d`, `input-border #6f7889`, `primary #8fa2ff`, `primary-hover #aab8ff`, `primary-fg #0f1530`, `danger #ff8f87`, `danger-fg #2a0f0d`, `success #5fd39b`, `warning #f0b75a`, `info #6cb8f0`, `ring #8fa2ff`. Every `CONTRAST_PAIRS` entry passes (lowest: `input-border` on `surface` 3.88); each tone on its tint ≥ 6.36. Drawn on the canvas's Dark artboard, approved by Craig (2026-12-03). | §5 Q5 |
+| R3 | One new token, `info` (light `#0b5a93`), for in-progress status. Per p2/23 a later token is optional in `ui-theme-tokens.v1` with the built-in value as its default, so every stored theme stays valid. `CONTRAST_PAIRS` gains `info` on `bg` and `surface` (4.5). | Ledger status set |
+| R4 | Status tints are not tokens. A tone's background is `color-mix(in srgb, var(--kn-color-<tone>) 12%, var(--kn-color-surface))`, so a tenant's tone color tints itself. `tokens.test.ts` computes each tint and checks the tone on its tint reaches 4.5 in both modes, for the built-in maps. kn-core checks the same pairs on a theme write. | keeps the token set closed |
+| R5 | The five tones are `success`, `info`, `warning`, `danger`, `neutral` (neutral = `muted-fg` on `accent`). A status always shows a dot and a label, never color alone. | `kn.badge` a11y note |
+| R6 | The chart palette stays as it is (p2/43 R34). | — |
+
+### B. Scale and type
+
+| # | Rule | Source |
+|---|---|---|
+| R7 | `theme-scale-defaults.json` becomes: `size` `xs 12, sm 13, base 14, lg 16, xl 22, 2xl 28`; `radius` `none 0, sm 4, md 6, lg 8`; `lineHeight 1.45`; `spacing.unit 4`; weights unchanged. Working text stays `sm` (13), so tables keep their width. Field values on a record use `base` (14). | Ledger type scale |
+| R8 | `typography.family` stays `system` for body and heading and `mono` for mono: no web font, no `font-src` (ops/ui-portability R35). Record keys, ids and JSON use the `mono` family. | §5 Q1 |
+| R9 | Numbers in tables, stats and number fields use `font-variant-numeric: tabular-nums` and align right in table cells. | Ledger Foundations |
+| R10 | Labels are 12 px, weight 500, `muted-fg`, above their value. No all-caps labels except the record's object-type overline (11 px, 600, 0.06em). | Ledger Foundations |
+
+### C. Components (`@kn/ui`, visual only: no prop changes)
+
+| # | Rule |
+|---|---|
+| R11 | **Button.** Variants primary, secondary (white, 1 px `#c3c9d2`-equivalent border, e1 shadow), ghost, destructive; sizes 28 / 36 / 44 from the density tokens; focus is a 2 px `ring` outside a 2 px surface gap; loading shows a spinner and keeps the width. |
+| R12 | **Inputs, select, combobox, checkbox, switch.** Label above, help or error below; `input-border` (3:1); focus is `primary` border plus a 3 px `ring` at 22%; error is `danger` border plus an icon and text; read-only shows the reason as help text. A reference value inside a lookup is a chip with its object icon. |
+| R13 | **Tabs** (`kn.tab-list`) are underline tabs: active = `fg`, 600, 2 px `primary` underline; inactive = `muted-fg`, 500. A tab may carry a count badge; a zero count stays visible. The segmented look moves to a separate view-switch style (`kn.list-mode-picker`). |
+| R14 | **Badge.** 22 px pill, tone tint background, tone text, 6 px tone dot (R4, R5). Count badges are neutral 20 px pills with tabular numbers. |
+| R15 | **Table.** Header row on `muted`, 12 px 500 `muted-fg` labels, the sorted column in `fg` 600 with an arrow and `aria-sort`; 1 px `accent` row lines; hover `bg`; selected row `primary` at 8%. Row height comes from density (R20). Selection shows a bulk-action bar in the footer. Pagination shows `1–25 of N`. |
+| R16 | **Cards and sections**: `surface`, 1 px `border`, radius `lg`, no shadow on the page background (e0); menus and popovers e2; dialogs e3 with radius `lg`. |
+| R17 | **Alerts, empty states, skeletons, toasts.** Alerts are tinted per tone with an icon and a bold title. Empty states have an icon, one sentence and one action. Skeletons keep the shape of the rows they replace. Toasts are dark with one action. |
+
+### D. Field display (`@kn/blocks` `FieldValue`, and its `kn-ui-core` formatting)
+
+| # | Rule |
+|---|---|
+| R18 | Read mode: label above value; an empty value is `—` in `muted-fg`; a reference is a link with its target collection's icon; an email or URL is a link plus a copy button; a picklist value is a badge (R14); a boolean is a check and "Yes" or a dash; a date adds a relative age in `muted-fg`; JSON shows as key/value rows in mono with a "View raw" toggle (top level only, at most 8 keys, then "N more"). |
+| R19 | What each type shows is decided in `kn-ui-core`'s render tree, not in the web renderer, so the Apple renderer draws the same thing (spec p2/46). Only the styling is per renderer. |
+
+### E. Density and layout
+
+| # | Rule |
+|---|---|
+| R20 | Density values stay `compact` 32 / `normal` 40 / `comfortable` 48 px rows. The built-in theme's `density` default is `normal` (today `compact`). Coarse pointers keep the 44 px floor. |
+| R21 | The app bar is 56 px: brand, app switcher, nav with the current item on a `primary` 8% fill, global search (`⌘K`) on the right. Slate's frame rules (`slate.css`) become the default frame; see C3. |
+
+### F. Record and list pages (metadata, not markup)
+
+| # | Rule |
+|---|---|
+| R22 | `kn.record-header` 1.2.0 adds `statusField` (a picklist field drawn as a badge beside the title), `highlightFields` (up to 6 fields drawn as a labelled strip under the title) and `actions` (record actions; the first is primary). `metaFields` stays. Old props keep working. |
+| R23 | `defaultRecordView` builds: the header with the collection's stage or status field (the first picklist marked `stage`, else none) and its first six non-audit, non-empty-by-default fields as highlights; `kn.stage-path` when a stage field exists; `kn.tabs` with Details plus one tab per related list, each with a count; a side column with related counts (`kn.stat`), record activity (`kn.timeline`) and record info. A tenant's own record view is not touched. |
+| R24 | The side column wraps under the main column below 960 px. Nothing on the record page is sticky at phone width. |
+| R25 | The default list page shows a view picker, filter chips, density and column controls, and the table (R15). Summary tiles are not in the default: they are `kn.stat` nodes an admin adds. |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | Built-in colors, scale and density defaults change (R1, R7, R20). | Yes: every untheme'd tenant looks different. Stored themes keep their colors; a stored `scale` keeps its sizes. | the request |
+| C2 | `ui-theme-tokens.v1` gains optional `info` (R3). | Schema only; old themes valid. | a fifth status tone |
+| C3 | `ui.theme.appearance` `slate` folds into the default. Expand then contract: release N accepts `slate` and draws the default; release N+1 drops the value with a data step that clears it. | The setting stops changing anything. | one look to maintain; §5 Q3 |
+| C4 | `kn.record-header` 1.2.0 (R22): a catalog version bump, synced to kn-protocol and kn-core's installed catalog, and drawn by the Apple renderer. | Yes: new optional props. | key fields and status at the top of every record |
+| C5 | Picklist values gain an optional `tone` (R5). A value's free `color` is drawn as the dot only, never as text or background, so contrast always holds. | Yes: new optional attribute. | §5 Q4 |
+
+## 4. Not ported / out of this slice
+
+| What | Why |
+|---|---|
+| A web font (Inter, JetBrains Mono) | Needs `font-src` and a hosted font, a kn-edge CSP change on a security path. System faces are close. §5 Q1. |
+| Summary tiles and the stage-mix bar on the default list page | Data a tenant chooses; added as `kn.stat` nodes. |
+| SwiftUI styling beyond tokens and scale | Colors and sizes reach kn-apple through the theme; per-component SwiftUI polish is spec p8/02's follow-up. |
+| A Ledger setup or designer restyle | Authoring screens inherit `@kn/ui`; no separate pass. |
+
+## 5. Open questions (answered)
+
+Craig, 2026-12-03: "Accept all five", each as recommended: Q1 system faces, no web font (R8);
+Q2 `normal` is the built-in density (R20); Q3 slate folds into the default (C3); Q4 picklist `tone`,
+free `color` as a dot only (C5); Q5 a dark artboard is approved before coding (R2).
+
+1. **Fonts.** Keep system faces (recommended: no CSP change, native matches), or self-host Inter and
+   JetBrains Mono (adds `font-src 'self'` on kn-edge, a security-path PR, and a third `family`
+   value)?
+2. **Default density.** Ledger's default is 40 px rows (`normal`); ui-refresh chose 32 px. Change the
+   built-in default to `normal` (recommended: easier to scan; power users keep `compact` per user)?
+3. **Slate.** Fold slate into the default and retire the setting value (recommended, C3), or keep
+   it as a second appearance?
+4. **Picklist colors.** Add `tone` and draw `color` as a dot only (recommended, C5), or keep free
+   colors as backgrounds and check contrast at write time?
+5. **Dark mode.** Approve a derived dark map from a dark Ledger artboard before coding (recommended),
+   or ship light first?
+
+## 6. Test map
+
+| Rule | Test | Where |
+|---|---|---|
+| R1, R3 | `ui/src/tokens.test.ts › CSS variables equal tokens.ts`, `› every contrast pair passes in light and dark` | kn-sdk-web unit |
+| R2 | `tokens.test.ts › the dark map passes every pair` | kn-sdk-web unit |
+| R3, C2 | `acceptance/ui-runtime/tests/themes.spec.ts › a theme without info is valid and draws the built-in info`; kn-core `core_metadata::theme::tests::info_is_optional_and_checked_when_present` | black-box; kn-core unit |
+| R4 | `tokens.test.ts › each tone on its tint reaches 4.5`; kn-core `theme::tests::a_tone_failing_on_its_tint_is_refused_at_its_pointer` | unit |
+| R7 | `tokens.test.ts › CSS variables equal theme-scale-defaults.json`; kn-core `theme::tests::the_built_in_scale_is_a_valid_scale` (exist, values change) | unit |
+| R8 | `ui-portability.py` source guard: no `@font-face` and no web font URL in `kn-sdk-web/` or `kn-shell/` | CI guard |
+| R9, R15 | `Table.test.tsx › numeric cells are tabular and right-aligned`, `› sorted header carries aria-sort` | kn-sdk-web unit |
+| R11–R17 | kn-sdk-web browser tests: axe in light and dark, re-reviewed visual baselines per component story | kn-sdk-web browser |
+| R13 | `Tabs.test.tsx › a zero count stays visible`, `› active tab is aria-selected and underlined` | kn-sdk-web unit |
+| R18 | `FieldValue.test.tsx › empty is a dash`, `› JSON draws key/value rows and toggles raw`, `› email has a copy button` | kn-sdk-web unit |
+| R19 | `kn-ui-core` `render::field::tests::json_value_is_key_value_rows`, `::empty_value_is_empty_node`; kn-apple `FieldValueTests` | kn-ui-core unit; kn-apple unit |
+| R20 | `density.test.ts › built-in default is normal`; `themes.spec.ts › density follows the user value over the theme` (exists) | unit; black-box |
+| R21, C3 | `kn-shell` `chrome/parts.test.tsx › the app bar draws the default frame`; kn-core `settings::tests::slate_is_accepted_and_ignored` (N), `::slate_is_cleared` (N+1) | kn-shell unit; kn-core unit |
+| R22, C4 | `RecordHeader.test.tsx › statusField draws a badge`, `› highlightFields draw a labelled strip`, `› old props unchanged`; `kn-shell/scripts/check-catalog.test.mjs` | kn-sdk-web unit; catalog check |
+| R23, R24 | `record-view.test.ts › default view has stage path, tabs with counts and the side column`; `acceptance/ui/tests/record-page.spec.ts › default record page shows status and highlights`, `› side column wraps on a phone` | unit; black-box |
+| R25 | `acceptance/ui/tests/list-view.spec.ts › default list has view picker, filters and density` | black-box |
+| C5 | `Picklists.test.tsx › tone draws a tinted badge`, `› color draws a dot only`; kn-core `picklists::tests::tone_is_a_closed_enum` | unit |
+
+## 7. Contracts touched and PR order
+
+- `kn-protocol/schemas/ui/ui-theme-tokens.v1.json`: optional `info`, the tone-on-tint pairs in
+  `x-kn-contrast-pairs`.
+- `kn-protocol/ui/theme-scale-defaults.json`: R7 values.
+- The picklist value schema: optional `tone`.
+- `kn-protocol` component catalog: `kn.record-header` 1.2.0, regenerated `components.json`.
+- `ui.theme.appearance` definition: `slate` deprecated (C3).
+
+Two PRs, each one change across every directory it touches:
+
+1. **Foundations and components** (R1–R21, C1–C3, C5): protocol schemas and defaults, kn-core
+   checks and settings, `@kn/ui` tokens, scale and components, `FieldValue` and its `kn-ui-core`
+   formatting, kn-shell frame. kn-apple picks up colors and scale with no code change beyond its
+   token snapshot.
+2. **Record and list pages** (R22–R25, C4): `kn.record-header` 1.2.0, `defaultRecordView`, the
+   catalog sync, the Apple renderer's header.
+
+Not a security path unless §5 Q1 chooses a web font (kn-edge CSP).
+
+## 8. Docs to update
+
+`kn-sdk-web/CLAUDE.md` (tokens, tones), `kn-shell/CLAUDE.md` (frame, slate), spec p2/23 (the `info`
+token, the density default, slate), spec ops/ui-refresh (superseded values), spec
+ops/ui-portability R36 (the new built-in scale), this status line.
