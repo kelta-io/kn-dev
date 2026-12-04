@@ -3,8 +3,7 @@
 // the user menu. The Views button shows the sum of its links' counts (kn-dev spec p3/12 C10). The
 // active menu is the one `ui.nav.menu` names, else the first. A choice writes
 // the user's own value; a user value that names no visible menu is removed. The frame is the one
-// default (kn-dev spec ops/ui-ledger R21, C3): `ui.theme.appearance` is no longer read, so a
-// stored `slate` draws the default.
+// default (kn-dev spec ops/ui-ledger R21, C3).
 import { useApi } from '@kn/sdk/react';
 import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';

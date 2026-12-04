@@ -741,5 +741,69 @@ pub(crate) async fn remove_module_ui_settings(db: &Db) -> Result<u64, BoxError> 
     Ok(removed.len() as u64)
 }
 
+/// The `migrate` step that deletes every tenant's stored `ui.theme.appearance` (kn-dev spec
+/// ops/ui-ledger C3), also its name in a report.
+pub const REMOVE_THEME_APPEARANCE: &str = "remove-theme-appearance";
+
+/// The setting kn-dev spec ops/ui-ledger C3 retired: Ledger's frame is the one look, so the
+/// definition left `setting-definitions.json` and nothing reads it.
+pub const RETIRED_THEME_APPEARANCE: &str = "ui.theme.appearance";
+
+/// [`REMOVE_THEME_APPEARANCE`]: in each tenant not `DECOMMISSIONED`, one `TenantTx` (rule 4)
+/// deletes the stored [`RETIRED_THEME_APPEARANCE`] and its provenance row, the delete broadcast as
+/// a `ConfigChanged` (rule 3). The definition is gone, so the delete goes past the pipeline's
+/// setting hooks, which would answer an undefined key. A later run deletes nothing.
+pub fn remove_theme_appearance_step() -> kn_db::migrate::Step {
+    kn_db::migrate::Step::new(REMOVE_THEME_APPEARANCE, |db| {
+        Box::pin(async move {
+            let mut failures = kn_db::migrate::Failures::new();
+            for scope in crate::collections::tenant_scopes(db).await? {
+                if let Err(e) = remove_theme_appearance(db, &scope).await {
+                    failures.push(format!("{REMOVE_THEME_APPEARANCE}: tenant {}: {e}", scope.id()));
+                }
+            }
+            failures.into_result()
+        })
+    })
+}
+
+pub(crate) async fn remove_theme_appearance(db: &Db, scope: &kn_db::TenantScope) -> Result<u64, BoxError> {
+    use core_events::{ConfigChange, ConfigChanged, emit_config_changed};
+    use kn_db::TableTenancy;
+    let emitter = Emitter::new(Outbox::connect(db).await?, || None);
+    let mut tx = db.begin_tenant(scope).await?;
+    let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
+    let removed: Vec<uuid::Uuid> =
+        sqlx::query_scalar("DELETE FROM setting_value WHERE tenant_id = $1 AND key = $2 RETURNING id")
+            .bind(tenant)
+            .bind(RETIRED_THEME_APPEARANCE)
+            .fetch_all(tx.conn())
+            .await?;
+    let mut pending = Vec::new();
+    for id in &removed {
+        sqlx::query("DELETE FROM package_resource WHERE tenant_id = $1 AND resource_type = $2 AND resource_id = $3")
+            .bind(tenant)
+            .bind(kn_settings::SETTING_VALUES)
+            .bind(id)
+            .execute(tx.conn())
+            .await?;
+        let changed = ConfigChanged {
+            collection: kn_settings::SETTING_VALUES.to_owned(),
+            record_id: *id,
+            change: ConfigChange::Deleted,
+            version: None,
+            changed_fields: Vec::new(),
+            parents: std::collections::BTreeMap::new(),
+        };
+        let context = kn_nats::EventContext::default();
+        pending.push(emit_config_changed(&emitter, &mut tx, &context, changed).await?);
+    }
+    emitter.outbox().commit(tx, pending).await?;
+    if !removed.is_empty() {
+        tracing::info!(tenant = %scope.id(), "removed the stored value of the retired ui.theme.appearance");
+    }
+    Ok(removed.len() as u64)
+}
+
 #[cfg(test)]
 mod it;

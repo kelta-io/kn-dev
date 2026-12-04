@@ -49,7 +49,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// collection's name), then slice p1/03's
 /// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
 /// spec p2/18's [`crate::quota::REMOVE_API_CALL_TIER_SEEDS`], then kn-dev spec p4/16's
-/// [`crate::settings::REMOVE_MODULE_UI_SETTINGS`] (C4), then
+/// [`crate::settings::REMOVE_MODULE_UI_SETTINGS`] (C4), then kn-dev spec ops/ui-ledger's
+/// [`crate::settings::REMOVE_THEME_APPEARANCE`] (C3, one `TenantTx` per tenant), then
 /// spec p4/01's [`crate::module_seed::SEED_STEP`] (the seeded module versions, then their packages'
 /// platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
@@ -71,6 +72,7 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         load_core_metadata_package(),
         crate::quota::remove_api_call_tier_seeds_step(),
         crate::settings::remove_module_ui_settings_step(),
+        crate::settings::remove_theme_appearance_step(),
         crate::module_seed::seed_step(Arc::new(print_line)),
         crate::edge::routes_step(Arc::new(print_line)),
         crate::edge::policies_step(Arc::new(print_line)),
@@ -551,6 +553,7 @@ mod tests {
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
+                crate::settings::REMOVE_THEME_APPEARANCE,
                 crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
@@ -712,6 +715,75 @@ mod tests {
         assert_eq!(crate::settings::remove_module_ui_settings(&tdb.db()).await.unwrap(), 0);
     }
 
+    /// Kn-dev spec ops/ui-ledger C3: the step deletes a tenant's stored `ui.theme.appearance`,
+    /// broadcasting the delete, and keeps the tenant's other values; a second run deletes nothing.
+    #[sqlx::test(migrations = false)]
+    async fn theme_appearance_is_removed(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let tenant = uuid::Uuid::parse_str(WARN_TENANT).unwrap();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES \
+             ($1, 'tenant-a', 't_a', 'A', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for (key, value) in [
+            ("ui.theme.appearance", r#""slate""#),
+            ("ui.realtime.min-refetch-ms", "20000"),
+        ] {
+            sqlx::query(
+                "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
+                 VALUES (gen_random_uuid(), $1, 'tenant', $2, $3::jsonb, now())",
+            )
+            .bind(tenant)
+            .bind(key)
+            .bind(value)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        async fn count(admin: &mut sqlx::PgConnection, key: &str) -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM setting_value WHERE key = $1")
+                .bind(key)
+                .fetch_one(admin)
+                .await
+                .unwrap()
+        }
+        async fn outbox(admin: &mut sqlx::PgConnection, tenant: uuid::Uuid) -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM outbox WHERE tenant_id = $1")
+                .bind(tenant)
+                .fetch_one(admin)
+                .await
+                .unwrap()
+        }
+        let before = outbox(&mut admin, tenant).await;
+
+        let report = migrate(&tdb.database(), &[crate::settings::remove_theme_appearance_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::settings::REMOVE_THEME_APPEARANCE]);
+        assert_eq!(count(&mut admin, crate::settings::RETIRED_THEME_APPEARANCE).await, 0);
+        assert_eq!(
+            count(&mut admin, "ui.realtime.min-refetch-ms").await,
+            1,
+            "other values stay"
+        );
+        assert_eq!(outbox(&mut admin, tenant).await - before, 1, "the delete is broadcast");
+
+        let report = migrate(&tdb.database(), &[crate::settings::remove_theme_appearance_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::settings::REMOVE_THEME_APPEARANCE]);
+        assert_eq!(
+            outbox(&mut admin, tenant).await - before,
+            1,
+            "a second run deletes nothing"
+        );
+    }
+
     /// Kn-dev spec p4/16 C13: the step deletes the stored `edge.isolated-ui.origin` and rewrites
     /// a stored `edge.response-headers` without isolated module UI, broadcasting both; a second
     /// run changes nothing.
@@ -847,6 +919,7 @@ mod tests {
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
+                crate::settings::REMOVE_THEME_APPEARANCE,
                 crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,

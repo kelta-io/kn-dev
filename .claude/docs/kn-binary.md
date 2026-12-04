@@ -148,7 +148,8 @@ reconcile would report it `FAILED`), `reconcile-collection-tables`,
 (C11: a stored `edge.response-headers` without the `module` profile) and
 `warn-shell-profile-without-connect-origins` (spec p6/04 C16), which only warn (spec p4/16 removed
 p4/14's two isolated-UI warnings), `remove-module-ui-settings` (spec p4/16 C4: the stored
-`modules.ui.*` values), `retire-isolated-ui-settings` (C13: the stored `edge.isolated-ui.origin`,
+`modules.ui.*` values), `remove-theme-appearance` (spec ops/ui-ledger C3: each tenant's stored
+`ui.theme.appearance`, one `TenantTx` each), `retire-isolated-ui-settings` (C13: the stored `edge.isolated-ui.origin`,
 the `isolated-ui` header profile, `{isolatedUiOrigin}` → `'none'`), and `enqueue-search-reindex`, then identity's
 `provision-identity-buckets`, then kn-notify's `provision-notify-stream` and `seed-notify-module`
 (spec p4/07 C27: kn-notify registers its own module version, `origin: distribution`, with its

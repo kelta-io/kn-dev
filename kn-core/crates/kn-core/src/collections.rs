@@ -44,7 +44,7 @@ impl TenantSource for Scopes {
 }
 
 /// Every tenant not `DECOMMISSIONED`, read from the table (`migrate` has no registry).
-async fn tenant_scopes(db: &Db) -> Result<Vec<TenantScope>, Failures> {
+pub(crate) async fn tenant_scopes(db: &Db) -> Result<Vec<TenantScope>, Failures> {
     let failure = |e: &dyn std::fmt::Display| {
         let mut failures = Failures::new();
         failures.push(format!("list tenants: {e}"));

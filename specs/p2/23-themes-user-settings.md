@@ -66,7 +66,7 @@ The design in spec p1/04 marked "(not in Phase 1, Q29)" lands here, with these c
 
 | Key | Schema, default | Scopes | Exposure | Notes |
 |---|---|---|---|---|
-| `ui.theme.appearance` | `default` or `slate`, `default` | tenant | client | Deprecated by kn-dev spec ops/ui-ledger C3: slate folded into the default frame. Release N accepts `slate` and draws the default; release N+1 clears the value. |
+| `ui.theme.appearance` | retired | — | — | Retired by kn-dev spec ops/ui-ledger C3 (2026-12-04): slate folded into the default frame, the definition is gone and `kn migrate`'s `remove-theme-appearance` step deletes stored values. |
 | `ui.theme.active` | string or null, `null` | tenant, profile | client | a `ui-themes` name: `x-kn-ref` by key, `restrict`; null is the built-in theme |
 | `ui.theme.mode` | `light`, `dark`, `system` or null, `null` | profile, user | client, `userEditable` | null: the theme's `defaultMode` |
 | `ui.density` | `compact`, `normal`, `comfortable` or null, `null` | profile, user | client, `userEditable` | null: the theme's `density` |
