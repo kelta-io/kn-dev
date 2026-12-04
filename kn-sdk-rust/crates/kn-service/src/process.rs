@@ -357,17 +357,27 @@ mod tests {
     /// A page's burst of requests, each on a new connection.
     const REQUESTS: usize = 27;
 
-    /// When each request reached its handler.
+    /// When each request of a burst reached its handler.
     type Entered = Arc<Mutex<Vec<(usize, Instant)>>>;
 
     /// How long each handler blocks its worker thread, in slices with an await between them (a
     /// handler doing CPU work or a blocking call between database round trips).
     const SLICE: Duration = Duration::from_millis(100);
 
-    /// How many requests may reach their handler late (half a slice or more) on a loaded CI
-    /// runner, where another test's threads can delay one now and then. With the accept loop on a
-    /// runtime worker, 26 of the 27 are late.
+    /// How many requests of a burst may reach their handler late (half a slice or more) when the
+    /// burst counts as on time: an OS scheduling hiccup can delay one now and then.
     const LATE_ALLOWED: usize = REQUESTS / 4;
+
+    /// How many bursts the test sends before it gives up on seeing one on time.
+    ///
+    /// With the accept loop on a runtime worker (the bug), every burst stalls: 26 of 27 requests
+    /// wait out a slice, in 30 runs of 30, idle or under load. The fixed accept loop can stall
+    /// too, now and then, on a loaded runner: the runtime polls I/O only from a worker that parks,
+    /// and when the worker last holding the I/O driver picks up a blocking handler, no one polls
+    /// until a slice ends, so the requests behind it look the same (CI, 2026-12-04: 22 of 27 late
+    /// by 60–93 ms; locally, 1 run in 20 beside 36 busy loops). Only the bug stalls every burst,
+    /// so the test asks for one burst on time out of `ROUNDS`.
+    const ROUNDS: usize = 5;
 
     /// A request on a new connection reaches its handler while other handlers block their worker
     /// threads: the accept loop never waits behind them (staging, 2026-12-02: kn-core's accept
@@ -392,9 +402,31 @@ mod tests {
         let process = TestProcess::start(Service::new("test", routes), timings()).await;
         process.wait_ready().await;
 
+        let mut stalled = Vec::new();
+        for round in 1..=ROUNDS {
+            entered.lock().unwrap().clear();
+            let late = burst(process.address(), &entered).await;
+            if late.len() <= LATE_ALLOWED {
+                break;
+            }
+            eprintln!(
+                "burst {round}: {} of {REQUESTS} requests reached their handler late ({late:?})",
+                late.len()
+            );
+            stalled.push(late.len());
+        }
+        assert!(
+            stalled.len() < ROUNDS,
+            "every burst stalled (late requests per burst: {stalled:?} of {REQUESTS}): the accept loop waited behind blocked workers"
+        );
+        assert_eq!(process.stop().await, Exit::Clean);
+    }
+
+    /// Sends one burst of [`REQUESTS`], each on a new connection 500 µs after the last, and returns
+    /// the requests that reached their handler half a slice or more after they were sent.
+    async fn burst(address: std::net::SocketAddr, entered: &Entered) -> Vec<(usize, Duration)> {
         // The client runs on a runtime of its own, as the edge does: the server's runtime gets
         // nothing but the connections.
-        let address = process.address();
         let sent = std::thread::spawn(move || {
             let client = tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
@@ -429,19 +461,10 @@ mod tests {
         let sent = tokio::task::spawn_blocking(move || sent.join().unwrap()).await.unwrap();
         let entered = entered.lock().unwrap().clone();
         assert_eq!(entered.len(), REQUESTS);
-        let mut late = Vec::new();
-        for (i, at) in entered {
-            let waited = at.duration_since(sent[i]);
-            eprintln!("request {i} waited {waited:?}");
-            if waited >= SLICE / 2 {
-                late.push((i, waited));
-            }
-        }
-        assert!(
-            late.len() <= LATE_ALLOWED,
-            "{} of {REQUESTS} requests reached their handler late ({late:?}): the accept loop waited behind blocked workers",
-            late.len()
-        );
-        assert_eq!(process.stop().await, Exit::Clean);
+        entered
+            .into_iter()
+            .map(|(i, at)| (i, at.duration_since(sent[i])))
+            .filter(|&(_, waited)| waited >= SLICE / 2)
+            .collect()
     }
 }

@@ -92,7 +92,8 @@ threads-required = "num-test-threads"
 
 # Its 64 workers each block for 100 ms slices; beside other tests on a loaded runner, the runtime's
 # I/O polling can wait out a slice, and the requests behind it look like the accept-loop bug it
-# guards against (CI, 2026-12-03: 17 of 27 late by one slice; the bug makes 26 of 27 late).
+# guards against (CI, 2026-12-03: 17 of 27 late by one slice; the bug makes 26 of 27 late). The
+# test also repeats its burst (process.rs, `ROUNDS`); kn-sdk-rust/mirror/nextest.toml has the same.
 [[profile.default.overrides]]
 filter = 'package(kn-service) & test(=process::tests::new_connections_are_accepted_while_handlers_block)'
 threads-required = "num-test-threads"
