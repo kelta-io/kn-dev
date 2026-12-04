@@ -32,6 +32,24 @@
   },
   {
     "a11y": {
+      "pattern": "list"
+    },
+    "events": [],
+    "key": "kn.favorites",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "form"
     },
     "events": [],
@@ -63,6 +81,24 @@
       "required": [
         "field"
       ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "list"
+    },
+    "events": [],
+    "key": "kn.recent-items",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
       "type": "object"
     },
     "renderers": [

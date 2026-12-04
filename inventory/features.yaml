@@ -7330,6 +7330,7 @@
   notes: |
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the app chrome (Object navigation from active non-system collections, user menu, workspace switcher, theme), app home (Quick Actions, Recent Items). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
     Favorites on the home page: slice p2/22 (a personal `ui-menus` row, `home-favorites`).
+    changed 2026-12-03 (Craig): the default home draws nothing below the chrome. Quick Actions is removed; Favorites and Recent Items are the shell view blocks `kn.favorites` and `kn.recent-items`, which a tenant places in its own home view (spec p1/11 → Home, p2/22 → Favorites).
     deferred: tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
     built: slice p2/23 (kn-core `ui-themes` and the manifest's `theme`; kn-shell theme provider, roaming mode and density, the brand logo).
 

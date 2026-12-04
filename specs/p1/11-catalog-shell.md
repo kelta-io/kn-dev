@@ -726,11 +726,17 @@ landmark (`nav` `id="main-navigation"`, `aria-label="Object navigation"`), the u
 navigation lists the collections the user may read that are active and not system
 (`GET /api/collections?filter[systemCollection][eq]=false&filter[active][eq]=true&sort=displayName`),
 as links to `core.app.records`; Phase 2 replaces it with menus by route id and keeps this list as
-the default when a tenant has no menu. **Home** (`shell.app-home`): "Quick Actions" (a "New
-<collection>" link per listed collection the user may create in) and "Recent Items" (the last 10
-records this browser opened, `localStorage` `kelta:recent-records:<slug>`). (review 2026-11-01,
-finding 6) An entry stores `{collection, id}` only: titles are read through the API after
-sign-in, and an entry that answers `404` or `403` is dropped. Sign-out removes the key.
+the default when a tenant has no menu. **Home** (`shell.app-home`): nothing below the chrome but
+one visually hidden `h1` "Home" (Craig, 2026-12-03: the default UI is the top menu; everything else
+a user sees, the tenant defines). A tenant gives its users a home by retargeting `core.app.home`
+(or `core.app`, spec p2/33 R2) to a view and placing blocks in it. The shell's view blocks for
+this job are `kn.favorites` (spec p2/22 → Favorites) and `kn.recent-items`: "Recent Items", the
+last 10 records this browser opened (`localStorage` `kelta:recent-records:<slug>`, written on every
+record page whether or not a view shows them). (review 2026-11-01, finding 6) An entry stores
+`{collection, id}` only: titles are read through the API after sign-in, and an entry that answers
+`404` or `403` is dropped. Sign-out removes the key. The Phase 1 "Quick Actions" section (a "New
+<collection>" link per collection) is removed: a "New" link is a `kn.action-button` or a menu item
+on `core.app.record-new`, placed where a tenant wants one.
 
 **Setup chrome** (`chrome` `setup`): header with the product mark, the workspace name, "Back to
 app", breadcrumb (`nav aria-label="Breadcrumb"`: Setup › page title) and the user menu.
@@ -949,7 +955,7 @@ Phase 2); the deprecated `DataTable` and `FilterBuilder` (`INV` `sdk.components`
 | R25 | An empty value is shown as an em dash `—`. | `UIR/DESIGN.md:16` |
 | R26 | The setup hub (`setup-home-page`) shows category cards (`setup-category-<key>`), entries that open setup pages, search with clear, quick stats (`setup-stats`), group filter tabs, and pinned and recent entries kept in the browser. | `UI/pages/SetupHomePage/SetupHomePage.tsx:104-392`, `:588-613`, `:792`, `:867`; KAUI `admin/setup/setup-home.spec.ts` |
 | R27 | The resource browser lists every collection, system ones included, with search and a count, and gives list, detail, create and edit pages for any collection under `/resources/<collection>`. | `UI/App.tsx:870-902`; KAUI `admin/building/resource-browser.spec.ts`, `resource-browser-crud.spec.ts` |
-| R28 | The end-user shell has a header, a navigation landmark "Object navigation" (`#main-navigation`) and the user menu; the home at `/app/home` shows "Quick Actions" and "Recent Items". | `UI/App.tsx:1485-1533`; KAUI `end-user/home.spec.ts`, `end-user/navigation.spec.ts` |
+| R28 | The end-user shell has a header, a navigation landmark "Object navigation" (`#main-navigation`) and the user menu; the default home at `/app/home` draws nothing below the chrome (2026-12-03); "Recent Items" is the view block `kn.recent-items`. | `UI/App.tsx:1485-1533`; KAUI `end-user/home.spec.ts`, `end-user/navigation.spec.ts` |
 | R29 | A page that fails shows `error-message` with a way to retry, never an endless spinner; loading states carry `aria-busy="true"` or a `*loading*` test id. | KAUI `pages/base.page.ts` (`waitForContentReady`); `UI/App.tsx:454-529` |
 | R30 | Dialogs use the `dialog` or `alertdialog` role; toasts are sonner toasts. | KAUI `pages/base.page.ts` (`confirmDialog`, `getToastMessage`) |
 | R31 | Light, dark and system themes; the choice is kept in the browser (`kelta_theme_mode`). | `UI/context/ThemeContext.tsx:102-105`, `:217-237` |

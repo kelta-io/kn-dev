@@ -1,4 +1,4 @@
-// The shell's own view blocks (kn-dev spec p6/09 C18, p6/12 C30): first-party components any view, app or
+// The shell's own view blocks (kn-dev spec p6/09 C18, p6/12 C30, p2/22 → Favorites, p1/11 → Home): first-party components any view, app or
 // setup, may place, with no bundle to load. Each joins its code to its contract in the generated
 // `compiled.json` (`pnpm run catalog`), since runtime code never reads a descriptor; `SHELL_BLOCKS`
 // is a literal table `scripts/catalog.mjs` reads for S1. `withShellBlocks` adds them to a view's
@@ -12,13 +12,17 @@ import {
 import type { ComponentType } from 'react';
 import compiled from './compiled.json' with { type: 'json' };
 import { DocumentsBlock } from './documents.tsx';
+import { FavoritesBlock } from './favorites.tsx';
 import { FileInputBlock } from './fileInput.tsx';
+import { RecentItemsBlock } from './recentItems.tsx';
 
 type Contract = Omit<ViewRegistryEntry, 'Component' | 'bundle' | 'role' | 'children'>;
 
 const SHELL_BLOCKS: Readonly<Record<string, ComponentType<ViewComponentProps>>> = {
   'kn.documents': DocumentsBlock,
+  'kn.favorites': FavoritesBlock,
   'kn.file-input': FileInputBlock,
+  'kn.recent-items': RecentItemsBlock,
 };
 
 function entryOf(key: string, Component: ComponentType<ViewComponentProps>): ViewRegistryEntry {

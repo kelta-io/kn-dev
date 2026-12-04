@@ -1,11 +1,11 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 
-/** `shell.app-home`: The signed-in workspace's start page: the collections the caller may open and their recently viewed records. */
+/** `shell.app-home` (kn-dev spec p1/11 → Home): the default start page, empty below the chrome. */
 export const appHomeDescriptor: ComponentDescriptor = {
   key: 'shell.app-home',
   displayName: 'App home',
   description:
-    "The signed-in workspace's start page: the collections the caller may open and their recently viewed records.",
+    'The default start page: nothing below the chrome. A tenant defines its home by retargeting the home route to a view.',
   category: 'pages',
   icon: 'home',
   version: '1.0.0',
@@ -22,16 +22,11 @@ export const appHomeDescriptor: ComponentDescriptor = {
   slots: [],
   testIds: {
     root: 'app-home-page',
-    parts: [
-      {
-        id: 'recent-empty',
-        description: 'Shown when no record was viewed yet.',
-      },
-    ],
+    parts: [],
   },
   a11y: {
     pattern: 'none',
     keyboard: [],
-    notes: 'One h1, the page title; focus moves to it after navigation.',
+    notes: 'One visually hidden h1, the page title; focus moves to it after navigation.',
   },
 };
