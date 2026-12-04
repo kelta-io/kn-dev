@@ -1,5 +1,5 @@
 /* The default app frame (kn-dev spec ops/ui-ledger R21, C3): the page, panel, list and table
-   frame rules that the opt-in slate appearance used to scope to the app area, now the one look
+   frame rules that the retired slate appearance used to scope to the app area, now the one look
    everywhere. Color comes from the effective theme; radii from the scale. */
 :root {
   --kn-frame-gutter: clamp(0.875rem, 2.5vw, 2rem);

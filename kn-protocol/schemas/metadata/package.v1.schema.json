@@ -59530,24 +59530,6 @@
         },
         {
           "allowedScopes": [
-            "tenant"
-          ],
-          "category": "ui.theme",
-          "default": "default",
-          "description": "Deprecated: every page uses the standard appearance (kn-dev spec ops/ui-ledger C3). The value slate is still accepted and draws the standard appearance; a later release clears it.",
-          "exposure": "client",
-          "key": "ui.theme.appearance",
-          "label": "App appearance",
-          "schema": {
-            "enum": [
-              "default",
-              "slate"
-            ],
-            "type": "string"
-          }
-        },
-        {
-          "allowedScopes": [
             "tenant",
             "profile"
           ],

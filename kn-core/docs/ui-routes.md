@@ -207,8 +207,9 @@ always included, with `name`, `tokens`, `logo`, `density` and `defaultMode` only
 `ui.theme.mode` and `ui.density` (profile, user; `userEditable`) are the caller's mode and density;
 null takes the theme's `defaultMode` and `density`.
 
-`ui.theme.appearance` is the tenant’s layout style for signed-in app pages. An admin chooses
-`default` or `slate` in Setup settings. Both use the effective theme’s colors.
+Signed-in app pages have one layout, Ledger's frame (kn-dev spec ops/ui-ledger R21). The old
+`ui.theme.appearance` setting is retired (C3): `kn migrate`'s `remove-theme-appearance` step
+deletes any stored value.
 
 The pages that run before sign-in read the theme the tenant-scope value names, never a profile's
 or user's (spec p5/02 C16): kn-identity's sign-in data and kn-notify's template variants

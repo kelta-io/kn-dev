@@ -35,7 +35,6 @@ describe('chrome/parts › Brand (spec p2/23 R11)', () => {
 describe('chrome/parts › the app frame (kn-dev spec ops/ui-ledger R21)', () => {
   it('the app bar draws the default frame', async () => {
     renderShell('/app/home', {
-      settings: { 'ui.theme.appearance': 'slate' },
       api: { 'GET /api/collections': () => list([]) },
     });
     const bar = (await screen.findByTestId('user-menu-button')).closest('header');

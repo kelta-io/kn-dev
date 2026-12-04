@@ -1752,24 +1752,6 @@
       "userEditable": true
     },
     {
-      "key": "ui.theme.appearance",
-      "label": "App appearance",
-      "description": "Deprecated: every page uses the standard appearance (kn-dev spec ops/ui-ledger C3). The value slate is still accepted and draws the standard appearance; a later release clears it.",
-      "category": "ui.theme",
-      "schema": {
-        "type": "string",
-        "enum": [
-          "default",
-          "slate"
-        ]
-      },
-      "default": "default",
-      "allowedScopes": [
-        "tenant"
-      ],
-      "exposure": "client"
-    },
-    {
       "key": "ui.theme.active",
       "label": "Theme",
       "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",

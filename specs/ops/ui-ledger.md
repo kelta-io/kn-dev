@@ -1,8 +1,9 @@
 # ops — Ledger: the built-in design system
 
-> **Status:** 🟡 PR 1 built (2026-12-04): foundations and components, R1–R21, C1–C3 (release N),
-> C5; §9. PR 2 built (2026-12-04): record and list pages, R22–R25, C4; §10. Release N+1's
-> `slate` data step (C3) is still to do. Spec reviewed (2026-12-03). §5 answered by Craig
+> **Status:** ✅ Built. PR 1 (2026-12-04): foundations and components, R1–R21, C1, C2, C5; §9.
+> PR 2 (2026-12-04): record and list pages, R22–R25, C4; §10. C3 finished in one step
+> (2026-12-04; Craig: "there is nothing in production so it is always fine to just move forward
+> in 1 step"): `ui.theme.appearance` is retired and its stored values deleted; §11. Spec reviewed (2026-12-03). §5 answered by Craig
 > (2026-12-03): "Accept all five", each as recommended. Craig approved the dark artboard (Q5,
 > 2026-12-03). Design: the Ledger
 > canvas (Foundations, Components, Record page, List view, Dark), private to Craig until shared.
@@ -102,7 +103,7 @@ What already exists and is reused, not rebuilt:
 |---|---|---|---|
 | C1 | Built-in colors, scale and density defaults change (R1, R7, R20). | Yes: every untheme'd tenant looks different. Stored themes keep their colors; a stored `scale` keeps its sizes. | the request |
 | C2 | `ui-theme-tokens.v1` gains optional `info` (R3). | Schema only; old themes valid. | a fifth status tone |
-| C3 | `ui.theme.appearance` `slate` folds into the default. Expand then contract: release N accepts `slate` and draws the default; release N+1 drops the value with a data step that clears it. | The setting stops changing anything. | one look to maintain; §5 Q3 |
+| C3 | `ui.theme.appearance` is retired: slate folds into the default frame. One step, not expand then contract (Craig, 2026-12-04: nothing is in production): the definition goes, and `kn migrate`'s `remove-theme-appearance` step deletes every tenant's stored value. | The setting is gone; a write of it is an unknown setting. | one look to maintain; §5 Q3 |
 | C4 | `kn.record-header` 1.2.0 (R22): a catalog version bump, synced to kn-protocol and kn-core's installed catalog, and drawn by the Apple renderer. | Yes: new optional props. | key fields and status at the top of every record |
 | C5 | Picklist values gain an optional `tone` (R5). A value's free `color` is drawn as the dot only, never as text or background, so contrast always holds. | Yes: new optional attribute. | §5 Q4 |
 
@@ -162,7 +163,7 @@ free `color` as a dot only (C5); Q5 a dark artboard is approved before coding (R
 - `kn-protocol/ui/theme-scale-defaults.json`: R7 values.
 - The picklist value schema: optional `tone`.
 - `kn-protocol` component catalog: `kn.record-header` 1.2.0, regenerated `components.json`.
-- `ui.theme.appearance` definition: `slate` deprecated (C3).
+- `ui.theme.appearance` definition: removed (C3).
 
 Two PRs, each one change across every directory it touches:
 
@@ -348,3 +349,18 @@ wait: the record answer carries no target icon.
 schemas) and kn-sdk-web's `packages/mcp-view/` (its bundle rebuilt over the new catalog and WASM).
 No kn-shell or kn-ui-core security path is touched. The PR is labelled `security` and waits for
 Craig's review.
+
+## 11. As built: C3 in one step
+
+- **kn-core.** `ui.theme.appearance` left `metadata/system/platform/setting-definitions.json`, the
+  seed table and the generated `kn-protocol/schemas/metadata/package.v1.schema.json`
+  (`core_settings::seed::tests::theme_appearance_is_retired`). `settings::remove_theme_appearance_step`
+  (`remove-theme-appearance`, after `remove-module-ui-settings` in `migrate::database_steps`)
+  deletes each tenant's stored value and its provenance row in that tenant's `TenantTx`, each
+  delete a `ConfigChanged` through the outbox; it writes past the pipeline, whose setting hooks
+  would answer an undefined key (`migrate::tests::theme_appearance_is_removed`; a second run
+  deletes nothing). The p4/16 step `remove-module-ui-settings` is the precedent.
+- **kn-shell.** `AppChrome.test.tsx` went with the setting; `parts.test.tsx` keeps the frame's
+  test.
+- The §9 note that the definition keeps `slate` (`slate_is_accepted_and_ignored`) describes
+  release N and no longer holds.

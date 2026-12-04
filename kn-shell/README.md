@@ -9,6 +9,5 @@ Runtime values: `KELTA_AUTH_ISSUER_URI` (required, the issuer base) and `KN_SHEL
 
 Agent guide and commands: [`CLAUDE.md`](CLAUDE.md).
 
-Every page uses one frame, Ledger's (kn-dev spec ops/ui-ledger R21). The old **App appearance**
-setting (`ui.theme.appearance`) is deprecated: a stored `slate` is accepted and draws the same
-frame, and a later release clears it (C3). Color mode and density stay each user's choice.
+Every page uses one frame, Ledger's (kn-dev spec ops/ui-ledger R21). There is no appearance
+setting (C3). Color mode and density stay each user's choice.
