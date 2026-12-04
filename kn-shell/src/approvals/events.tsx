@@ -9,7 +9,7 @@
 //   becoming visible if a frame came meanwhile).
 // A `resync` of either collection may hide a matching frame: it reloads through the same bound.
 // The record's own events reload it as on any record page (spec p2/02 S2).
-import { type ApprovalState, approvalState, useDetailRecord } from '@kn/blocks';
+import { type ApprovalState, approvalState, useDetailRecord, useRecordPage } from '@kn/blocks';
 import { recordKeys, useApi } from '@kn/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
@@ -43,13 +43,18 @@ function Following({
   collection,
   id,
   state,
+  reloadRecord,
 }: {
   readonly collection: string;
   readonly id: string;
   readonly state: ApprovalState;
+  /** The page's own reload of the record, when its block published one (the core's page). */
+  readonly reloadRecord: (() => void) | undefined;
 }): null {
   const client = useApi();
   const queries = useQueryClient();
+  const reloadOwn = useRef(reloadRecord);
+  reloadOwn.current = reloadRecord;
   const { settings } = useShell();
   const interval = useRef(minRefetchMs(settings));
   useLayoutEffect(() => {
@@ -63,6 +68,10 @@ function Following({
 
   useEffect(() => {
     const reload = (): void => {
+      if (reloadOwn.current !== undefined) {
+        reloadOwn.current();
+        return;
+      }
       void queries.invalidateQueries({ queryKey: recordKeys.one(client.slug, collection, id) });
     };
     const gate = new RefetchThrottle(reload, () => interval.current);
@@ -86,7 +95,11 @@ function Following({
       const gate = throttle.current;
       switch (approvalFrameAction(latest.current, source, frames)) {
         case 'reload':
-          void queries.invalidateQueries({ queryKey: recordKeys.one(client.slug, collection, id) });
+          if (reloadOwn.current !== undefined) {
+            reloadOwn.current();
+          } else {
+            void queries.invalidateQueries({ queryKey: recordKeys.one(client.slug, collection, id) });
+          }
           gate?.noteRead();
           return;
         case 'bounded':
@@ -103,11 +116,21 @@ function Following({
 
 /**
  * Follows the approval events of the record `id` of `collection` while its record page is mounted.
- * It only observes the page's own record query, so it adds no request; a record without
- * `meta.approval`, or a page whose assigned view reads the record through the core, holds nothing.
+ * It observes the record the page's block published, else the page's own record query, so it adds
+ * no request; a record without `meta.approval` holds nothing.
  */
 export function ApprovalEvents({ collection, id }: { readonly collection: string; readonly id: string }): ReactNode {
   const { record } = useDetailRecord(collection, id, { observe: true });
-  const state = record.data === undefined ? null : approvalState(record.data.record);
-  return state === null ? null : <Following collection={collection} id={id} state={state} />;
+  // A record the page's block published (the core's default page, kn-dev spec ops/ui-ledger R23)
+  // is followed and reloaded the way the block reads it; else the page's own record query.
+  const { current } = useRecordPage();
+  const published =
+    current !== null && current !== undefined && current.collection === collection && current.record.id === id
+      ? current
+      : null;
+  const shown = published?.record ?? record.data?.record;
+  const state = shown === undefined ? null : approvalState(shown);
+  return state === null ? null : (
+    <Following collection={collection} id={id} state={state} reloadRecord={published?.reload} />
+  );
 }

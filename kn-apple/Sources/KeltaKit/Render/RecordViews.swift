@@ -366,7 +366,7 @@ struct RecordDetailNode: View {
                 set: { session.dispatch(node.id, "tab", ["name": .string($0)]) }
             )) {
                 ForEach(groups.compactMap { $0["name"]?.string }, id: \.self) { name in
-                    Text(groups.first { $0["name"]?.string == name }?["label"]?.string ?? name).tag(name)
+                    Text(RecordTabs.label(of: groups.first { $0["name"]?.string == name }, name: name)).tag(name)
                 }
             }
             .pickerStyle(.segmented)
@@ -585,6 +585,15 @@ struct Pager: View {
     }
 }
 
+/// A record tab's text: its label, then its count when it has one (kn-dev spec ops/ui-ledger R13, R23), zero included.
+enum RecordTabs {
+    static func label(of group: JSONValue?, name: String) -> String {
+        let label = group?["label"]?.string ?? name
+        guard let count = group?["count"]?.number, count >= 0, count == count.rounded() else { return label }
+        return "\(label) \(Int(count))"
+    }
+}
+
 // MARK: kn.record-header, kn.record-section, kn.record-field, kn.record-control
 
 struct RecordHeaderNode: View {
@@ -594,7 +603,7 @@ struct RecordHeaderNode: View {
     var body: some View {
         let model = node.model
         if model?["status"]?.string == "ready" {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 if let avatar = model?["avatar"]?.string, !avatar.isEmpty {
                     Text(verbatim: String(avatar.prefix(2)).uppercased())
                         .font(.headline)
@@ -602,8 +611,17 @@ struct RecordHeaderNode: View {
                         .background(.tint.opacity(0.2), in: Circle())
                         .accessibilityHidden(true)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model?["title"]?.string ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 6) {
+                    // Kn-dev spec ops/ui-ledger R22: the status badge beside the title, outside the heading.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(model?["title"]?.string ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        if let badge = model?["badge"], badge.object != nil {
+                            DisplayValue(value: badge["value"], session: session)
+                                .font(.footnote)
+                                .accessibilityIdentifier("record-header-status")
+                        }
+                    }
+                    RecordHeaderHighlights(entries: model?["highlights"]?.array ?? [], session: session)
                     ForEach(Array((model?["meta"]?.array ?? []).enumerated()), id: \.offset) { _, meta in
                         HStack(spacing: 4) {
                             Text(meta["label"]?.string ?? "").foregroundStyle(.secondary)
@@ -612,10 +630,59 @@ struct RecordHeaderNode: View {
                         .font(.footnote)
                         .accessibilityElement(children: .combine)
                     }
+                    RecordHeaderActions(nodeId: node.id, actions: model?["actions"]?.array ?? [], session: session)
                 }
             }
         } else if model?["status"]?.string == "loading" {
             ModelLoading(text: nil, session: session)
+        }
+    }
+}
+
+/// The header's key fields (R22): label above value, as many columns as fit, an empty one already dropped by the core.
+struct RecordHeaderHighlights: View {
+    let entries: [JSONValue]
+    let session: RenderSession
+
+    var body: some View {
+        if !entries.isEmpty {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .topLeading)], alignment: .leading, spacing: 8) {
+                ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry["label"]?.string ?? "").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        DisplayValue(value: entry["value"], session: session).font(.subheadline)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .accessibilityIdentifier("record-header-highlights")
+        }
+    }
+}
+
+/// The header's record actions (R22): the first is prominent; each sends `action {key}`, which the core runs as the
+/// detail's record action (the host's `recordAction`).
+struct RecordHeaderActions: View {
+    let nodeId: String
+    let actions: [JSONValue]
+    let session: RenderSession
+
+    var body: some View {
+        if !actions.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
+                    let key = action["key"]?.string ?? ""
+                    let button = Button(action["label"]?.string ?? key) {
+                        session.dispatch(nodeId, "action", ["key": .string(key)])
+                    }
+                    .accessibilityIdentifier("record-header-action")
+                    if index == 0 {
+                        button.buttonStyle(.borderedProminent)
+                    } else {
+                        button.buttonStyle(.bordered)
+                    }
+                }
+            }
         }
     }
 }

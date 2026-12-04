@@ -2127,14 +2127,31 @@
     "props": {
       "additionalProperties": false,
       "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "type": "array"
+        },
         "avatarField": {
           "type": "string"
+        },
+        "highlightFields": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array"
         },
         "metaFields": {
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "statusField": {
+          "type": "string"
         },
         "titleFields": {
           "items": {
@@ -2152,7 +2169,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -2417,7 +2434,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   {
     "a11y": {
@@ -2439,6 +2456,14 @@
           "minimum": 1,
           "type": "integer"
         },
+        "count": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "x-kn-bindable": true
+        },
         "title": {
           "maxLength": 200,
           "type": "string"
@@ -2458,7 +2483,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

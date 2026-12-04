@@ -1,5 +1,5 @@
 import type { JsonApiResource, PrincipalPermissions } from '@kn/sdk';
-import { Icon, useT, VisuallyHidden } from '@kn/ui';
+import { type Density, Icon, useT, VisuallyHidden } from '@kn/ui';
 import {
   type ComponentPropsWithRef,
   type ComponentType,
@@ -110,7 +110,19 @@ export interface BlocksRealtime {
   hold(collection: string): () => void;
 }
 
+/**
+ * The host's density (kn-dev spec ops/ui-ledger R25): the user's `ui.density` and the choice of
+ * another, which the host applies at once and writes as the user's own setting. A list offers it
+ * beside its columns; without it the list has no density control.
+ */
+export interface BlocksDensity {
+  readonly value: Density;
+  readonly choose: (density: Density) => void;
+}
+
 export interface BlocksContextValue {
+  /** The host's density, when it offers one (ui-ledger R25). */
+  readonly density?: BlocksDensity | undefined;
   readonly navigation: BlocksNavigation;
   readonly permissions: PrincipalPermissions;
   readonly recordActions: Readonly<Record<string, RecordAction>>;
@@ -159,6 +171,8 @@ export interface BlocksProviderProps {
    * never reaches a file picker, a download or a share sheet any other way.
    */
   readonly files: Files;
+  /** The host's density (kn-dev spec ops/ui-ledger R25); without it no list offers one. */
+  readonly density?: BlocksDensity | undefined;
   readonly children: ReactNode;
 }
 
@@ -177,11 +191,23 @@ export function BlocksProvider({
   realtime = null,
   moduleRoutes = NO_MODULE_ROUTES,
   files,
+  density,
   children,
 }: BlocksProviderProps): ReactNode {
   const value = useMemo(
-    () => ({ navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes, files }),
-    [navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes, files],
+    () => ({
+      navigation,
+      permissions,
+      recordActions,
+      fallbacks,
+      settings,
+      userId,
+      realtime,
+      moduleRoutes,
+      files,
+      density,
+    }),
+    [navigation, permissions, recordActions, fallbacks, settings, userId, realtime, moduleRoutes, files, density],
   );
   return <BlocksContext.Provider value={value}>{children}</BlocksContext.Provider>;
 }

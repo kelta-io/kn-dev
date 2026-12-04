@@ -139,6 +139,11 @@ expression: to_canonical_pretty(schema)
           "default": true,
           "type": "boolean"
         },
+        "stage": {
+          "default": false,
+          "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins.",
+          "type": "boolean"
+        },
         "values": {
           "description": "Display order. Machine values must be unique by exact case-sensitive equality; no normalization.",
           "items": {

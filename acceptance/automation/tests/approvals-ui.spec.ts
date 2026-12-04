@@ -709,8 +709,14 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
 
     await signIn(page);
     await page.goto(uiPath(`/app/o/${target.name}/${record.id}`));
-    // The Activity section is collapsed below the fields and loads on open (#740).
-    await page.locator('summary', { hasText: /^Activity$/ }).click();
+    // The Activity section is collapsed and loads on open (#740): the default page's side column
+    // item (kn-dev spec ops/ui-ledger R23), else the panel below the fields.
+    await page
+      .getByTestId('kn-accordion-trigger')
+      .filter({ hasText: /^Activity$/ })
+      .or(page.locator('summary', { hasText: /^Activity$/ }))
+      .first()
+      .click();
     const activity = page.getByTestId('record-activity');
     const entry = (text: string) => activity.getByTestId('activity-entry').filter({ hasText: text });
     await expect(entry('Submitted for approval')).toContainText('Please review');

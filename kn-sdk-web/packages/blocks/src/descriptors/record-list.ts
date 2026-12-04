@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.9.0',
+  version: '1.10.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -339,6 +339,14 @@ export const recordListDescriptor: ComponentDescriptor = {
         description: 'With `views`: the filter conditions, all ANDed.',
       },
       {
+        id: 'filter-chip-remove-{index}',
+        description: "With `views`: an applied filter chip's remove button (kn-dev spec ops/ui-ledger R25).",
+      },
+      {
+        id: 'filter-chip-{index}',
+        description: 'With `views`: an applied filter as a chip: field, operator and value.',
+      },
+      {
         id: 'filter-remove-{index}',
         description: "With `views`: a condition's remove button.",
       },
@@ -397,6 +405,14 @@ export const recordListDescriptor: ComponentDescriptor = {
       {
         id: 'kanban-move-{id}',
         description: 'With `views`: a card\'s "Move to…" menu, when the caller may edit the lane field.',
+      },
+      {
+        id: 'list-density',
+        description: "With `views` and a host density: the user's row density (kn-dev spec ops/ui-ledger R25).",
+      },
+      {
+        id: 'list-filter-chips',
+        description: 'With `views`: the applied filters as chips, when there are any.',
       },
       {
         id: 'list-misconfigured',

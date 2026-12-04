@@ -64,6 +64,40 @@ export function AssignedView(props: AssignedViewProps): ReactNode {
   return <View {...props} />;
 }
 
+type DefaultViewLoad = { readonly component: ComponentType<DefaultRecordViewProps> } | { readonly error: unknown };
+
+interface DefaultRecordViewProps {
+  readonly collection: string;
+  readonly id: string;
+  readonly fallback: ReactNode;
+}
+
+/**
+ * The default record page through the core (kn-dev spec ops/ui-ledger R23), loaded with the view
+ * runtime's lazy chunk as an assigned view is.
+ */
+export function DefaultRecordPage(props: DefaultRecordViewProps): ReactNode {
+  const [loaded, setLoaded] = useState<DefaultViewLoad | null>(null);
+  useEffect(() => {
+    let current = true;
+    import('../pages/ViewPage.tsx').then(
+      ({ DefaultRecordView }) => {
+        if (current) setLoaded({ component: DefaultRecordView });
+      },
+      (error: unknown) => {
+        if (current) setLoaded({ error });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  if (loaded === null) return <Loading />;
+  if ('error' in loaded) return props.fallback;
+  const View = loaded.component;
+  return <View {...props} />;
+}
+
 function SlotPlaceholder({ componentKey }: { readonly componentKey: string }): ReactNode {
   const t = useT();
   return <ErrorMessage testId="slot-unknown" title={t('shell.slot.unknown', { key: componentKey })} />;

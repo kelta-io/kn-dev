@@ -7,6 +7,7 @@ export { CHART_HEIGHTS, type ChartHeight, ChartNode as Chart } from './chart/Cha
 export { type ChartGeometry, chartGeometry } from './chart/layout.ts';
 export {
   type BlocksContextValue,
+  type BlocksDensity,
   type BlocksFallbacks,
   type BlocksNavigation,
   BlocksProvider,
@@ -148,7 +149,7 @@ export {
   useRecordForm,
   useRecordPage,
 } from './record-page.tsx';
-export { defaultRecordView } from './record-view.ts';
+export { type DefaultRecordViewOptions, defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';

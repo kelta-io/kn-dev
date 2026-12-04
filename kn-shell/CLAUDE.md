@@ -185,7 +185,7 @@ Boot reads the manifest's `slotAssignments` (`src/boot/loads.ts`) into `ShellVal
 rows core already resolved for this caller. A record route with `target.params.slots: true`
 (`src/pages/blocks.tsx`) gives its blocks route names and slot items through `RecordPageProvider`,
 and renders a `detail.page` or `form.page` view through `AssignedView`; a view that answers
-`not-found` falls back to the default page. Only rows of the route's area apply. A slot row names
+`not-found` falls back to the default page. Only rows of the route's area apply. Without a `detail.page` view the page is the collection's default view through the core (ui-ledger R23, above); `ApprovalEvents` and the approval dialog follow the record its block publishes (`useRecordPage().current`). A slot row names
 a view or a `SLOT_COMPONENTS` key: anything else shows `slot-unknown`, and each item fails alone
 (`slot-failed`). Views stay in `shell.view`'s lazy chunk. An open shell picks up an assignment
 change through the manifest watcher (below).
@@ -273,7 +273,11 @@ two intersect.
 - The builder's preview (`mfe/setup` `Preview.tsx`) opens a `{definition}` target with
   `preview: true`; a preview's `navigate`, `submitForm` or `invoke` is an `inert` effect.
 - The shell's route pages (`src/pages/blocks.tsx`: `kn.record-*`, and `HierarchyPage.tsx`) still
-  mount the standalone `@kn/blocks` blocks, outside the core (spec p2/46 → What PR 3 recorded).
+  mount the standalone `@kn/blocks` blocks, outside the core (spec p2/46 → What PR 3 recorded),
+  except the record page with no `detail.page` view: it opens `@kn/blocks`' `defaultRecordView`
+  of its definition (`body: 'generated'`) through the core (`ViewPage.tsx` `DefaultRecordView`, loaded
+  by `slots.tsx` `DefaultRecordPage`; kn-dev spec ops/ui-ledger R23), the standalone page its fallback.
+  `ShellRoot` gives the blocks the `density` port (`useTheme`'s density and `chooseDensity`, R25).
 
 ## Approvals in the app (Phase 3 slice 12)
 

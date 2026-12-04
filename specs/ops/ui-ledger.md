@@ -1,7 +1,8 @@
 # ops — Ledger: the built-in design system
 
 > **Status:** 🟡 PR 1 built (2026-12-04): foundations and components, R1–R21, C1–C3 (release N),
-> C5; §9. PR 2 (R22–R25, C4) is next. Spec reviewed (2026-12-03). §5 answered by Craig
+> C5; §9. PR 2 built (2026-12-04): record and list pages, R22–R25, C4; §10. Release N+1's
+> `slate` data step (C3) is still to do. Spec reviewed (2026-12-03). §5 answered by Craig
 > (2026-12-03): "Accept all five", each as recommended. Craig approved the dark artboard (Q5,
 > 2026-12-03). Design: the Ledger
 > canvas (Foundations, Components, Record page, List view, Dark), private to Craig until shared.
@@ -245,3 +246,105 @@ entry `kn-ui-runtime` runs them, so its `cases` is 187 (was 184) in `acceptance/
 `p5.yaml`. The render fixtures of seven core-only files were
 re-recorded (density, scale and the display members). The browser baselines were re-recorded in the
 pinned Playwright image.
+
+## 10. As built (PR 2, record and list pages, 2026-12-04)
+
+What PR 2 built, and where it differs from §2–§7. The design calls below were the implementer's.
+
+**`kn.record-header` 1.2.0 (R22, C4).** `statusField`, `highlightFields` (six at most) and
+`actions` (three at most), each optional, so a 1.1.0 header is unchanged: kn-ui-core's
+`record_page::header_model` adds `badge`, `highlights` and `actions` to the model only when the prop
+is given, so every render fixture replays as before. The badge is the field's display (a picklist's
+tone badge, R14) beside the `h1`, never inside it: `@kn/ui`'s `PageHeader` gains a code-only
+`badge` (the accessible name stays the title). An action is a record action the nearest detail
+lists (its route's, as the detail's menu); the header sends `action {key}` and the core runs it as
+the detail's (`recordAction`); the web opens the host's dialog, as the detail's menu does. kn-core's
+view check names `statusField` and `highlightFields` against the collection (`VIEW_FIELD_UNKNOWN`,
+`core_views::tests::a_header_status_and_key_fields_are_fields_of_the_collection`). The render model
+`kn.record-header.v1` gains the three members. The catalog: `pnpm run catalog` in kn-sdk-web, then in
+kn-shell (`catalog/components.json`, which kn-core and kn-protocol link), then kn-core's generated
+`package.v1` schema (`KN_UPDATE_DOCS=1`) and kn-protocol's `agent-surface.mjs`. kn-apple draws the
+badge, the key fields (an adaptive grid, label above value) and the actions (the first prominent)
+in `RecordHeaderNode` (`RecordHeaderTests`).
+
+**The stage field (R23).** No marker existed. `picklist-options.v1` gains `stage` (boolean,
+default false); kn-core's `core_model::picklists::Picklist.stage` keeps it
+(`picklists::tests::stage_is_an_optional_flag`) and the collection definition serves it with the
+field's `picklist`. `defaultRecordView` takes the first `PICKLIST` whose options say `stage: true`.
+
+**Key fields (R23).** "Non-audit, non-empty-by-default" became: the first six fields that are not an
+audit field, the display field (the title), the stage field, write-only, or a long type (`TEXT`,
+`RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`); an empty one drops when the page draws.
+
+**`defaultRecordView` (R23).** Header: `kn.record-header` with `statusField` and
+`highlightFields`, then `kn.stage-path` (in the header slot, so it sits above the tabs). Tabs: the
+detail's own `tabs` slot holds one `kn.record-section` per related list (its `kn.related-list`
+inside), not a `kn.tabs` in the body: the detail's tab bar is then Details, the related lists,
+History, one bar; a `kn.tabs` would nest inside the detail's Details and History tabs. Each tab's
+count is `kn.record-section` 1.2.0's new `count` (bindable, zero stays), bound to an `aggregate`
+source `related<n>` over the child collection filtered on the record (`data.attributes.total`), so
+the caller's own access decides it; the detail's `groups` carry it as `count`, and `TabList` and
+kn-apple draw it. Side column: one `kn.stat` per related list (the same source), the record's
+activity as a collapsed `kn.accordion` item holding `kn.timeline` `activity` (a closed item puts
+nothing in the tree, so the timeline reads only once opened, as #740 asked of the page's own
+Activity panel), and record info: a `kn.card` with the audit fields as `kn.record-field`s. New
+copy: `blocks.detail.activity`, `blocks.detail.recordInfo`.
+`defaultRecordView(schema, {body: 'generated'})` leaves the body slot empty: the detail draws its
+own field list (`field-values`, inline edit). The page builder's start keeps the default
+(`fields`), each field placed for the author to arrange.
+
+**The default page (R23).** A route's record page with no `detail.page` view (kn-shell
+`RecordDetailPage`) now opens `defaultRecordView(definition, {body: 'generated'})` through the core
+as a local definition (`ViewPage.tsx` `DefaultRecordView`, loaded with the view runtime's lazy
+chunk by `slots.tsx` `DefaultRecordPage`); the standalone `RecordDetail` is its fallback when the
+definition cannot be read or the core cannot open it. A tenant's own `detail.page` view is untouched.
+Two core rules make the generated body fit a view that places things elsewhere: an empty body's
+`fields` and `relatedLists` leave out what the detail's slots place themselves (`record_detail::Placed`:
+a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth; so the
+audit fields show only in record info and a related list only in its tab), and `activityPlaced`
+(a `kn.timeline` `activity` in the slots) leaves the web's own Activity panel out. Tests:
+`record_detail::tests::{the_slots_place_fields_and_related_lists_at_any_depth,
+activity_is_placed_by_an_activity_timeline_at_any_depth}`,
+`models::tests::{record_header_status_key_fields_and_actions, a_section_tab_carries_its_count,
+a_header_action_runs_the_details_record_action}`.
+
+The approval events and dialogs (p3/12 C2, C4) reloaded the record through React Query, which a
+core-drawn page does not read. A record block now publishes its record and its reload to its page
+(`RecordPageProvider`'s `current`, `publish`; both the standalone block and `RecordDetailNode`), and
+`ApprovalEvents` and the approval dialog follow and reload that record, else the page's own query
+as before. kn-shell's approval tests pass unchanged.
+
+**R24.** The rail sits beside the main column from 960 px (`min-[960px]:`, was Tailwind's `lg`,
+1024 px) and under it below, in both the standalone and the core-drawn detail; nothing on the
+record page is sticky.
+
+**R25.** The list page already had the view picker, the column chooser and the filter builder.
+Added: the applied filters as chips (`list-filter-chips`, `filter-chip-<i>`, each with its remove
+button) and a density control (`list-density`). Density is the user's own `ui.density`: the list
+reaches it through a new optional `BlocksProvider` port `density` (`{value, choose}`, code-only),
+which kn-shell's `ShellRoot` gives from its `ThemeProvider` (applied at once, written as the user
+menu's choice is); without the port there is no control. `kn.record-list` 1.10.0 lists the new test
+ids. No summary tiles.
+
+**Tests.** kn-sdk-web `RecordHeader.test.tsx` (§6's three cases and the actions),
+`record-view.test.ts` (§6's case, the generated body, a picklist is the stage only when marked,
+every field placed once; `RecordPage.test.tsx`'s old `defaultRecordView` case moved here),
+`RecordList.views.test.tsx › the default list page`; kn-apple `RecordHeaderTests`; the catalog
+check (`kn-shell/scripts/check-catalog.test.mjs`, `catalog.mjs --check`). Black-box:
+`acceptance/ui/tests/record-page.spec.ts` (`default record page shows status and highlights`,
+`side column wraps on a phone`) and `acceptance/ui/tests/list-view.spec.ts` (`default list has view
+picker, filters and density`), outside any slice's describe; `kn-ui`'s gate `cases:` is 196 in
+`p1.yaml`–`p5.yaml`. The page helper `RecordDetailPage.openActivity` and `approvals-ui.spec.ts`'s
+activity case open Activity from the side column's item or the panel below the fields: the default
+page moved it.
+
+**Not built.** The Apple renderer draws `kn.record-header` 1.2.0 and the tab counts, but not
+`kn.tabs`, `kn.stage-path`, `kn.timeline` or `kn.accordion` (spec p8/02's follow-up), and it opens a
+record route as the generated `kn.record-detail`, not the default view. Reference icons (R18) still
+wait: the record answer carries no target icon.
+
+**Security paths.** `kn-apple/` (whole: the header and the tab counts), kn-protocol's
+`generated/agent-tools.json` (regenerated: the picklist schema's `stage` reaches the config tools'
+schemas) and kn-sdk-web's `packages/mcp-view/` (its bundle rebuilt over the new catalog and WASM).
+No kn-shell or kn-ui-core security path is touched. The PR is labelled `security` and waits for
+Craig's review.

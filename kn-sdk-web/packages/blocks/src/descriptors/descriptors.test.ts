@@ -58,6 +58,7 @@ describeDescriptors({
       realtime: "The shell's realtime registry: code the shell provides.",
       moduleRoutes: "The UI manifest's module routes for this user, from the shell's boot load.",
       files: "The host's Files port (pick, save, capture, share): code each host provides.",
+      density: "The host's density port: the user's own setting and its writer, code the shell provides.",
     },
   },
 });

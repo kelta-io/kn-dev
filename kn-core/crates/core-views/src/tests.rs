@@ -401,6 +401,8 @@ fn record_fixture() -> Fixture {
         "titleFields",
         "avatarField",
         "metaFields",
+        "statusField",
+        "highlightFields",
     ];
     let props: serde_json::Map<String, Value> = names.iter().map(|name| ((*name).to_owned(), any.clone())).collect();
     for key in [
@@ -532,6 +534,35 @@ fn a_header_names_only_fields_of_the_collection() {
         [
             "/nodes/0/slots/header/0/props/avatarField",
             "/nodes/0/slots/header/0/props/titleFields/1"
+        ]
+    );
+}
+
+/// Kn-dev spec ops/ui-ledger R22: 1.2.0's `statusField` and `highlightFields` name fields of the
+/// collection, at their own pointers.
+#[test]
+fn a_header_status_and_key_fields_are_fields_of_the_collection() {
+    let header = node(
+        "h",
+        "kn.record-header",
+        json!({"statusField": "gone", "highlightFields": ["subject", "missing"]}),
+        json!({}),
+    );
+    let found = record_codes(
+        &page(node(
+            "page",
+            "kn.record-detail",
+            json!({"collection": "tickets", "id": {"$route": "id"}}),
+            json!({"header": [header]}),
+        )),
+        true,
+    );
+    let pointers: Vec<&str> = found.iter().map(|item| item.1.as_str()).collect();
+    assert_eq!(
+        pointers,
+        [
+            "/nodes/0/slots/header/0/props/statusField",
+            "/nodes/0/slots/header/0/props/highlightFields/1"
         ]
     );
 }

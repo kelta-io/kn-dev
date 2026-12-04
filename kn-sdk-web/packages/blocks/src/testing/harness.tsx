@@ -5,6 +5,7 @@ import { EmptyState, useT } from '@kn/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import {
+  type BlocksDensity,
   type BlocksFallbacks,
   type BlocksNavigation,
   BlocksProvider,
@@ -85,6 +86,7 @@ export interface FakeBlocksProps {
   readonly realtime?: BlocksRealtime | null | undefined;
   readonly moduleRoutes?: readonly ModuleRouteRef[] | undefined;
   readonly files?: Files | undefined;
+  readonly density?: BlocksDensity | undefined;
   readonly children: ReactNode;
 }
 
@@ -98,6 +100,7 @@ export function FakeBlocks({
   realtime = null,
   moduleRoutes,
   files = NO_FILES,
+  density,
   children,
 }: FakeBlocksProps): ReactNode {
   const [queries] = useState(
@@ -115,6 +118,7 @@ export function FakeBlocks({
           realtime={realtime}
           moduleRoutes={moduleRoutes}
           files={files}
+          density={density}
           {...(recordActions === undefined ? {} : { recordActions })}
         >
           {children}

@@ -10,6 +10,8 @@ export interface RecordSectionProps {
   readonly columns?: number | undefined;
   /** The state until the user changes it. */
   readonly collapsed?: boolean | undefined;
+  /** As a tab: a count beside its title, zero included (kn-dev spec ops/ui-ledger R13, R23). */
+  readonly count?: number | null | undefined;
   readonly children?: ReactNode;
   /** The tab's name in `kn.record-detail`'s `tabs` slot: the view node's id. */
   readonly name?: string | undefined;
@@ -25,6 +27,7 @@ export function RecordSection({
   title,
   columns = 2,
   collapsed = false,
+  count,
   children,
   name,
   testId = 'record-section',
@@ -36,9 +39,13 @@ export function RecordSection({
 
   useLayoutEffect(() => {
     if (register !== null && tabName !== undefined) {
-      return register({ name: tabName, label: title ?? tabName });
+      return register({
+        name: tabName,
+        label: title ?? tabName,
+        ...(typeof count === 'number' ? { count } : {}),
+      });
     }
-  }, [register, tabName, title]);
+  }, [register, tabName, title, count]);
 
   const content = (
     <SectionTabs.Provider value={null}>
