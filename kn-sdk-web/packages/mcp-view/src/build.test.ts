@@ -61,4 +61,16 @@ describe('the built view app', () => {
     expect(manifest.sizes.rawBytes).toBeLessThanOrEqual(manifest.budget.rawBytes);
     expect(manifest.sizes.brotliBytes).toBeLessThanOrEqual(manifest.budget.brotliBytes);
   });
+
+  it('scans the listed sources only, never its own build', () => {
+    // Tailwind's automatic detection would scan `built/view.html` and keep the classes of the
+    // previous build, so a build would not be reproducible from source alone.
+    const css = readFileSync(path.resolve(here, 'view.css'), 'utf8');
+    expect(css).toMatch(/^@import "tailwindcss" source\(none\);$/m);
+    const sources = [...css.matchAll(/^@source\s+(?:not\s+)?"([^"]+)";$/gm)].map((match) =>
+      path.relative(path.resolve(here, '..'), path.resolve(here, match[1] ?? '')),
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    expect(sources.filter((source) => source === '' || source.startsWith('built'))).toEqual([]);
+  });
 });

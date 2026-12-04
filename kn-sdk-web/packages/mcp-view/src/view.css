@@ -1,6 +1,9 @@
 /* The view app's styles (kn-dev spec p8/08 R7, R8): Kelta's default theme, the system font
-   stack (no web font), and the fixed frame around the view. */
-@import "tailwindcss";
+   stack (no web font), and the fixed frame around the view.
+   `source(none)` turns off Tailwind's automatic detection, which would also scan the package's
+   own committed `built/view.html` and keep the classes of the previous build: the bundle's
+   classes come from the sources listed here and nothing else, so a build is reproducible. */
+@import "tailwindcss" source(none);
 @import "../../ui/src/styles/theme.css";
 @source "../../ui/src";
 @source "../../blocks/src";
