@@ -1,7 +1,9 @@
 # ops — Ledger: the built-in design system
 
-> **Status:** 🟡 Spec reviewed (2026-12-03). §5 answered by Craig (2026-12-03): "Accept all five",
-> each as recommended. Craig approved the dark artboard (Q5, 2026-12-03): ready to build. Design: the Ledger
+> **Status:** 🟡 PR 1 built (2026-12-04): foundations and components, R1–R21, C1–C3 (release N),
+> C5; §9. PR 2 (R22–R25, C4) is next. Spec reviewed (2026-12-03). §5 answered by Craig
+> (2026-12-03): "Accept all five", each as recommended. Craig approved the dark artboard (Q5,
+> 2026-12-03). Design: the Ledger
 > canvas (Foundations, Components, Record page, List view, Dark), private to Craig until shared.
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `kn-ui-core/`,
 > `kn-apple/`) · **Extractor session:** the session that adds this file · **Implementer session:**
@@ -177,3 +179,68 @@ Not a security path unless §5 Q1 chooses a web font (kn-edge CSP).
 `kn-sdk-web/CLAUDE.md` (tokens, tones), `kn-shell/CLAUDE.md` (frame, slate), spec p2/23 (the `info`
 token, the density default, slate), spec ops/ui-refresh (superseded values), spec
 ops/ui-portability R36 (the new built-in scale), this status line.
+
+## 9. As built (PR 1, foundations and components, 2026-12-04)
+
+What PR 1 built, and where it differs from §2–§7. The design calls below were the implementer's.
+
+**Contracts.** `ui-theme-tokens.v1`: optional `info` (described in place), Ledger's maps as the
+example, and 25 `x-kn-contrast-pairs`: the 17 before, `muted-fg` on `accent` (the neutral tone),
+`info` on `bg` and `surface`, `input-border` on `surface`, and one pair per tone on its tint, written
+`{fg: <tone>, bg: surface, tint: 12, min: 4.5}`. A `tint` pair is judged on the tone mixed that
+share into `bg`, channel by channel in sRGB and rounded to `#rrggbb` (`@kn/ui`'s `mixColors`, kn-core
+`theme::mix`); a pair whose token a map lacks is not checked, so a stored theme without `info` is
+valid. `theme-scale-defaults.json` holds R7's values. `picklist-options.v1`'s option has `tone`
+(the five tones) and `color` says it is the dot only (C5). `document-template.v1`'s colour enum
+gains `info`. `render-models/kn.record-list.v1` `$defs/display` gains `copy`, `rows`, `more`,
+`badges`, `check`, `age` and `numeric` (R18, R19; `numeric` is R9's).
+
+**kn-core.** `core_metadata::theme` reads `tint` and checks the tone-on-tint pairs on a theme write
+(R4, `meta.tint` on the error); `core_model::picklists::Tone` is the closed enum
+(`picklists::tests::tone_is_a_closed_enum`). `ui-themes.density` defaults to `normal`. The
+`ui.theme.appearance` definition keeps `slate` in its enum and says it is deprecated
+(`core_settings::seed::tests::slate_is_accepted_and_ignored`: the spec's `settings::tests` name;
+the seed's tests are where the definitions are checked). Release N+1's data step that clears it
+(`::slate_is_cleared`) is not in this PR. `core-documents`' built-in light map gains `info`.
+
+**`@kn/ui`.** `tokens.ts` and `tokens.css` hold R1–R3 (17 tokens, `OPTIONAL_TOKENS = ['info']`,
+`TONES`, `TINT_PERCENT`, `mixColors`, `pairBackground`); `theme.css` maps `info`, the elevations
+`shadow-e1`–`e3` and one `tone-<tone>` utility per tone (R4, R5). `DEFAULT_DENSITY` is `normal`
+(R20). Components keep their props (R11–R17), with two additive contract changes: `kn.badge`
+1.1.0 adds the `info` tone, `kn.tab-list` 1.1.0 adds a tab's optional `count`. A busy button is
+`aria-busy` (a spinner over the label, the width kept), not a new prop. A number's table cell is
+marked `data-numeric` (R9), which `RecordTable` and the core list body set. `slate.css` became
+`frame.css`: its rules apply everywhere, the current nav item fill is `primary` at 8% and the even
+row stripe is gone (R15's row lines replace it). The segmented look of R13 has no consumer to move
+to: `kn.list-mode-picker` is already a menu.
+
+**Field display (R18, R19).** kn-ui-core `display.rs` decides it: a picklist's `badges` (tone
+else neutral, a valid `color` as the dot), a boolean's `check` (false is a dash, "No" for assistive
+technology), a date's or date-time's `age` in the view's zone (today, days to 44, months, years;
+the text comes from `blocks.value.age*` / `in*` messages and is left out when the catalog has
+none), a non-empty JSON object's `rows` (eight at most, then `more`), `copy` on an email or URL
+link, `numeric` on a formatted number. Tests: `display::tests::json_value_is_key_value_rows`,
+`::empty_value_is_empty_node` (the spec's `render::field::tests` names) and the rest of
+`display::tests`. `@kn/blocks`' `ValueParts.tsx` draws them for `DisplayValue` and `FieldValue`
+(the standalone blocks compute the same rules); kn-apple's `DisplayParts` reads them and
+`DisplayValue` draws them (`FieldValueTests`). Not built: a reference's target collection icon
+(R18): neither the record answer nor the core's reference carries the target's icon; it waits for
+PR 2's record header work.
+
+**Theme resolution.** kn-ui-core's theme and kn-shell's `toTheme` fill a missing `info` with the
+mode's built-in value, so kn-apple's `ColorToken.info` is always present; kn-ui-core's density
+default is `normal`.
+
+**kn-shell.** `AppChrome` no longer reads `ui.theme.appearance` and draws one 56 px app bar
+(R21; `chrome/parts.test.tsx › the app bar draws the default frame`, `AppChrome.test.tsx` for every
+setting value). `static.css`'s first paint uses Ledger's `bg` and `fg`.
+
+**Guards.** `scripts/ui_portability.py` refuses `@font-face` and web font hosts in kn-sdk-web's
+and kn-shell's sources (R8).
+
+**Tests.** The black-box cases are in `acceptance/ui-runtime/tests/themes.spec.ts`'s own describe
+`Ledger theme (ops/ui-ledger R3, R4)`, outside P2.23's, so that slice's gate counts stay: `a theme
+without info is valid and draws the built-in info`, `info is checked when present`, `a tone failing
+on its tint is refused at its pointer`. The render fixtures of seven core-only files were
+re-recorded (density, scale and the display members). The browser baselines were re-recorded in the
+pinned Playwright image.

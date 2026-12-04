@@ -1,5 +1,5 @@
 import type { UiThemeTokens } from '@kn/sdk';
-import { COLOR_TOKENS, CONTRAST_PAIRS, contrastRatio, DARK, LIGHT, tokenVar } from '@kn/ui';
+import { COLOR_TOKENS, CONTRAST_PAIRS, contrastRatio, DARK, LIGHT, pairBackground, tokenVar } from '@kn/ui';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -71,9 +71,11 @@ describe('ThemeTokens', () => {
   it('reads out every pair in each mode with two decimals and its result', () => {
     renderBlock(<ThemeTokens />);
     for (const mode of ['light', 'dark'] as const) {
-      for (const { fg, bg, min } of CONTRAST_PAIRS) {
-        const row = screen.getByTestId(`contrast-${fg}-${bg}-${mode}`);
-        const ratio = contrastRatio(BUILT_IN[mode][fg], BUILT_IN[mode][bg]).toFixed(2);
+      for (const pair of CONTRAST_PAIRS) {
+        const { fg, bg, min, tint } = pair;
+        const row = screen.getByTestId(`contrast-${tint === undefined ? `${fg}-${bg}` : `${fg}-tint`}-${mode}`);
+        const map = mode === 'light' ? LIGHT : DARK;
+        const ratio = contrastRatio(map[fg], pairBackground(map, pair) ?? '').toFixed(2);
         expect(row).toHaveTextContent(`${ratio}:1`);
         expect(row).toHaveTextContent(`Passes (minimum ${min}:1)`);
         expect(row).toHaveAttribute('data-pass', 'true');

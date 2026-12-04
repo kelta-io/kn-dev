@@ -18,7 +18,7 @@ export function Table({ className, testId, ...rest }: TableProps): ReactNode {
       aria-label={rest['aria-label'] ?? t('ui.table.scroll')}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded scroll region must be keyboard-scrollable
       tabIndex={0}
-      className="kn-table-frame max-h-[min(70vh,48rem)] w-full overflow-auto rounded-md border border-border bg-surface"
+      className="kn-table-frame max-h-[min(70vh,48rem)] w-full overflow-auto rounded-lg border border-border bg-surface"
     >
       <table
         data-testid={testId}
@@ -44,7 +44,7 @@ export function TableRow({ className, testId, ...rest }: TableRowProps): ReactNo
     <tr
       data-testid={testId}
       className={cn(
-        'h-[var(--kn-table-row-height)] transition-colors even:bg-muted/30 hover:bg-accent/60 focus-within:bg-accent/60 aria-selected:bg-primary/10 [&:last-child>td]:border-b-0',
+        'h-[var(--kn-table-row-height)] transition-colors hover:bg-bg focus-within:bg-bg aria-selected:bg-[color-mix(in_srgb,var(--kn-color-primary)_8%,var(--kn-color-surface))] [&:last-child>td]:border-b-0',
         className,
       )}
       {...rest}
@@ -62,7 +62,7 @@ export function TableHeaderCell({ className, testId, ...rest }: TableHeaderCellP
       data-testid={testId}
       scope="col"
       className={cn(
-        'whitespace-nowrap border-border border-r border-b px-3 py-1 last:border-r-0 text-left font-medium text-muted-fg text-xs tracking-wide',
+        'whitespace-nowrap border-border border-b px-3 py-1.5 text-left font-medium text-muted-fg text-xs aria-[sort=ascending]:font-semibold aria-[sort=ascending]:text-fg aria-[sort=descending]:font-semibold aria-[sort=descending]:text-fg data-numeric:text-right',
         className,
       )}
       {...rest}
@@ -70,10 +70,14 @@ export function TableHeaderCell({ className, testId, ...rest }: TableHeaderCellP
   );
 }
 
+/**
+ * A body cell. A number's cell carries `data-numeric` (kn-dev spec ops/ui-ledger R9): tabular
+ * figures, aligned right; give its header cell the same attribute.
+ */
 export const TableCell = ({ className, ...rest }: ComponentPropsWithRef<'td'>): ReactNode => (
   <td
     className={cn(
-      'border-border/60 border-r border-b px-3 py-[var(--kn-table-cell-block)] last:border-r-0 align-middle text-fg',
+      'border-accent border-b px-3 py-[var(--kn-table-cell-block)] align-middle text-fg data-numeric:text-right data-numeric:tabular-nums',
       className,
     )}
     {...rest}
@@ -101,8 +105,8 @@ export function SortHeader({ label, direction, onSort, testId }: SortHeaderProps
         type="button"
         onClick={onSort}
         className={cn(
-          'inline-flex min-h-6 items-center gap-2 rounded-sm text-left transition-colors hover:text-fg',
-          direction !== 'none' && 'text-primary',
+          'inline-flex min-h-6 items-center gap-1.5 rounded-sm text-left transition-colors hover:text-fg',
+          direction === 'none' && '[&>svg]:opacity-40',
         )}
       >
         {label}

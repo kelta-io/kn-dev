@@ -27,3 +27,7 @@ test('controller references scope to the owning field collection attribute', () 
   assert.equal(check({ ...ref, scope: 'platform' }), false)
   assert.equal(check({ ...ref, within: { attribute: 'collectionId', extra: true } }), false)
 })
+test('a value tone is one of five tones; color stays free (kn-dev spec ops/ui-ledger C5)', () => {
+  for (const tone of ['success', 'info', 'warning', 'danger', 'neutral']) assert.equal(validate({ values: [{ value: 'x', tone, color: '#1c6b45' }] }), true, tone)
+  for (const tone of ['red', 'Success', '', 4, null]) assert.equal(validate({ values: [{ value: 'x', tone }] }), false, String(tone))
+})

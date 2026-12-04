@@ -9,7 +9,6 @@ Runtime values: `KELTA_AUTH_ISSUER_URI` (required, the issuer base) and `KN_SHEL
 
 Agent guide and commands: [`CLAUDE.md`](CLAUDE.md).
 
-In **Setup → Settings**, edit **App appearance** to choose **slate** or **default** for the
-workspace’s app pages. Reset the override to inherit the default appearance. The choice takes
-effect when returning to the app or bringing its tab back into focus. Color mode, density,
-Setup and portal pages keep their own appearance.
+Every page uses one frame, Ledger's (kn-dev spec ops/ui-ledger R21). The old **App appearance**
+setting (`ui.theme.appearance`) is deprecated: a stored `slate` is accepted and draws the same
+frame, and a later release clears it (C3). Color mode and density stay each user's choice.

@@ -42,9 +42,9 @@ fn colour_tokens_resolve_to_the_light_map_and_text_defaults_to_fg() {
         &light,
         Some("number"),
     );
-    assert_eq!(out["body"][0]["color"], "#5145cd");
+    assert_eq!(out["body"][0]["color"], "#3554d1");
     assert_eq!(out["body"][1]["color"], "#123456");
-    assert_eq!(out["style"]["color"], "#1c2130");
+    assert_eq!(out["style"]["color"], "#161a21");
     assert_eq!(
         out["fileName"],
         json!([{"type": "text", "text": "Invoice"}, {"type": "text", "text": " "}, {"type": "field", "path": "number"}])

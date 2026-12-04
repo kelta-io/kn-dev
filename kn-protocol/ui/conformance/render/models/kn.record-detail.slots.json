@@ -2599,6 +2599,7 @@
                     "field": "amount",
                     "label": "amount",
                     "value": {
+                      "numeric": true,
                       "text": "⟦number:1234.5|digits=3⟧"
                     }
                   },
@@ -2728,6 +2729,7 @@
                 "op": "add",
                 "path": "/model/value",
                 "value": {
+                  "numeric": true,
                   "text": "⟦number:1234.5|digits=3⟧"
                 }
               }
@@ -2960,6 +2962,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -3077,6 +3080,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -3500,6 +3504,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -3617,6 +3622,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -4055,6 +4061,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -4172,6 +4179,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -4641,6 +4649,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -4758,6 +4767,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -5188,6 +5198,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -5305,6 +5316,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -5726,6 +5738,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -5843,6 +5856,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -6255,6 +6269,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -6372,6 +6387,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -6813,6 +6829,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -6930,6 +6947,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -7354,6 +7372,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -7471,6 +7490,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -7958,6 +7978,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -8075,6 +8096,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -8503,6 +8525,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -8620,6 +8643,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -9076,6 +9100,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -9193,6 +9218,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -9612,6 +9638,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -9729,6 +9756,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },
@@ -10141,6 +10169,7 @@
                               "field": "amount",
                               "label": "amount",
                               "value": {
+                                "numeric": true,
                                 "text": "⟦number:1234.5|digits=3⟧"
                               }
                             },
@@ -10258,6 +10287,7 @@
                                 "span": 1,
                                 "status": "ready",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:1234.5|digits=3⟧"
                                 }
                               },

@@ -16,14 +16,21 @@ fn defaults() -> Value {
 #[test]
 fn contrast_matches_the_catalog_defaults() {
     let pairs = pairs();
-    assert_eq!(pairs.len(), 17, "x-kn-contrast-pairs is read from the schema");
+    assert_eq!(pairs.len(), 25, "x-kn-contrast-pairs is read from the schema");
     assert_eq!(
         pairs[0],
         Pair {
             fg: "fg".into(),
             bg: "bg".into(),
-            min: 4.5
+            min: 4.5,
+            tint: None,
         }
+    );
+    assert!(
+        pairs
+            .iter()
+            .any(|p| p.fg == "warning" && p.bg == "surface" && p.tint == Some(12.0)),
+        "the tone-on-tint pairs (ui-ledger R4)"
     );
     assert!(pairs.iter().any(|p| p.fg == "ring" && p.min == 3.0));
     assert_eq!(check(&defaults()), Vec::new(), "the built-in theme passes every pair");
@@ -34,7 +41,7 @@ fn a_pair_below_its_minimum_names_the_foreground_and_the_ratio() {
     let mut tokens = defaults();
     tokens["dark"]["muted-fg"] = json!("#303645");
     let errors = check(&tokens);
-    assert_eq!(errors.len(), 2, "muted-fg fails on bg and on surface: {errors:?}");
+    assert_eq!(errors.len(), 3, "muted-fg fails on bg, surface and accent: {errors:?}");
     let first = &errors[0];
     assert_eq!(first.pointer(), "/data/attributes/tokens/dark/muted-fg");
     assert_eq!(first.code(), CONTRAST);
@@ -237,4 +244,51 @@ fn chart_palette_contrast() {
 
 fn problems_of(tokens: &Value) -> Vec<FieldError> {
     problems(&row(tokens.clone(), Value::Null))
+}
+
+/// Kn-dev spec ops/ui-ledger R3, C2: `info` came after the first catalog, so a theme without it is
+/// valid (it draws the built-in value); a theme with it has its pairs checked.
+#[test]
+fn info_is_optional_and_checked_when_present() {
+    let mut tokens = defaults();
+    for mode in MODES {
+        tokens[mode].as_object_mut().unwrap().remove("info");
+    }
+    assert!(problems_of(&tokens).is_empty(), "a theme without info is valid");
+
+    tokens["light"]["info"] = json!("#9ec5e8");
+    let errors = problems_of(&tokens);
+    let mut found: Vec<String> = errors.iter().map(FieldError::pointer).collect();
+    found.dedup();
+    assert_eq!(found, ["/data/attributes/tokens/light/info"], "{errors:?}");
+    assert_eq!(errors.len(), 3, "info on bg, on surface and on its tint: {errors:?}");
+
+    tokens["light"]["info"] = json!("Blue");
+    assert_eq!(
+        problems_of(&tokens).iter().map(FieldError::pointer).collect::<Vec<_>>(),
+        ["/data/attributes/tokens/light/info"],
+        "the shape is the schema's"
+    );
+}
+
+/// Kn-dev spec ops/ui-ledger R4: a tone's background is its 12% tint over `surface`, and a tone
+/// that passes on `bg` but not on its tint is refused at the tone's pointer.
+#[test]
+fn a_tone_failing_on_its_tint_is_refused_at_its_pointer() {
+    assert_eq!(mix("#000000", "#ffffff", 12.0).as_deref(), Some("#e0e0e0"));
+    assert_eq!(mix("#1c6b45", "#ffffff", 12.0).as_deref(), Some("#e4ede9"));
+    assert_eq!(mix("red", "#ffffff", 12.0), None);
+
+    let mut tokens = defaults();
+    // 4.93 on white (passes on bg and surface), but 4.21 on its own 12% tint.
+    tokens["light"]["bg"] = json!("#ffffff");
+    tokens["light"]["success"] = json!("#3a7d5a");
+    let errors = problems_of(&tokens);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let error = &errors[0];
+    assert_eq!(error.pointer(), "/data/attributes/tokens/light/success");
+    assert_eq!(error.code(), CONTRAST);
+    assert_eq!(error.meta["background"], json!("surface"));
+    assert_eq!(error.meta["tint"], json!(12.0));
+    assert!(error.meta["ratio"].as_f64().unwrap() < 4.5);
 }

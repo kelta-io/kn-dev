@@ -100,7 +100,8 @@ it('unrestricted multi values retain exact commas and Unicode without inserting 
 it('displays inactive labels and unknown unrestricted strings; multi conversion stays native', async () => {
   const definition = field('tags', 'MULTI_PICKLIST', { picklist: { values: options, restricted: false } });
   renderBlock(<FieldValue field={definition} value={['old', 'free']} testId="value" />);
-  expect(await screen.findByTestId('value')).toHaveTextContent('Historical, free');
+  const shown = await screen.findByTestId('value');
+  expect([...shown.querySelectorAll('[data-tone]')].map((badge) => badge.textContent)).toEqual(['Historical', 'free']);
   expect(toControlValue('multi_picklist', ['FR', 'DE'])).toEqual(['FR', 'DE']);
   expect(fromControlValue(definition, 'multi_picklist', ['FR', 'DE'], createTranslate(blocksMessages))).toEqual({
     ok: true,
@@ -136,4 +137,38 @@ it('dependent forms read controller defaults and stored values even when the con
   renderBlock(<RecordForm collection="tasks" id={TASK_RECORDS[0]?.id} routes={ROUTES} />, { server });
   expect(await screen.findByRole('option', { name: 'United States' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'Germany' })).not.toBeInTheDocument();
+});
+
+// Kn-dev spec ops/ui-ledger C5: a value's `tone` draws a tinted badge; its free `color` only the dot.
+it('tone draws a tinted badge', async () => {
+  const definition = field('stage', 'PICKLIST', {
+    picklist: {
+      values: [
+        { value: 'won', label: 'Won', tone: 'success' },
+        { value: 'odd', label: 'Odd' },
+      ],
+    },
+  });
+  const { unmount } = renderBlock(<FieldValue field={definition} value="won" testId="won" />);
+  const won = (await screen.findByTestId('won')).querySelector('[data-tone]');
+  expect(won).toHaveAttribute('data-tone', 'success');
+  expect(won?.className).toContain('tone-success');
+  expect(won).toHaveTextContent('Won');
+  unmount();
+  renderBlock(<FieldValue field={definition} value="odd" testId="odd" />);
+  expect((await screen.findByTestId('odd')).querySelector('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
+});
+
+it('color draws a dot only', async () => {
+  const definition = field('stage', 'PICKLIST', {
+    picklist: { values: [{ value: 'hot', label: 'Hot', color: '#ff0000' }] },
+  });
+  renderBlock(<FieldValue field={definition} value="hot" testId="hot" />);
+  const shown = await screen.findByTestId('hot');
+  const badge = shown.querySelector('[data-tone]');
+  // The tint and the text stay the neutral tone's; the color reaches only the dot.
+  expect(badge).toHaveAttribute('data-tone', 'neutral');
+  expect(badge?.className).toContain('[&>span:first-child]:bg-[var(--kn-dot)]');
+  expect(shown.querySelector('[data-color]')).toHaveAttribute('data-color', '#ff0000');
+  expect(badge?.getAttribute('style')).toBeNull();
 });

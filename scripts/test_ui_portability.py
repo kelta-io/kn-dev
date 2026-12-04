@@ -219,3 +219,19 @@ class Descriptor(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WebFont(unittest.TestCase):
+    """Kn-dev spec ops/ui-ledger R8: no web font in the web sources."""
+
+    def test_font_face_and_font_hosts_are_refused(self):
+        problems = up.web_font_problems([
+            ('a.css', '@font-face { font-family: X; src: url(x.woff2); }'),
+            ('b.html', '<link href="https://fonts.googleapis.com/css2?family=Inter">'),
+            ('c.css', 'body { font-family: var(--kn-font-sans); }'),
+        ])
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(problems[0].startswith('R8: a.css'))
+
+    def test_the_checkout_has_no_web_font(self):
+        self.assertEqual(up.web_font_problems(up.source_files()), [])

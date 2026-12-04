@@ -732,6 +732,7 @@
                     "field": "amount",
                     "label": "amount",
                     "value": {
+                      "numeric": true,
                       "text": "⟦number:1234.5|digits=3⟧"
                     }
                   },
@@ -757,6 +758,12 @@
                     "field": "state",
                     "label": "state",
                     "value": {
+                      "badges": [
+                        {
+                          "text": "Open",
+                          "tone": "neutral"
+                        }
+                      ],
                       "text": "Open"
                     }
                   },
@@ -1076,6 +1083,7 @@
                         "field": "amount",
                         "label": "amount",
                         "value": {
+                          "numeric": true,
                           "text": "⟦number:1234.5|digits=3⟧"
                         }
                       },
@@ -1101,6 +1109,12 @@
                         "field": "state",
                         "label": "state",
                         "value": {
+                          "badges": [
+                            {
+                              "text": "Open",
+                              "tone": "neutral"
+                            }
+                          ],
                           "text": "Open"
                         }
                       },

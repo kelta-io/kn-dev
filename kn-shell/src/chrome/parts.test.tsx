@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { renderWithShell } from '../testing/shell.tsx';
+import { list, renderShell, renderWithShell } from '../testing/shell.tsx';
 import { THEME } from '../testing/theme.ts';
 import { Brand } from './parts.tsx';
 
@@ -29,5 +29,19 @@ describe('chrome/parts › Brand (spec p2/23 R11)', () => {
     fireEvent.error(logo);
     expect(screen.queryByTestId('brand-logo')).toBeNull();
     expect(screen.getByTestId('brand-mark')).toBeVisible();
+  });
+});
+
+describe('chrome/parts › the app frame (kn-dev spec ops/ui-ledger R21)', () => {
+  it('the app bar draws the default frame', async () => {
+    renderShell('/app/home', {
+      settings: { 'ui.theme.appearance': 'slate' },
+      api: { 'GET /api/collections': () => list([]) },
+    });
+    const bar = (await screen.findByTestId('user-menu-button')).closest('header');
+    // 56 px (min-h-14 at the 4 px unit), the brand first, the nav landmark, then the user menu.
+    expect(bar).toHaveClass('kn-app-bar', 'min-h-14', 'bg-surface');
+    expect(bar?.querySelector('nav#main-navigation')).not.toBeNull();
+    expect(bar?.closest('[data-ui-style]')).toBeNull();
   });
 });

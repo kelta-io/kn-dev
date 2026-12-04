@@ -174,7 +174,7 @@ export function Combobox({
       />
       <div
         hidden={!open}
-        className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-md border border-border bg-bg p-1 text-fg shadow-md"
+        className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-border bg-surface p-1 text-fg shadow-e2"
       >
         {/* The state text sits beside the listbox: a listbox holds options only. */}
         {options.length === 0 ? (

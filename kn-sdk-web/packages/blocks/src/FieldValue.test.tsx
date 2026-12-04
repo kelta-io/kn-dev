@@ -1,4 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FieldValue, formatCurrency } from './FieldValue.tsx';
 import { RichTextView } from './RichTextView.tsx';
@@ -23,6 +24,38 @@ async function shows(name: string, value: unknown): Promise<HTMLElement> {
 }
 
 describe('FieldValue', () => {
+  it('empty is a dash', async () => {
+    // Kn-dev spec ops/ui-ledger R18: the dash in muted-fg.
+    renderBlock(<FieldValue field={fieldOf('title')} value={null} testId="empty" />);
+    const empty = await screen.findByTestId('empty');
+    expect(empty).toHaveTextContent(/^—$/);
+    expect(empty.className).toContain('text-muted-fg');
+  });
+
+  it('JSON draws key/value rows and toggles raw', async () => {
+    const value = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`key${i}`, i === 0 ? { nested: true } : i]));
+    renderBlock(<FieldValue field={fieldOf('details')} value={value} testId="json" />);
+    const shown = await screen.findByTestId('json');
+    const keys = [...shown.querySelectorAll('dt')].map((dt) => dt.textContent);
+    expect(keys).toEqual(['key0', 'key1', 'key2', 'key3', 'key4', 'key5', 'key6', 'key7']);
+    expect(shown.querySelector('dd')).toHaveTextContent('{"nested":true}');
+    expect(shown).toHaveTextContent('2 more');
+    expect(shown.querySelector('dl')?.className).toContain('font-mono');
+    await userEvent.click(screen.getByTestId('json-toggle'));
+    expect(screen.getByTestId('json-raw').textContent).toBe(JSON.stringify(value, null, 2));
+    expect(screen.getByTestId('json-toggle')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('email has a copy button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderBlock(<FieldValue field={field('contact', 'EMAIL')} value="sam@example.com" testId="email" />);
+    expect(await screen.findByTestId('email')).toHaveAttribute('href', 'mailto:sam@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Copy sam@example.com' }));
+    expect(writeText).toHaveBeenCalledWith('sam@example.com');
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible();
+  });
+
   it('shows an em dash for an empty value', async () => {
     expect(await shows('title', null)).toHaveTextContent('—');
     expect(await shows('notes', '')).toHaveTextContent('—');
@@ -62,8 +95,8 @@ describe('FieldValue', () => {
         new Date('2026-01-31T09:30:00Z'),
       ),
     );
-    expect(screen.getByTestId('json').tagName).toBe('PRE');
-    expect(screen.getByTestId('json').textContent).toBe(JSON.stringify({ a: 1 }, null, 2));
+    // Kn-dev spec ops/ui-ledger R18: an object shows as key/value rows; the raw text is a toggle away.
+    expect(screen.getByTestId('json')).toHaveTextContent('a1');
     expect(screen.getByTestId('notes')).toHaveClass('whitespace-pre-line');
   });
 

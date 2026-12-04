@@ -22,7 +22,12 @@ describe('display primitives', () => {
       </>,
     );
     expect(screen.getByTestId('card')).toHaveTextContent('Body');
-    expect(screen.getByTestId('badge').className).toContain('text-success');
+    // Kn-dev spec ops/ui-ledger R14: the tone's text on its tint, with a dot beside the label.
+    const badge = screen.getByTestId('badge');
+    expect(badge.className).toContain('tone-success');
+    expect(badge).toHaveAttribute('data-tone', 'success');
+    expect(badge).toHaveTextContent('Active');
+    expect(badge.querySelector('[aria-hidden]')?.className).toContain('rounded-full');
     expect(screen.getByTestId('skeleton')).toHaveAttribute('aria-hidden', 'true');
   });
 

@@ -275,3 +275,41 @@ test.describe('Theme scale (ops/ui-portability R35, R36)', () => {
     expect(pointers(reply)).toContain('/data/attributes/tokens/scale/typography/family/body');
   });
 });
+
+/**
+ * Kn-dev spec ops/ui-ledger R3, R4, C2: the built-in theme gained an optional `info` token and the
+ * tone-on-tint contrast pairs. Kept out of P2.23's describe, so the slice's gate counts stay as
+ * they are. `light` and `dark` above have no `info`: every theme of this file is a theme stored
+ * before the token.
+ */
+test.describe('Ledger theme (ops/ui-ledger R3, R4)', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test('a theme without info is valid and draws the built-in info', async ({ page, request }) => {
+    const attributes = theme({ defaultMode: 'light' });
+    expect((attributes.tokens as { light: Json }).light).not.toHaveProperty('info');
+    const id = await createRow(request, '/api/ui-themes', 'ui-themes', attributes);
+    const restore = await writeTenantSetting(request, 'ui.theme.active', attributes.name);
+    try {
+      await signIn(page, true);
+      await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--kn-color-primary').trim())).toBe(light.primary);
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--kn-color-info').trim())).toBe('#0b5a93');
+    } finally {
+      await restore();
+      await dropRow(request, `/api/ui-themes/${id}`);
+    }
+  });
+
+  test('info is checked when present', async ({ request }) => {
+    const reply = await api(request, 'POST', '/api/ui-themes', jsonapi('ui-themes', theme({ tokens: { light: { ...light, info: '#9ec5e8' }, dark } })));
+    expectRefused(reply, 400);
+    expect(pointers(reply)).toContain('/data/attributes/tokens/light/info');
+  });
+
+  test('a tone failing on its tint is refused at its pointer', async ({ request }) => {
+    // 4.93:1 on white passes `success` on `bg`, but 4.21:1 on its own 12% tint does not.
+    const reply = await api(request, 'POST', '/api/ui-themes', jsonapi('ui-themes', theme({ tokens: { light: { ...light, success: '#3a7d5a' }, dark } })));
+    expectRefused(reply, 400);
+    expect(pointers(reply)).toEqual(['/data/attributes/tokens/light/success']);
+  });
+});

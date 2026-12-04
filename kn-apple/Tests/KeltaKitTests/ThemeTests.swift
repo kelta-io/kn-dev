@@ -25,14 +25,18 @@ struct ThemeTests {
         let colorMap = (schema["$defs"] as! [String: Any])["colorMap"] as! [String: Any]
         let required = Set(colorMap["required"] as! [String])
         let properties = Set((colorMap["properties"] as! [String: Any]).keys)
-        #expect(Set(ColorToken.allCases.map(\.rawValue)) == required)
-        #expect(required == properties)
+        // A later token (`info`, kn-dev spec ops/ui-ledger R3) is optional in a stored theme; the
+        // core fills its built-in value, so the host's map holds every property.
+        #expect(Set(ColorToken.allCases.map(\.rawValue)) == properties)
+        #expect(properties.subtracting(required) == ["info"])
     }
 
     @Test func everyTokenMapsInBothModes() throws {
         let theme = try Self.exampleTheme()
-        #expect(theme.light[.bg].hex == "#f7f8fc")
-        #expect(theme.dark[.bg].hex == "#111318")
+        // Ledger's built-in maps (kn-dev spec ops/ui-ledger R1, R2).
+        #expect(theme.light[.bg].hex == "#f4f6f8")
+        #expect(theme.dark[.bg].hex == "#0f1217")
+        #expect(theme.light[.info].hex == "#0b5a93")
         for token in ColorToken.allCases {
             #expect(theme.tokens(for: .light)[token] == theme.light[token])
             #expect(theme.tokens(for: .dark)[token] == theme.dark[token])
@@ -72,7 +76,7 @@ struct ThemeTests {
 
     @Test func theScalesBaseSizeIsBodyAtTheDefaultContentSize() throws {
         let theme = try Self.exampleTheme()
-        #expect(theme.scale.size(.base) == 16)
+        #expect(theme.scale.size(.base) == 14)
         #expect(TextStep.base.textStyle == .body)
         for step in TextStep.allCases {
             #expect(ThemeTypography.scaledSize(theme.scale.size(step), step: step, dynamicTypeSize: .large) == CGFloat(theme.scale.size(step)))
@@ -97,7 +101,7 @@ struct ThemeTests {
     @Test func spacingAndRadiusArePoints() throws {
         let scale = try Self.exampleTheme().scale
         #expect(scale.spacing(3) == 12)
-        #expect(scale.radius.md == 4)
+        #expect(scale.radius.md == 6)
     }
 
     @Test func modesForceOrFollowTheScheme() {

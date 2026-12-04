@@ -29,9 +29,29 @@ pub struct OptionValue {
     /// Whether a record may newly select this option.
     #[serde(default = "yes")]
     pub active: bool,
-    /// Optional presentation color.
+    /// Optional presentation color, drawn as the badge's dot only (kn-dev spec ops/ui-ledger C5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Optional status tone: the badge's tint and text (kn-dev spec ops/ui-ledger R5, C5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+}
+
+/// A picklist value's status tone (kn-dev spec ops/ui-ledger R5): a closed set, so contrast
+/// always holds; `@kn/ui`'s `TONES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    /// Done, won, healthy.
+    Success,
+    /// In progress.
+    Info,
+    /// Needs attention.
+    Warning,
+    /// Failed, lost, blocked.
+    Danger,
+    /// No status meaning.
+    Neutral,
 }
 
 /// A dependency whitelist controlled by a scalar field of this collection.
@@ -259,8 +279,47 @@ mod tests {
             label: None,
             active: true,
             color: None,
+            tone: None,
         }];
         assert!(options_error(&options).is_none());
+    }
+    /// Kn-dev spec ops/ui-ledger C5: `tone` is one of the five tones and nothing else; it is
+    /// optional and sits beside a free `color` (drawn as a dot only).
+    #[test]
+    fn tone_is_a_closed_enum() {
+        let parsed: Picklist = serde_json::from_value(json!({"values":[
+            {"value":"won","tone":"success","color":"#1c6b45"},
+            {"value":"open","tone":"info"},
+            {"value":"stuck","tone":"warning"},
+            {"value":"lost","tone":"danger"},
+            {"value":"other","tone":"neutral"},
+            {"value":"plain"}
+        ]}))
+        .unwrap();
+        let tones: Vec<Option<Tone>> = parsed.values.unwrap().iter().map(|v| v.tone).collect();
+        assert_eq!(
+            tones,
+            [
+                Some(Tone::Success),
+                Some(Tone::Info),
+                Some(Tone::Warning),
+                Some(Tone::Danger),
+                Some(Tone::Neutral),
+                None
+            ]
+        );
+        for tone in ["red", "Success", "", "primary"] {
+            assert!(
+                serde_json::from_value::<Picklist>(json!({"values":[{"value":"x","tone":tone}]})).is_err(),
+                "{tone}"
+            );
+        }
+        // Round trip: an absent tone stays absent.
+        let option: OptionValue = serde_json::from_value(json!({"value":"x","tone":"info"})).unwrap();
+        assert_eq!(
+            serde_json::to_value(&option).unwrap(),
+            json!({"value":"x","active":true,"tone":"info"})
+        );
     }
     #[test]
     fn unrestricted_still_rejects_empty_and_obeys_dependency_whitelist() {

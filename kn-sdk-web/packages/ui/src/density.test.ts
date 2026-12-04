@@ -25,9 +25,11 @@ function rem(value: string | undefined): number {
 }
 
 describe('density', () => {
-  it('has three values and defaults to compact', () => {
+  it('built-in default is normal', () => {
+    // Kn-dev spec ops/ui-ledger R20: 40 px rows by default; compact and comfortable stay choices.
     expect(DENSITIES).toEqual(['compact', 'normal', 'comfortable']);
-    expect(DEFAULT_DENSITY).toBe('compact');
+    expect(DEFAULT_DENSITY).toBe('normal');
+    expect(block(':root[data-density="normal"] {').get('--kn-table-row-height')).toBe('2.5rem');
     expect(isDensity('normal')).toBe(true);
     expect(isDensity('spacious')).toBe(false);
     expect(isDensity(undefined)).toBe(false);

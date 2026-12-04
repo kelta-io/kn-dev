@@ -13,7 +13,7 @@ export function Surface({ className, testId, ...rest }: SurfaceProps): ReactNode
   return (
     <div
       data-testid={testId}
-      className={cn('rounded-md border border-border bg-surface p-3 text-fg', className)}
+      className={cn('rounded-lg border border-border bg-surface p-3 text-fg', className)}
       {...rest}
     />
   );
@@ -21,31 +21,38 @@ export function Surface({ className, testId, ...rest }: SurfaceProps): ReactNode
 
 export interface BadgeProps {
   readonly children: ReactNode;
-  readonly tone?: 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+  readonly tone?: 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'danger';
   readonly testId?: string | undefined;
   readonly className?: string;
 }
 
-const badgeTones = {
-  neutral: 'border-border bg-muted text-muted-fg',
-  primary: 'border-primary/25 bg-primary/10 text-primary',
-  success: 'border-success/25 bg-success/10 text-success',
-  warning: 'border-warning/25 bg-warning/10 text-warning',
-  danger: 'border-danger/25 bg-danger/10 text-danger',
+/** Each tone's text on its 12% tint (kn-dev spec ops/ui-ledger R4, R5; `styles/theme.css`). */
+export const BADGE_TONES = {
+  neutral: 'tone-neutral',
+  primary: 'tone-primary',
+  success: 'tone-success',
+  info: 'tone-info',
+  warning: 'tone-warning',
+  danger: 'tone-danger',
 } as const;
 
-/** A short status label. Its text carries the meaning; the color only repeats it. */
+/**
+ * A short status label (kn-dev spec ops/ui-ledger R14): a 22 px pill, the tone's text on its tint
+ * and a 6 px dot. Its text carries the meaning; the color and the dot only repeat it.
+ */
 export function Badge({ children, tone = 'neutral', testId, className }: BadgeProps): ReactNode {
   return (
     <span
       data-testid={testId}
+      data-tone={tone}
       className={cn(
-        'inline-flex items-center rounded-md border px-2 py-0.5 font-medium text-xs',
-        badgeTones[tone],
+        'inline-flex h-5.5 max-w-full items-center gap-1.5 rounded-full px-2 font-medium text-xs leading-none',
+        BADGE_TONES[tone],
         className,
       )}
     >
-      {children}
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
+      <span className="truncate">{children}</span>
     </span>
   );
 }
@@ -123,10 +130,12 @@ export function EmptyState({
   return (
     <div
       data-testid={testId}
-      className="kn-empty-state flex flex-col items-center gap-2 rounded-lg border border-border border-dashed p-8 text-center"
+      className="kn-empty-state flex flex-col items-center gap-2 rounded-lg border border-border border-dashed bg-surface p-8 text-center"
     >
-      <Icon name={icon} className="size-8 text-muted-fg" />
-      <p className="font-medium text-fg">{title}</p>
+      <span className="inline-flex size-10 items-center justify-center rounded-full bg-accent">
+        <Icon name={icon} className="size-5 text-muted-fg" />
+      </span>
+      <p className="font-semibold text-fg">{title}</p>
       {description === undefined ? null : <p className="text-muted-fg text-sm">{description}</p>}
       {action}
     </div>

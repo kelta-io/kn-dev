@@ -44,7 +44,11 @@ public enum ColorToken: String, Codable, Sendable, CaseIterable, CodingKeyRepres
     case primaryFg = "primary-fg"
     case danger
     case dangerFg = "danger-fg"
-    case success, warning, ring
+    case success, warning
+    /// The in-progress tone (kn-dev spec ops/ui-ledger R3): optional in a stored theme; the core
+    /// fills the built-in value, so a host always gets it.
+    case info
+    case ring
 }
 
 /// A lower-case `#rrggbb` colour, the only form the contract allows.
@@ -260,6 +264,7 @@ public struct ThemeColor: ShapeStyle {
         case .danger: .red
         case .success: .green
         case .warning: .orange
+        case .info: .blue
         }
     }
 

@@ -1682,9 +1682,11 @@
                         "text": "Alpha"
                       },
                       {
+                        "numeric": true,
                         "text": "⟦number:1234.5|digits=3⟧"
                       },
                       {
+                        "check": true,
                         "text": "Yes"
                       },
                       {
@@ -1722,9 +1724,11 @@
                         "text": "Beta"
                       },
                       {
+                        "numeric": true,
                         "text": "⟦number:7|digits=3⟧"
                       },
                       {
+                        "check": false,
                         "text": "No"
                       },
                       {
@@ -1880,9 +1884,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -1920,9 +1926,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -2253,9 +2261,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -2293,9 +2303,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -2598,9 +2610,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -2645,9 +2659,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -2977,9 +2993,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -3024,9 +3042,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -3296,9 +3316,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -3343,9 +3365,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -3731,9 +3755,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -3778,9 +3804,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -4051,9 +4079,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -4098,9 +4128,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -4450,9 +4482,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -4497,9 +4531,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -4782,9 +4818,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -4829,9 +4867,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -5142,9 +5182,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -5189,9 +5231,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -5458,9 +5502,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -5505,9 +5551,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -5868,9 +5916,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -5915,9 +5965,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -6211,9 +6263,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -6258,9 +6312,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -6554,9 +6610,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -6601,9 +6659,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -6913,9 +6973,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -6960,9 +7022,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -7279,9 +7343,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -7326,9 +7392,11 @@
                             "text": "Beta"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:7|digits=3⟧"
                           },
                           {
+                            "check": false,
                             "text": "No"
                           },
                           {
@@ -7493,9 +7561,11 @@
                         "text": "Alpha"
                       },
                       {
+                        "numeric": true,
                         "text": "⟦number:1234.5|digits=3⟧"
                       },
                       {
+                        "check": true,
                         "text": "Yes"
                       },
                       {
@@ -7658,9 +7728,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -7982,9 +8054,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {
@@ -8301,9 +8375,11 @@
                             "text": "Alpha"
                           },
                           {
+                            "numeric": true,
                             "text": "⟦number:1234.5|digits=3⟧"
                           },
                           {
+                            "check": true,
                             "text": "Yes"
                           },
                           {

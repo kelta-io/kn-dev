@@ -1752,6 +1752,7 @@
                 "op": "add",
                 "path": "/model/value",
                 "value": {
+                  "numeric": true,
                   "text": "⟦number:12|digits=3⟧"
                 }
               },
@@ -1958,6 +1959,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -2248,6 +2250,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -2534,6 +2537,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -2799,6 +2803,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -3100,6 +3105,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -3415,6 +3421,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -3718,6 +3725,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -4024,6 +4032,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -4315,6 +4324,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -4599,6 +4609,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -4859,6 +4870,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -5149,6 +5161,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -5450,6 +5463,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },
@@ -5733,6 +5747,7 @@
                                 "span": 1,
                                 "status": "readOnly",
                                 "value": {
+                                  "numeric": true,
                                   "text": "⟦number:12|digits=3⟧"
                                 }
                               },

@@ -68,7 +68,7 @@ export function Select({
         <RadixSelect.Content
           position="popper"
           sideOffset={4}
-          className="z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-md border border-border bg-bg text-fg shadow-md"
+          className="z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-lg border border-border bg-surface text-fg shadow-e2"
         >
           <RadixSelect.Viewport className="p-1">
             {options.map((option) => (

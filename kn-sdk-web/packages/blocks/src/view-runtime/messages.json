@@ -366,6 +366,7 @@
   "blocks.themeTokens.sample.surface": "Text on a card",
   "blocks.themeTokens.sample.text": "Text on the page background",
   "blocks.themeTokens.sample.warning": "This record changed since you opened it",
+  "blocks.themeTokens.tintPair": "{fg} on its {tint}% tint",
   "blocks.themeTokens.token": "{token}, {mode}",
   "blocks.timeline.daysAgo": {
     "one": "{count} day ago",
@@ -413,10 +414,43 @@
   "blocks.upload.failed": "The file could not be uploaded. Try again.",
   "blocks.upload.tooLarge": "This file is too large to upload here.",
   "blocks.upload.uploading": "Uploading…",
+  "blocks.value.ageDays": {
+    "one": "{count} day ago",
+    "other": "{count} days ago"
+  },
+  "blocks.value.ageMonths": {
+    "one": "{count} month ago",
+    "other": "{count} months ago"
+  },
+  "blocks.value.ageToday": "today",
+  "blocks.value.ageYears": {
+    "one": "{count} year ago",
+    "other": "{count} years ago"
+  },
   "blocks.value.computedError": "{field}: {message} ({code})",
+  "blocks.value.copied": "Copied",
+  "blocks.value.copy": "Copy {value}",
   "blocks.value.empty": "—",
   "blocks.value.geolocation": "{lat}, {lng}",
+  "blocks.value.inDays": {
+    "one": "in {count} day",
+    "other": "in {count} days"
+  },
+  "blocks.value.inMonths": {
+    "one": "in {count} month",
+    "other": "in {count} months"
+  },
+  "blocks.value.inYears": {
+    "one": "in {count} year",
+    "other": "in {count} years"
+  },
+  "blocks.value.jsonMore": {
+    "one": "{count} more",
+    "other": "{count} more"
+  },
   "blocks.value.no": "No",
+  "blocks.value.viewRaw": "View raw",
+  "blocks.value.viewRows": "View fields",
   "blocks.value.yes": "Yes",
   "blocks.view.actionFailed": "That action did not complete",
   "blocks.view.actionUnresolved": "That action cannot run right now",

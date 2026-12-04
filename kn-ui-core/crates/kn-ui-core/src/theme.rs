@@ -5,8 +5,11 @@
 //!
 //! - mode: the caller's `ui.theme.mode`, else the theme's `defaultMode`, else `system`; `system`
 //!   shows the platform's preference;
-//! - density: the caller's `ui.density`, else the theme's, else `compact`;
+//! - density: the caller's `ui.density`, else the theme's, else `normal` (kn-dev spec
+//!   ops/ui-ledger R20);
 //! - tokens: the theme's complete map for the shown mode, else null (the renderer's built-in map);
+//!   a token a later catalog added (`info`, ops/ui-ledger R3) that a stored theme lacks is the
+//!   mode's built-in value, so a host always draws a complete map;
 //! - scale: the theme's `tokens.scale` when complete and in range, else kn-protocol
 //!   `ui/theme-scale-defaults.json`'s;
 //! - chart: the theme's eight colours for the shown mode, else the defaults' palette;
@@ -22,7 +25,7 @@ use serde_json::{Map, Value};
 use crate::json::{object, str_of};
 
 /// `@kn/ui`'s colour tokens, the required members of `ui-theme-tokens.v1`'s `colorMap`.
-const COLOR_TOKENS: [&str; 16] = [
+const COLOR_TOKENS: [&str; 17] = [
     "bg",
     "surface",
     "muted",
@@ -38,11 +41,14 @@ const COLOR_TOKENS: [&str; 16] = [
     "danger-fg",
     "success",
     "warning",
+    "info",
     "ring",
 ];
 const MODES: [&str; 3] = ["light", "dark", "system"];
 const DENSITIES: [&str; 3] = ["compact", "normal", "comfortable"];
-const DEFAULT_DENSITY: &str = "compact";
+const DEFAULT_DENSITY: &str = "normal";
+/// Tokens a later catalog added: optional in a stored theme (`@kn/ui`'s `OPTIONAL_TOKENS`).
+const OPTIONAL_TOKENS: [&str; 1] = ["info"];
 const CHART_SLOTS: usize = 8;
 const MAX_URL: usize = 2048;
 
@@ -51,6 +57,16 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../kn-protocol/ui/theme-scale-defaults.json"
     ))
+    .unwrap_or(Value::Null)
+});
+
+/// kn-protocol `ui-theme-tokens.v1`'s example: the built-in light and dark maps (`@kn/ui`'s `LIGHT`
+/// and `DARK`, which its `tokens.test.ts` holds equal).
+static BUILT_IN: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str::<Value>(include_str!(
+        "../../../../kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json"
+    ))
+    .map(|schema| schema["examples"][0].clone())
     .unwrap_or(Value::Null)
 });
 
@@ -72,12 +88,16 @@ fn is_hex(value: &Value) -> bool {
     })
 }
 
-/// A complete map of the colour tokens, each `#rrggbb` in lower case; anything else is none.
-fn token_map(value: Option<&Value>) -> Option<Value> {
+/// A complete map of the colour tokens, each `#rrggbb` in lower case; anything else is none. An
+/// optional token the map lacks is `mode`'s built-in value; one it holds must be a colour.
+fn token_map(value: Option<&Value>, mode: &str) -> Option<Value> {
     let map = value?.as_object()?;
     let mut out = Map::new();
     for token in COLOR_TOKENS {
-        let color = map.get(token).filter(|color| is_hex(color))?;
+        let color = match map.get(token) {
+            None if OPTIONAL_TOKENS.contains(&token) => BUILT_IN[mode].get(token)?,
+            other => other.filter(|color| is_hex(color))?,
+        };
         out.insert(token.to_owned(), color.clone());
     }
     Some(Value::Object(out))
@@ -166,8 +186,8 @@ pub(crate) fn resolve(manifest: &Value, appearance: Option<&Value>) -> Value {
     let appearance = appearance.unwrap_or(&Value::Null);
     let row = theme_row(manifest).and_then(|row| {
         let tokens = row.get("tokens")?;
-        let light = token_map(tokens.get("light"))?;
-        let dark = token_map(tokens.get("dark"))?;
+        let light = token_map(tokens.get("light"), "light")?;
+        let dark = token_map(tokens.get("dark"), "dark")?;
         str_of(row, "name").filter(|name| !name.is_empty())?;
         Some((row, tokens, light, dark))
     });
@@ -261,7 +281,7 @@ mod tests {
         let look = resolve(&json!({}), None);
         assert_eq!(look["mode"], "system");
         assert_eq!(look["resolved"], "light");
-        assert_eq!(look["density"], "compact");
+        assert_eq!(look["density"], "normal", "ops/ui-ledger R20");
         assert_eq!(look["tokens"], Value::Null);
         assert_eq!(look["scale"]["typography"]["size"]["sm"], 13);
         assert_eq!(look["scale"]["spacing"]["unit"], 4);
@@ -336,5 +356,27 @@ mod tests {
         );
         let light = resolve(&themed, Some(&json!({"mode": "light"})));
         assert_eq!(light["logo"], "https://cdn.example.com/l.svg");
+    }
+
+    /// Kn-dev spec ops/ui-ledger R3: a theme stored before `info` is a theme, and its map gets the
+    /// mode's built-in `info`; a malformed `info` is no theme.
+    #[test]
+    fn a_theme_without_info_draws_the_built_in_info() {
+        let mut old = row();
+        for mode in ["light", "dark"] {
+            old["theme"]["attributes"]["tokens"][mode]
+                .as_object_mut()
+                .unwrap()
+                .remove("info");
+        }
+        let dark = resolve(&old, None);
+        assert_eq!(dark["tokens"]["bg"], "#000000");
+        assert_eq!(dark["tokens"]["info"], BUILT_IN["dark"]["info"]);
+        let light = resolve(&old, Some(&json!({"mode": "light"})));
+        assert_eq!(light["tokens"]["info"], BUILT_IN["light"]["info"]);
+        assert_eq!(BUILT_IN["light"]["info"], "#0b5a93");
+        let mut bad = row();
+        bad["theme"]["attributes"]["tokens"]["dark"]["info"] = json!("blue");
+        assert_eq!(resolve(&bad, None)["tokens"], Value::Null);
     }
 }

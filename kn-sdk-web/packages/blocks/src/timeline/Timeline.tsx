@@ -97,7 +97,7 @@ export function TimelineNode({ model, dispatch }: ViewComponentProps<RenderModel
         <ol aria-label={ready.label} className="m-0 flex list-none flex-col gap-4 p-0">
           {ready.groups.map((group) => (
             <li key={group.day} data-testid="kn-timeline-day" className="flex flex-col gap-2">
-              <h3 className="m-0 font-semibold text-muted-fg text-xs uppercase">{group.label}</h3>
+              <h3 className="m-0 font-semibold text-muted-fg text-xs">{group.label}</h3>
               <ol className={cn('m-0 flex list-none flex-col gap-2 p-0', rail ? 'border-border border-s ps-3' : '')}>
                 {group.entries.map((entry) => (
                   <li key={entry.key} data-testid="kn-timeline-entry" data-key={entry.key}>

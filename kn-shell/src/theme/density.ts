@@ -1,5 +1,5 @@
 // Density (kn-dev spec p2/23 → Shell; R7): `data-density` on `<html>`, which `@kn/ui`'s tokens
-// read for control and table sizes. The caller's `ui.density`, else the theme's, else `compact`,
+// read for control and table sizes. The caller's `ui.density`, else the theme's, else `normal`,
 // the catalog's look before themes: `@kn/ui`'s pure resolution (kn-dev spec ops/ui-portability
 // R21), drawn by `@kn/ui`'s `applyDensity`.
 import { applyDensity as drawDensity } from '@kn/ui';

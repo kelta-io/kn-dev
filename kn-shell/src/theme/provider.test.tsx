@@ -66,7 +66,7 @@ describe('theme/provider', () => {
     expect(root.dataset.density).toBeUndefined();
   });
 
-  it('the user values win over the theme; no theme is the built-in tokens, compact', async () => {
+  it('the user values win over the theme; no theme is the built-in tokens, normal', async () => {
     renderWithShell(<Probe />, {
       theme: { ...THEME, defaultMode: 'dark', density: 'normal' },
       settings: { 'ui.theme.mode': 'light', 'ui.density': 'comfortable' },
@@ -75,13 +75,14 @@ describe('theme/provider', () => {
     expect(primary()).toBe('#123456');
   });
 
-  it('no theme: built-in tokens and compact; the stored theme is removed', async () => {
+  it('no theme: built-in tokens and normal; the stored theme is removed', async () => {
+    // Kn-dev spec ops/ui-ledger R20: the built-in density is normal.
     const view = renderWithShell(<Probe />, {});
     view.storage.setItem('kelta_theme:acme-co', '{}');
-    expect(await screen.findByTestId('look')).toHaveTextContent('system light compact');
+    expect(await screen.findByTestId('look')).toHaveTextContent('system light normal');
     expect(primary()).toBe('');
     expect(root.dataset.theme).toBeUndefined();
-    expect(root.dataset.density).toBe('compact');
+    expect(root.dataset.density).toBe('normal');
   });
 
   it('a cached mode with no server value is not pushed up, and loses to the theme default', async () => {
@@ -120,7 +121,7 @@ describe('theme/provider', () => {
     });
     await view.user.click(await screen.findByRole('button', { name: 'dark' }));
     await waitFor(() => expect(view.requests.some((request) => request.method === 'POST')).toBe(true));
-    expect(screen.getByTestId('look')).toHaveTextContent('dark dark compact');
+    expect(screen.getByTestId('look')).toHaveTextContent('dark dark normal');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

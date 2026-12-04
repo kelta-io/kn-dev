@@ -8,23 +8,24 @@ use unicode_normalization::UnicodeNormalization as _;
 
 /// `@kn/ui`'s built-in light map (`kn-sdk-web/packages/ui/src/tokens.ts` `LIGHT`): the colours
 /// of a template whose tenant has no active theme. A test pins it to the TypeScript source.
-pub const LIGHT: [(&str, &str); 16] = [
-    ("bg", "#f7f8fc"),
+pub const LIGHT: [(&str, &str); 17] = [
+    ("bg", "#f4f6f8"),
     ("surface", "#ffffff"),
-    ("muted", "#f0f2f7"),
-    ("accent", "#e9ecf5"),
-    ("fg", "#1c2130"),
-    ("muted-fg", "#596277"),
-    ("border", "#dde2ed"),
-    ("input-border", "#7c8598"),
-    ("primary", "#5145cd"),
-    ("primary-hover", "#4338b0"),
+    ("muted", "#fafbfc"),
+    ("accent", "#e9ecf0"),
+    ("fg", "#161a21"),
+    ("muted-fg", "#5b6472"),
+    ("border", "#dce0e6"),
+    ("input-border", "#828a98"),
+    ("primary", "#3554d1"),
+    ("primary-hover", "#2a44b0"),
     ("primary-fg", "#ffffff"),
-    ("danger", "#b92338"),
+    ("danger", "#b42318"),
     ("danger-fg", "#ffffff"),
-    ("success", "#167348"),
-    ("warning", "#8a500b"),
-    ("ring", "#6355df"),
+    ("success", "#1c6b45"),
+    ("warning", "#8a5300"),
+    ("info", "#0b5a93"),
+    ("ring", "#3554d1"),
 ];
 
 /// The built-in light map as a token map.

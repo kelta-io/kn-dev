@@ -1,20 +1,24 @@
 /**
  * One value as the shared core displays it (`render-models/kn.record-list.v1` `$defs/display`,
- * kn-dev spec p2/46 R25): the core decided the text, the link and the flags; this draws them with
- * `FieldValue`'s markup.
+ * kn-dev spec p2/46 R25): the core decided the text, the link and the flags (kn-dev spec
+ * ops/ui-ledger R18, R19: badges, check, age, JSON rows, copy); this draws them with `FieldValue`'s
+ * markup and `ValueParts`.
  */
 import type { RenderModelRecordListDisplay } from '@kn/protocol';
 import { cn } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { RouteLink } from '../context.tsx';
+import { AgeText, CheckValue, CopyButton, JsonRows, ToneBadges } from '../ValueParts.tsx';
 
 export interface DisplayValueProps {
   readonly value: RenderModelRecordListDisplay;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
+  /** False inside another control (a cell's button): no copy button or raw toggle nests in it. */
+  readonly interactive?: boolean;
 }
 
-export function DisplayValue({ value, className, testId }: DisplayValueProps): ReactNode {
+export function DisplayValue({ value, className, testId, interactive = true }: DisplayValueProps): ReactNode {
   if (value.error !== undefined) {
     return (
       <span data-testid={testId} className={cn('inline-flex flex-col', className)}>
@@ -40,9 +44,27 @@ export function DisplayValue({ value, className, testId }: DisplayValueProps): R
       </span>
     );
   }
+  if (value.badges !== undefined && value.badges.length > 0) {
+    return <ToneBadges badges={value.badges} testId={testId} className={className} />;
+  }
+  if (value.check !== undefined) {
+    return <CheckValue checked={value.check} text={value.text} testId={testId} className={className} />;
+  }
+  if (value.rows !== undefined) {
+    return (
+      <JsonRows
+        rows={value.rows}
+        more={value.more ?? 0}
+        raw={value.text}
+        toggle={interactive}
+        testId={testId}
+        className={className}
+      />
+    );
+  }
   if (value.href !== undefined) {
     const external = !value.href.startsWith('tel:') && !value.href.startsWith('mailto:');
-    return (
+    const link = (
       <a
         data-testid={testId}
         href={value.href}
@@ -51,6 +73,14 @@ export function DisplayValue({ value, className, testId }: DisplayValueProps): R
       >
         {value.text}
       </a>
+    );
+    return value.copy === true && interactive ? (
+      <span className="inline-flex items-center">
+        {link}
+        <CopyButton value={value.text} testId={testId} />
+      </span>
+    ) : (
+      link
     );
   }
   if (value.link !== undefined) {
@@ -73,8 +103,16 @@ export function DisplayValue({ value, className, testId }: DisplayValueProps): R
     );
   }
   return (
-    <span data-testid={testId} className={cn(value.multiline === true && 'whitespace-pre-line', className)}>
+    <span
+      data-testid={testId}
+      className={cn(
+        value.multiline === true && 'whitespace-pre-line',
+        value.numeric === true && 'tabular-nums',
+        className,
+      )}
+    >
       {value.text}
+      <AgeText age={value.age} />
     </span>
   );
 }

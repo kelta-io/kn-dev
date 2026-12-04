@@ -10,14 +10,14 @@
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
  * document-assets: dc6b88fd3daa2c1d4561f62fb4969a7deffbca244734458f7d4c37fe75b46da9
- * document-templates: 70579e8b0389cf66ed0a4d38ee7c781bd06bff31fa1e5f416046ebb6502c54d5
+ * document-templates: 829dc948f08e10ea357ee8f90021f81d5a17a608e3c204668550f76564f79a1e
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
- * fields: 9098b99324d37a94650484d369a5479b4b1eb7854c67b2fd8c2a2b91319fb007
+ * fields: 578691ead3fca1229c11cb0187a47ca04dfd4ac7530c43eabcb21062ded33719
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
- * global-picklists: 53f3253bf0bcbd9aa934a553502229d08dd3d1b977750a065c550bfd518626db
+ * global-picklists: 5f85968b533a9894b81115ba882955a178cd4eda37c4bc8f7fb2690cd4091a42
  * job-types: 262466b02cd27399a252f6a9457a3368bab8df8967c0f4ec0a01522777c4b8f1
  * list-views: 8e5351193b56a12aca44ab766c4299019d18945ab199787bca2d81e8a52502e5
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
@@ -38,7 +38,7 @@
  * ui-routes: 74b01fdea479fe5d43890c7839651f6fd9eb565c721d9716d10f90789015cadf
  * ui-setup-categories: 57e1ebfc52b67638d0eb4f330687e9266d092dfbf92892060783e55f031910b5
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
- * ui-themes: d0a3366d29babebe0e83a24a053865511fa0db9a4976180e148385f78bb45c13
+ * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
  * ui-views: 42183550db3463da33d43532f42594bc9995d26779b98cde6b65f8f4efb5e14c
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
@@ -6674,8 +6674,8 @@ export interface UiThemesAttributes {
   readonly logo: NonNullable<UiThemeLogo> | null;
   /**
    * density
-   * The density when the caller's ui.density is null.
-   * @default "compact"
+   * The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).
+   * @default "normal"
    */
   readonly density: "compact" | "normal" | "comfortable" | null;
   /**
@@ -6729,8 +6729,8 @@ export interface UiThemesCreate {
     readonly logo?: NonNullable<UiThemeLogo> | null;
   /**
    * density
-   * The density when the caller's ui.density is null.
-   * @default "compact"
+   * The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).
+   * @default "normal"
    */
     readonly density?: "compact" | "normal" | "comfortable" | null;
   /**
@@ -6770,8 +6770,8 @@ export interface UiThemesUpdate {
     readonly logo?: NonNullable<UiThemeLogo> | null;
   /**
    * density
-   * The density when the caller's ui.density is null.
-   * @default "compact"
+   * The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).
+   * @default "normal"
    */
     readonly density?: "compact" | "normal" | "comfortable" | null;
   /**
