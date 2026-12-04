@@ -240,8 +240,11 @@ spec p3/01 test map names them `claim::…`, `lease::…`, `retry::…`, `timeou
 `fairness::…`. Its tables' shape is `it__schema__queue_tables.snap`, read the same way by
 `kn_jobs::testing::check_queue_tables`.
 
-Timing tests (`lag_p99_at_1k_per_second`) run alone: `.config/nextest.toml` gives them every
-test thread. A new timing test joins that filter.
+Timing tests (`lag_p99_at_1k_per_second`, `new_connections_are_accepted_while_handlers_block`)
+run alone: the root `.config/nextest.toml` gives them every test thread. A new timing test joins
+that filter **and** the same override in `mirror/nextest.toml`: CI's `SDK mirror` job runs the
+export with the mirror's config, not the root's (CI, 2026-12-04: the accept test had only the
+root override and failed there).
 
 ## Fast test fixtures
 
