@@ -7,13 +7,13 @@
 // in `localStorage` (`kelta_theme:<slug>`) so the entry module paints it before mount.
 import {
   applyThemeChart,
-  DEFAULT_DENSITY,
   applyThemeScale,
   applyThemeTokens,
   type ChartPalette,
   COLOR_TOKENS,
   type ColorToken,
   DARK,
+  DEFAULT_DENSITY,
   LIGHT,
   OPTIONAL_TOKENS,
   type ResolvedMode,

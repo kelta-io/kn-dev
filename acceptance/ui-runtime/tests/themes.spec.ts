@@ -278,8 +278,8 @@ test.describe('Theme scale (ops/ui-portability R35, R36)', () => {
 
 /**
  * Kn-dev spec ops/ui-ledger R3, R4, C2: the built-in theme gained an optional `info` token and the
- * tone-on-tint contrast pairs. Kept out of P2.23's describe, so the slice's gate counts stay as
- * they are. `light` and `dark` above have no `info`: every theme of this file is a theme stored
+ * tone-on-tint contrast pairs. Its own describe, outside P2.23's; the gate entry `kn-ui-runtime`
+ * counts it. `light` and `dark` above have no `info`: every theme of this file is a theme stored
  * before the token.
  */
 test.describe('Ledger theme (ops/ui-ledger R3, R4)', () => {

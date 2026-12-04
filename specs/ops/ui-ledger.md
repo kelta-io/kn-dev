@@ -239,8 +239,9 @@ setting value). `static.css`'s first paint uses Ledger's `bg` and `fg`.
 and kn-shell's sources (R8).
 
 **Tests.** The black-box cases are in `acceptance/ui-runtime/tests/themes.spec.ts`'s own describe
-`Ledger theme (ops/ui-ledger R3, R4)`, outside P2.23's, so that slice's gate counts stay: `a theme
-without info is valid and draws the built-in info`, `info is checked when present`, `a tone failing
-on its tint is refused at its pointer`. The render fixtures of seven core-only files were
+`Ledger theme (ops/ui-ledger R3, R4)`: `a theme without info is valid and draws the built-in info`,
+`info is checked when present`, `a tone failing on its tint is refused at its pointer`. The gate
+entry `kn-ui-runtime` runs them, so its `cases` is 187 (was 184) in `acceptance/gate/p2.yaml` to
+`p5.yaml`. The render fixtures of seven core-only files were
 re-recorded (density, scale and the display members). The browser baselines were re-recorded in the
 pinned Playwright image.
