@@ -96,7 +96,8 @@ async fn the_active_theme_is_served_and_kept(pool: PgPoolOptions, connect: PgCon
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
-    assert_eq!(made["data"]["attributes"]["density"], json!("compact"));
+    // Kn-dev spec ops/ui-ledger R20: the built-in density.
+    assert_eq!(made["data"]["attributes"]["density"], json!("normal"));
     assert_eq!(made["data"]["attributes"]["defaultMode"], json!("system"));
     let id = made["data"]["id"].as_str().unwrap().to_owned();
 
