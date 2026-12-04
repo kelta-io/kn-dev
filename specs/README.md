@@ -32,3 +32,4 @@ is changed in the spec with a note, in the same PR.
 | ops | [homelab staging](ops/homelab-staging.md): the Phase 1 platform, split topology, on the homelab cluster | 🔵 Building |
 | ops | [acceptance in kn-dev](ops/acceptance-in-kn-dev.md): no compatibility with today's Kelta; the Kelta Next suites and the gate tooling move from kn-acceptance into kn-dev | 🟡 Cut over |
 | ops | [monorepo](ops/monorepo.md): the platform repos move into kn-dev with history; one Cargo and one pnpm workspace, one CI, CODEOWNERS enforced by the ruleset, SDK release mirrors | 🔵 Building: §M steps 1–7 done (T12 recorded separately), step 8 in progress |
+| ops | [Ledger](ops/ui-ledger.md): the built-in design system; Ledger colors, scale, density and component styling through the existing theme tokens, a richer default record page | 🟡 Spec reviewed |
