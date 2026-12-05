@@ -1,10 +1,14 @@
-//! Streamable HTTP, stateless (kn-dev spec p5/14 C8, C9; MCP 2025-11-25 → Transports).
+//! Streamable HTTP, stateless (kn-dev spec p5/14 C8, C9; MCP 2025-11-25 → Transports), in two
+//! protocol eras on one endpoint (kn-dev spec p8/12): a request that declares `2026-07-28` is
+//! served by that revision's rules (no handshake, `server/discover`, the routing headers,
+//! `resultType`, the cache hints), every other request as the 2025 revisions serve it.
 //!
 //! The route `mcp` is an `sse` route. A `POST` carries one JSON-RPC message: a request is answered
-//! `200 text/event-stream` with exactly one event `message`, after which the stream ends (the SDK
-//! writes `: keep-alive` comments while the answer is computed); a notification or a response is
-//! `202` with an empty body. `GET` is `405`: there is no server-initiated stream, no session and
-//! no resumption. Every HTTP-level refusal carries a JSON-RPC error body with `id: null`.
+//! `200 text/event-stream` with one event `message` (two for `subscriptions/listen`: its
+//! acknowledgement, then its result), after which the stream ends (the SDK writes `: keep-alive`
+//! comments while the answer is computed); a notification or a response is `202` with an empty
+//! body. `GET` is `405`: there is no server-initiated stream, no session and no resumption. Every
+//! HTTP-level refusal carries a JSON-RPC error body.
 //!
 //! Nothing is kept between requests: each request reads the caller's catalog again with the call's
 //! delegated token ([`crate::platform::Platform`]) and the install's settings from the call's
@@ -13,7 +17,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use futures::Stream;
+use futures::{Stream, StreamExt as _};
 use http::{Method, StatusCode};
 use kn_module::routes::{RouteAnswer, RouteCall, RouteHeaders, SseEvent};
 use serde_json::{Map, Value, json};
@@ -31,16 +35,48 @@ use crate::tools;
 /// The route key of `module-routes.json`.
 pub const ROUTE: &str = "mcp";
 
-/// The protocol versions served, newest first (C9).
-pub const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
-/// The newest: `initialize`'s answer to a version it does not serve.
-pub const LATEST: &str = VERSIONS[0];
-/// The version assumed when a request carries no `MCP-Protocol-Version` (MCP → Transports →
+/// Every protocol version served, newest first (kn-dev spec p8/12 C1).
+pub const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
+/// The 2025 versions, which `initialize` negotiates over (kn-dev spec p8/12 C1, R1).
+pub const LEGACY_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+/// The one version of the 2026 era: no handshake, declared on every request.
+pub const MODERN: &str = VERSIONS[0];
+/// The newest legacy version: `initialize`'s answer to a version it does not serve. Never
+/// [`MODERN`], which has no handshake.
+pub const LATEST: &str = LEGACY_VERSIONS[0];
+/// The version assumed when a 2025-era request carries no `MCP-Protocol-Version` (MCP → Transports →
 /// Protocol version header).
 pub const ASSUMED: &str = "2025-03-26";
-/// The request header of the negotiated version, forwarded by core as a declared
-/// `requestHeaders` entry (C4).
+/// The request header of the version, forwarded by core as a declared `requestHeaders` entry (C4).
 pub const VERSION_HEADER: &str = "mcp-protocol-version";
+/// The 2026 routing header of the method (kn-dev spec p8/12 C3, C4).
+pub const METHOD_HEADER: &str = "mcp-method";
+/// The 2026 routing header of a tool's name or a resource's URI (kn-dev spec p8/12 C3, C4).
+pub const NAME_HEADER: &str = "mcp-name";
+/// The `_meta` key of a 2026 request's protocol version.
+pub const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+/// The `_meta` key of a 2026 request's client capabilities.
+pub const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+/// The `_meta` key of a 2026 result's server identity.
+pub const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
+/// The `_meta` key that ties a subscription's messages to its `subscriptions/listen`.
+pub const META_SUBSCRIPTION: &str = "io.modelcontextprotocol/subscriptionId";
+/// The setting whose presence in `route.settings` says the install's version serves the 2026 era
+/// (kn-dev spec p8/12 C11).
+pub const LIST_TTL_KEY: &str = "list-ttl-ms";
+/// `list-ttl-ms`'s default (kn-dev spec p8/12 C7, Q3).
+pub const DEFAULT_LIST_TTL_MS: u64 = 60_000;
+
+/// The methods of the 2026 era (kn-dev spec p8/12 C5); any other request is `404` `-32601`.
+pub const MODERN_METHODS: [&str; 7] = [
+    "server/discover",
+    "tools/list",
+    "tools/call",
+    "resources/list",
+    "resources/templates/list",
+    "resources/read",
+    "subscriptions/listen",
+];
 
 /// JSON-RPC: invalid JSON.
 pub const PARSE_ERROR: i64 = -32700;
@@ -52,8 +88,34 @@ pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 /// JSON-RPC: an internal error (the platform could not answer).
 pub const INTERNAL_ERROR: i64 = -32603;
-/// MCP: a resource that is not found.
+/// MCP 2025: a resource that is not found (the 2026 era answers [`INVALID_PARAMS`], p8/12 C8).
 pub const RESOURCE_NOT_FOUND: i64 = -32002;
+/// MCP 2026: a routing header or the `_meta` version that differs from the body (p8/12 C1, C3).
+pub const HEADER_MISMATCH: i64 = -32020;
+/// MCP 2026: a protocol version this install does not serve, in both eras (p8/12 C2).
+pub const UNSUPPORTED_VERSION: i64 = -32022;
+
+/// The era a request is served in (kn-dev spec p8/12 C1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Era {
+    /// `initialize`, and every request that does not declare `2026-07-28`.
+    Legacy,
+    /// A request that declares `2026-07-28` in its header and its `_meta`.
+    Modern,
+}
+
+impl Era {
+    /// The `era` label (kn-dev spec p8/12 C10).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Legacy => "2025",
+            Self::Modern => "2026",
+        }
+    }
+}
+
+/// The `era` label of a message refused before its era is known.
+pub const UNKNOWN_ERA: &str = "unknown";
 
 const EVENT_STREAM: &str = "text/event-stream";
 
@@ -87,6 +149,9 @@ pub struct Settings {
     pub max_view_bytes: usize,
     /// `max-listed-views` (kn-dev spec p8/10 R9): 0 turns `show_view`'s `view` off.
     pub max_listed_views: usize,
+    /// `list-ttl-ms` (kn-dev spec p8/12 C7); `None` when `route.settings` has no such key: the
+    /// install's version predates the 2026 era and is served the 2025 versions only (C11).
+    pub list_ttl_ms: Option<u64>,
     /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
     pub workspace: Workspace,
 }
@@ -114,6 +179,7 @@ impl Default for Settings {
             operations: operations::Limits::default(),
             max_view_bytes: crate::view::DEFAULT_MAX_VIEW_BYTES,
             max_listed_views: crate::view::DEFAULT_MAX_LISTED_VIEWS,
+            list_ttl_ms: Some(DEFAULT_LIST_TTL_MS),
             workspace: Workspace::default(),
         }
     }
@@ -139,6 +205,12 @@ impl Settings {
             max_action_tools: bounded("max-action-tools", 0, 200, d.max_action_tools),
             max_view_bytes: bounded("max-view-bytes", 4_096, 262_144, d.max_view_bytes),
             max_listed_views: bounded("max-listed-views", 0, 200, d.max_listed_views),
+            list_ttl_ms: values.get(LIST_TTL_KEY).map(|value| {
+                value
+                    .as_u64()
+                    .filter(|value| *value <= 3_600_000)
+                    .unwrap_or(DEFAULT_LIST_TTL_MS)
+            }),
             workspace: Workspace::default(),
             max_wait_seconds: values
                 .get("max-wait-seconds")
@@ -194,7 +266,17 @@ impl Settings {
         }
     }
 
-    /// The instructions `initialize` answers; when the enabled toolsets hold more operation tools
+    /// The versions this install serves (kn-dev spec p8/12 C11): [`VERSIONS`], or only
+    /// [`LEGACY_VERSIONS`] when its version declares no `list-ttl-ms`.
+    pub fn served(&self) -> &'static [&'static str] {
+        if self.list_ttl_ms.is_some() {
+            &VERSIONS
+        } else {
+            &LEGACY_VERSIONS
+        }
+    }
+
+    /// The instructions `initialize` and `server/discover` answer; when the enabled toolsets hold more operation tools
     /// than `max-operation-tools`, they say a caller's list may be cut (spec p8/05 C7).
     pub fn instructions(&self) -> String {
         let mut text = self
@@ -220,6 +302,12 @@ pub struct Request<'a> {
     pub accept: Option<&'a str>,
     /// `MCP-Protocol-Version`.
     pub protocol_version: Option<&'a str>,
+    /// `Mcp-Method` (kn-dev spec p8/12 C3).
+    pub mcp_method: Option<&'a str>,
+    /// `Mcp-Name` (kn-dev spec p8/12 C3).
+    pub mcp_name: Option<&'a str>,
+    /// The versions the install serves ([`Settings::served`], kn-dev spec p8/12 C11).
+    pub served: &'a [&'static str],
     /// The body.
     pub body: &'a [u8],
 }
@@ -233,17 +321,29 @@ pub struct Rpc {
     pub method: String,
     /// Its `params` (an empty object when absent).
     pub params: Value,
-    /// The protocol version of the request: the header's, else [`ASSUMED`].
+    /// The protocol version of the request: [`MODERN`] in the 2026 era, else the header's 2025
+    /// version, else [`ASSUMED`].
     pub version: &'static str,
+}
+
+impl Rpc {
+    /// The era the request is served in (kn-dev spec p8/12 C1).
+    pub fn era(&self) -> Era {
+        if self.version == MODERN {
+            Era::Modern
+        } else {
+            Era::Legacy
+        }
+    }
 }
 
 /// What a request becomes before any platform call.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Parsed {
-    /// An HTTP refusal: the status and its JSON-RPC error body.
-    Refused(StatusCode, Value),
+    /// An HTTP refusal: the status, its JSON-RPC error body and the era, when it was known.
+    Refused(StatusCode, Value, Option<Era>),
     /// A notification or a response: `202`, empty.
-    Accepted(String),
+    Accepted(String, Option<Era>),
     /// A request to answer on the event stream.
     Call(Rpc),
 }
@@ -258,7 +358,7 @@ pub fn rpc_error(id: Value, code: i64, message: &str, data: Option<Value>) -> Va
 }
 
 fn refused(status: StatusCode, code: i64, message: &str) -> Parsed {
-    Parsed::Refused(status, rpc_error(Value::Null, code, message, None))
+    Parsed::Refused(status, rpc_error(Value::Null, code, message, None), None)
 }
 
 /// A media type's essence: type and subtype, lower case.
@@ -286,19 +386,22 @@ pub fn accepts_event_stream(accept: Option<&str>) -> bool {
     })
 }
 
-/// A `MCP-Protocol-Version` this server does not serve.
+/// A `MCP-Protocol-Version` this install does not serve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnsupportedVersion;
 
-/// The version a request names: `Ok(None)` without the header, `Err` for one this server does
-/// not serve.
+/// The version a request names: `Ok(None)` without the header, `Err` for one `served` does not
+/// hold.
 ///
 /// # Errors
 /// [`UnsupportedVersion`].
-pub fn version_of(header: Option<&str>) -> Result<Option<&'static str>, UnsupportedVersion> {
+pub fn version_of(
+    header: Option<&str>,
+    served: &[&'static str],
+) -> Result<Option<&'static str>, UnsupportedVersion> {
     match header.map(str::trim) {
         None => Ok(None),
-        Some(value) => VERSIONS
+        Some(value) => served
             .iter()
             .find(|v| **v == value)
             .copied()
@@ -307,8 +410,64 @@ pub fn version_of(header: Option<&str>) -> Result<Option<&'static str>, Unsuppor
     }
 }
 
-/// C8, C9: the HTTP rules, then the message, in that order: `405`, `406`, `415`, the version
-/// header, then the body (`-32700`, `-32600`).
+/// At most `max` bytes of `text`, cut at a character boundary.
+fn truncated(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// C2 of kn-dev spec p8/12: `400` `-32022` with the install's served list and the header's value
+/// (at most 64 bytes).
+fn unsupported(id: Value, requested: &str, served: &[&'static str]) -> Parsed {
+    Parsed::Refused(
+        StatusCode::BAD_REQUEST,
+        rpc_error(
+            id,
+            UNSUPPORTED_VERSION,
+            "Unsupported protocol version",
+            Some(json!({"supported": served, "requested": truncated(requested, 64)})),
+        ),
+        None,
+    )
+}
+
+/// `400` with a JSON-RPC error of `code` whose `data` names what failed, never its value.
+fn envelope(id: &Value, code: i64, message: &str, data: Value, era: Option<Era>) -> Parsed {
+    Parsed::Refused(
+        StatusCode::BAD_REQUEST,
+        rpc_error(id.clone(), code, message, Some(data)),
+        era,
+    )
+}
+
+/// The value of a 2026 routing header: the decoded text of the revision's base64 sentinel form
+/// (`=?base64?…?=`: RFC 4648 standard alphabet with padding, strict, valid UTF-8), else the value
+/// as sent. `None` for a sentinel that does not decode (kn-dev spec p8/12 C3).
+pub fn header_text(value: &str) -> Option<std::borrow::Cow<'_, str>> {
+    use base64::Engine as _;
+    match value
+        .strip_prefix("=?base64?")
+        .and_then(|rest| rest.strip_suffix("?="))
+    {
+        None => Some(std::borrow::Cow::Borrowed(value)),
+        Some(encoded) => base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .map(std::borrow::Cow::Owned),
+    }
+}
+
+/// C8, C9 of p5/14 and C1–C5 of p8/12, in this order: `405`, `406`, `415`; the body (`-32600`
+/// empty, `-32700`, a batch or an invalid message `-32600`); the version (`-32022`) and the era
+/// (`-32020`); a 2026 request's envelope (`-32020`, `-32602`); then a 2026 method this server does
+/// not serve (`404` `-32601`).
 pub fn parse(request: Request<'_>) -> Parsed {
     if request.method != Method::POST {
         return refused(
@@ -337,13 +496,6 @@ pub fn parse(request: Request<'_>) -> Parsed {
             );
         }
     }
-    let Ok(version) = version_of(request.protocol_version) else {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            INVALID_REQUEST,
-            "Unsupported MCP-Protocol-Version",
-        );
-    };
     if request.body.iter().all(u8::is_ascii_whitespace) {
         return refused(
             StatusCode::BAD_REQUEST,
@@ -361,14 +513,45 @@ pub fn parse(request: Request<'_>) -> Parsed {
             "Invalid request: one JSON-RPC message, never a batch",
         );
     };
-    classify(&message, version.unwrap_or(ASSUMED))
+    match classify(&message) {
+        Message::Invalid => refused(StatusCode::BAD_REQUEST, INVALID_REQUEST, "Invalid request"),
+        Message::Other(method) => match version_of(request.protocol_version, request.served) {
+            Err(UnsupportedVersion) => unsupported(
+                Value::Null,
+                request.protocol_version.unwrap_or_default().trim(),
+                request.served,
+            ),
+            Ok(version) => Parsed::Accepted(
+                method,
+                Some(if version == Some(MODERN) {
+                    Era::Modern
+                } else {
+                    Era::Legacy
+                }),
+            ),
+        },
+        Message::Request { id, method, params } => era_of(&request, id, method, params),
+    }
 }
 
-/// A request, a notification or a response of JSON-RPC 2.0, else `-32600`.
-fn classify(message: &Map<String, Value>, version: &'static str) -> Parsed {
-    let invalid = || refused(StatusCode::BAD_REQUEST, INVALID_REQUEST, "Invalid request");
+/// What a JSON-RPC 2.0 message is.
+enum Message {
+    /// Not a request, a notification or a response.
+    Invalid,
+    /// A notification (its method) or a response (`response`).
+    Other(String),
+    /// A request.
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+}
+
+/// A request, a notification or a response of JSON-RPC 2.0, else invalid.
+fn classify(message: &Map<String, Value>) -> Message {
     if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return invalid();
+        return Message::Invalid;
     }
     let id = message.get("id");
     let id_ok = |id: &Value| id.is_string() || id.is_i64() || id.is_u64();
@@ -376,29 +559,140 @@ fn classify(message: &Map<String, Value>, version: &'static str) -> Parsed {
         Some(Value::String(method)) => {
             let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
             if !params.is_object() {
-                return invalid();
+                return Message::Invalid;
             }
             match id {
-                None => Parsed::Accepted(method.clone()),
-                Some(id) if id_ok(id) => Parsed::Call(Rpc {
+                None => Message::Other(method.clone()),
+                Some(id) if id_ok(id) => Message::Request {
                     id: id.clone(),
                     method: method.clone(),
                     params,
-                    version,
-                }),
-                Some(_) => invalid(),
+                },
+                Some(_) => Message::Invalid,
             }
         }
-        Some(_) => invalid(),
+        Some(_) => Message::Invalid,
         None => {
             let response = message.contains_key("result") ^ message.contains_key("error");
             if response && id.is_some_and(|id| id_ok(id) || id.is_null()) {
-                Parsed::Accepted("response".to_owned())
+                Message::Other("response".to_owned())
             } else {
-                invalid()
+                Message::Invalid
             }
         }
     }
+}
+
+/// Kn-dev spec p8/12 C1: the era of a request, in order: `initialize` is 2025's; a header this
+/// install does not serve is `-32022`; a `_meta` version the header does not match is `-32020`; a
+/// `2026-07-28` header is 2026's (then C3's checks and C5's methods); anything else is 2025's.
+fn era_of(request: &Request<'_>, id: Value, method: String, params: Value) -> Parsed {
+    let header = request.protocol_version.map(str::trim);
+    let legacy = |id: Value, method: String, params: Value| {
+        let version = header
+            .and_then(|h| LEGACY_VERSIONS.iter().find(|v| **v == h))
+            .copied()
+            .unwrap_or(ASSUMED);
+        Parsed::Call(Rpc {
+            id,
+            method,
+            params,
+            version,
+        })
+    };
+    if method == "initialize" {
+        return legacy(id, method, params);
+    }
+    if let Some(header) = header
+        && !request.served.contains(&header)
+    {
+        return unsupported(id, header, request.served);
+    }
+    let meta = params.get("_meta");
+    let meta_version = meta
+        .and_then(|meta| meta.get(META_VERSION))
+        .and_then(Value::as_str);
+    if let Some(declared) = meta_version
+        && header != Some(declared)
+    {
+        return envelope(
+            &id,
+            HEADER_MISMATCH,
+            "Header mismatch",
+            json!({"header": "MCP-Protocol-Version"}),
+            None,
+        );
+    }
+    if header != Some(MODERN) {
+        return legacy(id, method, params);
+    }
+    let modern = Some(Era::Modern);
+    // C3.1: the `_meta` version, equal to the header (checked above) and present.
+    if meta_version.is_none() {
+        return envelope(
+            &id,
+            INVALID_PARAMS,
+            "Invalid params: _meta must name the protocol version",
+            json!({"meta": META_VERSION}),
+            modern,
+        );
+    }
+    // C3.2: the client's capabilities, an object; kn-mcp reads nothing from it (C9).
+    if !meta
+        .and_then(|meta| meta.get(META_CAPABILITIES))
+        .is_some_and(Value::is_object)
+    {
+        return envelope(
+            &id,
+            INVALID_PARAMS,
+            "Invalid params: _meta must name the client capabilities",
+            json!({"meta": META_CAPABILITIES}),
+            modern,
+        );
+    }
+    // C3.3: `Mcp-Method` names the body's method.
+    if request.mcp_method != Some(method.as_str()) {
+        return envelope(
+            &id,
+            HEADER_MISMATCH,
+            "Header mismatch",
+            json!({"header": "Mcp-Method"}),
+            modern,
+        );
+    }
+    // C3.4: `Mcp-Name` names the tool or the resource, before any argument check.
+    let named = match method.as_str() {
+        "tools/call" => Some("name"),
+        "resources/read" => Some("uri"),
+        _ => None,
+    };
+    if let Some(member) = named {
+        let body = params.get(member).and_then(Value::as_str);
+        let sent = request.mcp_name.and_then(header_text);
+        if body.is_none() || sent.as_deref() != body {
+            return envelope(
+                &id,
+                HEADER_MISMATCH,
+                "Header mismatch",
+                json!({"header": "Mcp-Name"}),
+                modern,
+            );
+        }
+    }
+    // C5: a method the 2026 era does not serve is `404` with a JSON-RPC body.
+    if !MODERN_METHODS.contains(&method.as_str()) {
+        return Parsed::Refused(
+            StatusCode::NOT_FOUND,
+            rpc_error(id, METHOD_NOT_FOUND, "Method not found", None),
+            modern,
+        );
+    }
+    Parsed::Call(Rpc {
+        id,
+        method,
+        params,
+        version: MODERN,
+    })
 }
 
 /// The MCP endpoint's handlers.
@@ -452,32 +746,48 @@ impl Mcp {
         &self,
         call: RouteCall,
     ) -> Result<impl Stream<Item = SseEvent> + Send + use<>, Box<RouteAnswer>> {
-        let (content_type, accept, protocol_version) = headers_of(&call);
+        let headers = headers_of(&call);
+        let mut settings = Settings::of(call.settings());
         let parsed = parse(Request {
             method: call.method(),
-            content_type: content_type.as_deref(),
-            accept: accept.as_deref(),
-            protocol_version: protocol_version.as_deref(),
+            content_type: headers.content_type.as_deref(),
+            accept: headers.accept.as_deref(),
+            protocol_version: headers.protocol_version.as_deref(),
+            mcp_method: headers.mcp_method.as_deref(),
+            mcp_name: headers.mcp_name.as_deref(),
+            served: settings.served(),
             body: call.body(),
         });
         let rpc = match parsed {
-            Parsed::Refused(status, body) => {
-                self.metrics.request("refused", RequestOutcome::Refused);
-                // The reason is one of `parse`'s fixed messages, never the caller's input.
-                let reason = body.pointer("/error/message").and_then(|m| m.as_str());
-                tracing::info!(status = status.as_u16(), reason, "mcp request refused");
+            Parsed::Refused(status, body, era) => {
+                let era = era.map_or(UNKNOWN_ERA, Era::label);
+                self.metrics
+                    .request("refused", era, RequestOutcome::Refused);
+                let log = RefusalLog::of(&body, headers.protocol_version.as_deref());
+                tracing::info!(
+                    status = status.as_u16(),
+                    reason = log.reason,
+                    code = log.code,
+                    era,
+                    requested = log.requested,
+                    "mcp request refused"
+                );
                 return Err(Box::new(RouteAnswer::json(status, &body)));
             }
-            Parsed::Accepted(method) => {
-                self.metrics.request(&method, RequestOutcome::Accepted);
-                tracing::info!(mcp.method = method_label(&method), "mcp message accepted");
+            Parsed::Accepted(method, era) => {
+                let era = era.map_or(UNKNOWN_ERA, Era::label);
+                self.metrics.request(&method, era, RequestOutcome::Accepted);
+                tracing::info!(
+                    mcp.method = method_label(&method),
+                    era,
+                    "mcp message accepted"
+                );
                 let mut answer = RouteAnswer::empty(StatusCode::ACCEPTED);
                 answer.content_type = Some(EVENT_STREAM.to_owned());
                 return Err(Box::new(answer));
             }
             Parsed::Call(rpc) => rpc,
         };
-        let mut settings = Settings::of(call.settings());
         settings.workspace = Workspace {
             origin: (self.origin)()
                 .map(|origin| origin.trim_end_matches('/').to_owned())
@@ -490,9 +800,11 @@ impl Mcp {
         });
         let (version, metrics) = (self.version.clone(), self.metrics.clone());
         let label = method_label(&rpc.method);
+        let era = rpc.era().label();
         let span = tracing::info_span!(
             "mcp.request",
             mcp.method = label,
+            mcp.era = era,
             mcp.tool = tracing::field::Empty,
             mcp.operation = tracing::field::Empty
         );
@@ -503,9 +815,10 @@ impl Mcp {
                     None => Box::new(NoPlatform),
                 };
                 let started = std::time::Instant::now();
-                let response =
-                    answer(&rpc, api.as_ref(), &settings, &version, &metrics, deadline).await;
+                let messages =
+                    answer_all(&rpc, api.as_ref(), &settings, &version, &metrics, deadline).await;
                 drop(api);
+                let response = messages.last().cloned().unwrap_or(Value::Null);
                 let error_code = response.pointer("/error/code").and_then(Value::as_i64);
                 let outcome = if error_code.is_some() {
                     RequestOutcome::RpcError
@@ -521,17 +834,53 @@ impl Mcp {
                     error_code,
                     "mcp request answered"
                 );
-                metrics.request(&rpc.method, outcome);
+                metrics.request(&rpc.method, era, outcome);
                 drop(call);
-                SseEvent {
+                futures::stream::iter(messages.into_iter().map(|message| SseEvent {
                     event: Some("message".to_owned()),
-                    data: response.to_string(),
+                    data: message.to_string(),
                     ..SseEvent::default()
-                }
+                }))
             }
             .instrument(span),
-        ))
+        )
+        .flatten())
     }
+}
+
+/// The fields of `mcp request refused` (p5/14 C19; kn-dev spec p8/12 C10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefusalLog<'a> {
+    /// One of `parse`'s fixed messages, never the caller's input.
+    pub reason: Option<&'a str>,
+    /// The JSON-RPC code.
+    pub code: Option<i64>,
+    /// For `-32022` only: the requested version when it has a version's shape, else `other`.
+    pub requested: Option<&'a str>,
+}
+
+impl<'a> RefusalLog<'a> {
+    /// The log fields of the refusal `body`, whose request sent `header` as its version.
+    pub fn of(body: &'a Value, header: Option<&'a str>) -> Self {
+        let code = body.pointer("/error/code").and_then(Value::as_i64);
+        Self {
+            reason: body.pointer("/error/message").and_then(Value::as_str),
+            code,
+            requested: (code == Some(UNSUPPORTED_VERSION)).then(|| version_shape(header)),
+        }
+    }
+}
+
+/// What the refusal log says of an unsupported version (kn-dev spec p8/12 C10): the value when it
+/// has a version's shape (`YYYY-MM-DD`), which is not the caller's data, else `other`.
+pub fn version_shape(header: Option<&str>) -> &str {
+    let value = header.map(str::trim).unwrap_or_default();
+    let shaped = value.len() == 10
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    if shaped { value } else { "other" }
 }
 
 /// A call without a platform client (no token: never on an acting `sse` call): every platform
@@ -547,15 +896,31 @@ impl Api for NoPlatform {
     }
 }
 
-/// `Content-Type`, `Accept` and `MCP-Protocol-Version` of a call. A `required` route's headers
-/// are the ones core forwards (spec p4/06 C14) plus the route's declared `requestHeaders` (C4).
-fn headers_of(call: &RouteCall) -> (Option<String>, Option<String>, Option<String>) {
+/// The headers the transport reads of a call.
+#[derive(Debug, Default)]
+struct Headers {
+    content_type: Option<String>,
+    accept: Option<String>,
+    protocol_version: Option<String>,
+    mcp_method: Option<String>,
+    mcp_name: Option<String>,
+}
+
+/// `Content-Type`, `Accept`, and the declared `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`
+/// of a call. A `required` route's headers are the ones core forwards (spec p4/06 C14) plus the
+/// route's declared `requestHeaders` (C4; kn-dev spec p8/12 C4).
+fn headers_of(call: &RouteCall) -> Headers {
     match call.headers() {
-        RouteHeaders::Allowed(allowed) => (
-            allowed.content_type.clone(),
-            allowed.accept.clone(),
-            allowed.declared(VERSION_HEADER).map(str::to_owned),
-        ),
+        RouteHeaders::Allowed(allowed) => {
+            let declared = |name: &str| allowed.declared(name).map(str::to_owned);
+            Headers {
+                content_type: allowed.content_type.clone(),
+                accept: allowed.accept.clone(),
+                protocol_version: declared(VERSION_HEADER),
+                mcp_method: declared(METHOD_HEADER),
+                mcp_name: declared(NAME_HEADER),
+            }
+        }
         RouteHeaders::Untrusted(headers) => {
             let text = |name: &str| {
                 headers
@@ -563,7 +928,13 @@ fn headers_of(call: &RouteCall) -> (Option<String>, Option<String>, Option<Strin
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_owned)
             };
-            (text("content-type"), text("accept"), text(VERSION_HEADER))
+            Headers {
+                content_type: text("content-type"),
+                accept: text("accept"),
+                protocol_version: text(VERSION_HEADER),
+                mcp_method: text(METHOD_HEADER),
+                mcp_name: text(NAME_HEADER),
+            }
         }
     }
 }
@@ -588,6 +959,83 @@ async fn catalogs(
     Ok((catalog, automation, operations))
 }
 
+/// Every message of `rpc`'s event stream: the JSON-RPC response, preceded for a 2026
+/// `subscriptions/listen` by its acknowledgement (kn-dev spec p8/12 C12).
+pub async fn answer_all(
+    rpc: &Rpc,
+    api: &dyn Api,
+    settings: &Settings,
+    version: &str,
+    metrics: &Metrics,
+    deadline: Option<tokio::time::Instant>,
+) -> Vec<Value> {
+    if rpc.era() == Era::Modern && rpc.method == "subscriptions/listen" {
+        return listen(&rpc.id, version);
+    }
+    vec![answer(rpc, api, settings, version, metrics, deadline).await]
+}
+
+/// Kn-dev spec p8/12 C12: kn-mcp honours no notification type, so `subscriptions/listen` is
+/// acknowledged with an empty set, then completed; the stream then closes.
+fn listen(id: &Value, version: &str) -> Vec<Value> {
+    let acknowledged = json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/subscriptions/acknowledged",
+        "params": {"_meta": {META_SUBSCRIPTION: id}, "notifications": {}},
+    });
+    let mut result = json!({"_meta": {META_SUBSCRIPTION: id}});
+    complete(&mut result, version);
+    vec![
+        acknowledged,
+        json!({"jsonrpc": "2.0", "id": id, "result": result}),
+    ]
+}
+
+/// The server's identity in a 2026 result's `_meta` (kn-dev spec p8/12 C6, C7).
+fn server_info(version: &str) -> Value {
+    json!({"name": "kn-mcp", "title": "Kelta MCP", "version": version})
+}
+
+/// Kn-dev spec p8/12 C7: `resultType: "complete"` and `serverInfo` merged into the result's own
+/// `_meta`, never replacing it.
+fn complete(result: &mut Value, version: &str) {
+    let Some(members) = result.as_object_mut() else {
+        return;
+    };
+    members.insert("resultType".to_owned(), json!("complete"));
+    let meta = members
+        .entry("_meta")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !meta.is_object() {
+        *meta = Value::Object(Map::new());
+    }
+    if let Some(meta) = meta.as_object_mut() {
+        meta.insert(META_SERVER_INFO.to_owned(), server_info(version));
+    }
+}
+
+/// The 2026 results a client may cache (kn-dev spec p8/12 C7): each is the caller's own view.
+const CACHEABLE: [&str; 5] = [
+    "server/discover",
+    "tools/list",
+    "resources/list",
+    "resources/templates/list",
+    "resources/read",
+];
+
+/// Kn-dev spec p8/12 C6: what the install serves, from its settings only; no platform read.
+fn discover(settings: &Settings) -> Value {
+    json!({
+        "supportedVersions": settings.served(),
+        "capabilities": {
+            "tools": {},
+            "resources": {},
+            "extensions": {"io.modelcontextprotocol/ui": {}},
+        },
+        "instructions": settings.instructions(),
+    })
+}
+
 /// The JSON-RPC response of `rpc`, as the caller. `deadline` is the route call's (spec p5/14
 /// C18), when it has one.
 pub async fn answer(
@@ -599,9 +1047,11 @@ pub async fn answer(
     deadline: Option<tokio::time::Instant>,
 ) -> Value {
     let id = rpc.id.clone();
+    let modern = rpc.era() == Era::Modern;
     let result = match rpc.method.as_str() {
-        "initialize" => Ok(initialize(&rpc.params, settings, version)),
-        "ping" => Ok(json!({})),
+        "initialize" if !modern => Ok(initialize(&rpc.params, settings, version)),
+        "ping" if !modern => Ok(json!({})),
+        "server/discover" if modern => Ok(discover(settings)),
         "tools/list" => match catalogs(api, settings, metrics).await {
             // The hand-written tools, then the action tools, then the operation tools by toolset
             // and name (spec p8/05 C7).
@@ -632,8 +1082,13 @@ pub async fn answer(
             )),
             Some(uri) => match resources::read(uri, api, settings.limits(), metrics).await {
                 Ok(contents) => Ok(contents),
+                // Kn-dev spec p8/12 C8: the 2026 era MUST NOT emit `-32002`.
                 Err(ReadError::NotFound) => Err((
-                    RESOURCE_NOT_FOUND,
+                    if modern {
+                        INVALID_PARAMS
+                    } else {
+                        RESOURCE_NOT_FOUND
+                    },
                     "Resource not found".to_owned(),
                     Some(json!({"uri": uri})),
                 )),
@@ -643,7 +1098,19 @@ pub async fn answer(
         _ => Err((METHOD_NOT_FOUND, "Method not found".to_owned(), None)),
     };
     match result {
-        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        Ok(mut result) => {
+            if modern {
+                complete(&mut result, version);
+                if CACHEABLE.contains(&rpc.method.as_str())
+                    && let Some(members) = result.as_object_mut()
+                {
+                    let ttl = settings.list_ttl_ms.unwrap_or(DEFAULT_LIST_TTL_MS);
+                    members.insert("ttlMs".to_owned(), json!(ttl));
+                    members.insert("cacheScope".to_owned(), json!("private"));
+                }
+            }
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        }
         Err((code, message, data)) => rpc_error(id, code, &message, data),
     }
 }
@@ -665,11 +1132,12 @@ fn platform(error: &ApiError) -> RpcFailure {
     )
 }
 
-/// `initialize` (C9): the requested version when served, else [`LATEST`].
+/// `initialize` (C9; kn-dev spec p8/12 R1): the requested version when it is a 2025 one, else
+/// [`LATEST`]; never [`MODERN`], which has no handshake.
 fn initialize(params: &Value, settings: &Settings, version: &str) -> Value {
     let requested = params.get("protocolVersion").and_then(Value::as_str);
     let negotiated = requested
-        .and_then(|requested| VERSIONS.iter().find(|v| **v == requested))
+        .and_then(|requested| LEGACY_VERSIONS.iter().find(|v| **v == requested))
         .copied()
         .unwrap_or(LATEST);
     json!({
@@ -883,13 +1351,16 @@ mod tests {
             content_type: Some("application/json"),
             accept: Some(ACCEPT),
             protocol_version: version,
+            mcp_method: None,
+            mcp_name: None,
+            served: &VERSIONS,
             body,
         }
     }
 
     fn status_and_code(parsed: &Parsed) -> (StatusCode, i64) {
         match parsed {
-            Parsed::Refused(status, body) => (*status, body["error"]["code"].as_i64().unwrap()),
+            Parsed::Refused(status, body, _) => (*status, body["error"]["code"].as_i64().unwrap()),
             other => panic!("not refused: {other:?}"),
         }
     }
@@ -930,7 +1401,7 @@ mod tests {
     /// C9: `initialize` answers the requested version when served, else the newest.
     #[tokio::test]
     async fn version_negotiation() {
-        for version in VERSIONS {
+        for version in LEGACY_VERSIONS {
             let response = answered("initialize", json!({"protocolVersion": version})).await;
             assert_eq!(response["result"]["protocolVersion"], version);
         }
@@ -965,28 +1436,50 @@ mod tests {
         }
     }
 
-    /// C9: an unsupported header is `400 -32600`; a notification and a response are `202`; an
+    /// C9, as kn-dev spec p8/12 C2 amends it: an unsupported header is `400 -32022` with the
+    /// supported list and the requested value; a notification and a response are `202`; an
     /// unknown method is `-32601`; `ping` is `{}`.
     #[tokio::test]
     async fn header_rules() {
         let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let parsed = parse(post(body, Some("1999-01-01")));
         assert_eq!(
-            status_and_code(&parse(post(body, Some("1999-01-01")))),
-            (StatusCode::BAD_REQUEST, INVALID_REQUEST)
+            status_and_code(&parsed),
+            (StatusCode::BAD_REQUEST, UNSUPPORTED_VERSION)
+        );
+        let Parsed::Refused(_, refusal, _) = parsed else {
+            unreachable!()
+        };
+        assert_eq!(refusal["id"], 1);
+        assert_eq!(
+            refusal["error"]["data"],
+            json!({"supported": VERSIONS, "requested": "1999-01-01"})
+        );
+        let long = "9".repeat(100);
+        let Parsed::Refused(_, refusal, _) = parse(post(body, Some(&long))) else {
+            panic!("refused")
+        };
+        assert_eq!(refusal["error"]["data"]["requested"], "9".repeat(64));
+        assert_eq!(
+            status_and_code(&parse(post(
+                br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                Some("1999-01-01")
+            ))),
+            (StatusCode::BAD_REQUEST, UNSUPPORTED_VERSION)
         );
         assert_eq!(
             parse(post(
                 br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
                 Some(LATEST)
             )),
-            Parsed::Accepted("notifications/initialized".to_owned())
+            Parsed::Accepted("notifications/initialized".to_owned(), Some(Era::Legacy))
         );
         assert_eq!(
             parse(post(
                 br#"{"jsonrpc":"2.0","id":3,"result":{}}"#,
                 Some(LATEST)
             )),
-            Parsed::Accepted("response".to_owned())
+            Parsed::Accepted("response".to_owned(), Some(Era::Legacy))
         );
         assert_eq!(answered("ping", json!({})).await["result"], json!({}));
         assert_eq!(
@@ -1080,7 +1573,7 @@ mod tests {
             );
         }
         match parse(post(b"[]", None)) {
-            Parsed::Refused(_, body) => assert_eq!(body["id"], Value::Null),
+            Parsed::Refused(_, body, _) => assert_eq!(body["id"], Value::Null),
             other => panic!("{other:?}"),
         }
     }
@@ -1343,5 +1836,683 @@ mod tests {
         assert!(!after.contains("event: message"), "{text:?}");
         assert_eq!(message_of(&answer)["id"], 1);
         assert!(harness.api_requests() >= 1);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Kn-dev spec p8/12: the 2026-07-28 era
+    // ---------------------------------------------------------------------------------------------
+
+    /// A 2026 request body of `method` with `params` and a full `_meta`.
+    fn modern_body(method: &str, mut params: Value) -> Vec<u8> {
+        params["_meta"] = json!({
+            META_VERSION: MODERN,
+            META_CAPABILITIES: {},
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+        });
+        json!({"jsonrpc": "2.0", "id": 9, "method": method, "params": params})
+            .to_string()
+            .into_bytes()
+    }
+
+    fn modern<'a>(body: &'a [u8], method: Option<&'a str>, name: Option<&'a str>) -> Request<'a> {
+        Request {
+            mcp_method: method,
+            mcp_name: name,
+            ..post(body, Some(MODERN))
+        }
+    }
+
+    fn data_of(parsed: &Parsed) -> Value {
+        match parsed {
+            Parsed::Refused(_, body, _) => body["error"]["data"].clone(),
+            other => panic!("not refused: {other:?}"),
+        }
+    }
+
+    fn modern_rpc(method: &str, params: Value) -> Rpc {
+        Rpc {
+            id: json!(9),
+            method: method.to_owned(),
+            params,
+            version: MODERN,
+        }
+    }
+
+    async fn answered_modern(method: &str, params: Value, settings: &Settings) -> Vec<Value> {
+        answer_all(
+            &modern_rpc(method, params),
+            &Fake::new(Vec::new()),
+            settings,
+            "1.11.0",
+            &Metrics::global(),
+            None,
+        )
+        .await
+    }
+
+    /// What the era decision made of a request.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Decision {
+        Legacy(&'static str),
+        Modern,
+        Code(i64),
+    }
+
+    fn decision(parsed: &Parsed) -> Decision {
+        match parsed {
+            Parsed::Call(rpc) if rpc.era() == Era::Modern => Decision::Modern,
+            Parsed::Call(rpc) => Decision::Legacy(rpc.version),
+            Parsed::Refused(_, body, _) => Decision::Code(body["error"]["code"].as_i64().unwrap()),
+            Parsed::Accepted(..) => panic!("a request is never accepted"),
+        }
+    }
+
+    /// C1: the whole table of the header `H`, the `_meta` version `M` and `initialize`, every
+    /// other envelope member present and right.
+    #[test]
+    fn era_of_each_header_and_meta_pair() {
+        use Decision::{Code, Legacy, Modern};
+        let headers = [None, Some("2025-11-25"), Some(MODERN), Some("1999-01-01")];
+        let metas = [None, Some("2025-11-25"), Some(MODERN)];
+        for method in ["initialize", "tools/list"] {
+            for header in headers {
+                for meta in metas {
+                    let mut message = json!({
+                        "jsonrpc": "2.0", "id": 1, "method": method,
+                        "params": {"_meta": {META_CAPABILITIES: {}}},
+                    });
+                    if let Some(meta) = meta {
+                        message["params"]["_meta"][META_VERSION] = json!(meta);
+                    }
+                    let body = message.to_string();
+                    let request = Request {
+                        mcp_method: Some(method),
+                        ..post(body.as_bytes(), header)
+                    };
+                    let expected = match (method, header, meta) {
+                        ("initialize", Some("2025-11-25"), _) => Legacy("2025-11-25"),
+                        ("initialize", _, _) => Legacy(ASSUMED),
+                        (_, Some("1999-01-01"), _) => Code(UNSUPPORTED_VERSION),
+                        (_, header, Some(meta)) if header != Some(meta) => Code(HEADER_MISMATCH),
+                        (_, Some(MODERN), Some(_)) => Modern,
+                        (_, Some(MODERN), None) => Code(INVALID_PARAMS),
+                        (_, Some(version), _) => Legacy(if version == "2025-11-25" {
+                            "2025-11-25"
+                        } else {
+                            ASSUMED
+                        }),
+                        (_, None, _) => Legacy(ASSUMED),
+                    };
+                    assert_eq!(
+                        decision(&parse(request)),
+                        expected,
+                        "{method} H={header:?} M={meta:?}"
+                    );
+                }
+            }
+        }
+        // A `_meta` version that is not a string is absent: a 2025 request stays 2025's.
+        let body = br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":7}}}"#;
+        assert_eq!(decision(&parse(post(body, None))), Legacy(ASSUMED));
+    }
+
+    /// C1, R1: `initialize` negotiates over the 2025 versions only: `2026-07-28` requested (in
+    /// the body or the header) answers the newest 2025 version.
+    #[tokio::test]
+    async fn initialize_negotiates_legacy_versions_only() {
+        assert_eq!(LATEST, "2025-11-25");
+        assert!(!LEGACY_VERSIONS.contains(&MODERN));
+        let response = answered("initialize", json!({"protocolVersion": MODERN})).await;
+        assert_eq!(response["result"]["protocolVersion"], LATEST);
+        let body = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}"#;
+        match parse(post(body, Some(MODERN))) {
+            Parsed::Call(rpc) => assert_eq!(rpc.era(), Era::Legacy),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// C3: the envelope checks of a 2026 request, in order; each names what failed, never its
+    /// value.
+    #[test]
+    fn envelope_checks_in_order() {
+        let call = |meta: Value| {
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": {"name": "list_records", "arguments": {}, "_meta": meta}})
+            .to_string()
+        };
+        // 1. the `_meta` version absent (everything else wrong too) is -32602.
+        let body = call(json!({}));
+        let parsed = parse(modern(body.as_bytes(), Some("ping"), Some("other")));
+        assert_eq!(
+            status_and_code(&parsed),
+            (StatusCode::BAD_REQUEST, INVALID_PARAMS)
+        );
+        assert_eq!(data_of(&parsed), json!({"meta": META_VERSION}));
+        // 2. the client capabilities absent or not an object.
+        for capabilities in [None, Some(json!([])), Some(json!("all"))] {
+            let mut meta = json!({META_VERSION: MODERN});
+            if let Some(capabilities) = capabilities {
+                meta[META_CAPABILITIES] = capabilities;
+            }
+            let body = call(meta);
+            let parsed = parse(modern(body.as_bytes(), Some("ping"), Some("other")));
+            assert_eq!(status_and_code(&parsed).1, INVALID_PARAMS);
+            assert_eq!(data_of(&parsed), json!({"meta": META_CAPABILITIES}));
+        }
+        // 3. `Mcp-Method` absent or not the body's.
+        let body = call(json!({META_VERSION: MODERN, META_CAPABILITIES: {}}));
+        for method in [None, Some("tools/list"), Some("TOOLS/CALL")] {
+            let parsed = parse(modern(body.as_bytes(), method, Some("other")));
+            assert_eq!(status_and_code(&parsed).1, HEADER_MISMATCH, "{method:?}");
+            assert_eq!(data_of(&parsed), json!({"header": "Mcp-Method"}));
+        }
+        // 4. `Mcp-Name` absent or not the body's name.
+        for name in [None, Some("other"), Some("list_records ")] {
+            let parsed = parse(modern(body.as_bytes(), Some("tools/call"), name));
+            assert_eq!(status_and_code(&parsed).1, HEADER_MISMATCH, "{name:?}");
+            assert_eq!(data_of(&parsed), json!({"header": "Mcp-Name"}));
+            assert!(!data_of(&parsed).to_string().contains("other"));
+        }
+        assert!(matches!(
+            parse(modern(
+                body.as_bytes(),
+                Some("tools/call"),
+                Some("list_records")
+            )),
+            Parsed::Call(_)
+        ));
+        // `resources/read` names its URI; a non-string name or URI is a mismatch, before any
+        // argument check; a method without a name reads no `Mcp-Name`.
+        let read = modern_body("resources/read", json!({"uri": "kn://collections"}));
+        assert!(matches!(
+            parse(modern(
+                &read,
+                Some("resources/read"),
+                Some("kn://collections")
+            )),
+            Parsed::Call(_)
+        ));
+        let read = modern_body("resources/read", json!({"uri": 7}));
+        assert_eq!(
+            status_and_code(&parse(modern(&read, Some("resources/read"), Some("7")))).1,
+            HEADER_MISMATCH
+        );
+        let unnamed = modern_body("tools/call", json!({"arguments": {}}));
+        assert_eq!(
+            status_and_code(&parse(modern(&unnamed, Some("tools/call"), None))).1,
+            HEADER_MISMATCH
+        );
+        let list = modern_body("tools/list", json!({}));
+        assert!(matches!(
+            parse(modern(&list, Some("tools/list"), Some("anything"))),
+            Parsed::Call(_)
+        ));
+    }
+
+    /// C3: the whole order of a `POST`: the transport checks, the JSON parse and the batch, the
+    /// era and version, the envelope, then the method.
+    #[test]
+    fn post_checks_in_order() {
+        let bad_version = Some("1999-01-01");
+        // 415 before anything in the body.
+        let request = Request {
+            content_type: Some("text/plain"),
+            ..post(b"{", bad_version)
+        };
+        assert_eq!(
+            status_and_code(&parse(request)).0,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        // The parse and the batch before the version: the version check needs the body.
+        assert_eq!(
+            status_and_code(&parse(post(b"{", bad_version))).1,
+            PARSE_ERROR
+        );
+        assert_eq!(
+            status_and_code(&parse(post(b"[]", bad_version))).1,
+            INVALID_REQUEST
+        );
+        // The version before the envelope: no `_meta`, an unsupported header.
+        let bare = br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+        assert_eq!(
+            status_and_code(&parse(post(bare, bad_version))).1,
+            UNSUPPORTED_VERSION
+        );
+        // The envelope before the method: a missing `_meta` on an unknown method is -32602.
+        let unknown = br#"{"jsonrpc":"2.0","id":1,"method":"prompts/list"}"#;
+        assert_eq!(
+            status_and_code(&parse(modern(unknown, Some("prompts/list"), None))),
+            (StatusCode::BAD_REQUEST, INVALID_PARAMS)
+        );
+        // Then the method: C5's `404` with a JSON-RPC `-32601` naming the request's id.
+        for method in [
+            "ping",
+            "prompts/list",
+            "logging/setLevel",
+            "resources/subscribe",
+        ] {
+            let body = modern_body(method, json!({}));
+            let parsed = parse(modern(&body, Some(method), None));
+            assert_eq!(
+                status_and_code(&parsed),
+                (StatusCode::NOT_FOUND, METHOD_NOT_FOUND),
+                "{method}"
+            );
+            let Parsed::Refused(_, body, era) = parsed else {
+                unreachable!()
+            };
+            assert_eq!(body["id"], 9);
+            assert_eq!(era, Some(Era::Modern));
+        }
+        for method in MODERN_METHODS {
+            let params = match method {
+                "tools/call" => json!({"name": "x"}),
+                "resources/read" => json!({"uri": "x"}),
+                _ => json!({}),
+            };
+            let body = modern_body(method, params);
+            assert!(
+                matches!(
+                    parse(modern(&body, Some(method), Some("x"))),
+                    Parsed::Call(_)
+                ),
+                "{method}"
+            );
+        }
+    }
+
+    /// C3: a name in the revision's base64 form is decoded (standard alphabet, padded, strict,
+    /// UTF-8) before the comparison; one that does not decode is a mismatch.
+    #[test]
+    fn base64_sentinel_names_decode() {
+        assert_eq!(header_text("plain").as_deref(), Some("plain"));
+        assert_eq!(
+            header_text("=?base64?SGVsbG8sIOS4lueVjA==?=").as_deref(),
+            Some("Hello, 世界")
+        );
+        for bad in [
+            "=?base64?SGVsbG8sIOS4lueVjA?=", // no padding
+            "=?base64?SGVs bG8=?=",          // whitespace
+            "=?base64?SGVsbG8-_w==?=",       // URL-safe alphabet
+            "=?base64?SGVsbG9=?=",           // trailing bits
+            "=?base64?/w==?=",               // not UTF-8
+            "=?BASE64?SGVsbG8=?=",           // not the sentinel: compared as is
+        ] {
+            let decoded = header_text(bad);
+            assert!(
+                decoded.is_none() || decoded.as_deref() == Some(bad),
+                "{bad}: {decoded:?}"
+            );
+        }
+        let body = modern_body("tools/call", json!({"name": "Hello, 世界"}));
+        assert!(matches!(
+            parse(modern(
+                &body,
+                Some("tools/call"),
+                Some("=?base64?SGVsbG8sIOS4lueVjA==?=")
+            )),
+            Parsed::Call(_)
+        ));
+        assert_eq!(
+            status_and_code(&parse(modern(
+                &body,
+                Some("tools/call"),
+                Some("=?base64?SGVsbG8sIOS4lueVjA?=")
+            )))
+            .1,
+            HEADER_MISMATCH
+        );
+        // A name that looks like the sentinel is sent encoded; sent as is it does not decode.
+        let looks = modern_body("tools/call", json!({"name": "=?base64?x?="}));
+        assert_eq!(
+            status_and_code(&parse(modern(
+                &looks,
+                Some("tools/call"),
+                Some("=?base64?x?=")
+            )))
+            .1,
+            HEADER_MISMATCH
+        );
+    }
+
+    /// C3: a 2025-era request reads no routing header and needs no `_meta`.
+    #[test]
+    fn a_2025_request_skips_the_envelope_checks() {
+        let body = br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}"#;
+        for version in [
+            None,
+            Some("2025-11-25"),
+            Some("2025-06-18"),
+            Some("2025-03-26"),
+        ] {
+            let request = Request {
+                mcp_method: Some("ping"),
+                mcp_name: Some("other"),
+                ..post(body, version)
+            };
+            assert_eq!(
+                decision(&parse(request)),
+                Decision::Legacy(version.unwrap_or(ASSUMED))
+            );
+        }
+    }
+
+    /// C3, C5: a 2026 notification gets no envelope check and is `202`.
+    #[test]
+    fn a_2026_notification_skips_the_envelope_checks() {
+        let body = br#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{}}"#;
+        assert_eq!(
+            parse(modern(body, None, None)),
+            Parsed::Accepted("notifications/cancelled".to_owned(), Some(Era::Modern))
+        );
+    }
+
+    /// C6: `server/discover` reads nothing from the platform: the install's settings only.
+    #[tokio::test]
+    async fn discover_reads_nothing() {
+        let fake = Fake::new(Vec::new());
+        let own: Map<String, Value> =
+            serde_json::from_value(json!({"instructions": "Be brief.", LIST_TTL_KEY: 5000}))
+                .unwrap();
+        let response = answer(
+            &modern_rpc("server/discover", json!({})),
+            &fake,
+            &Settings::of(&own),
+            "1.11.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        assert!(fake.requests.lock().unwrap().is_empty());
+        let result = &response["result"];
+        assert_eq!(result["resultType"], "complete");
+        assert_eq!(result["supportedVersions"], json!(VERSIONS));
+        assert!(
+            result["instructions"]
+                .as_str()
+                .unwrap()
+                .starts_with("Be brief.")
+        );
+        assert_eq!(result["ttlMs"], 5000);
+        assert_eq!(result["cacheScope"], "private");
+        assert_eq!(
+            result["_meta"][META_SERVER_INFO],
+            json!({"name": "kn-mcp", "title": "Kelta MCP", "version": "1.11.0"})
+        );
+    }
+
+    /// C6: the 2026 capabilities carry no `listChanged` or `subscribe` flag, and name MCP Apps.
+    #[tokio::test]
+    async fn discover_omits_list_changed_and_subscribe() {
+        let response =
+            &answered_modern("server/discover", json!({}), &Settings::default()).await[0];
+        let capabilities = &response["result"]["capabilities"];
+        assert_eq!(
+            capabilities,
+            &json!({"tools": {}, "resources": {}, "extensions": {"io.modelcontextprotocol/ui": {}}})
+        );
+        assert!(!capabilities.to_string().contains("listChanged"));
+        assert!(!capabilities.to_string().contains("subscribe"));
+    }
+
+    /// C7: `serverInfo` and `resultType` join a result's own `_meta` (a view's `ui`), never
+    /// replace it.
+    #[test]
+    fn server_info_merges_into_a_view_results_meta() {
+        let mut result = json!({
+            "content": [{"type": "text", "text": "a view"}],
+            "_meta": {"ui": {"resourceUri": "ui://kn-mcp/view"}},
+        });
+        complete(&mut result, "1.11.0");
+        assert_eq!(result["resultType"], "complete");
+        assert_eq!(
+            result["_meta"]["ui"],
+            json!({"resourceUri": "ui://kn-mcp/view"})
+        );
+        assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "kn-mcp");
+        assert_eq!(result["content"][0]["text"], "a view");
+    }
+
+    /// C7: every 2026 result is complete with the server's identity; the lists and the reads carry
+    /// the install's `ttlMs` and a private scope; a tool result does not.
+    #[tokio::test]
+    async fn modern_results_carry_the_envelope() {
+        let settings = Settings::default();
+        for method in ["tools/list", "resources/list", "resources/templates/list"] {
+            let response = &answered_modern(method, json!({}), &settings).await[0];
+            let result = &response["result"];
+            assert_eq!(result["resultType"], "complete", "{method}");
+            assert_eq!(result["ttlMs"], DEFAULT_LIST_TTL_MS, "{method}");
+            assert_eq!(result["cacheScope"], "private", "{method}");
+            assert!(result["_meta"][META_SERVER_INFO].is_object(), "{method}");
+        }
+        let doc =
+            &answered_modern("resources/read", json!({"uri": "kn://docs/api"}), &settings).await[0];
+        assert_eq!(doc["result"]["ttlMs"], DEFAULT_LIST_TTL_MS);
+        let call = &answered_modern(
+            "tools/call",
+            json!({"name": "no_such_tool", "arguments": {}}),
+            &settings,
+        )
+        .await[0];
+        assert_eq!(call["error"]["code"], INVALID_PARAMS);
+        // The 2025 era is unchanged: no envelope member.
+        let legacy = answered("resources/list", json!({})).await;
+        assert!(legacy["result"].get("resultType").is_none());
+        assert!(legacy["result"].get("ttlMs").is_none());
+        assert!(legacy["result"].get("_meta").is_none());
+    }
+
+    /// C8: resource not found is `-32602` in the 2026 era and `-32002` in 2025's.
+    #[tokio::test]
+    async fn resource_not_found_per_era() {
+        let read = json!({"uri": "kn://docs/none"});
+        let modern =
+            &answered_modern("resources/read", read.clone(), &Settings::default()).await[0];
+        assert_eq!(modern["error"]["code"], INVALID_PARAMS);
+        assert_eq!(
+            answered("resources/read", read).await["error"]["code"],
+            RESOURCE_NOT_FOUND
+        );
+    }
+
+    /// C9: no 2026 result asks the client for input, and kn-mcp never sends it a request.
+    #[tokio::test]
+    async fn no_result_asks_for_input() {
+        let settings = Settings::default();
+        for (method, params) in [
+            ("server/discover", json!({})),
+            ("tools/list", json!({})),
+            ("resources/list", json!({})),
+            ("resources/read", json!({"uri": "kn://docs/api"})),
+            (
+                "subscriptions/listen",
+                json!({"notifications": {"toolsListChanged": true}}),
+            ),
+        ] {
+            for message in answered_modern(method, params, &settings).await {
+                if let Some(result) = message.get("result") {
+                    assert_eq!(result["resultType"], "complete", "{method}");
+                }
+                assert!(
+                    message.get("method").is_none_or(|m| m
+                        .as_str()
+                        .is_some_and(|m| m.starts_with("notifications/")))
+                );
+            }
+        }
+        let source = include_str!("transport.rs");
+        assert!(!source.contains(concat!("\"input", "_required\"")));
+        assert!(!source.contains(concat!("inputRe", "quests")));
+    }
+
+    /// C9: a `logLevel` in `_meta` sends no `notifications/message`: one answer only.
+    #[tokio::test]
+    async fn a_log_level_sends_no_message() {
+        let params = json!({"_meta": {"io.modelcontextprotocol/logLevel": "debug"}});
+        let messages = answered_modern("tools/list", params, &Settings::default()).await;
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].get("result").is_some());
+    }
+
+    /// C12: `subscriptions/listen` is acknowledged with an empty set, then completed.
+    #[tokio::test]
+    async fn listen_acknowledges_an_empty_set() {
+        let params = json!({"notifications": {"toolsListChanged": true, "resourceSubscriptions": ["kn://collections"]}});
+        let messages = answered_modern("subscriptions/listen", params, &Settings::default()).await;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(
+            messages[0],
+            json!({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
+                "params": {"_meta": {META_SUBSCRIPTION: 9}, "notifications": {}}})
+        );
+        assert_eq!(messages[1]["id"], 9);
+        assert_eq!(messages[1]["result"]["resultType"], "complete");
+        assert_eq!(messages[1]["result"]["_meta"][META_SUBSCRIPTION], 9);
+    }
+
+    /// C10: an unsupported version is logged only when it has a version's shape.
+    #[test]
+    fn refused_version_logs_only_a_version_shape() {
+        assert_eq!(version_shape(Some("2027-01-01")), "2027-01-01");
+        assert_eq!(version_shape(Some(" 2027-01-01 ")), "2027-01-01");
+        for other in [
+            None,
+            Some(""),
+            Some("acme-tenant-secret"),
+            Some("2027-1-01"),
+            Some("2027-01-011"),
+            Some("2027/01/01"),
+            Some("v2027-01-1"),
+        ] {
+            assert_eq!(version_shape(other), "other", "{other:?}");
+        }
+    }
+
+    /// C10: the refusal log names the JSON-RPC code and, for `-32022` only, the version's shape.
+    #[test]
+    fn refusal_logs_its_code() {
+        let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let refusal = |parsed: Parsed| match parsed {
+            Parsed::Refused(_, body, _) => body,
+            other => panic!("{other:?}"),
+        };
+        let body = refusal(parse(post(ping, Some("1999-01-01"))));
+        assert_eq!(
+            RefusalLog::of(&body, Some("1999-01-01")),
+            RefusalLog {
+                reason: Some("Unsupported protocol version"),
+                code: Some(UNSUPPORTED_VERSION),
+                requested: Some("1999-01-01"),
+            }
+        );
+        let body = refusal(parse(post(ping, Some("secret-value"))));
+        assert_eq!(
+            RefusalLog::of(&body, Some("secret-value")).requested,
+            Some("other")
+        );
+        let body = refusal(parse(post(b"{", None)));
+        assert_eq!(
+            RefusalLog::of(&body, None),
+            RefusalLog {
+                reason: Some("Parse error"),
+                code: Some(PARSE_ERROR),
+                requested: None
+            }
+        );
+    }
+
+    /// C11: an install whose `route.settings` has no `list-ttl-ms` serves the 2025 versions only:
+    /// a 2026 header is `-32022` naming them, and `initialize` still works.
+    #[test]
+    fn an_install_without_list_ttl_serves_2025_only() {
+        let held = Settings::of(&Map::new());
+        assert_eq!(held.list_ttl_ms, None);
+        assert_eq!(held.served(), LEGACY_VERSIONS);
+        let current: Map<String, Value> =
+            serde_json::from_value(json!({LIST_TTL_KEY: 60000})).unwrap();
+        assert_eq!(Settings::of(&current).served(), VERSIONS);
+        let out_of_range: Map<String, Value> =
+            serde_json::from_value(json!({LIST_TTL_KEY: 3_600_001})).unwrap();
+        assert_eq!(
+            Settings::of(&out_of_range).list_ttl_ms,
+            Some(DEFAULT_LIST_TTL_MS)
+        );
+        let body = modern_body("tools/list", json!({}));
+        let request = Request {
+            served: held.served(),
+            ..modern(&body, Some("tools/list"), None)
+        };
+        let parsed = parse(request);
+        assert_eq!(
+            status_and_code(&parsed),
+            (StatusCode::BAD_REQUEST, UNSUPPORTED_VERSION)
+        );
+        assert_eq!(
+            data_of(&parsed),
+            json!({"supported": LEGACY_VERSIONS, "requested": MODERN})
+        );
+        let initialize = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+        let request = Request {
+            served: held.served(),
+            ..post(initialize, None)
+        };
+        assert!(matches!(parse(request), Parsed::Call(_)));
+    }
+
+    /// C12 through the route: a 2026 `subscriptions/listen` is two events on one stream, the
+    /// acknowledgement then the result; a 2026 `tools/list` needs no `initialize`.
+    #[tokio::test]
+    async fn a_2026_call_through_the_route() {
+        use crate::route_harness::{Harness, messages_of};
+        let harness = Harness::start(60_000, std::time::Duration::ZERO).await;
+        let settings: Map<String, Value> =
+            serde_json::from_value(json!({LIST_TTL_KEY: 60000})).unwrap();
+        let listen: Value =
+            serde_json::from_slice(&modern_body("subscriptions/listen", json!({}))).unwrap();
+        let answer = harness
+            .post_with(
+                &listen,
+                &[
+                    ("mcp-protocol-version", MODERN),
+                    ("mcp-method", "subscriptions/listen"),
+                ],
+                settings.clone(),
+            )
+            .await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let messages = messages_of(&answer);
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert_eq!(
+            messages[0]["method"],
+            "notifications/subscriptions/acknowledged"
+        );
+        assert_eq!(messages[1]["result"]["resultType"], "complete");
+        let list: Value = serde_json::from_slice(&modern_body("tools/list", json!({}))).unwrap();
+        let answer = harness
+            .post_with(
+                &list,
+                &[
+                    ("mcp-protocol-version", MODERN),
+                    ("mcp-method", "tools/list"),
+                ],
+                settings,
+            )
+            .await;
+        let messages = messages_of(&answer);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["result"]["cacheScope"], "private");
+        // Without `list-ttl-ms` in the claim, the same request is refused: a 2025-only install.
+        let held = harness
+            .post_with(
+                &list,
+                &[
+                    ("mcp-protocol-version", MODERN),
+                    ("mcp-method", "tools/list"),
+                ],
+                Map::new(),
+            )
+            .await;
+        assert_eq!(held.status, StatusCode::BAD_REQUEST);
     }
 }

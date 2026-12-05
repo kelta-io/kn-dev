@@ -22,4 +22,4 @@ wit-component = "0.261"
 serde_json = "=1.0.154"
 # kn-core's wasmtime. The tests compile with parallel compilation, which kn-core leaves out
 # (spec p4/11): only how fast the test compiles depends on it, not what runs.
-wasmtime = { version = "=50.0.3", default-features = false, features = ["anyhow", "component-model", "cranelift", "parallel-compilation", "pooling-allocator", "runtime", "std"] }
+wasmtime = { version = "=50.0.4", default-features = false, features = ["anyhow", "component-model", "cranelift", "parallel-compilation", "pooling-allocator", "runtime", "std"] }

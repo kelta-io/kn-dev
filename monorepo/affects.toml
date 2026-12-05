@@ -171,6 +171,12 @@ rust = ["core-authz", "kn-core", "kn-identity", "kn-notify", "kn-mcp"]
 pnpm = ["kn-cli"]
 jobs = ["protocol"]
 
+# kn-mcp's route contract (kn-dev spec p8/12 §7): openapi_versions_match reads it through its link.
+[[path]]
+glob = ["kn-protocol/openapi/modules/kn-mcp.yaml"]
+rust = ["kn-mcp"]
+jobs = ["protocol"]
+
 [[path]]
 glob = ["kn-protocol/**"]
 jobs = ["protocol"]

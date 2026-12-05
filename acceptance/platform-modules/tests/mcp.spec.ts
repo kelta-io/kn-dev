@@ -4,7 +4,9 @@
 // changes its settings and restores them. `OAuth` (spec p8/07 §6, `forSlice('p8/07')`) is the
 // endpoint as an OAuth protected resource: its challenge, its protected-resource metadata and a
 // URL client's resource token (support/mcp-oauth.ts); its `beforeAll` upgrades an install older
-// than 1.6.0, and it needs the client document host (compose.p8.test.yaml).
+// than 1.6.0, and it needs the client document host (compose.p8.test.yaml). `2026-07-28` (spec
+// p8/12 §6, `forSlice('p8/12')`) is the 2026 protocol era beside the 2025 one; its `beforeAll`
+// upgrades the install to the newest version, which forwards the routing headers (C4, C11).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, isRecord, member, need, resourceOf, resourcesOf, show, tenantB, uniqueName, until, type Client } from '../support/api';
@@ -15,12 +17,20 @@ import {
   dropScratch,
   endpoint,
   ensureInstalled,
+  ensureLatest,
   expectToolError,
   grant,
   initializeParams,
   installApply,
   mcpVersionId,
+  META_CAPABILITIES,
+  META_SERVER_INFO,
+  META_VERSION,
   mintPat,
+  MODERN,
+  modernMeta,
+  modernRpc,
+  modernSend,
   PROTOCOL,
   profileId,
   resultOf,
@@ -46,6 +56,47 @@ import {
   withdrawConsent,
 } from '../support/mcp-oauth';
 import { forSlice } from '../support/slices';
+
+/** kn-mcp's first version that serves MCP 2026-07-28 (spec p8/12 C11). */
+const MODERN_VERSION = '1.11.0';
+
+function versionBefore(a: string, b: string): boolean {
+  const parts = (version: string): number[] => version.split('.').map((part) => Number(part) || 0);
+  const [left, right] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i += 1) if (left[i] !== right[i]) return left[i] < right[i];
+  return false;
+}
+
+/**
+ * Tenant B's kn-mcp install at a version before MODERN_VERSION (spec p8/12 C11), installing the
+ * newest such listed version when tenant B has none; null when none is listed or tenant B's install
+ * is newer (an install is never downgraded).
+ */
+async function heldInstall(request: APIRequestContext, client: Client): Promise<string | null> {
+  const listed = await call(request, client, 'GET', '/api/module-versions?filter%5BmoduleId%5D=kn-mcp');
+  expect(listed.status, show(listed)).toBe(200);
+  const older = resourcesOf(listed)
+    .filter((version) => version.attributes.moduleId === 'kn-mcp' && versionBefore(String(version.attributes.version), MODERN_VERSION))
+    .sort((a, b) => (versionBefore(String(a.attributes.version), String(b.attributes.version)) ? 1 : -1));
+  const installs = await call(request, client, 'GET', '/api/tenant-modules?filter%5BmoduleId%5D=kn-mcp');
+  expect(installs.status, show(installs)).toBe(200);
+  const existing = resourcesOf(installs).find((install) => install.attributes.moduleId === 'kn-mcp');
+  if (existing !== undefined) {
+    const linkage = existing.relationships?.moduleVersion?.data;
+    const id = isRecord(linkage) ? String(linkage.id) : '';
+    return older.some((version) => version.id === id) ? existing.id : null;
+  }
+  if (older.length === 0) return null;
+  const body = (type: string, extra: Record<string, unknown>): unknown => ({
+    data: { type, attributes: { operation: 'install', ...extra }, relationships: { moduleVersion: { data: { type: 'module-versions', id: older[0].id } } } },
+  });
+  const plan = await call(request, client, 'POST', '/api/tenant-module-plans', body('tenant-module-plans', {}));
+  expect(plan.status, show(plan)).toBe(200);
+  const applied = await call(request, client, 'POST', '/api/tenant-module-applies', body('tenant-module-applies', { planDigest: resourceOf(plan).id, allowDestructive: false }));
+  expect(applied.status, show(applied)).toBe(201);
+  const after = await call(request, client, 'GET', '/api/tenant-modules?filter%5BmoduleId%5D=kn-mcp');
+  return resourcesOf(after).find((install) => install.attributes.moduleId === 'kn-mcp')?.id ?? null;
+}
 
 const TOOLS = [
   'create_record',
@@ -149,9 +200,16 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
     expect(result.protocolVersion).toBe(PROTOCOL);
   });
 
-  test('an unsupported MCP-Protocol-Version header is 400', async ({ request }) => {
+  // Spec p8/12 C2 amends C9: an unsupported version is -32022 in both eras.
+  test('an unsupported MCP-Protocol-Version is 400 -32022 with the supported list', async ({ request }) => {
     const answer = await send(request, admin, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }), { protocolVersion: '1999-01-01' });
     expect(answer.status, answer.text).toBe(400);
+    expect(answer.headers['content-type'] ?? '').toMatch(/^application\/json/);
+    expect(answer.message?.id).toBe(1);
+    const error = rpcErrorOf(answer.message) as { code: number; data?: { supported?: unknown; requested?: unknown } };
+    expect(error.code).toBe(-32022);
+    expect(error.data?.requested).toBe('1999-01-01');
+    expect(error.data?.supported).toEqual(expect.arrayContaining(['2025-11-25', '2025-06-18', '2025-03-26']));
   });
 
   test('ping answers an empty result and an unknown method is -32601', async ({ request }) => {
@@ -574,6 +632,199 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
       const same = await createThrough(request, admin, 'mcp-oauth-pat-path');
       const viaSession = resourcesOf(await call(request, admin, 'GET', `/api/${sc().name}/${same}/_history`))[0]?.relationships?.changedVia?.data;
       expect(viaSession, 'the same principal as a session token reaches kn-mcp through').toEqual(via);
+    });
+  });
+
+  // -------------------------------------------------------------------------------------------
+  // MCP 2026-07-28 beside the 2025 revisions (spec p8/12)
+  // -------------------------------------------------------------------------------------------
+
+  test.describe('2026-07-28', forSlice('p8/12'), () => {
+    const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
+
+    test.beforeAll(async ({ request }) => {
+      installId = await ensureLatest(request, admin);
+    });
+
+    function errorOf(answer: { message: Record<string, unknown> | null; text: string }): { code: number; data?: Record<string, unknown> } {
+      return rpcErrorOf(answer.message) as { code: number; data?: Record<string, unknown> };
+    }
+
+    test('initialize with 2026-07-28 requested answers 2025-11-25', async ({ request }) => {
+      const result = resultOf(await rpc(request, admin, 'initialize', initializeParams(MODERN), { protocolVersion: null }));
+      expect(result.protocolVersion).toBe('2025-11-25');
+    });
+
+    test('initialize with an MCP-Protocol-Version: 2026-07-28 header is served as 2025', async ({ request }) => {
+      const result = resultOf(await rpc(request, admin, 'initialize', initializeParams(), { protocolVersion: MODERN }));
+      expect(result.protocolVersion).toBe(PROTOCOL);
+      expect(result.capabilities).toEqual({ tools: { listChanged: false }, resources: { subscribe: false, listChanged: false } });
+      expect(result.resultType, 'a 2025 answer').toBeUndefined();
+    });
+
+    test('a 2026-07-28 tools/call is answered without initialize', async ({ request }) => {
+      const response = await modernRpc(request, admin, 'tools/call', { name: 'list_records', arguments: { collection: sc().name, page: { size: 1 } } });
+      const result = resultOf(response);
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      expect(result.resultType).toBe('complete');
+      expect(isRecord(result.structuredContent)).toBe(true);
+    });
+
+    test('the same tools/list in both eras', async ({ request }) => {
+      const legacy = await toolsOf(request, admin);
+      const modern = resultOf(await modernRpc(request, admin, 'tools/list'));
+      expect(modern.tools).toEqual(legacy);
+    });
+
+    test('a request whose _meta names 2026-07-28 without the header is -32020, never served as 2025', async ({ request }) => {
+      const answer = await modernSend(request, admin, 'tools/list', {}, { protocolVersion: null });
+      expect(answer.status, answer.text).toBe(400);
+      expect(answer.message?.id).toBe(answer.id);
+      const error = errorOf(answer);
+      expect(error.code).toBe(-32020);
+      expect(error.data).toEqual({ header: 'MCP-Protocol-Version' });
+    });
+
+    test('an unknown header value is -32022 with and without a 2026 _meta', async ({ request }) => {
+      for (const meta of [modernMeta(), null]) {
+        const answer = await modernSend(request, admin, 'tools/list', {}, { protocolVersion: '2099-01-01', meta });
+        expect(answer.status, answer.text).toBe(400);
+        const error = errorOf(answer);
+        expect(error.code, answer.text).toBe(-32022);
+        expect(error.data?.supported).toEqual([MODERN, ...LEGACY]);
+        expect(error.data?.requested).toBe('2099-01-01');
+      }
+    });
+
+    test('a 2025 header with a 2026 _meta is -32020', async ({ request }) => {
+      const answer = await modernSend(request, admin, 'tools/list', {}, { protocolVersion: PROTOCOL });
+      expect(answer.status, answer.text).toBe(400);
+      expect(errorOf(answer).code).toBe(-32020);
+    });
+
+    test('a 2026 request whose _meta version differs from its header is -32020', async ({ request }) => {
+      const answer = await modernSend(request, admin, 'tools/list', {}, { meta: { ...modernMeta(), [META_VERSION]: PROTOCOL } });
+      expect(answer.status, answer.text).toBe(400);
+      expect(errorOf(answer)).toMatchObject({ code: -32020, data: { header: 'MCP-Protocol-Version' } });
+    });
+
+    test('a 2026 request without clientCapabilities is -32602', async ({ request }) => {
+      const answer = await modernSend(request, admin, 'tools/list', {}, { meta: { [META_VERSION]: MODERN } });
+      expect(answer.status, answer.text).toBe(400);
+      expect(errorOf(answer)).toMatchObject({ code: -32602, data: { meta: META_CAPABILITIES } });
+      const bare = await modernSend(request, admin, 'tools/list', {}, { meta: null });
+      expect(bare.status, bare.text).toBe(400);
+      expect(errorOf(bare)).toMatchObject({ code: -32602, data: { meta: META_VERSION } });
+    });
+
+    test('Mcp-Method or Mcp-Name that differs from the body is -32020', async ({ request }) => {
+      const method = await modernSend(request, admin, 'tools/list', {}, { mcpMethod: 'resources/list' });
+      expect(method.status, method.text).toBe(400);
+      expect(errorOf(method)).toEqual(expect.objectContaining({ code: -32020, data: { header: 'Mcp-Method' } }));
+      const absent = await modernSend(request, admin, 'tools/list', {}, { mcpMethod: null });
+      expect(errorOf(absent).code).toBe(-32020);
+      const name = await modernSend(request, admin, 'tools/call', { name: 'list_collections', arguments: {} }, { mcpName: 'list_records' });
+      expect(name.status, name.text).toBe(400);
+      expect(errorOf(name)).toEqual(expect.objectContaining({ code: -32020, data: { header: 'Mcp-Name' } }));
+      expect(name.text, 'the value is the caller\'s, never echoed').not.toContain('list_records');
+      const uri = await modernSend(request, admin, 'resources/read', { uri: 'kn://collections' }, { mcpName: 'kn://docs/api' });
+      expect(errorOf(uri).code).toBe(-32020);
+      // The revision's base64 form names the same tool.
+      const encoded = `=?base64?${Buffer.from('list_collections', 'utf8').toString('base64')}?=`;
+      resultOf(await modernRpc(request, admin, 'tools/call', { name: 'list_collections', arguments: {} }, { mcpName: encoded }));
+    });
+
+    test('a 2026 ping and an unknown method are 404 -32601', async ({ request }) => {
+      for (const method of ['ping', 'prompts/list', 'resources/subscribe']) {
+        const answer = await modernSend(request, admin, method);
+        expect(answer.status, `${method}: ${answer.text}`).toBe(404);
+        expect(answer.headers['content-type'] ?? '').toMatch(/^application\/json/);
+        expect(answer.message?.id).toBe(answer.id);
+        expect(errorOf(answer).code).toBe(-32601);
+      }
+    });
+
+    test('server/discover names the versions, the capabilities, the server and the instructions', async ({ request }) => {
+      const result = resultOf(await modernRpc(request, admin, 'server/discover'));
+      expect(result.resultType).toBe('complete');
+      expect(result.supportedVersions).toEqual([MODERN, ...LEGACY]);
+      expect(result.capabilities).toEqual({ tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/ui': {} } });
+      expect(typeof result.instructions === 'string' && result.instructions.length > 0).toBe(true);
+      expect(result.cacheScope).toBe('private');
+      expect(typeof result.ttlMs).toBe('number');
+      const info = isRecord(result._meta) ? result._meta[META_SERVER_INFO] : undefined;
+      expect(isRecord(info) && info.name).toBe('kn-mcp');
+      expect(isRecord(info) && info.title).toBe('Kelta MCP');
+      expect(isRecord(info) && typeof info.version).toBe('string');
+    });
+
+    test('a 2026 result carries resultType and serverInfo, and a list carries ttlMs and private cacheScope', async ({ request }) => {
+      const before = await settingsOf(request, admin, installId);
+      try {
+        await setSettings(request, admin, installId, { ...before, 'list-ttl-ms': 5000 });
+        for (const method of ['tools/list', 'resources/list', 'resources/templates/list']) {
+          const result = resultOf(await modernRpc(request, admin, method));
+          expect(result.resultType, method).toBe('complete');
+          expect(result.ttlMs, method).toBe(5000);
+          expect(result.cacheScope, method).toBe('private');
+          expect(isRecord(result._meta) && isRecord(result._meta[META_SERVER_INFO]), method).toBe(true);
+        }
+        const read = resultOf(await modernRpc(request, admin, 'resources/read', { uri: 'kn://docs/api' }));
+        expect(read.ttlMs).toBe(5000);
+        const called = resultOf(await modernRpc(request, admin, 'tools/call', { name: 'list_collections', arguments: {} }));
+        expect(called.resultType).toBe('complete');
+        expect(isRecord(called._meta) && isRecord(called._meta[META_SERVER_INFO])).toBe(true);
+      } finally {
+        await setSettings(request, admin, installId, before);
+      }
+    });
+
+    test("a 2026 resources/read of an unknown collection is -32602, and 2025's is -32002", async ({ request }) => {
+      const uri = 'kn://collections/no_such_collection_here';
+      expect(rpcErrorOf(await modernRpc(request, admin, 'resources/read', { uri })).code).toBe(-32602);
+      expect(rpcErrorOf(await rpc(request, admin, 'resources/read', { uri })).code).toBe(-32002);
+    });
+
+    test('subscriptions/listen acknowledges an empty set and completes', async ({ request }) => {
+      const answer = await modernSend(request, admin, 'subscriptions/listen', { notifications: { toolsListChanged: true, resourceSubscriptions: ['kn://collections'] } });
+      expect(answer.status, answer.text).toBe(200);
+      expect(answer.messages.length, answer.text).toBe(2);
+      const [acknowledged, completed] = answer.messages;
+      expect(acknowledged.method).toBe('notifications/subscriptions/acknowledged');
+      expect(acknowledged.params).toEqual({ _meta: { 'io.modelcontextprotocol/subscriptionId': answer.id }, notifications: {} });
+      expect(completed.id).toBe(answer.id);
+      expect(resultOf(completed).resultType).toBe('complete');
+    });
+
+    test('a 2026 show_view without the ui extension still answers a usable text result', async ({ request }) => {
+      const definition = {
+        schemaVersion: 1,
+        state: {},
+        actions: {},
+        sources: { rows: { kind: 'query', collection: sc().name, select: ['title'], pageSize: 20 } },
+        nodes: [{ kind: 'component', id: 'table', type: 'kn.data-table', componentVersion: '1.2.0', props: { source: 'rows', columns: [{ label: 'Title', path: ['attributes', 'title'] }] }, slots: {}, events: {} }],
+      };
+      // A client that declares no extension: the capabilities are empty.
+      const result = resultOf(await modernRpc(request, admin, 'tools/call', { name: 'show_view', arguments: { definition, title: 'Era rows' } }, { meta: modernMeta({}) }));
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      const text = (Array.isArray(result.content) ? result.content : []).filter(isRecord).map((part) => String(part.text ?? '')).join('\n');
+      expect(text).toContain('Era rows');
+      const meta = isRecord(result._meta) ? result._meta : {};
+      expect(isRecord(meta.ui), 'p8/08 C1: _meta.ui is still sent').toBe(true);
+      expect(isRecord(meta[META_SERVER_INFO]), 'merged beside it, never replacing it').toBe(true);
+    });
+
+    test('a 2026 request to an install held at the previous version is told to use a 2025 version', async ({ request }) => {
+      const other = need(tenantB, 'TENANT_B_BASE_URL and TENANT_B_TOKEN are required');
+      const held = await heldInstall(request, other);
+      test.skip(held === null, 'needs a kn-mcp version before 1.11.0 listed and installable in tenant B');
+      const answer = await modernSend(request, other, 'tools/list');
+      expect(answer.status, answer.text).toBe(400);
+      const error = errorOf(answer);
+      expect(error.code).toBe(-32022);
+      expect(error.data?.supported).toEqual(LEGACY);
+      const result = resultOf(await rpc(request, other, 'initialize', initializeParams(), { protocolVersion: null }));
+      expect(result.protocolVersion).toBe(PROTOCOL);
     });
   });
 });

@@ -94,6 +94,45 @@ impl Harness {
         }
     }
 
+    /// `POST /` of `body` as the caller with `headers` (beside `Accept`) and the signed
+    /// `route.settings` `settings` (kn-dev spec p8/12).
+    pub(crate) async fn post_with(
+        &self,
+        body: &Value,
+        headers: &[(&'static str, &'static str)],
+        settings: serde_json::Map<String, Value>,
+    ) -> Answer {
+        let options = CallOptions {
+            acts_for: true,
+            installed_native: true,
+            settings,
+            ..CallOptions::default()
+        };
+        let mut call = self
+            .platform
+            .route_call(
+                crate::transport::ROUTE,
+                Method::POST,
+                "/",
+                Some((Bytes::from(body.to_string()), "application/json")),
+                &options,
+            )
+            .header(
+                HeaderName::from_static("accept"),
+                HeaderValue::from_static("application/json, text/event-stream"),
+            );
+        for (name, value) in headers {
+            call = call.header(
+                HeaderName::from_static(name),
+                HeaderValue::from_static(value),
+            );
+        }
+        self.platform
+            .send(Target::Router(self.router.clone()), &call)
+            .await
+            .unwrap()
+    }
+
     /// `POST /` of the JSON-RPC message `body` as the caller, `route.deadline` `deadline_ms`.
     pub(crate) async fn post(&self, body: &Value, deadline_ms: Option<i64>) -> Answer {
         let options = CallOptions {
@@ -139,4 +178,13 @@ pub(crate) fn message_of(answer: &Answer) -> Value {
         .find_map(|line| line.strip_prefix("data: "))
         .unwrap_or_else(|| panic!("no data line in {text:?}"));
     serde_json::from_str(data).unwrap()
+}
+
+/// The `data:` of every `message` event of the answer, as JSON.
+pub(crate) fn messages_of(answer: &Answer) -> Vec<Value> {
+    let text = std::str::from_utf8(&answer.body).unwrap();
+    text.lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|data| serde_json::from_str(data).unwrap())
+        .collect()
 }

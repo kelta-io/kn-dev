@@ -1,8 +1,8 @@
 /**
  * kn-mcp's endpoint and its install (kn-dev specs/p5/14-mcp.md). Not a test file.
  *
- * The endpoint is the module route `{base}/modules/kn-mcp` (spec C6): MCP 2025-11-25 Streamable
- * HTTP, stateless. A `POST` of a JSON-RPC request answers `200 text/event-stream` with one
+ * The endpoint is the module route `{base}/modules/kn-mcp` (spec C6): MCP Streamable HTTP,
+ * stateless, in the 2025 revisions and 2026-07-28 (spec p8/12; `modernSend`). A `POST` of a JSON-RPC request answers `200 text/event-stream` with one
  * `message` event holding the response (C8); `post` parses it. Every bearer token sent is in the
  * run's secret inventory (support/run-secrets.ts).
  *
@@ -16,6 +16,11 @@ import { registerSecret } from './run-secrets';
 
 export const MODULE_ID = 'kn-mcp';
 export const PROTOCOL = '2025-11-25';
+/** The 2026 revision (spec p8/12): no handshake, the version on every request. */
+export const MODERN = '2026-07-28';
+export const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
+export const META_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
+export const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
 export const ACCEPT = 'application/json, text/event-stream';
 
 /** The endpoint's URL for `client`'s tenant. */
@@ -32,18 +37,27 @@ export interface McpAnswer {
   readonly message: Record<string, unknown> | null;
 }
 
+/** The `data` of every event of an SSE body, parsed, in order. */
+export function sseMessages(text: string): Record<string, unknown>[] {
+  return text
+    .split(/\r?\n\r?\n/)
+    .filter((block) => block.split(/\r?\n/).some((line) => line.startsWith('data:')))
+    .map((block) => {
+      const data = block
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).replace(/^ /, ''))
+        .join('\n');
+      const parsed: unknown = JSON.parse(data);
+      return isRecord(parsed) ? parsed : {};
+    });
+}
+
 /** The `data` of the one `message` event of an SSE body, parsed; null when there is none. */
 function sseMessage(text: string): Record<string, unknown> | null {
-  const events = text.split(/\r?\n\r?\n/).filter((block) => block.split(/\r?\n/).some((line) => line.startsWith('data:')));
+  const events = sseMessages(text);
   expect(events.length, `one SSE event in: ${text}`).toBeLessThanOrEqual(1);
-  if (events.length === 0) return null;
-  const data = events[0]
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice(5).replace(/^ /, ''))
-    .join('\n');
-  const parsed: unknown = JSON.parse(data);
-  return isRecord(parsed) ? parsed : null;
+  return events[0] ?? null;
 }
 
 export interface SendOptions {
@@ -55,6 +69,8 @@ export interface SendOptions {
   /** `MCP-Protocol-Version`; `null` sends none. Default: PROTOCOL. */
   readonly protocolVersion?: string | null;
   readonly endpointOf?: Client;
+  /** More request headers (the 2026 `Mcp-Method` and `Mcp-Name`). */
+  readonly headers?: Record<string, string>;
 }
 
 /** One HTTP call to the endpoint with `body` as text; asserts nothing. */
@@ -65,6 +81,7 @@ export async function send(request: APIRequestContext, client: Client, body: str
   if (body !== undefined) headers['Content-Type'] = options.contentType ?? 'application/json';
   const version = options.protocolVersion === undefined ? PROTOCOL : options.protocolVersion;
   if (version !== null) headers['MCP-Protocol-Version'] = version;
+  Object.assign(headers, options.headers ?? {});
   const response = await request.fetch(endpoint(options.endpointOf ?? client), {
     method: options.method ?? 'POST',
     headers,
@@ -132,6 +149,68 @@ export function rpcErrorOf(response: Record<string, unknown> | null): { code: nu
 
 export function initializeParams(protocolVersion = PROTOCOL): Record<string, unknown> {
   return { protocolVersion, capabilities: {}, clientInfo: { name: 'kn-acceptance', version: '1.0.0' } };
+}
+
+/** A 2026 request's `_meta` (spec p8/12 C3): the version and the client's capabilities. */
+export function modernMeta(capabilities: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    [META_VERSION]: MODERN,
+    [META_CAPABILITIES]: capabilities,
+    'io.modelcontextprotocol/clientInfo': { name: 'kn-acceptance', version: '1.0.0' },
+  };
+}
+
+export interface ModernOptions extends SendOptions {
+  /** The `_meta` to send instead of `modernMeta()`; `null` sends none. */
+  readonly meta?: Record<string, unknown> | null;
+  /** `Mcp-Method` instead of the method; `null` sends none. */
+  readonly mcpMethod?: string | null;
+  /** `Mcp-Name` instead of `params.name` / `params.uri`; `null` sends none. */
+  readonly mcpName?: string | null;
+}
+
+/**
+ * One 2026-07-28 request (spec p8/12): the header, `params._meta` and the routing headers derived
+ * from the body unless `options` overrides them; asserts nothing. The message is the answer's last
+ * event, or the JSON body of a refusal; `messages` every event.
+ */
+export async function modernSend(
+  request: APIRequestContext,
+  client: Client,
+  method: string,
+  params: Record<string, unknown> = {},
+  options: ModernOptions = {},
+): Promise<McpAnswer & { readonly id: number; readonly messages: Record<string, unknown>[] }> {
+  const id = nextId++;
+  const meta = options.meta === undefined ? modernMeta() : options.meta;
+  const body: Record<string, unknown> = { jsonrpc: '2.0', id, method, params: meta === null ? params : { ...params, _meta: meta } };
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  const mcpMethod = options.mcpMethod === undefined ? method : options.mcpMethod;
+  if (mcpMethod !== null) headers['Mcp-Method'] = mcpMethod;
+  const named = method === 'tools/call' ? params.name : method === 'resources/read' ? params.uri : undefined;
+  const mcpName = options.mcpName === undefined ? (typeof named === 'string' ? named : null) : options.mcpName;
+  if (mcpName !== null) headers['Mcp-Name'] = mcpName;
+  const protocolVersion = options.protocolVersion === undefined ? MODERN : options.protocolVersion;
+  const sent = await send(request, client, JSON.stringify(body), { ...options, protocolVersion, headers });
+  const streamed = (sent.headers['content-type'] ?? '').startsWith('text/event-stream');
+  const messages = streamed ? sseMessages(sent.text) : sent.message === null ? [] : [sent.message];
+  return { ...sent, id, messages, message: messages.at(-1) ?? sent.message };
+}
+
+/** A 2026 request answered `200` on the event stream; returns its last message, the response. */
+export async function modernRpc(
+  request: APIRequestContext,
+  client: Client,
+  method: string,
+  params: Record<string, unknown> = {},
+  options: ModernOptions = {},
+): Promise<Record<string, unknown>> {
+  const answer = await modernSend(request, client, method, params, options);
+  expect(answer.status, `${method}: ${answer.status} ${answer.text}`).toBe(200);
+  expect(answer.headers['content-type'] ?? '', answer.text).toMatch(/^text\/event-stream/);
+  const response = answer.message as Record<string, unknown>;
+  expect(response?.id, answer.text).toBe(answer.id);
+  return response;
 }
 
 export interface Tool {

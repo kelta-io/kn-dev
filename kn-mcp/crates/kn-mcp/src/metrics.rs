@@ -1,5 +1,5 @@
-//! kn-mcp's instruments (kn-dev spec p5/14 C19, p5/15 C13): `kn_mcp_requests_total{method,
-//! outcome}`, `kn_mcp_tool_calls_total{tool, outcome}`, `kn_mcp_tool_call_duration_seconds{tool}`
+//! kn-mcp's instruments (kn-dev spec p5/14 C19, p5/15 C13): `kn_mcp_requests_total{method, era,
+//! outcome}` (`era`: `2025`, `2026` or `unknown`, kn-dev spec p8/12 C10), `kn_mcp_tool_calls_total{tool, outcome}`, `kn_mcp_tool_call_duration_seconds{tool}`
 //! `kn_mcp_catalog_reads_total{part, outcome}` and kn-dev spec p8/08 R17's
 //! `kn_mcp_view_requests_total{outcome}`. Every label is from a closed set: no tenant,
 //! user, collection, config type, key or argument ever becomes one, so the cardinality never grows
@@ -10,9 +10,10 @@ use std::time::Duration;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 
-/// The methods C9 serves; any other is counted as [`OTHER`].
-pub const METHODS: [&str; 7] = [
+/// The methods C9 and kn-dev spec p8/12 C5 serve; any other is counted as [`OTHER`].
+pub const METHODS: [&str; 8] = [
     "initialize",
+    "server/discover",
     "ping",
     "tools/list",
     "tools/call",
@@ -31,6 +32,18 @@ pub fn method_label(method: &str) -> &'static str {
         .find(|known| **known == method)
         .copied()
         .unwrap_or(OTHER)
+}
+
+/// The `era` label values (kn-dev spec p8/12 C10): a request's era, or `unknown` for one refused
+/// before its era is known.
+pub const ERAS: [&str; 3] = ["2025", "2026", "unknown"];
+
+/// The `era` label of `era`: itself when it is one of [`ERAS`], else `unknown`.
+pub fn era_label(era: &str) -> &'static str {
+    ERAS.iter()
+        .find(|known| **known == era)
+        .copied()
+        .unwrap_or("unknown")
 }
 
 /// The `outcome` of an MCP request.
@@ -245,9 +258,10 @@ impl Metrics {
         }
     }
 
-    /// One request of `method` (any string: it is mapped to its label) ended as `outcome`.
-    pub fn request(&self, method: &str, outcome: RequestOutcome) {
-        self.requests.add(1, &request_labels(method, outcome));
+    /// One request of `method` (any string: it is mapped to its label) in `era` ended as
+    /// `outcome`.
+    pub fn request(&self, method: &str, era: &str, outcome: RequestOutcome) {
+        self.requests.add(1, &request_labels(method, era, outcome));
     }
 
     /// One call of `tool` (a name of the catalog) ended as `outcome` after `elapsed`.
@@ -284,9 +298,10 @@ pub fn catalog_labels(part: CatalogPart, ok: bool) -> [KeyValue; 2] {
 }
 
 /// The labels of `kn_mcp_requests_total`.
-pub fn request_labels(method: &str, outcome: RequestOutcome) -> [KeyValue; 2] {
+pub fn request_labels(method: &str, era: &str, outcome: RequestOutcome) -> [KeyValue; 3] {
     [
         KeyValue::new("method", method_label(method)),
+        KeyValue::new("era", era_label(era)),
         KeyValue::new("outcome", outcome.label()),
     ]
 }
@@ -310,12 +325,30 @@ mod tests {
         assert_eq!(method_label("tools/call"), "tools/call");
         assert_eq!(method_label("prompts/list"), OTHER);
         assert_eq!(method_label("acme-tenant-secret"), OTHER);
-        let keys: Vec<String> = request_labels("x", RequestOutcome::Ok)
+        assert_eq!(method_label("server/discover"), "server/discover");
+        let keys: Vec<String> = request_labels("x", "2026", RequestOutcome::Ok)
             .iter()
             .chain(tool_labels("list_records", ToolOutcome::Ok).iter())
             .map(|kv| kv.key.to_string())
             .collect();
-        assert_eq!(keys, ["method", "outcome", "tool", "outcome"]);
+        assert_eq!(keys, ["method", "era", "outcome", "tool", "outcome"]);
+        // Kn-dev spec p8/12 C10: the era is `2025`, `2026` or `unknown`; nothing else is a label.
+        for era in ERAS {
+            assert_eq!(
+                request_labels("ping", era, RequestOutcome::Ok)[1]
+                    .value
+                    .as_str(),
+                era
+            );
+        }
+        for caller in ["2027-01-01", "acme-tenant-secret", ""] {
+            assert_eq!(
+                request_labels("ping", caller, RequestOutcome::Refused)[1]
+                    .value
+                    .as_str(),
+                "unknown"
+            );
+        }
         for tool in crate::catalog::TOOL_NAMES {
             for outcome in [
                 ToolOutcome::Ok,
