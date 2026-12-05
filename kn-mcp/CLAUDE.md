@@ -76,7 +76,9 @@ tool's metric label is `operation:<toolset>`; its span records `mcp.operation`. 
 and `view_request` come right after the config tools (spec p8/08 C5), only for a caller whose
 non-system read enum is not empty; `view_request` has `_meta.ui.visibility: ["app"]`, so a host
 offers it to the View, not the model. Each
-`tools/call` rebuilds the catalog first, so a lost tool is `-32602`.
+`tools/call` rebuilds the catalog first, so a lost tool is `-32602`. A record tool that names a
+`collection` (`NARROW_TOOLS` in `transport.rs`) reads only that definition and the permissions
+(`Catalog::read_one`); when the tool's enum does not then hold it, the call reads the whole catalog.
 
 The install's settings (`module-settings.json`): `max-result-bytes`, `max-collections`,
 `max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),

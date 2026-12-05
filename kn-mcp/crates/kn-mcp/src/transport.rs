@@ -748,6 +748,27 @@ async fn tools_call(
         .await;
         return Ok(result.to_json());
     }
+    // Spec p5/14 C11: a record tool that names a collection reads that collection's definition
+    // and the permissions only. A collection the tool's enum does not then hold falls through to
+    // the whole catalog, so a refusal names the same enum as before.
+    if let Some(collection) = narrow_collection(name, &arguments) {
+        let catalog = Catalog::read_one(api, settings.limits(), metrics, collection)
+            .await
+            .map_err(|error| platform(&error))?;
+        if catalog.enum_of(name).contains(&collection) {
+            return tools::call(
+                &catalog,
+                api,
+                name,
+                &arguments,
+                settings.max_result_bytes,
+                metrics,
+            )
+            .await
+            .map(|result| result.to_json())
+            .ok_or_else(unknown);
+        }
+    }
     // Spec p5/16 C10: the catalog is rebuilt first, so a lost tool is unknown.
     let (catalog, automation, operations) = catalogs(api, settings, metrics)
         .await
@@ -821,6 +842,26 @@ async fn tools_call(
         .await
     };
     result.map(|result| result.to_json()).ok_or_else(unknown)
+}
+
+/// The record tools whose call needs the definition of the one collection it names (spec p5/14
+/// C11): every other tool reads the whole catalog.
+const NARROW_TOOLS: [&str; 6] = [
+    crate::catalog::DESCRIBE_COLLECTION,
+    crate::catalog::LIST_RECORDS,
+    crate::catalog::GET_RECORD,
+    crate::catalog::CREATE_RECORD,
+    crate::catalog::UPDATE_RECORD,
+    crate::catalog::DELETE_RECORD,
+];
+
+/// The collection a narrow call reads: the `collection` argument of a [`NARROW_TOOLS`] call.
+fn narrow_collection<'a>(tool: &str, arguments: &'a Value) -> Option<&'a str> {
+    NARROW_TOOLS
+        .contains(&tool)
+        .then(|| arguments.get("collection").and_then(Value::as_str))
+        .flatten()
+        .filter(|collection| !collection.is_empty())
 }
 
 /// The bytes of one `message` event (what the stream sends for `response`).
@@ -1176,6 +1217,108 @@ mod tests {
                 "{name}: {sent:?}"
             );
         }
+    }
+
+    fn call_rpc(name: &str, arguments: Value) -> Rpc {
+        Rpc {
+            id: json!(1),
+            method: "tools/call".to_owned(),
+            params: json!({"name": name, "arguments": arguments}),
+            version: LATEST,
+        }
+    }
+
+    fn orders_definition() -> Value {
+        crate::catalog::tests::definition(
+            "orders",
+            false,
+            json!({"properties": {"title": {"type": "string"}}}),
+        )
+    }
+
+    fn orders_permissions(edit: bool) -> Value {
+        json!({"data": {"attributes": {"systemPermissions": {}, "objectPermissions": {
+            "orders": {"canRead": true, "canCreate": false, "canEdit": edit, "canDelete": false},
+            "notes": {"canRead": true, "canCreate": true, "canEdit": true, "canDelete": true}
+        }}}})
+    }
+
+    /// Spec p5/14 C11: a record tool that names a collection reads that one definition
+    /// (`filter[name]`) and the permissions, then sends its request: no other catalog read.
+    #[tokio::test]
+    async fn a_record_call_reads_only_its_collection() {
+        let fake = Fake::new(vec![
+            Ok(json!({"data": [orders_definition()]})),
+            Ok(orders_permissions(false)),
+            Ok(json!({"data": {"type": "orders", "id": "o-1", "attributes": {"title": "A"}}})),
+        ]);
+        let response = answer(
+            &call_rpc("get_record", json!({"collection": "orders", "id": "o-1"})),
+            &fake,
+            &Settings::default(),
+            "1.1.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        assert!(response.get("error").is_none(), "{response}");
+        let sent = fake.requests.lock().unwrap().clone();
+        let paths: Vec<String> = sent.iter().map(|call| call.segments.join("/")).collect();
+        assert_eq!(
+            paths,
+            ["collection-definitions", "me/permissions", "orders/o-1"]
+        );
+        assert!(
+            sent[0]
+                .query
+                .contains(&("filter[name]".to_owned(), "orders".to_owned())),
+            "{:?}",
+            sent[0].query
+        );
+    }
+
+    /// Spec p5/14 C11: when the tool's enum does not hold the named collection after the narrow
+    /// read (here: readable, not editable), the call reads the whole catalog, so its refusal is
+    /// the one a whole catalog gives, and nothing is written.
+    #[tokio::test]
+    async fn a_collection_the_tool_does_not_take_reads_the_whole_catalog() {
+        let notes = crate::catalog::tests::definition(
+            "notes",
+            false,
+            json!({"properties": {"body": {"type": "string"}}}),
+        );
+        let fake = Fake::new(vec![
+            Ok(json!({"data": [orders_definition()]})),
+            Ok(orders_permissions(false)),
+            Ok(json!({"data": [notes, orders_definition()]})),
+            Ok(orders_permissions(false)),
+        ]);
+        let response = answer(
+            &call_rpc(
+                "update_record",
+                json!({"collection": "orders", "id": "o-1", "attributes": {"title": "B"}}),
+            ),
+            &fake,
+            &Settings::default(),
+            "1.1.0",
+            &Metrics::global(),
+            None,
+        )
+        .await;
+        let sent = fake.requests.lock().unwrap().clone();
+        assert!(
+            sent.iter().all(|call| call.method == Method::GET),
+            "{sent:?}"
+        );
+        let whole = &sent[2];
+        assert_eq!(whole.segments, ["collection-definitions"]);
+        assert!(
+            !whole.query.iter().any(|(key, _)| key == "filter[name]"),
+            "{:?}",
+            whole.query
+        );
+        let text = response.to_string();
+        assert!(text.contains("notes"), "the whole catalog's enum: {text}");
     }
 
     /// C8: while a request waits on the platform, the SDK writes `: keep-alive` comments every
