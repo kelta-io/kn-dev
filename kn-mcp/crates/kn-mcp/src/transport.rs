@@ -463,10 +463,14 @@ impl Mcp {
         let rpc = match parsed {
             Parsed::Refused(status, body) => {
                 self.metrics.request("refused", RequestOutcome::Refused);
+                // The reason is one of `parse`'s fixed messages, never the caller's input.
+                let reason = body.pointer("/error/message").and_then(|m| m.as_str());
+                tracing::info!(status = status.as_u16(), reason, "mcp request refused");
                 return Err(Box::new(RouteAnswer::json(status, &body)));
             }
             Parsed::Accepted(method) => {
                 self.metrics.request(&method, RequestOutcome::Accepted);
+                tracing::info!(mcp.method = method_label(&method), "mcp message accepted");
                 let mut answer = RouteAnswer::empty(StatusCode::ACCEPTED);
                 answer.content_type = Some(EVENT_STREAM.to_owned());
                 return Err(Box::new(answer));
@@ -498,14 +502,25 @@ impl Mcp {
                     Some(client) => Box::new(Platform(client)),
                     None => Box::new(NoPlatform),
                 };
+                let started = std::time::Instant::now();
                 let response =
                     answer(&rpc, api.as_ref(), &settings, &version, &metrics, deadline).await;
                 drop(api);
-                let outcome = if response.get("error").is_some() {
+                let error_code = response.pointer("/error/code").and_then(Value::as_i64);
+                let outcome = if error_code.is_some() {
                     RequestOutcome::RpcError
                 } else {
                     RequestOutcome::Ok
                 };
+                // The route's own log line ends when the stream opens; this one ends with the
+                // answer, inside the span that names the method and the tool. The error's code
+                // only: its message may carry the platform's detail.
+                tracing::info!(
+                    duration_ms = started.elapsed().as_secs_f64() * 1000.0,
+                    outcome = outcome.label(),
+                    error_code,
+                    "mcp request answered"
+                );
                 metrics.request(&rpc.method, outcome);
                 drop(call);
                 SseEvent {
@@ -560,9 +575,16 @@ async fn catalogs(
     settings: &Settings,
     metrics: &Metrics,
 ) -> Result<(Catalog, Automation, Operations), ApiError> {
+    let started = std::time::Instant::now();
     let catalog = Catalog::read(api, settings.limits(), metrics).await?;
     let automation = Automation::read(api, &catalog, settings.automation_limits()).await?;
     let operations = Operations::of(&catalog, &settings.operations);
+    // Every `tools/list` and `tools/call` pays for these reads: their time is the floor of each.
+    tracing::info!(
+        duration_ms = started.elapsed().as_secs_f64() * 1000.0,
+        collections = catalog.collections().len(),
+        "mcp catalog read"
+    );
     Ok((catalog, automation, operations))
 }
 
