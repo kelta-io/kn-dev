@@ -899,24 +899,35 @@ impl Catalog {
     }
 }
 
-/// The definitions pages, up to one more than `max_collections` (C11).
+/// The attributes [`Catalog::of`] reads, the definitions read's sparse fieldset (C11). The rest of
+/// a definition (`fields`, `relatedLists`, the relationships) is about two thirds of its size and
+/// the catalog never reads it; `describe_collection` reads one whole definition by itself.
+pub const DEFINITION_FIELDS: &str = "name,displayName,systemCollection,schema,schemaHash";
+
+/// The definitions pages, up to one more than `max_collections` (C11), with the sparse fieldset
+/// [`DEFINITION_FIELDS`]. Each page's resources are moved out of its document, never copied: the
+/// catalog is built for every request, so its peak memory is what bounds kn-mcp's.
 async fn read_definitions(api: &dyn Api, max_collections: usize) -> Result<Vec<Value>, ApiError> {
     let page_size = DEFINITIONS_PAGE_SIZE.min(max_collections.max(1));
     let mut definitions = Vec::new();
     let mut number = 1usize;
     // One more than the bound tells a full catalog from a truncated one.
     while definitions.len() <= max_collections {
-        let document = api
+        let mut document = api
             .send(ApiCall::get(
                 &["collection-definitions"],
                 vec![
                     ("page[size]".to_owned(), page_size.to_string()),
                     ("page[number]".to_owned(), number.to_string()),
+                    (
+                        "fields[collection-definitions]".to_owned(),
+                        DEFINITION_FIELDS.to_owned(),
+                    ),
                 ],
             ))
             .await?;
-        let page = match document.get("data") {
-            Some(Value::Array(page)) => page.clone(),
+        let page = match document.get_mut("data").map(Value::take) {
+            Some(Value::Array(page)) => page,
             _ => return Err(ApiError::Answer),
         };
         let last = page.len() < page_size || document.pointer("/links/next").is_none();
@@ -1343,6 +1354,54 @@ pub(crate) mod tests {
         assert_eq!(sent[2].segments, ["admin", "config", "types"]);
         assert!(sent[2].query.is_empty());
         assert!(sent[2].body.is_none());
+    }
+
+    /// C11: the definitions read asks for the attributes the catalog reads and no others, so a
+    /// tenant's `fields` and `relatedLists` (about two thirds of a definition) never reach kn-mcp
+    /// on the per-request path.
+    #[tokio::test]
+    async fn definitions_read_asks_for_the_catalog_attributes_only() {
+        let fake = reads(system(&[]), Ok(types_document(&[])));
+        Catalog::read(&fake, Limits::default(), &Metrics::global())
+            .await
+            .unwrap();
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[0].segments, ["collection-definitions"]);
+        assert_eq!(
+            sent[0].query,
+            [
+                ("page[size]".to_owned(), "200".to_owned()),
+                ("page[number]".to_owned(), "1".to_owned()),
+                (
+                    "fields[collection-definitions]".to_owned(),
+                    DEFINITION_FIELDS.to_owned()
+                ),
+            ]
+        );
+    }
+
+    /// C11: a definition cut to [`DEFINITION_FIELDS`] builds the same catalog as the whole one, so
+    /// the fieldset leaves out nothing [`Catalog::of`] reads.
+    #[test]
+    fn the_fieldset_keeps_what_the_catalog_reads() {
+        let schema = json!({"description": "Notes", "properties": {
+            "owner": {"type": "string", "x-kn-ref": {"type": "users", "by": "id"}}}});
+        let mut whole = definition("notes", false, schema);
+        let attributes = whole["attributes"].as_object_mut().unwrap();
+        attributes.insert("fields".to_owned(), json!([{"name": "owner"}]));
+        attributes.insert("relatedLists".to_owned(), json!([]));
+        attributes.insert("displayField".to_owned(), json!("owner"));
+        let mut sparse = whole.clone();
+        let kept: Vec<&str> = DEFINITION_FIELDS.split(',').collect();
+        sparse["attributes"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|key, _| kept.contains(&key.as_str()));
+        let permissions = permissions(&[("notes", [true, true, true, true])]);
+        assert_eq!(
+            Catalog::of(&[sparse], &permissions, 500),
+            Catalog::of(&[whole], &permissions, 500)
+        );
     }
 
     /// C1, C2: an install still on 1.0.0 holds no setup grant on the delegation side, so the
