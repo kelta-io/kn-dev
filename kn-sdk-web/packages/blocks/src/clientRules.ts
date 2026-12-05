@@ -5,7 +5,7 @@
  * the server. `@kn/formula` loads only for a form whose definition lists rules.
  */
 
-import type { FormulaFieldSchema, FormulaValue, FormulaValues } from '@kn/formula';
+import type { CompiledFormula, FormulaEngine, FormulaFieldSchema, FormulaValue, FormulaValues } from '@kn/formula';
 import type { CollectionSchema, CollectionSchemaField } from '@kn/sdk';
 import type { FieldTypeEntry } from '@kn/sdk/react';
 import { type FormulaLoader, loadSharedFormula } from './view-runtime/formula.ts';
@@ -105,4 +105,92 @@ export async function failedClientRules(check: RuleCheck): Promise<readonly Rule
     }
   }
   return failures;
+}
+
+/** A field's condition (kn-dev spec p8/13): its `applicableWhen`, when it has one. */
+function conditionOf(field: CollectionSchemaField): string | null {
+  const condition = field.applicableWhen?.trim() ?? '';
+  return condition === '' ? null : condition;
+}
+
+/** Whether a field of `schema` has a condition, so its form needs the formula engine. */
+export function hasConditions(schema: CollectionSchema): boolean {
+  return schema.fields.some((field) => conditionOf(field) !== null);
+}
+
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+}
+
+export interface ApplicabilityCheck {
+  readonly engine: FormulaEngine;
+  readonly schema: CollectionSchema;
+  /** The record as stage 8a′ would see it: an update's loaded record merged with the form. */
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly storageTypeOf: StorageTypeOf;
+  /** The browser's clock; a test sets it. */
+  readonly now?: () => Date;
+}
+
+/**
+ * The fields that do not apply to `check.values` (kn-dev spec p8/13 R17), in field order: a
+ * condition whose result is false or blank. One that does not compile, does not type as BOOLEAN
+ * or fails to evaluate applies: the server decides. The form clears a field that does not apply,
+ * so a chained condition is evaluated again with those fields null until nothing changes. The
+ * same rule as kn-ui-core's `record_form::not_applying`.
+ */
+export function notApplying(check: ApplicabilityCheck): readonly string[] {
+  const conditional = check.schema.fields.flatMap((field) => {
+    const condition = conditionOf(field);
+    return condition === null ? [] : [{ name: field.name, condition }];
+  });
+  if (conditional.length === 0) {
+    return [];
+  }
+  const fieldSchema = formulaSchema(check.schema.fields, check.storageTypeOf);
+  const environment = {
+    now: (check.now?.() ?? new Date()).toISOString(),
+    tz: check.schema.formulaTimeZone ?? 'UTC',
+  };
+  const compiled: { readonly name: string; readonly formula: CompiledFormula }[] = [];
+  try {
+    for (const { name, condition } of conditional) {
+      try {
+        const formula = check.engine.compile(condition, fieldSchema);
+        if (formula.inferredType === 'BOOLEAN') {
+          compiled.push({ name, formula });
+        } else {
+          formula.dispose();
+        }
+      } catch {
+        // Applies: the server decides.
+      }
+    }
+    let off: readonly string[] = [];
+    for (let pass = 0; pass <= compiled.length; pass += 1) {
+      const record: Record<string, unknown> = { ...check.values };
+      for (const name of off) {
+        record[name] = null;
+      }
+      const next = compiled
+        .filter(({ formula }) => {
+          try {
+            const result = check.engine.evaluate(formula, record as FormulaValues, environment);
+            return result === false || isBlank(result);
+          } catch {
+            return false;
+          }
+        })
+        .map(({ name }) => name);
+      if (next.length === off.length && next.every((name, index) => name === off[index])) {
+        break;
+      }
+      off = next;
+    }
+    return off;
+  } finally {
+    for (const { formula } of compiled) {
+      formula.dispose();
+    }
+  }
 }

@@ -238,3 +238,27 @@ it('binds existing field checks to collection/field identity and exact explicit 
     },
   });
 });
+
+it('a stored field takes a BOOLEAN condition; a formula field takes none (kn-dev spec p8/13)', async () => {
+  const { user, dialog, onSubmit } = renderDialog({ types: FORMULA_TYPES });
+  expect(within(dialog).queryByTestId('field-dialog-condition')).not.toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'reason');
+  await user.type(within(dialog).getByLabelText('Display name'), 'Reason');
+  await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
+  const condition = within(dialog).getByTestId('field-dialog-condition');
+  expect(within(condition).getByText('Applies when')).toBeVisible();
+  expect(within(condition).getByRole('combobox', { name: /result type/i })).toBeDisabled();
+  await user.type(within(condition).getByRole('textbox', { name: /expression/i }), '  status = "LOST" ');
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ applicableWhen: 'status = "LOST"' }));
+
+  // Turning the field into a formula drops the condition.
+  onSubmit.mockClear();
+  await user.selectOptions(within(dialog).getByLabelText('Type'), 'DERIVED');
+  expect(within(dialog).queryByTestId('field-dialog-condition')).not.toBeInTheDocument();
+  await user.type(within(dialog).getByRole('textbox', { name: /expression/i }), 'Amount + 1');
+  await user.selectOptions(within(dialog).getByRole('combobox', { name: /result type/i }), 'NUMBER');
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty('applicableWhen');
+});

@@ -61,6 +61,8 @@ pub struct FieldAttributes {
     pub relationship_name: Option<String>,
     /// `inverseName` (spec p2/03): the to-many relationship the field gives its target.
     pub inverse_name: Option<String>,
+    /// `applicableWhen` (kn-dev spec p8/13): the BOOLEAN formula while which the field applies.
+    pub applicable_when: Option<String>,
 }
 
 /// One field of a user collection.
@@ -257,6 +259,13 @@ impl UserCollection {
         for field in &mut collection.fields {
             let own = field.companion_of.as_deref().unwrap_or(field.spec.name.as_str());
             field.id = self.field(own).map(|f| f.id);
+            // Kn-dev spec p8/13: the condition is the field's own; a companion has none.
+            if field.companion_of.is_none() {
+                field.applicable_when = self
+                    .field(own)
+                    .and_then(|f| f.attributes.applicable_when.clone())
+                    .filter(|expression| !expression.trim().is_empty());
+            }
         }
         collection.identity = Some(core_model::CollectionIdentity {
             id: self.id,
@@ -398,7 +407,7 @@ macro_rules! field_select {
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
                 f.rollup::text, f.auto_number::text, coalesce(f.searchable, false), \
-                coalesce(f.hierarchical, false) ",
+                coalesce(f.hierarchical, false), f.applicable_when ",
             $from
         )
     };
@@ -638,6 +647,7 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                 })?,
             searchable: row.try_get(25)?,
             hierarchical: row.try_get(26)?,
+            applicable_when: row.try_get(27)?,
         },
     };
     Ok((row.try_get(1)?, field))

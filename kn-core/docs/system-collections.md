@@ -184,6 +184,7 @@ Immutable: `collectionId`, `columnName`.
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `fieldType` | `STRING` | `type` | required, ≤ 50 chars | Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA. |
 | `required` | `BOOLEAN` | `required` | default `false` | Whether a value must be supplied. |
+| `applicableWhen` | `STRING` | `applicable_when` | ≤ 1048576 chars | BOOLEAN formula over the record: while it is true the field applies (shown, and required if required); while it is false or blank the field does not apply and must be empty. |
 | `uniqueConstraint` | `BOOLEAN` | `unique_constraint` | default `false` | Whether values must be unique across the collection. |
 | `indexed` | `BOOLEAN` | `indexed` | default `false` | Whether a database index is maintained on the column. |
 | `defaultValue` | `JSON` | `default_value` |  | Value applied when none is supplied. |

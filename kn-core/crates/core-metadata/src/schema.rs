@@ -72,7 +72,13 @@ pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)
         if field.spec.server_only && !field.spec.encrypted {
             continue;
         }
-        if field.required && field.spec.default.is_none() && !field.spec.system_maintained && !field.spec.derived {
+        // Kn-dev spec p8/13 R8: a conditional field is required only while it applies.
+        if field.required
+            && field.applicable_when.is_none()
+            && field.spec.default.is_none()
+            && !field.spec.system_maintained
+            && !field.spec.derived
+        {
             required.push(json!(field.name()));
         }
         let mut value = property(collection, field, order, &mut embedded);

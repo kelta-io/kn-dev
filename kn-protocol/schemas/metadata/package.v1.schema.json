@@ -37907,6 +37907,18 @@
         },
         {
           "area": "setup",
+          "key": "core.field.applicableWhen",
+          "locale": "en",
+          "text": "Applies when"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.applicableWhenHint",
+          "locale": "en",
+          "text": "A true-or-false formula over the record's other fields. Leave it empty and the field always applies."
+        },
+        {
+          "area": "setup",
           "key": "core.field.chooseTarget",
           "locale": "en",
           "text": "Choose a collection"
@@ -61627,6 +61639,22 @@
           "schema": {
             "maximum": 1000000,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 100000,
+          "description": "Kn-dev spec p8/13 Q2: records a plan reads per added or changed field condition to count those that break it (meta.conditionViolations); past it the count is marked incomplete.",
+          "exposure": "platform",
+          "key": "config.plan.condition-check-max-records",
+          "label": "Plan condition check max records",
+          "schema": {
+            "maximum": 10000000,
+            "minimum": 0,
             "type": "integer"
           }
         },

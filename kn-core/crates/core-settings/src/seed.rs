@@ -77,6 +77,13 @@ mod tests {
         ),
         ("config.apply.max-files", r#"40000"#, "P", "platform", false),
         ("config.apply.max-steps", r#"10000"#, "P", "platform", false),
+        (
+            "config.plan.condition-check-max-records",
+            r#"100000"#,
+            "P",
+            "platform",
+            false,
+        ),
         ("config.apply.approval-ttl-seconds", r#"3600"#, "P", "platform", false),
         ("config.apply.destructive-by-pat", r#"false"#, "N", "admin", false),
         ("config.managed-by-git", r#""off""#, "N", "client", false),

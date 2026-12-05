@@ -253,7 +253,7 @@ fn shows_rule(rule: &Value, hidden: &std::collections::BTreeSet<String>) -> bool
 
 /// The `collection-definitions` attributes as `view` shows them: hidden names leave `fields`,
 /// `schema` and its `required` list, a dependent picklist's mapping leaves with a hidden
-/// controller, and `schemaHash` is computed over that view (p2/10).
+/// controller, a field's `applicableWhen` leaves when it reads a hidden name (kn-dev spec p8/13), and `schemaHash` is computed over that view (p2/10).
 pub fn project(attributes: &mut Value, view: &DefinitionView) {
     if let Some(Value::Array(rules)) = attributes.get_mut("validationRules") {
         rules.retain(|rule| !view.unreadable && shows_rule(rule, &view.hidden));
@@ -273,6 +273,17 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
                 && let Some(Value::Object(dependency)) = field.pointer_mut("/picklist/dependency")
             {
                 dependency.remove("mapping");
+            }
+            // Kn-dev spec p8/13 R16: a condition is shown only to a caller who can read what it
+            // reads; a computed source's own visibility covers its closure.
+            let condition_hidden = field
+                .get(crate::conditions::ATTRIBUTE)
+                .and_then(Value::as_str)
+                .is_some_and(|condition| {
+                    crate::rules::field_refs(condition).is_none_or(|reads| !reads.is_disjoint(&view.hidden))
+                });
+            if condition_hidden && let Value::Object(field) = field {
+                field.remove(crate::conditions::ATTRIBUTE);
             }
             if view.read_only.contains(&name)
                 && let Value::Object(field) = field
@@ -634,6 +645,15 @@ fn build(
         );
         if let Some(default) = row.get("defaultValue").filter(|v| !v.is_null()) {
             field.insert("default".into(), default.clone());
+        }
+        // Kn-dev spec p8/13 R16: the field's condition, which `project` leaves out for a reader of
+        // the collection who cannot read a field it reads.
+        if let Some(condition) = row
+            .get(crate::conditions::ATTRIBUTE)
+            .and_then(Value::as_str)
+            .filter(|condition| !condition.trim().is_empty())
+        {
+            field.insert(crate::conditions::ATTRIBUTE.into(), json!(condition));
         }
         let entry = row
             .get("fieldType")

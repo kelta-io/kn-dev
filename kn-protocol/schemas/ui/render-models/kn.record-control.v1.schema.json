@@ -14,7 +14,8 @@
         "status": {
           "enum": [
             "loading",
-            "hidden"
+            "hidden",
+            "notApplicable"
           ]
         }
       }

@@ -21,6 +21,9 @@
 //!    when stages 7 and 8 found nothing.
 //!    8a. Validation rules (spec p2/26): the final merged record against the collection's rules
 //!    ([`crate::rules`]); every actor but `Actor::Platform`, and not a cascade's lookup clear.
+//!    8a′. Conditional fields (kn-dev spec p8/13): a field whose `applicableWhen` is false or
+//!    blank on the merged record must be empty, and a `required` one that applies must be given
+//!    ([`crate::conditions`]); the same writers as 8a, after its rules.
 //!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
 //!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`, except self-signup's
 //!    (`PlatformWriter::runs_quota`, kn-dev spec p5/11).
@@ -871,6 +874,63 @@ impl Pipeline {
         Ok(warnings)
     }
 
+    /// Stage 8a′ (kn-dev spec p8/13): the conditional fields of `collection` on the record about
+    /// to be stored. The writers stage 8a skips skip it too (R14). An encrypted field's blankness
+    /// is its supplied value's, else its stored column's null-ness: no value is opened (R12).
+    #[allow(clippy::too_many_arguments)]
+    async fn applicability(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Option<Uuid>,
+        before: Option<&Record>,
+        body: &Record,
+        protected: &Protected,
+        defaulted: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, WriteError> {
+        let platform = matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
+        if request.skips_rules || platform || !collection.fields.iter().any(|f| f.applicable_when.is_some()) {
+            return Ok(BTreeSet::new());
+        }
+        let sealed: Vec<&core_model::Field> = collection
+            .fields
+            .iter()
+            .filter(|f| f.applicable_when.is_some() && f.spec.encrypted)
+            .collect();
+        let supplied: BTreeSet<String> = protected.names().cloned().collect();
+        let valued: BTreeSet<&String> = protected.valued().collect();
+        let mut filled = match id {
+            Some(id) if !sealed.is_empty() && before.is_some() => {
+                let unsent: Vec<&core_model::Field> = sealed
+                    .iter()
+                    .copied()
+                    .filter(|f| !supplied.contains(f.name()))
+                    .collect();
+                store::filled(tx, collection, id, &unsent).await?
+            }
+            _ => BTreeMap::new(),
+        };
+        for field in &sealed {
+            if supplied.contains(field.name()) {
+                filled.insert(field.name().to_owned(), valued.contains(&field.name().to_owned()));
+            }
+        }
+        let mut dropped = BTreeSet::new();
+        for (_, hook) in self.hooks.every_applicability() {
+            let context = self.context(collection, request);
+            let write = crate::hooks::Applicability {
+                before,
+                body,
+                protected: &supplied,
+                filled: &filled,
+                defaulted,
+            };
+            dropped.extend(hook.check(context, tx.tenant(), write).await?);
+        }
+        Ok(dropped)
+    }
+
     /// The module-binding runtime and its stage call (kn-dev spec p4/11), when this write runs
     /// bindings: a user collection that has some, a writer [`crate::extensions::runs_bindings`]
     /// admits, and no cascade's lookup clear or configuration apply.
@@ -1510,11 +1570,13 @@ impl Pipeline {
             let context = self.context(collection, request);
             hook.fill(context, tx, &mut body).await?;
         }
+        let mut defaulted = BTreeSet::new();
         for field in collection.fields.iter().filter(|f| !f.audit) {
             if !body.contains_key(field.name())
                 && let Some(default) = &field.spec.default
             {
                 body.insert(field.name().to_owned(), default.clone());
+                defaulted.insert(field.name().to_owned());
             }
         }
         if let (Some(owner), Some(field)) = (self.personal_owner, collection.spec.personal_field.as_deref()) {
@@ -1541,6 +1603,15 @@ impl Pipeline {
             .rules(tx, request, collection, None, &body)
             .await
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 8a′.
+        // Kn-dev spec p8/13 R7: a default of a field that does not apply is left out.
+        let dropped = self
+            .applicability(tx, request, collection, None, None, &body, &protected, &defaulted)
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        for name in &dropped {
+            body.remove(name);
+        }
         // 8b.
         self.quota(tx, request, collection, None, &body).await?;
         // 9.
@@ -1740,6 +1811,19 @@ impl Pipeline {
             .rules(tx, request, collection, Some(&before), &body)
             .await
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8a′.
+        self.applicability(
+            tx,
+            request,
+            collection,
+            Some(id),
+            Some(&before),
+            &body,
+            &protected,
+            &BTreeSet::new(),
+        )
+        .await
+        .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
         // 9a.

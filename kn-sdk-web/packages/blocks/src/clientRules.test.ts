@@ -1,6 +1,7 @@
+import type { FormulaEngine } from '@kn/formula';
 import { describe, expect, it, vi } from 'vitest';
-import { failedClientRules } from './clientRules.ts';
-import { TASKS } from './testing/fixtures.ts';
+import { failedClientRules, hasConditions, notApplying } from './clientRules.ts';
+import { field, TASKS } from './testing/fixtures.ts';
 
 const RULE = {
   name: 'r',
@@ -50,5 +51,57 @@ describe('failedClientRules', () => {
     expect(compile.mock.calls[0]?.[1].estimate).toEqual({ type: 'NUMBER', nullable: true });
     expect(evaluate.mock.calls[0]?.[2]).toEqual({ now: '2026-11-06T00:00:00.000Z', tz: 'UTC' });
     expect(dispose).toHaveBeenCalledOnce();
+  });
+});
+
+/** A stand-in engine: `<field> = '<text>'` and `NOT(ISBLANK(<field>))` are BOOLEAN, `<field>` is TEXT. */
+function conditionEngine(): FormulaEngine {
+  const parse = (expression: string) =>
+    /^(\w+) = '([^']*)'$/.exec(expression) ?? /^NOT\(ISBLANK\((\w+)\)\)$/.exec(expression);
+  return {
+    compile(expression: string) {
+      const bare = /^\w+$/.test(expression);
+      if (!bare && parse(expression) === null) throw new Error('does not compile');
+      return { inferredType: bare ? 'TEXT' : 'BOOLEAN', expression, dispose: vi.fn() };
+    },
+    evaluate(compiled: { expression: string }, values: Record<string, unknown>) {
+      const [, name = '', text] = parse(compiled.expression) ?? [];
+      const value = values[name];
+      const blank = value === null || value === undefined || value === '';
+      if (text === undefined) return !blank;
+      return blank ? null : value === text;
+    },
+  } as unknown as FormulaEngine;
+}
+
+describe('notApplying (kn-dev spec p8/13 R17)', () => {
+  const conditional = {
+    ...TASKS,
+    formulaTimeZone: 'UTC',
+    fields: [
+      field('country', 'STRING'),
+      field('ssn', 'STRING', { applicableWhen: "country = 'US'" }),
+      field('ssnNote', 'STRING', { applicableWhen: 'NOT(ISBLANK(ssn))' }),
+      field('broken', 'STRING', { applicableWhen: 'NOPE(' }),
+      field('text', 'STRING', { applicableWhen: 'country' }),
+    ],
+  };
+  const check = (values: Record<string, unknown>) =>
+    notApplying({ engine: conditionEngine(), schema: conditional, values, storageTypeOf: () => 'text' });
+
+  it('a blank or false condition does not apply, and a chain follows the field it reads', () => {
+    expect(check({ country: 'US', ssn: '1', ssnNote: null })).toEqual([]);
+    expect(check({ country: 'GB', ssn: '1', ssnNote: null })).toEqual(['ssn', 'ssnNote']);
+    expect(check({ country: null, ssn: null, ssnNote: null })).toEqual(['ssn', 'ssnNote']);
+  });
+
+  it('a condition that does not compile or is not BOOLEAN applies', () => {
+    expect(check({ country: 'GB' })).not.toContain('broken');
+    expect(check({ country: 'GB' })).not.toContain('text');
+  });
+
+  it('only a definition with a condition needs the engine', () => {
+    expect(hasConditions(conditional)).toBe(true);
+    expect(hasConditions(TASKS)).toBe(false);
   });
 });

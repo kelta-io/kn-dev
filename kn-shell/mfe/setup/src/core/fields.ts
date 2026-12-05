@@ -16,6 +16,8 @@ export interface FieldDraft {
   readonly formula?: FormulaDefinition;
   readonly rollup?: RollupDraft;
   readonly autoNumber?: AutoNumberDraft;
+  /** A BOOLEAN formula: when it is false the field does not apply (kn-dev spec p8/13). Empty: always applies. */
+  readonly applicableWhen?: string;
 }
 
 /** A rollup's configuration (spec p2/27). `filter` is kept as stored: the dialog has no filter control. */
@@ -84,6 +86,12 @@ export const autoNumberOf = (draft: FieldDraft): AutoNumberDraft | undefined =>
 /** A type whose value the platform writes, so the field is never required of a client. */
 export const isDerivedType = (types: FieldTypes | undefined, type: string): boolean =>
   isFormulaType(types, type) || isRollupType(type) || isAutoNumberType(type);
+
+/** The field's condition as it is sent: none on a derived type, and none when blank (kn-dev spec p8/13 R5). */
+export const conditionOf = (draft: FieldDraft, types: FieldTypes | undefined): string | undefined => {
+  const condition = draft.applicableWhen?.trim() ?? '';
+  return isDerivedType(types, draft.type) || condition === '' ? undefined : condition;
+};
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -262,5 +270,6 @@ export function toDraft(resource: JsonApiResource): FieldDraft {
     ...(autoNumber === undefined ? {} : { autoNumber }),
     ...(a.picklist !== null && typeof a.picklist === 'object' ? { picklist: a.picklist as PicklistOptions } : {}),
     referenceTarget: typeof a.referenceTarget === 'string' ? a.referenceTarget : '',
+    ...(typeof a.applicableWhen === 'string' && a.applicableWhen !== '' ? { applicableWhen: a.applicableWhen } : {}),
   };
 }

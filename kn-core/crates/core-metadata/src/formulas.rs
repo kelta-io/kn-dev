@@ -557,13 +557,17 @@ pub fn reference_edges(
         by_key: true,
         replace_on_change: false,
     };
-    let (expression, path) = match from.kind.as_str() {
-        "fields" => (
-            item.get("formula").and_then(|formula| formula.get("expression")),
-            "/formula/expression",
-        ),
+    // Kn-dev spec p8/13 R4: a field's `applicableWhen` restricts the deletes of what it reads too.
+    let expressions: Vec<(Option<&serde_json::Value>, &str)> = match from.kind.as_str() {
+        "fields" => vec![
+            (
+                item.get("formula").and_then(|formula| formula.get("expression")),
+                "/formula/expression",
+            ),
+            (item.get("applicableWhen"), "/applicableWhen"),
+        ],
         // Spec p2/26: a rule's reads, and the field it points at.
-        core_model::VALIDATION_RULES => (item.get("errorConditionFormula"), "/errorConditionFormula"),
+        core_model::VALIDATION_RULES => vec![(item.get("errorConditionFormula"), "/errorConditionFormula")],
         _ => return Vec::new(),
     };
     let target = item
@@ -571,17 +575,19 @@ pub fn reference_edges(
         .and_then(serde_json::Value::as_str)
         .filter(|_| from.kind == core_model::VALIDATION_RULES);
     let mut edges: Vec<Edge> = target.iter().map(|field| edge(field, "/errorField")).collect();
-    let Some(expression) = expression.and_then(serde_json::Value::as_str) else {
-        return edges;
-    };
     let limits = Limits {
         max_expression_bytes: 1_048_576,
         ..Limits::default()
     };
-    let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
-        return edges;
-    };
-    edges.extend(refs.iter().map(|field| edge(field, path)));
+    for (expression, path) in expressions {
+        let Some(expression) = expression.and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
+            continue;
+        };
+        edges.extend(refs.iter().map(|field| edge(field, path)));
+    }
     edges
 }
 
@@ -589,6 +595,7 @@ mod options;
 mod rules;
 pub use options::FormulaOptions;
 pub use rules::bind;
+pub(crate) use rules::prospective as rules_prospective;
 
 mod evaluate;
 pub use evaluate::FormulaResults;
@@ -610,5 +617,20 @@ mod reference_tests {
         assert!(edges.iter().all(|edge| edge.from == from
             && edge.on_delete == core_model::OnDelete::Restrict
             && edge.path == "/formula/expression"));
+    }
+
+    /// Kn-dev spec p8/13 R4: a condition's reads are restrict-delete edges of its field.
+    #[test]
+    fn a_condition_restricts_the_deletes_of_what_it_reads() {
+        let from = crate::graph::NodeId::new("fields", "employees.ssn");
+        let item = json!({"collectionId":"employees","applicableWhen":"country = 'US'"});
+        let edges = reference_edges(&from, item.as_object().expect("fixture object"), ".");
+        assert_eq!(
+            edges
+                .iter()
+                .map(|edge| (edge.to.key.as_str(), edge.path.as_str()))
+                .collect::<Vec<_>>(),
+            [("employees.country", "/applicableWhen")]
+        );
     }
 }

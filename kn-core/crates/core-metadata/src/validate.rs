@@ -78,7 +78,8 @@ pub async fn validate(
         }
         // An absent attribute is missing; an explicit `null` is judged by `check_value`.
         let Some(value) = body.get(name) else {
-            if field.required {
+            // Kn-dev spec p8/13 R8: a conditional field's `required` is stage 8a′'s.
+            if field.required && field.applicable_when.is_none() {
                 errors.push(FieldError::new(name, "nullable", render("nullable", &[])));
             }
             continue;
@@ -111,7 +112,7 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         return false;
     }
     if value.is_null() {
-        if field.required && !null_is_judged_by_schema(field) {
+        if field.required && field.applicable_when.is_none() && !null_is_judged_by_schema(field) {
             errors.push(FieldError::new(name, "nullable", render("nullable", &[])));
         }
         return false;

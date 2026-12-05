@@ -181,7 +181,8 @@ impl Protected {
         for field in collection.protected() {
             let name = field.name();
             let Some(value) = self.0.get_mut(name) else {
-                if mode == Mode::Create && field.required {
+                // Kn-dev spec p8/13 R8: a conditional field's `required` is stage 8a′'s.
+                if mode == Mode::Create && field.required && field.applicable_when.is_none() {
                     errors.push(FieldError::new(name, "nullable", render("nullable", &[])));
                 }
                 continue;

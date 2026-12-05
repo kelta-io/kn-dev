@@ -224,6 +224,30 @@ pub fn dependency_refused(
         .is_some_and(|name| access.visibility(name) == Visibility::Hidden)
 }
 
+/// Whether a `fields` create or update of `owner` sends an `applicableWhen` that reads a hidden
+/// field (kn-dev spec p8/13 R13): its compile diagnostics, and the records it would refuse, would
+/// answer from that field. A condition that does not compile is scanned word by word.
+pub fn condition_refused(
+    fields: &ProfileFields,
+    owner: &Collection,
+    sent: Option<&core_metadata::store::Record>,
+) -> bool {
+    let access = fields.access(owner.name());
+    let Some(expression) = sent
+        .and_then(|sent| sent.get(core_metadata::conditions::ATTRIBUTE))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    let hidden = |name: &str| access.visibility(name) == Visibility::Hidden;
+    match core_metadata::conditions::expression_reads(owner, expression) {
+        Some(reads) => reads.iter().any(|name| hidden(name)),
+        None => expression
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| !word.is_empty() && hidden(word)),
+    }
+}
+
 /// Whether a `collections` write names, or removes, a hidden field in `uniqueConstraints` or
 /// `displayFieldId` (spec p2/24 §6). Making a hidden field unique would report whether its stored
 /// values repeat. `sent` is `None` on a revert, whose body is not read here: refused whenever
@@ -294,6 +318,9 @@ struct Definitions<'a> {
     /// What each collection's validation rules read, by rule name (spec p2/26); absent when one
     /// does not compile, which closes the rule's writes.
     rule_reads: BTreeMap<&'a str, BTreeMap<String, BTreeSet<String>>>,
+    /// What each conditional field's condition reads (kn-dev spec p8/13); a collection is absent
+    /// when one does not compile, which makes every condition read everything.
+    condition_reads: BTreeMap<&'a str, BTreeMap<String, BTreeSet<String>>>,
 }
 
 impl<'a> Definitions<'a> {
@@ -338,6 +365,11 @@ impl<'a> Definitions<'a> {
             .filter(|(_, collection)| !collection.rules.is_empty())
             .filter_map(|(name, collection)| core_metadata::rules::reads(collection).map(|reads| (*name, reads)))
             .collect();
+        let condition_reads = collections
+            .iter()
+            .filter(|(_, collection)| collection.fields.iter().any(|f| f.applicable_when.is_some()))
+            .filter_map(|(name, collection)| core_metadata::conditions::reads(collection).map(|reads| (*name, reads)))
+            .collect();
         Self {
             collections,
             rows,
@@ -345,6 +377,7 @@ impl<'a> Definitions<'a> {
             to_many,
             formulas,
             rule_reads,
+            condition_reads,
         }
     }
 }
@@ -472,6 +505,31 @@ fn profile_fields(
                     .entry((*name).to_owned())
                     .or_default()
                     .tighten(controlling, Visibility::ReadOnly);
+            }
+        }
+        // Kn-dev spec p8/13 R13: a condition answers from what it reads, both ways. A condition over a
+        // hidden field closes its field (as a hidden controller does); a hidden conditional field
+        // closes what its condition reads, whose change would report whether it holds a value.
+        for field in collection.fields.iter().filter(|f| f.applicable_when.is_some()) {
+            let reads = definitions
+                .condition_reads
+                .get(name)
+                .and_then(|reads| reads.get(field.name()));
+            let source_hidden = reads.is_none_or(|reads| reads.iter().any(|read| hidden(&collections, name, read)));
+            if source_hidden {
+                collections
+                    .entry((*name).to_owned())
+                    .or_default()
+                    .tighten(field.name(), Visibility::ReadOnly);
+                if let Some(id) = definitions.ids.get(&qualified(name, field.name())) {
+                    removed_rows.insert(*id);
+                }
+            }
+            if hidden(&collections, name, field.name()) {
+                let access = collections.entry((*name).to_owned()).or_default();
+                for read in reads.into_iter().flatten() {
+                    access.tighten(read, Visibility::ReadOnly);
+                }
             }
         }
         for key in &collection.unique_keys {

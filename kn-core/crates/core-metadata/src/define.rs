@@ -40,7 +40,7 @@ pub const COLLECTION_KEYS: [&str; 7] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 19] = [
+pub const FIELD_KEYS: [&str; 20] = [
     "name",
     "type",
     "displayName",
@@ -60,6 +60,7 @@ pub const FIELD_KEYS: [&str; 19] = [
     "formula",
     "rollup",
     "autoNumber",
+    "applicableWhen",
 ];
 
 /// The keys of a field's `reference`.
@@ -299,6 +300,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("formula", "formula"),
         ("rollup", "rollup"),
         ("autoNumber", "autoNumber"),
+        ("applicableWhen", "applicableWhen"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());
@@ -412,29 +414,34 @@ fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> 
         ..core_formula::Limits::default()
     };
     let engine = core_formula::Engine::default();
-    let invalid = |index: usize, diagnostic: core_formula::Diagnostic| {
+    let invalid = |pointer: String, diagnostic: core_formula::Diagnostic| {
         WriteError::field(
-            FieldError::new(
-                &format!("fields/{index}/formula"),
-                "FORMULA_INVALID",
-                "Formula definition is invalid",
-            )
-            .with_meta(Map::from_iter([("diagnostics".to_owned(), json!([diagnostic]))])),
+            FieldError::new(&pointer, "FORMULA_INVALID", "Formula definition is invalid")
+                .with_meta(Map::from_iter([("diagnostics".to_owned(), json!([diagnostic]))])),
         )
     };
     for (index, field) in list.iter().enumerate() {
-        if let Some(expression) = field
-            .get("formula")
-            .and_then(|formula| formula.get("expression"))
-            .and_then(Value::as_str)
-        {
+        // A formula's sources and, kn-dev spec p8/13, a condition's are written first.
+        let expressions = [
+            (
+                field
+                    .get("formula")
+                    .and_then(|formula| formula.get("expression"))
+                    .and_then(Value::as_str),
+                "formula",
+            ),
+            (field.get("applicableWhen").and_then(Value::as_str), "applicableWhen"),
+        ];
+        for (expression, member) in expressions {
+            let Some(expression) = expression else { continue };
             let refs = engine
                 .extract_field_refs(expression, limits)
-                .map_err(|diagnostic| invalid(index, diagnostic))?;
-            dependencies[index] = refs
-                .iter()
-                .filter_map(|name| names.get(name.as_str()).copied())
-                .collect();
+                .map_err(|diagnostic| invalid(format!("fields/{index}/{member}"), diagnostic))?;
+            dependencies[index].extend(
+                refs.iter()
+                    .filter_map(|name| names.get(name.as_str()).copied())
+                    .filter(|source| *source != index),
+            );
         }
     }
     let mut incoming = dependencies.iter().map(Vec::len).collect::<Vec<_>>();
@@ -480,8 +487,13 @@ fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> 
                 let source = dependencies[*index][*next];
                 *next += 1;
                 if active.contains(&source) {
+                    let member = if computed(&list[source]) {
+                        "formula"
+                    } else {
+                        "applicableWhen"
+                    };
                     return Err(invalid(
-                        source,
+                        format!("fields/{source}/{member}"),
                         core_formula::Diagnostic {
                             code: "CYCLE".to_owned(),
                             message: "Formula dependencies contain a cycle".to_owned(),

@@ -14,6 +14,7 @@ import { FormulaSamples } from './FormulaSamples.tsx';
 import {
   autoNumberOf,
   checkDraft,
+  conditionOf,
   type FieldDraft,
   type FieldDraftErrors,
   type FieldDraftKey,
@@ -124,8 +125,11 @@ export function FieldDialog({
     const found = { ...checkDraft(draft, types), ...check?.(draft) };
     setProblems(found);
     if (Object.keys(found).length === 0) {
+      const { applicableWhen: _condition, ...rest } = draft;
+      const condition = conditionOf(draft, types);
       onSubmit({
-        ...draft,
+        ...rest,
+        ...(condition === undefined ? {} : { applicableWhen: condition }),
         ...(reference ? {} : { referenceTarget: '' }),
         ...(formula === undefined ? {} : { formula, required: false }),
         ...(rollup === undefined ? {} : { rollup, required: false }),
@@ -286,6 +290,29 @@ export function FieldDialog({
           <p role="alert" className="text-danger text-xs">
             {errors.required}
           </p>
+        )}
+        {derived || draft.type === '' ? null : (
+          <section aria-labelledby="field-dialog-condition-label" data-testid="field-dialog-condition">
+            <h3 id="field-dialog-condition-label" className="text-sm font-medium">
+              {t('core.field.applicableWhen')}
+            </h3>
+            <p className="text-muted-foreground text-xs">{t('core.field.applicableWhenHint')}</p>
+            <FormulaEditor
+              {...(collectionId === undefined ? {} : { collectionId })}
+              value={{ expression: draft.applicableWhen ?? '', returnType: 'BOOLEAN' }}
+              onChange={(value) => set('applicableWhen', value.expression)}
+              fieldSchema={context.schema}
+              computedFields={context.computed}
+              returnTypeFixed
+              disabled={busy}
+              testId="field-dialog-condition-editor"
+            />
+            {errorOf('applicableWhen') === undefined ? null : (
+              <p role="alert" className="text-danger text-xs">
+                {errorOf('applicableWhen')}
+              </p>
+            )}
+          </section>
         )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => onOpenChange(false)} testId="field-dialog-cancel">

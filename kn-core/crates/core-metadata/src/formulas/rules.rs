@@ -63,7 +63,7 @@ fn formula(record: &Record) -> Result<Option<FormulaSpec>, Box<FieldError>> {
         })
 }
 
-fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserField, WriteError> {
+pub(crate) fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserField, WriteError> {
     let string = |key| text(record, key).map(str::to_owned);
     Ok(UserField {
         // Creates receive their persisted identity after validation; this private placeholder
@@ -98,6 +98,7 @@ fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserFiel
                 .and_then(core_model::Classification::parse),
             searchable: flag(record, "searchable"),
             hierarchical: flag(record, "hierarchical"),
+            applicable_when: string("applicableWhen").filter(|expression| !expression.trim().is_empty()),
             relationship_name: string("relationshipName"),
             inverse_name: string("inverseName"),
         },

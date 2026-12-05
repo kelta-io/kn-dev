@@ -1112,7 +1112,7 @@ pub(crate) fn model(
         }
         _ => {}
     }
-    let Some((schema, _)) = schema_types(controller, props) else {
+    let Some((schema, types)) = schema_types(controller, props) else {
         return model;
     };
     match controller
@@ -1203,9 +1203,12 @@ pub(crate) fn model(
     crate::read_only::record_detail(env, &mut model);
     if !has_body(controller, node) {
         let placed = Placed::of(controller, node);
+        // Kn-dev spec p8/13 R20: a field that does not apply and is blank is not shown.
+        let off = record_form::blank_not_applying(env, &schema, &types, &record);
         let fields: Vec<Value> = page_fields(&schema, env)
             .iter()
             .filter(|field| !placed.fields.contains(name_of(field)))
+            .filter(|field| !off.iter().any(|name| name == name_of(field)))
             .map(|field| field_model(controller, env, node, field, true))
             .collect();
         model["fields"] = Value::Array(fields);

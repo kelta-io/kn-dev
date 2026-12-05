@@ -2222,4 +2222,17 @@ mod tests {
         assert!(!offered(None, "service", "acc-assist.summarize"));
         assert!(!offered(None, "flow", "acc-assist.summarize"));
     }
+
+    /// Kn-dev spec p8/13 R21: a `required` field with a condition is required whenever it applies,
+    /// so a published form must still place it; a defaulted one need not.
+    #[test]
+    fn required_conditional_field_must_be_placed() {
+        let schema = json!({"fields": [
+            {"name": "ssn", "required": true, "applicableWhen": "country = \"US\""},
+            {"name": "state", "required": true, "applicableWhen": "country = \"US\"", "default": "CA"},
+        ]});
+        let fields = collection_fields(&schema);
+        assert!(fields[0].must_supply);
+        assert!(!fields[1].must_supply);
+    }
 }

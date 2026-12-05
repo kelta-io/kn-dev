@@ -67,9 +67,11 @@ import Testing
                         if let label = node.a11y["label"]?.string { #expect(found?.label == label, "\(name): \(node.testId)") }
                     } else if found == nil {
                         // A container with nothing to read (an empty slot) has no element of its
-                        // own, and a node the core hides (`shown: false`) draws nothing.
+                        // own, and a node the core hides (`shown: false`, or a section with
+                        // `shows: false`: none of its fields is drawn, spec p8/13 R18) draws nothing.
                         let empty = (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
                             || node.model?["shown"]?.bool == false
+                            || (node.key == "kn.record-section" && node.model?["shows"]?.bool == false)
                         #expect(empty, "\(name): \(node.key ?? "") \(node.testId) is not in the snapshot\n\(snapshot)")
                     }
                 } else {

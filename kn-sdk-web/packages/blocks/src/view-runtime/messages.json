@@ -136,6 +136,7 @@
   "blocks.form.keepBlank": "Leave blank to keep",
   "blocks.form.loading": "Loading form",
   "blocks.form.newTitle": "New {collection}",
+  "blocks.form.notApplicable": "{field} no longer applies and will be cleared",
   "blocks.form.save": "Save",
   "blocks.form.saved": "Saved",
   "blocks.form.summary": "Fix these problems and save again:",

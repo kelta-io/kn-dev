@@ -1165,3 +1165,239 @@ async fn module_host_writes_nothing_else(pool: PgPoolOptions, connect: PgConnect
     );
     assert!(f.create(&Actor::MIGRATE, "tools", json!({"name": "t"})).await.is_ok());
 }
+
+/// Kn-dev spec p8/13: a stage 8a′ hook that records each write it sees and refuses it as R7 does.
+#[derive(Default)]
+struct Applicable {
+    seen: Mutex<Vec<bool>>,
+}
+
+impl crate::hooks::ApplicabilityHook for Applicable {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _tenant: Option<kn_db::TenantId>,
+        write: crate::hooks::Applicability<'a>,
+    ) -> BoxFuture<'a, Result<std::collections::BTreeSet<String>, WriteError>> {
+        self.seen.lock().unwrap().push(write.before.is_none());
+        Box::pin(async {
+            Err(WriteError::Validation(vec![FieldError::new(
+                "code",
+                crate::conditions::NOT_APPLICABLE,
+                crate::conditions::NOT_APPLICABLE_DETAIL,
+            )]))
+        })
+    }
+}
+
+/// `tools` whose `code` holds a condition and, when `rule` says, an `ERROR` rule.
+fn conditional_tools(f: &Fixture, rule: Option<&str>) -> Collection {
+    let mut tools = f.collection("tools").clone();
+    tools
+        .fields
+        .iter_mut()
+        .find(|field| field.name() == "code")
+        .unwrap()
+        .applicable_when = Some("size > 2".to_owned());
+    tools.rules = rule
+        .map(|expression| core_model::ValidationRule {
+            name: "named".to_owned(),
+            expression: expression.to_owned(),
+            message: "no".to_owned(),
+            field: None,
+            evaluate_on: core_model::RuleEvent::CreateAndUpdate,
+            severity: core_model::RuleSeverity::Error,
+            enforce_on_client: false,
+        })
+        .into_iter()
+        .collect();
+    tools
+}
+
+async fn write_with(
+    f: &Fixture,
+    request: &Request<'_>,
+    tools: &Collection,
+    id: Option<Uuid>,
+    value: Value,
+) -> Result<Written, WriteError> {
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let written = match id {
+        None => {
+            f.pipeline
+                .create(&mut Tx::Tenant(&mut tx), request, tools, body(value))
+                .await
+        }
+        Some(id) => {
+            f.pipeline
+                .update(&mut Tx::Tenant(&mut tx), request, tools, id, body(value))
+                .await
+        }
+    };
+    f.finish(tx, written).await
+}
+
+/// Kn-dev spec p8/13 R10: stage 7's and the validators' errors answer first, then the validation
+/// rules' errors, and only a write that passed them reaches stage 8a′.
+#[sqlx::test(migrations = false)]
+async fn applicability_errors_follow_field_and_rule_errors(pool: PgPoolOptions, connect: PgConnectOptions) {
+    struct Named;
+    impl crate::hooks::ValidatorHook for Named {
+        fn validate<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            _before: Option<&'a Record>,
+            after: &'a Record,
+        ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+            let refused = after.get("name") == Some(&json!("validator"));
+            Box::pin(async move {
+                Ok(if refused {
+                    vec![FieldError::new("name", crate::error::VALIDATION_FAILED, "no")]
+                } else {
+                    Vec::new()
+                })
+            })
+        }
+        fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+            Vec::new()
+        }
+    }
+    impl crate::hooks::RuleHook for Named {
+        fn check<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tenant: Option<kn_db::TenantId>,
+            _create: bool,
+            after: &'a Record,
+        ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
+            let refused = after.get("name") == Some(&json!("rule"));
+            Box::pin(async move {
+                if refused {
+                    Err(WriteError::Rule(vec![FieldError::new(
+                        "name",
+                        "VALIDATION_RULE_FAILED",
+                        "no",
+                    )]))
+                } else {
+                    Ok(Vec::new())
+                }
+            })
+        }
+    }
+    let hook = Arc::new(Applicable::default());
+    let hooks = crate::guards::SystemDefinitionGuard::bind(Hooks::builder())
+        .validator("tools", "named", Arc::new(Named))
+        .rules_every("named", Arc::new(Named))
+        .applicability_every("applicable", hook.clone());
+    let f = Fixture::with_hooks(pool, connect, hooks).await;
+    let tools = conditional_tools(&f, Some("name = \"rule\""));
+    let user = f.user();
+    let request = Request::testing(&user, None, None);
+
+    let missing = write_with(&f, &request, &tools, None, json!({"size": 1}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&missing), ["name:nullable"]);
+    let validator = write_with(&f, &request, &tools, None, json!({"name": "validator"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&validator), ["name:VALIDATION_FAILED"]);
+    let rule = write_with(&f, &request, &tools, None, json!({"name": "rule"}))
+        .await
+        .unwrap_err();
+    assert!(matches!(rule, WriteError::Rule(_)), "{rule:?}");
+    assert!(hook.seen.lock().unwrap().is_empty());
+
+    let refused = write_with(&f, &request, &tools, None, json!({"name": "a"}))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["code:notApplicable"]);
+    assert_eq!(*hook.seen.lock().unwrap(), [true]);
+}
+
+/// Kn-dev spec p8/13 R14: stage 8a′ runs for a user, a platform admin and the approvals writer, and
+/// skips exactly what stage 8a skips: the other platform writers and an integrity write.
+#[sqlx::test(migrations = false)]
+async fn applicability_skips_import_and_migration_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    struct Passing(Applicable);
+    impl crate::hooks::ApplicabilityHook for Passing {
+        fn check<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tenant: Option<kn_db::TenantId>,
+            write: crate::hooks::Applicability<'a>,
+        ) -> BoxFuture<'a, Result<std::collections::BTreeSet<String>, WriteError>> {
+            self.0.seen.lock().unwrap().push(write.before.is_none());
+            Box::pin(async { Ok(std::collections::BTreeSet::new()) })
+        }
+    }
+    let hook = Arc::new(Passing(Applicable::default()));
+    let hooks =
+        crate::guards::SystemDefinitionGuard::bind(Hooks::builder()).applicability_every("applicable", hook.clone());
+    let f = Fixture::with_hooks(pool, connect, hooks).await;
+    let tools = conditional_tools(&f, None);
+    let user = f.user();
+    let admin = Actor::PlatformAdmin {
+        user_id: Uuid::now_v7(),
+        home_tenant_id: f.tenant,
+    };
+
+    let written = write_with(
+        &f,
+        &Request::testing(&user, None, None),
+        &tools,
+        None,
+        json!({"name": "a"}),
+    )
+    .await
+    .unwrap();
+    write_with(
+        &f,
+        &Request::testing(&user, None, None),
+        &tools,
+        Some(id(&written)),
+        json!({"size": 4}),
+    )
+    .await
+    .unwrap();
+    write_with(
+        &f,
+        &Request::testing(&admin, None, None),
+        &tools,
+        None,
+        json!({"name": "b"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(*hook.0.seen.lock().unwrap(), [true, false, true]);
+
+    write_with(
+        &f,
+        &Request::testing(&Actor::MIGRATE, None, None),
+        &tools,
+        None,
+        json!({"name": "c"}),
+    )
+    .await
+    .unwrap();
+    let integrity = Request::testing(&user, None, None).keeping_integrity();
+    write_with(&f, &integrity, &tools, Some(id(&written)), json!({"size": 5}))
+        .await
+        .unwrap();
+    assert_eq!(hook.0.seen.lock().unwrap().len(), 3);
+
+    // A collection without a condition never reaches the stage.
+    let plain = f.collection("tools").clone();
+    write_with(
+        &f,
+        &Request::testing(&user, None, None),
+        &plain,
+        None,
+        json!({"name": "d"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(hook.0.seen.lock().unwrap().len(), 3);
+}

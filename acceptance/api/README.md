@@ -748,7 +748,13 @@ The describe takes `forSlice('p8/13')` (tag `@p8-13`). Environment as for slice 
 `› a caller who cannot read the condition's source cannot write the field` also needs
 `MEMBER_TOKEN`: it hides one field from the member's profile through
 `/api/profile-field-permissions` and removes the grant after. The form cases are
-[`../ui/tests/end-user/conditional-fields.spec.ts`](../ui/README.md).
+[`../ui/tests/end-user/conditional-fields.spec.ts`](../ui/README.md). That case grants the member's
+own profile access to its collection (the fixture's grant is the admin's alone).
+
+**Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8 KN_SLICES=p8/13 ALLOW_MUTATION=1` on a local
+all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the slice's branch,
+`API_TOKEN` a tenant admin's session token (the fixture's object grant refuses a PAT) and
+`MEMBER_TOKEN` a Standard User's PAT: 15 passed.
 
 ## Icons and value display (slice p8/14)
 

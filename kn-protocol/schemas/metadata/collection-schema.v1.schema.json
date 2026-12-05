@@ -151,6 +151,11 @@
         "required": {
           "type": "boolean"
         },
+        "applicableWhen": {
+          "type": "string",
+          "maxLength": 1048576,
+          "description": "The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying)."
+        },
         "unique": {
           "type": "boolean",
           "description": "The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it."

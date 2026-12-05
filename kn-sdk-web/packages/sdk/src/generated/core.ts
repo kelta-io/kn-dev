@@ -14,7 +14,7 @@
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
- * fields: aedd04c84ded1794fac8557888f18c79be0b93d841b7bfcaaabc12a638dc5688
+ * fields: 880375f2ea927da253bb332cb96aa46665066a40cd3c444375ca70156c0add32
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
  * global-picklists: 26525056bd35aeca253e07aff83267094240096c65bdeaf820d6aea0b42b966d
@@ -2554,6 +2554,12 @@ export interface FieldsAttributes {
    */
   readonly required: boolean | null;
   /**
+   * applicableWhen
+   * BOOLEAN formula over the record: while it is true the field applies (shown, and required if required); while it is false or blank the field does not apply and must be empty.
+   * @maxLength 1048576
+   */
+  readonly applicableWhen: string | null;
+  /**
    * uniqueConstraint
    * Whether values must be unique across the collection.
    * @default false
@@ -2747,6 +2753,12 @@ export interface FieldsCreate {
    */
     readonly required?: boolean | null;
   /**
+   * applicableWhen
+   * BOOLEAN formula over the record: while it is true the field applies (shown, and required if required); while it is false or blank the field does not apply and must be empty.
+   * @maxLength 1048576
+   */
+    readonly applicableWhen?: string | null;
+  /**
    * uniqueConstraint
    * Whether values must be unique across the collection.
    * @default false
@@ -2901,6 +2913,12 @@ export interface FieldsUpdate {
    * @default false
    */
     readonly required?: boolean | null;
+  /**
+   * applicableWhen
+   * BOOLEAN formula over the record: while it is true the field applies (shown, and required if required); while it is false or blank the field does not apply and must be empty.
+   * @maxLength 1048576
+   */
+    readonly applicableWhen?: string | null;
   /**
    * uniqueConstraint
    * Whether values must be unique across the collection.

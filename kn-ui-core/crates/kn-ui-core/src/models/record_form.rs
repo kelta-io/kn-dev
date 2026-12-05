@@ -7,12 +7,20 @@
 //! shows its errors at their fields and the rest in the summary, and focuses the first invalid
 //! field (the `focus` effect, ops/ui-portability R19). `409 STALE_WRITE` opens the conflict.
 //!
+//! Conditional fields (kn-dev spec p8/13 R17–R19): each field's `applicableWhen` is evaluated on
+//! `core-formula` over the form's live values after every change. A field that does not apply is
+//! not drawn (`notApplicable`), is skipped by the checks, is left out of a create, and on an edit
+//! is sent as `null` when the stored record holds a value for it, with a notice shown first.
+//!
 //! Kept per node: `phase`, `record`, `etag`, `recordStatus`, `recordError`, `plain`, `values`
 //! (control values by field), `dirty`, `errors` (`{field: {type, message}}`), `summary`,
 //! `failure`, `conflict`, `submits`, `run` (the `submitForm` run that waits), `shown` (the client
-//! rules already shown), `search:<field>` (a reference control's options).
+//! rules already shown), `search:<field>` (a reference control's options), `notApplicable` (the
+//! fields that do not apply) and `clears` (those an edit sends as `null`).
 
-use core_formula::{Engine, Environment, FieldSchema, FieldType, Limits, ValueType};
+use core_formula::{
+    CompiledFormula, Engine, Environment, FieldSchema, FieldType, Limits, ValueType,
+};
 use serde_json::{Map, Value};
 
 use crate::controller::{Catalog, Controller, Env, encode_component};
@@ -34,7 +42,7 @@ pub(crate) const KEY: &str = "kn.record-form";
 pub(crate) const CONTROL_KEY: &str = "kn.record-control";
 /// The keys that are a form's field control when they name a `field` (kn-dev spec p2/45 R5): the
 /// form's checks take their `label`, `help` (a value input's `description`) and `required`.
-const FIELD_CONTROLS: [&str; 5] = [
+pub(crate) const FIELD_CONTROLS: [&str; 5] = [
     CONTROL_KEY,
     "kn.toggle-input",
     "kn.slider-input",
@@ -106,6 +114,8 @@ pub(crate) fn start(
         "failure",
         "conflict",
         "shown",
+        "notApplicable",
+        "clears",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -285,6 +295,7 @@ fn reset_values(
     controller.set_local(io, node, "values", Value::Object(values));
     controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
     controller.set_local(io, node, "errors", Value::Null);
+    refresh_applicability(controller, io, env, node, props);
 }
 
 pub(crate) fn answered(
@@ -518,6 +529,22 @@ fn formula_type(field: &Value, types: &FieldTypes) -> ValueType {
     }
 }
 
+/// The schema's fields as `core-formula` types them, every one nullable.
+fn formula_schema(schema: &Value, types: &FieldTypes) -> FieldSchema {
+    fields_of(schema)
+        .iter()
+        .map(|field| {
+            (
+                name_of(field).to_owned(),
+                FieldType {
+                    value_type: formula_type(field, types),
+                    nullable: true,
+                },
+            )
+        })
+        .collect()
+}
+
 /// A client rule that failed (`RuleFailure`).
 struct RuleFailure {
     rule: String,
@@ -555,18 +582,7 @@ fn failed_rules(
     let Ok(environment) = Environment::new(env.now, zone) else {
         return Vec::new();
     };
-    let field_schema: FieldSchema = fields_of(schema)
-        .iter()
-        .map(|field| {
-            (
-                name_of(field).to_owned(),
-                FieldType {
-                    value_type: formula_type(field, types),
-                    nullable: true,
-                },
-            )
-        })
-        .collect();
+    let field_schema = formula_schema(schema, types);
     let engine = Engine::default();
     let mut failures = Vec::new();
     for rule in applying {
@@ -619,6 +635,199 @@ fn rule_values(
         ) {
             merged.insert(name_of(field).to_owned(), value);
         }
+    }
+    merged
+}
+
+// ---- applicability (kn-dev spec p8/13 R17–R20) ----
+
+/// A field's condition: its `applicableWhen`, when it has one.
+fn condition_of(field: &Value) -> Option<&str> {
+    field
+        .get("applicableWhen")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|condition| !condition.is_empty())
+}
+
+/// Whether one of the schema's fields has a condition.
+pub(crate) fn has_conditions(schema: &Value) -> bool {
+    fields_of(schema)
+        .iter()
+        .any(|field| condition_of(field).is_some())
+}
+
+/// Blank as a condition's "must be empty" reads it: null, an empty text or an empty list.
+pub(crate) fn is_blank(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(Value::Array(items)) => items.is_empty(),
+        _ => false,
+    }
+}
+
+/// The fields of `schema` that do not apply to `values` (a record as stage 8a′ sees it), in
+/// field order (R17): a condition whose result is false or blank. A condition that does not
+/// compile, does not type as BOOLEAN or fails to evaluate here applies: the server decides. A
+/// field that does not apply is blank on the record the server checks (the form clears it), so
+/// a chained condition is evaluated again with those fields null until nothing changes.
+pub(crate) fn not_applying(
+    env: &Env<'_>,
+    schema: &Value,
+    types: &FieldTypes,
+    values: &Map<String, Value>,
+) -> Vec<String> {
+    let conditional: Vec<(&str, &str)> = fields_of(schema)
+        .iter()
+        .filter_map(|field| condition_of(field).map(|condition| (name_of(field), condition)))
+        .collect();
+    if conditional.is_empty() {
+        return Vec::new();
+    }
+    let zone = str_of(schema, "formulaTimeZone").unwrap_or("UTC");
+    let Ok(environment) = Environment::new(env.now, zone) else {
+        return Vec::new();
+    };
+    let field_schema = formula_schema(schema, types);
+    let engine = Engine::default();
+    let compiled: Vec<(&str, CompiledFormula)> = conditional
+        .into_iter()
+        .filter_map(|(name, condition)| {
+            engine
+                .compile(condition, Some(&field_schema), Limits::default())
+                .ok()
+                .filter(|compiled| compiled.inferred_type() == ValueType::Boolean)
+                .map(|compiled| (name, compiled))
+        })
+        .collect();
+    let mut off: Vec<String> = Vec::new();
+    // Each pass can only follow a chain one step further; a cycle is refused at save (R3).
+    for _ in 0..=compiled.len() {
+        let mut record = values.clone();
+        for name in &off {
+            record.insert(name.clone(), Value::Null);
+        }
+        let next: Vec<String> = compiled
+            .iter()
+            .filter(|(_, compiled)| {
+                matches!(
+                    engine.evaluate(compiled, &record, &environment, Limits::default()),
+                    Ok(ref result) if *result == Value::Bool(false) || is_blank(Some(result))
+                )
+            })
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+        if next == off {
+            break;
+        }
+        off = next;
+    }
+    off
+}
+
+/// The fields of `record` that do not apply and are blank: a record page does not show them
+/// (R20). A field that does not apply but still holds a stored value shows as stored.
+pub(crate) fn blank_not_applying(
+    env: &Env<'_>,
+    schema: &Value,
+    types: &FieldTypes,
+    record: &Value,
+) -> Vec<String> {
+    // Drawn on every projection: only a blank field with a condition can be left out.
+    let candidate = fields_of(schema).iter().any(|field| {
+        condition_of(field).is_some() && is_blank(field_value(record, name_of(field)))
+    });
+    if !candidate {
+        return Vec::new();
+    }
+    let values = rule_values(env, schema, types, Some(record), &[], &Map::new());
+    not_applying(env, schema, types, &values)
+        .into_iter()
+        .filter(|name| is_blank(field_value(record, name)))
+        .collect()
+}
+
+/// The form's fields that do not apply now (`notApplicable`).
+pub(crate) fn off_fields(controller: &Controller, node: &str) -> Vec<String> {
+    local_strings(controller, node, "notApplicable")
+}
+
+/// Evaluates the conditions again over the form's live values (R17): `notApplicable`, and on an
+/// edit `clears` (R19), the editable fields that stopped applying while the stored record holds
+/// a value for them. A write-only field's value is never read, so it counts as held while its
+/// condition held on the stored record.
+fn refresh_applicability(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    let Some((schema, types)) = schema_types(controller, props) else {
+        return;
+    };
+    if !has_conditions(&schema) {
+        return;
+    }
+    let record = record_of(controller, node);
+    let editable = editable_fields(controller, env, node, &schema, props);
+    let values = local_object(controller, node, "values");
+    let live = rule_values(env, &schema, &types, record.as_ref(), &editable, &values);
+    let off = not_applying(env, &schema, &types, &live);
+    let clears: Vec<Value> = match &record {
+        Some(record) if !creating(controller, node, props) => {
+            let stored = rule_values(env, &schema, &types, Some(record), &[], &Map::new());
+            let stored_off = not_applying(env, &schema, &types, &stored);
+            editable
+                .iter()
+                .map(name_of)
+                .filter(|name| off.iter().any(|each| each == name))
+                .filter(|name| {
+                    let write_only = field_named(&schema, name)
+                        .is_some_and(|field| field["writeOnly"] == Value::Bool(true));
+                    if write_only {
+                        !stored_off.iter().any(|each| each == name)
+                    } else {
+                        !is_blank(field_value(record, name))
+                    }
+                })
+                .map(Value::from)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    controller.set_local(
+        io,
+        node,
+        "notApplicable",
+        Value::Array(off.into_iter().map(Value::from).collect()),
+    );
+    controller.set_local(io, node, "clears", Value::Array(clears));
+}
+
+/// `fields` without those that do not apply.
+fn applying(fields: &[Value], off: &[String]) -> Vec<Value> {
+    fields
+        .iter()
+        .filter(|field| !off.iter().any(|name| name == name_of(field)))
+        .cloned()
+        .collect()
+}
+
+/// The record stage 8a sees for the form: the fields that do not apply are blank (R19).
+fn checked_values(
+    env: &Env<'_>,
+    schema: &Value,
+    types: &FieldTypes,
+    record: Option<&Value>,
+    fields: &[Value],
+    values: &Map<String, Value>,
+    off: &[String],
+) -> Map<String, Value> {
+    let mut merged = rule_values(env, schema, types, record, fields, values);
+    for name in off {
+        merged.insert(name.clone(), Value::Null);
     }
     merged
 }
@@ -730,11 +939,15 @@ pub(crate) fn submit(
         return Some(StepOutcome::Stop);
     }
     let update = !creating(controller, node, &props);
-    let fields = checked_fields(
+    refresh_applicability(controller, io, env, node, &props);
+    let off = off_fields(controller, node);
+    let all = checked_fields(
         controller,
         node,
         &editable_fields(controller, env, node, &schema, &props),
     );
+    // R19: a field that does not apply is neither checked nor sent, but cleared on an edit.
+    let fields = applying(&all, &off);
     let values = local_object(controller, node, "values");
     let submits = controller
         .local(node, "submits")
@@ -761,7 +974,15 @@ pub(crate) fn submit(
         env,
         &schema,
         &types,
-        &rule_values(env, &schema, &types, record.as_ref(), &fields, &values),
+        &checked_values(
+            env,
+            &schema,
+            &types,
+            record.as_ref(),
+            &fields,
+            &values,
+            &off,
+        ),
         !update,
     );
     if failures.iter().any(|failure| failure.error) {
@@ -796,7 +1017,12 @@ pub(crate) fn submit(
     );
     let collection = collection_of(&props).unwrap_or_default().to_owned();
     let dirty = local_strings(controller, node, "dirty");
-    let attributes = write_of(env, &types, &fields, &values, &dirty, update);
+    let mut attributes = write_of(env, &types, &fields, &values, &dirty, update);
+    if update {
+        for name in local_strings(controller, node, "clears") {
+            attributes.insert(name, Value::Null);
+        }
+    }
     let id = record
         .as_ref()
         .and_then(|record| str_of(record, "id"))
@@ -824,7 +1050,7 @@ pub(crate) fn submit(
         record_write::body(
             &collection,
             id.as_deref().filter(|_| update),
-            &fields,
+            &all,
             &attributes,
         ),
         REQUEST_TIMEOUT_MS,
@@ -870,10 +1096,15 @@ pub(crate) fn check_fields(
         return None;
     }
     let update = !creating(controller, node, &props);
-    let all = checked_fields(
-        controller,
-        node,
-        &editable_fields(controller, env, node, &schema, &props),
+    refresh_applicability(controller, io, env, node, &props);
+    let off = off_fields(controller, node);
+    let all = applying(
+        &checked_fields(
+            controller,
+            node,
+            &editable_fields(controller, env, node, &schema, &props),
+        ),
+        &off,
     );
     let values = local_object(controller, node, "values");
     let mut errors = local_object(controller, node, "errors");
@@ -894,7 +1125,7 @@ pub(crate) fn check_fields(
         env,
         &schema,
         &types,
-        &rule_values(env, &schema, &types, record.as_ref(), &all, &values),
+        &checked_values(env, &schema, &types, record.as_ref(), &all, &values, &off),
         !update,
     ) {
         if let Some(field) = failure.field.filter(|field| names.contains(field))
@@ -942,7 +1173,11 @@ fn save_answered(
         return;
     };
     let collection = collection_of(props).unwrap_or_default().to_owned();
-    let fields = editable_fields(controller, env, node, &schema, props);
+    // An error at a field that does not apply has no control: it goes to the summary.
+    let fields = applying(
+        &editable_fields(controller, env, node, &schema, props),
+        &off_fields(controller, node),
+    );
     if let Some(body) = reply
         .ok_body()
         .cloned()
@@ -1059,6 +1294,8 @@ fn change(
         dirty.push(field.to_owned());
         controller.set_local(io, node, "dirty", Value::from(dirty));
     }
+    // R17: every change may move a field in or out of applying.
+    refresh_applicability(controller, io, env, node, props);
     // After a submit (or a wizard step's check) a change checks its field again
     // (`reValidateMode: onChange`).
     if controller
@@ -1537,11 +1774,13 @@ pub(crate) fn model(
             &[("name", Value::from(display_value(record, Some(&schema))))],
         ),
     });
-    let editable = checked_fields(
+    let all = checked_fields(
         controller,
         node,
         &editable_fields(controller, env, node, &schema, props),
     );
+    // R18: a field that does not apply is not drawn, and its old error is not listed.
+    let editable = applying(&all, &off_fields(controller, node));
     let has_sections = controller
         .node(node)
         .and_then(|definition| definition["slots"]["sections"].as_array())
@@ -1553,6 +1792,28 @@ pub(crate) fn model(
                 .map(|field| control_model(controller, env, node, field, &types))
                 .collect(),
         );
+    }
+    // R19: what an edit's save will clear, as soon as it stops applying.
+    let clears = local_strings(controller, node, "clears");
+    let notices: Vec<Value> = all
+        .iter()
+        .filter(|field| clears.iter().any(|name| name == name_of(field)))
+        .map(|field| {
+            object([
+                ("field", Value::from(name_of(field))),
+                (
+                    "text",
+                    Value::from(message(
+                        env,
+                        "blocks.form.notApplicable",
+                        &[("field", Value::from(field_label(field)))],
+                    )),
+                ),
+            ])
+        })
+        .collect();
+    if !notices.is_empty() {
+        model["notices"] = Value::Array(notices);
     }
     let errors = local_object(controller, node, "errors");
     let mut problems: Vec<Value> = editable
@@ -1705,6 +1966,13 @@ pub(crate) fn control(
             ])
         };
     };
+    // R18: a field that does not apply is not drawn (distinct from `hidden`, field security).
+    if off_fields(controller, &form)
+        .iter()
+        .any(|each| each == name)
+    {
+        return object([("status", Value::from("notApplicable"))]);
+    }
     let field = shown(field, props);
     let editable = props.get("readOnly") != Some(&Value::Bool(true))
         && editable_fields(controller, env, &form, &schema, &form_props)
@@ -1768,5 +2036,251 @@ mod tests {
         assert!(keeps_blank(true, &field, &json!("")));
         assert!(!keeps_blank(false, &field, &json!("")));
         assert!(!keeps_blank(true, &field, &json!("x")));
+    }
+
+    // ---- conditional fields (kn-dev spec p8/13 R17–R19) ----
+
+    /// Steps of `kn.record-form.conditional.json`: the definition, the record, the create form's
+    /// changes and submit, the edit form's country change and Save.
+    const DEFINITION: usize = 4;
+    const RECORD: usize = 5;
+    const CREATE_COUNTRY_US: usize = 7;
+    const CREATE_COUNTRY_GB: usize = 9;
+    const CREATE_SUBMIT: usize = 11;
+    const EDIT_COUNTRY_GB: usize = 13;
+    const EDIT_SAVE: usize = 14;
+
+    /// The conditional fixture with `edit` applied to it, and its `now`.
+    fn conditional(edit: impl FnOnce(&mut Value)) -> (Value, String) {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-form.conditional.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        edit(&mut fixture);
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        (fixture, now)
+    }
+
+    fn core_of(fixture: &Value) -> crate::UiCore {
+        crate::UiCore::new(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+        )
+    }
+
+    /// Replays steps `from..=to`; the last step's effects.
+    fn replay(
+        core: &mut crate::UiCore,
+        fixture: &Value,
+        now: &str,
+        steps: std::ops::RangeInclusive<usize>,
+    ) -> Vec<Value> {
+        let mut effects = Vec::new();
+        for index in steps {
+            effects = core
+                .handle(&fixture["steps"][index]["input"], Some(now))
+                .effects;
+        }
+        effects
+    }
+
+    /// The model of the node `id` in the session's tree.
+    fn model(core: &crate::UiCore, id: &str) -> Value {
+        fn find<'a>(value: &'a Value, id: &str) -> Option<&'a Value> {
+            match value {
+                Value::Object(map)
+                    if map.get("id") == Some(&Value::from(id)) && map.contains_key("key") =>
+                {
+                    Some(value)
+                }
+                Value::Object(map) => map.values().find_map(|each| find(each, id)),
+                Value::Array(items) => items.iter().find_map(|each| find(each, id)),
+                _ => None,
+            }
+        }
+        let tree = core.tree("s1").expect("the session");
+        find(tree, id)
+            .map(|node| node["model"].clone())
+            .unwrap_or_else(|| panic!("no node {id}"))
+    }
+
+    fn flat_fields(core: &crate::UiCore) -> Vec<String> {
+        model(core, "create")["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|control| control["field"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn sent(effects: &[Value], method: &str) -> Value {
+        effects
+            .iter()
+            .find(|effect| effect["kind"] == "http" && effect["method"] == method)
+            .unwrap_or_else(|| panic!("no {method} in {effects:?}"))["body"]["data"]["attributes"]
+            .clone()
+    }
+
+    #[test]
+    fn condition_tracks_live_values() {
+        let (fixture, now) = conditional(|_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=RECORD);
+        // No country yet: a blank condition does not apply.
+        assert_eq!(flat_fields(&core), ["name", "country"]);
+        // The edit form's record is US: ssn is drawn, nhsNumber is not, nor its section.
+        assert_eq!(model(&core, "c-ssn")["status"], "ready");
+        assert_eq!(model(&core, "c-nhs"), json!({"status": "notApplicable"}));
+        assert_eq!(model(&core, "us")["shows"], true);
+        assert_eq!(model(&core, "gb")["shows"], false);
+
+        replay(&mut core, &fixture, &now, RECORD + 1..=CREATE_COUNTRY_US);
+        assert_eq!(flat_fields(&core), ["name", "country", "ssn"], "flip in");
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            CREATE_COUNTRY_US + 1..=CREATE_COUNTRY_GB,
+        );
+        assert_eq!(
+            flat_fields(&core),
+            ["name", "country", "nhsNumber"],
+            "flip out"
+        );
+        // A create holds nothing stored: no notice.
+        assert!(model(&core, "create").get("notices").is_none());
+
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            CREATE_COUNTRY_GB + 1..=EDIT_COUNTRY_GB,
+        );
+        assert_eq!(model(&core, "c-ssn"), json!({"status": "notApplicable"}));
+        assert_eq!(model(&core, "c-nhs")["status"], "ready");
+        assert_eq!(
+            model(&core, "us")["shows"],
+            false,
+            "a section none of whose fields applies"
+        );
+        assert_eq!(model(&core, "gb")["shows"], true);
+    }
+
+    #[test]
+    fn uncompilable_condition_applies() {
+        for condition in [
+            "country = ",
+            "NOPE(country)",
+            "country",
+            "unknownField = 'US'",
+        ] {
+            let (fixture, now) = conditional(|fixture| {
+                fixture["steps"][DEFINITION]["input"]["result"]["body"]["data"]["attributes"]["fields"]
+                    [2]["applicableWhen"] = Value::from(condition);
+            });
+            let mut core = core_of(&fixture);
+            replay(&mut core, &fixture, &now, 0..=CREATE_COUNTRY_GB);
+            // Neither compiles to a BOOLEAN here: ssn applies whatever the country, and the
+            // server decides. nhsNumber's condition still tracks the country.
+            assert_eq!(
+                flat_fields(&core),
+                ["name", "country", "ssn", "nhsNumber"],
+                "{condition}"
+            );
+        }
+        // One that compiles but fails to evaluate applies too.
+        let (fixture, now) = conditional(|fixture| {
+            fixture["steps"][DEFINITION]["input"]["result"]["body"]["data"]["attributes"]["fields"]
+                [2]["applicableWhen"] = Value::from("1 / 0 > 1");
+        });
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=RECORD);
+        assert_eq!(flat_fields(&core), ["name", "country", "ssn"]);
+    }
+
+    #[test]
+    fn submit_clears_fields_that_stop_applying() {
+        let (fixture, now) = conditional(|_| {});
+        let mut core = core_of(&fixture);
+        // The create: ssn was typed while it applied, then stopped applying. Its required check
+        // is skipped and the POST leaves it out.
+        let effects = replay(&mut core, &fixture, &now, 0..=CREATE_SUBMIT);
+        assert_eq!(
+            sent(&effects, "POST"),
+            json!({"country": "GB", "name": "Beta", "nhsNumber": "9434765919"})
+        );
+        // The edit: the notice shows as soon as ssn stops applying, before any save.
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            CREATE_SUBMIT + 1..=EDIT_COUNTRY_GB,
+        );
+        assert_eq!(
+            model(&core, "edit")["notices"],
+            json!([{"field": "ssn", "text": "SSN no longer applies and will be cleared"}])
+        );
+        // The PATCH clears it; nhsNumber, blank and untouched, is not sent.
+        let effects = replay(&mut core, &fixture, &now, EDIT_SAVE..=EDIT_SAVE);
+        assert_eq!(
+            sent(&effects, "PATCH"),
+            json!({"country": "GB", "ssn": null})
+        );
+
+        // Back to US before saving: nothing is cleared and the notice goes.
+        let (fixture, now) = conditional(|_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=EDIT_COUNTRY_GB);
+        let mut back = fixture["steps"][EDIT_COUNTRY_GB]["input"].clone();
+        back["payload"]["value"] = Value::from("US");
+        core.handle(&back, Some(&now));
+        assert!(model(&core, "edit").get("notices").is_none());
+        let effects = replay(&mut core, &fixture, &now, EDIT_SAVE..=EDIT_SAVE);
+        assert_eq!(sent(&effects, "PATCH"), json!({"country": "US"}));
+    }
+
+    #[test]
+    fn a_chained_condition_follows_the_field_it_reads() {
+        let schema = json!({"formulaTimeZone": "UTC", "fields": [
+            {"name": "country", "type": "string"},
+            {"name": "ssn", "type": "string", "applicableWhen": "country = 'US'"},
+            {"name": "ssnNote", "type": "string", "applicableWhen": "NOT(ISBLANK(ssn))"},
+        ]});
+        let types = FieldTypes::default();
+        let catalog = std::collections::BTreeMap::new();
+        let manifest = json!({});
+        let context = json!({});
+        let cells = crate::models::data_table::CellMemo::default();
+        let env = Env {
+            read_only: false,
+            catalog: &catalog,
+            manifest: &manifest,
+            messages: None,
+            now: "2026-03-31T12:00:00Z",
+            time_zone: "UTC",
+            week_start: 1,
+            slug: "acme",
+            context: &context,
+            locale: &crate::format::FixtureLocale,
+            cells: &cells,
+        };
+        let values = |country: &str| {
+            json!({"country": country, "ssn": "123-45-6789", "ssnNote": null})
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert!(not_applying(&env, &schema, &types, &values("US")).is_empty());
+        // ssn does not apply, so the form clears it, so its note does not apply either.
+        assert_eq!(
+            not_applying(&env, &schema, &types, &values("GB")),
+            ["ssn", "ssnNote"]
+        );
     }
 }

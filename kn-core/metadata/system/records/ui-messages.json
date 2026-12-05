@@ -540,6 +540,8 @@
     {"key":"core.field.actions","locale":"en","area":"setup","text":"Actions"},
     {"key":"core.field.add","locale":"en","area":"setup","text":"Add field"},
     {"key":"core.field.addTitle","locale":"en","area":"setup","text":"Add field"},
+    {"key":"core.field.applicableWhen","locale":"en","area":"setup","text":"Applies when"},
+    {"key":"core.field.applicableWhenHint","locale":"en","area":"setup","text":"A true-or-false formula over the record's other fields. Leave it empty and the field always applies."},
     {"key":"core.field.chooseTarget","locale":"en","area":"setup","text":"Choose a collection"},
     {"key":"core.field.chooseType","locale":"en","area":"setup","text":"Choose a type"},
     {"key":"core.field.delete","locale":"en","area":"setup","text":"Delete"},

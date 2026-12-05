@@ -311,3 +311,44 @@ fn field_access_agrees_with_cedar() {
         );
     }
 }
+
+/// Kn-dev spec p8/13 R13: a condition over a hidden field makes its field read-only and its row
+/// unread, a `fields` write that sends such a condition is refused, and a hidden conditional field
+/// makes what its condition reads read-only.
+#[test]
+fn condition_source_hidden_refuses_write() {
+    let mut world = world();
+    let served = world.served.values_mut().next().unwrap();
+    served
+        .fields
+        .iter_mut()
+        .find(|field| field.name() == "username")
+        .unwrap()
+        .applicable_when = Some("ISBLANK(email)".to_owned());
+    let owner = served.clone();
+    assert!(world.compile(&[]).is_open());
+
+    world.grant("email", Visibility::Hidden);
+    let closure = BTreeMap::from([("users".to_owned(), Vec::new())]);
+    let table = compile(&mut world.input, &world.served, &closure).unwrap();
+    let fields = table.profile(world.profile).unwrap();
+    assert_eq!(fields.access("users").visibility("username"), Visibility::ReadOnly);
+    assert!(fields.removed_rows().contains(&world.ids["username"]));
+    let sent = |condition: &str| -> core_metadata::store::Record {
+        serde_json::from_value(serde_json::json!({"applicableWhen": condition})).unwrap()
+    };
+    assert!(condition_refused(fields, &owner, Some(&sent("ISBLANK(email)"))));
+    assert!(condition_refused(
+        fields,
+        &owner,
+        Some(&sent("NOT ISBLANK(email) AND ("))
+    ));
+    assert!(!condition_refused(fields, &owner, Some(&sent("ISBLANK(status)"))));
+    assert!(!condition_refused(fields, &owner, None));
+
+    world.grant("email", Visibility::Visible);
+    world.grant("username", Visibility::Hidden);
+    let access = world.compile(&[]);
+    assert_eq!(access.visibility("email"), Visibility::ReadOnly);
+    assert_eq!(access.visibility("status"), Visibility::Visible);
+}

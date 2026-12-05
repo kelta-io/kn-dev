@@ -156,6 +156,22 @@ that would break a rule answers it at `fieldType` or `active`, with fixed diagno
 may not read rules, so no rule text reaches the answer. A `400` or `422` from a definition that has
 moved since the request read it is retried once from the database (C21).
 
+## Conditional fields (kn-dev spec p8/13)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `notApplicable` | 400 | A field whose `applicableWhen` is false or null on the merged record holds a value, at `/data/attributes/<field>`, detail `Field does not apply to this record`. A write that sets it to `null` passes (Q1); a create's default that does not apply is left out instead |
+| `nullable` | 400 | A `required` conditional field that applies is blank on the merged record (stage 8a′, not stage 7) |
+| `VALIDATION_RULE_ERROR` | 422 | A condition that fails to evaluate; `meta.field` the conditional field, `meta.diagnostics` |
+
+A condition that does not check answers `400 FORMULA_INVALID` at `/data/attributes/applicableWhen`
+(`SELF_REFERENCE`, `PROTECTED_FIELD`, `RETURN_TYPE`, …); a cycle through conditions and formula
+sources `400 VALIDATION_FAILED` there; a condition on a system, package, computed or
+system-maintained field `400 VALIDATION_FAILED`. A field a condition reads is a restricting
+reference (`409 IN_USE`). Stage 8a′ errors answer after stage 7 and 8 errors and after rule errors.
+A caller who may not read a source of the condition, or the conditional field itself, gets the field
+gate's `403 FORBIDDEN` for the other side (`core_authz::field_access::condition_refused`).
+
 ## Route codes (spec p2/33)
 
 `routePathReserved`, `routePathCollision`, `routeNameReserved`, `routeTargetUnavailable`,

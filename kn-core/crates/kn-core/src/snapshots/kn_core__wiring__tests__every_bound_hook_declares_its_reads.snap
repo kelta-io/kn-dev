@@ -227,6 +227,7 @@ fields on AnyCreate: field-types.storageConfig
 fields on AnyCreate: field-types.storageType
 fields on AnyCreate: field-types.unique
 fields on AnyCreate: fields.active
+fields on AnyCreate: fields.applicableWhen
 fields on AnyCreate: fields.classification
 fields on AnyCreate: fields.collectionId
 fields on AnyCreate: fields.columnName
@@ -261,6 +262,7 @@ fields on AnyUpdate: field-types.storageConfig
 fields on AnyUpdate: field-types.storageType
 fields on AnyUpdate: field-types.unique
 fields on AnyUpdate: fields.active
+fields on AnyUpdate: fields.applicableWhen
 fields on AnyUpdate: fields.classification
 fields on AnyUpdate: fields.collectionId
 fields on AnyUpdate: fields.columnName

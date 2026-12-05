@@ -1303,7 +1303,10 @@ impl TenantAuthorization {
                                 .and_then(|id| Uuid::try_parse(id).ok())
                         })
                         .and_then(served);
-                    owner.is_some_and(|owner| field_access::dependency_refused(fields, owner, sent))
+                    owner.is_some_and(|owner| {
+                        field_access::dependency_refused(fields, owner, sent)
+                            || field_access::condition_refused(fields, owner, sent)
+                    })
                 }
                 core_model::kernel::COLLECTIONS => row
                     .and_then(served)
