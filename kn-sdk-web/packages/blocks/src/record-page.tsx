@@ -1,9 +1,10 @@
 import type { RenderModelRecordListDisplay, RenderModelRecordListError } from '@kn/protocol';
 import type { CollectionSchema, CollectionSchemaField, JsonApiResource } from '@kn/sdk';
-import { cn, ErrorMessage, useT } from '@kn/ui';
+import { ErrorMessage, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
-import { RouteLink, type RouteNames, type RouteParams, useBlocks } from './context.tsx';
+import { type RouteNames, type RouteParams, useBlocks } from './context.tsx';
 import type { ReferenceLabels } from './hooks.ts';
+import { DisplayValue } from './list/DisplayValue.tsx';
 import type { FieldEditor } from './RecordForm.tsx';
 import { RichTextView } from './RichTextView.tsx';
 import type { RichTextDocument } from './richText.ts';
@@ -184,8 +185,10 @@ export function spanClass(span: number | undefined): string {
 
 /**
  * One value as the core's model gives it (`render-models/kn.record-list.v1#/$defs/display`): its
- * text, and the link, href, rich text or diagnostic the core decided. `linked` false draws a link
- * as text (inside a button or another link).
+ * text, and the link, href, rich text, diagnostic and Ledger flags the core decided (kn-dev spec
+ * ops/ui-ledger R18, R19: badges, check, age, JSON rows, copy), drawn by `DisplayValue` as a list
+ * cell draws them. `linked` false draws a link as text and nests no control (inside a button or
+ * another link).
  */
 export function ModelValue({
   value,
@@ -198,50 +201,7 @@ export function ModelValue({
   readonly testId?: string | undefined;
   readonly className?: string | undefined;
 }): ReactNode {
-  if (value.error !== undefined) {
-    return (
-      <span data-testid={testId} className={cn('inline-flex flex-col', className)}>
-        <span>{value.text}</span>
-        <span role="status" className="block whitespace-normal text-danger">
-          {value.error}
-        </span>
-      </span>
-    );
-  }
-  if (value.unavailable !== undefined) {
-    return (
-      <span data-testid={testId} title={value.unavailable} className={cn('text-muted-fg', className)}>
-        <span aria-hidden="true">{value.text}</span>
-        <span className="sr-only">{value.unavailable}</span>
-      </span>
-    );
-  }
-  if (value.link !== undefined && linked) {
-    return (
-      <RouteLink
-        route={value.link.route}
-        params={value.link.params}
-        testId={testId}
-        className={cn('text-primary underline-offset-4 hover:underline', className)}
-      >
-        {value.text}
-      </RouteLink>
-    );
-  }
-  if (value.href !== undefined && linked) {
-    const external = /^(https?|ftp):/i.test(value.href);
-    return (
-      <a
-        data-testid={testId}
-        href={value.href}
-        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-        className={cn('break-all text-primary underline-offset-4 hover:underline', className)}
-      >
-        {value.text}
-      </a>
-    );
-  }
-  if (value.richText !== undefined) {
+  if (value.richText !== undefined && value.error === undefined && value.unavailable === undefined) {
     return (
       <RichTextView
         document={value.richText as unknown as RichTextDocument}
@@ -251,18 +211,8 @@ export function ModelValue({
       />
     );
   }
-  if (value.code === true) {
-    return (
-      <pre data-testid={testId} className={cn('m-0 whitespace-pre-wrap font-mono text-xs', className)}>
-        {value.text}
-      </pre>
-    );
-  }
-  return (
-    <span data-testid={testId} className={cn(value.multiline === true && 'whitespace-pre-line', className)}>
-      {value.text}
-    </span>
-  );
+  const { link: _link, href: _href, copy: _copy, ...unlinked } = value;
+  return <DisplayValue value={linked ? value : unlinked} interactive={linked} testId={testId} className={className} />;
 }
 
 /** A failed read in a model (`$defs/error`), as `BlockError` draws a thrown one. */
