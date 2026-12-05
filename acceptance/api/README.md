@@ -99,6 +99,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/metrics.spec.ts` | `core.query.metrics` |
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
+| `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
@@ -730,6 +731,23 @@ misses the result's shape, record blocks outside `kn.record-detail`, and an `agg
 The describe takes `forSlice('p8/11')` (tag `@p8-11`). The `show_view` cases of R1–R3 are in
 [`../platform-modules/tests/mcp-view.spec.ts`](../platform-modules/README.md). Environment as for
 slice p2/03 above.
+
+## Conditional fields (slice p8/13)
+
+Spec: [`specs/p8/13-conditional-fields.md`](../../specs/p8/13-conditional-fields.md) §6. A field's
+`applicableWhen` (a BOOLEAN formula over its record): a field that does not apply must be empty, a
+`required` field that applies must be given, both judged on the merged record when a write touches
+the field or a field its condition reads. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/conditional-fields.spec.ts` | Playwright `request` spec: `› P8.13 conditional fields` (its own employee-shaped collections per case) | R1–R5, R7–R9, R12, R13, R15, R16, C3 |
+
+The describe takes `forSlice('p8/13')` (tag `@p8-13`). Environment as for slice p2/03 above.
+`› a caller who cannot read the condition's source cannot write the field` also needs
+`MEMBER_TOKEN`: it hides one field from the member's profile through
+`/api/profile-field-permissions` and removes the grant after. The form cases are
+[`../ui/tests/end-user/conditional-fields.spec.ts`](../ui/README.md).
 
 ## Push devices (slice p8/02)
 

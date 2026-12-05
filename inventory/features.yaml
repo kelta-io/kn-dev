@@ -319,6 +319,25 @@
   notes: |
     planned: slice p2/26
 
+- id: core.metadata.conditional-fields
+  name: "Conditional fields: a field that applies only when a formula over its record holds"
+  area: core.metadata
+  decision: port
+  decisionSource: reviewed
+  why: "Kelta Next only: a field's `applicableWhen` (country-specific employee fields are the first case). Today's client-only layout rules (`core.ui-meta.layout-rules`) did the field-level job in one client; here the server enforces it and every renderer follows it"
+  target: { repo: kn-core, phase: 8 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/api/tests/conditional-fields.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/conditional-fields.spec.ts"
+  notes: |
+    planned: slice p8/13
+    Spec specs/p8/13-conditional-fields.md (product decisions Q1, Q2 with Craig, 2026-12-05; a security slice for its core-authz field gate).
+    Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/13')`).
+
 - id: core.metadata.unique-constraints
   name: "Composite unique constraints"
   area: core.metadata
@@ -976,6 +995,8 @@
     - "kn-dev:acceptance/ui-runtime/tests/metric-source.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset › *"
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts › P8.09 metrics through the config tools › *"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts › P8.09 metrics through the config tools"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset"
   notes: |
     built: slice p8/09 (spec specs/p8/09-metrics.md, §5 answered 2026-12-01; security slice): the config type `metrics` (kn-core `metadata/system/collections/metrics.json`, migration 0118, core-authz `metrics` write check also run in config plans), core-query `metrics` and kn-core `metric_definitions` (four read routes over `_aggregate` in one read snapshot), the `metric` view source (core-views, core-authz views, kn-ui-core, `@kn/blocks`), the R1a migrate step `check-system-name-collisions`, kn-protocol `openapi/core/metrics.yaml` and the `metrics` toolset (kn-mcp 1.8.0). Unit tests: core-query `metrics::tests`, core-authz `metrics::tests`, core-metadata `graph::tests::metric_edges_from_x_kn_ref`, kn-core `records_it::metrics`, `collections::tests`, kn-ui-core `normalize::tests`, `admission::tests::served_metric_is_permissive`, `check::tests::metric_bindings_are_inputs`.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): the files above (`forSlice('p8/09')`). Not kn-analytics: the `analytics.*` rows stay `drop` (§5 Q1).
@@ -3158,7 +3179,8 @@
     - ".claude/docs/specs/_archive/app-platform/1-conditional-visibility.md"
     - ".claude/docs/specs/_archive/unified-record/6-client-event-rules.md"
   tests: []
-  notes: ""
+  notes: |
+    The field-level job (show a field, require it and accept a value only when a condition on the record holds) is `core.metadata.conditional-fields`, slice p8/13, enforced on the server. Layout-level rules (a section or component by rule) stay `later`: they wait for p2/34 Q2's `$form` binding.
 
 - id: core.ui-meta.list-views
   name: "Saved list views (shared)"
@@ -3992,6 +4014,7 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth session pages › GET /oauth2/consent"
     - "kn-acc:identity/tests/connected-apps.spec.ts › Authorization code for a connected app › *"
     - "kn-dev:acceptance/auth/tests/consent.spec.ts"
+    - "kn-dev:acceptance/auth/tests/mcp-oauth.spec.ts"
   notes: |
     planned: identity/ — OAuth consent screen for a connected app grant
     planned: slice p5/09 (spec specs/p5/09-consent.md)
@@ -5394,6 +5417,7 @@
   tests:
     - "kn-dev:acceptance/auth/tests/mcp-oauth.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts › P5.14 kn-mcp › OAuth › *"
+    - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): `oauthResource` on a module route (kn-protocol module-routes.v1), the edge's `/.well-known/oauth-protected-resource/{slug}/modules/...` and `resource_metadata` challenge, check 6a's resource audience and the `rsrc` assertion claim, core's `app` source on an acting route and `/internal/oauth-resources`, kn-identity's URL clients, document fetch, `resource` at authorize and token, consent additions; kn-mcp's route gains the flag in a new version.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `acceptance/auth/tests/mcp-oauth.spec.ts`, and `OAuth ›` cases in `acceptance/platform-modules/tests/mcp.spec.ts`.
@@ -5454,6 +5478,7 @@
     - "kn-dev:reports/agent-parity.md"
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset"
   notes: |
     built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags. Slice p8/10 tags `listAgentViews`, `getAgentView` and `getAgentRecordPage` (`tool`, `read`), claimed by kn-mcp's `show_view` and `show_record` and never relayable.
     slice p8/08: `show_view` and `view_request` add no operation or collection to the surface; `view_request` relays only `GET`s of tier `read` that the caller's own tools serve, refusing the security areas (spec specs/p8/08-mcp-view-app.md R14).
@@ -7683,6 +7708,7 @@
   docs: []
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/charts.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/metric-source.spec.ts"
   notes: |
     Spec specs/p2/43-chart-stat-date-range.md (built 2026-11-28); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`.
     First consumer: kn-observability 1.2.0's metric pages (spec p4/16 C10, G3–G5). Replaces the job of today's dashboard widgets (`analytics.dashboards`, dropped): charts and KPIs are view blocks.

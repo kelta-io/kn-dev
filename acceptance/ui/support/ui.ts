@@ -515,6 +515,8 @@ export interface FieldInput {
   readonly referenceTarget?: string;
   /** p2/42: a self LOOKUP the tree operators walk. */
   readonly hierarchical?: boolean;
+  /** p8/13: a BOOLEAN formula over the record; the field applies only while it is true. */
+  readonly applicableWhen?: string;
 }
 
 export interface Collection {
