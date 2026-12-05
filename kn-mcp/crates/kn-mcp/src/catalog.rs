@@ -511,7 +511,33 @@ impl Catalog {
         limits: Limits,
         metrics: &Metrics,
     ) -> Result<Self, ApiError> {
-        let definitions = read_definitions(api, limits.max_collections).await;
+        Self::read_definitions_and_permissions(api, limits, metrics, None).await
+    }
+
+    /// The catalog of one record-tool call (spec p5/14 C11): the definition of `collection` alone
+    /// (`filter[name]`) and `/api/me/permissions`, never the config types. Its enums hold that
+    /// collection only when the caller's view holds it, so a caller checks the tool's
+    /// [`Self::enum_of`] and reads the whole catalog when it is absent: a refusal then names the
+    /// same enum the tool lists.
+    ///
+    /// # Errors
+    /// The platform's [`ApiError`] of the definition or the permissions read.
+    pub async fn read_one(
+        api: &dyn Api,
+        limits: Limits,
+        metrics: &Metrics,
+        collection: &str,
+    ) -> Result<Self, ApiError> {
+        Self::read_definitions_and_permissions(api, limits, metrics, Some(collection)).await
+    }
+
+    async fn read_definitions_and_permissions(
+        api: &dyn Api,
+        limits: Limits,
+        metrics: &Metrics,
+        only: Option<&str>,
+    ) -> Result<Self, ApiError> {
+        let definitions = read_definitions(api, limits.max_collections, only).await;
         metrics.catalog_read(CatalogPart::Definitions, definitions.is_ok());
         let definitions = definitions?;
         let permissions = api
@@ -907,24 +933,30 @@ pub const DEFINITION_FIELDS: &str = "name,displayName,systemCollection,schema,sc
 /// The definitions pages, up to one more than `max_collections` (C11), with the sparse fieldset
 /// [`DEFINITION_FIELDS`]. Each page's resources are moved out of its document, never copied: the
 /// catalog is built for every request, so its peak memory is what bounds kn-mcp's.
-async fn read_definitions(api: &dyn Api, max_collections: usize) -> Result<Vec<Value>, ApiError> {
+/// `only` names the one collection of a record-tool call (`filter[name]`): one short page.
+async fn read_definitions(
+    api: &dyn Api,
+    max_collections: usize,
+    only: Option<&str>,
+) -> Result<Vec<Value>, ApiError> {
     let page_size = DEFINITIONS_PAGE_SIZE.min(max_collections.max(1));
     let mut definitions = Vec::new();
     let mut number = 1usize;
     // One more than the bound tells a full catalog from a truncated one.
     while definitions.len() <= max_collections {
+        let mut query = vec![
+            ("page[size]".to_owned(), page_size.to_string()),
+            ("page[number]".to_owned(), number.to_string()),
+            (
+                "fields[collection-definitions]".to_owned(),
+                DEFINITION_FIELDS.to_owned(),
+            ),
+        ];
+        if let Some(name) = only {
+            query.push(("filter[name]".to_owned(), name.to_owned()));
+        }
         let mut document = api
-            .send(ApiCall::get(
-                &["collection-definitions"],
-                vec![
-                    ("page[size]".to_owned(), page_size.to_string()),
-                    ("page[number]".to_owned(), number.to_string()),
-                    (
-                        "fields[collection-definitions]".to_owned(),
-                        DEFINITION_FIELDS.to_owned(),
-                    ),
-                ],
-            ))
+            .send(ApiCall::get(&["collection-definitions"], query))
             .await?;
         let page = match document.get_mut("data").map(Value::take) {
             Some(Value::Array(page)) => page,
