@@ -3,7 +3,8 @@
 > **Status:** ✅ Built. PR 1 (2026-12-04): foundations and components, R1–R21, C1, C2, C5; §9.
 > PR 2 (2026-12-04): record and list pages, R22–R25, C4; §10. C3 finished in one step
 > (2026-12-04; Craig: "there is nothing in production so it is always fine to just move forward
-> in 1 step"): `ui.theme.appearance` is retired and its stored values deleted; §11. Spec reviewed (2026-12-03). §5 answered by Craig
+> in 1 step"): `ui.theme.appearance` is retired and its stored values deleted; §11. Fix (2026-12-04): R18
+> reaches the record page blocks of a view (`kn.record-field`, header, related list); §12. Spec reviewed (2026-12-03). §5 answered by Craig
 > (2026-12-03): "Accept all five", each as recommended. Craig approved the dark artboard (Q5,
 > 2026-12-03). Design: the Ledger
 > canvas (Foundations, Components, Record page, List view, Dark), private to Craig until shared.
@@ -364,3 +365,17 @@ Craig's review.
   test.
 - The §9 note that the definition keeps `slate` (`slate_is_accepted_and_ignored`) describes
   release N and no longer holds.
+
+## 12. As built: R18 on a view's record page
+
+A tenant's own record view (`kn.record-detail` with `kn.record-field` nodes) drew the core's
+field model through `record-page.tsx`'s `ModelValue`, which knew only text, link, href, rich text
+and code: a JSON object showed raw braces, a boolean a bare "Yes", a date no age (seen on
+staging, 2026-12-04). The core already sent R18's flags; only list cells drew them.
+`ModelValue` now draws every value but rich text through `list/DisplayValue.tsx`, the list
+cell's renderer: one renderer of the core's `display` model on the web. `linked: false` (a
+value inside the inline edit button or a row link) drops the link, href and copy and passes
+`interactive: false`, so no toggle or copy button nests in another control. This reaches every
+`ModelValue` caller: `kn.record-field`, `kn.record-control`'s read-only value, `kn.record-header`,
+`kn.related-list` and the p2/45 value inputs. Test:
+`RecordPage.core.test.tsx › draws a kn.record-field value with the Ledger field display`.

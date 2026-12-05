@@ -259,6 +259,34 @@ describe('kn.record-detail through the core', () => {
     });
   });
 
+  it('draws a kn.record-field value with the Ledger field display (ops/ui-ledger R18)', async () => {
+    const user = userEvent.setup();
+    await open(
+      detail('tasks', id(1), {
+        body: [
+          component('f-details', 'kn.record-field', { field: 'details', readOnly: true }),
+          component('f-details-edit', 'kn.record-field', { field: 'details' }),
+          component('f-done', 'kn.record-field', { field: 'done', readOnly: true }),
+        ],
+      }),
+    );
+    const [details, editable] = await screen.findAllByTestId('record-field-details');
+    if (details === undefined || editable === undefined) throw new Error('two details fields');
+    // A JSON object is key/value rows with a "View raw" toggle, not raw braces.
+    expect(within(details).getByText('channel')).toBeInTheDocument();
+    expect(within(details).getByText('docs')).toBeInTheDocument();
+    expect(within(details).queryByText(/[{}]/)).not.toBeInTheDocument();
+    await user.click(within(details).getByRole('button', { name: 'View raw' }));
+    expect(within(details).getByText(/"channel": "docs"/)).toBeInTheDocument();
+    // Inside the inline edit button the rows show without a nested toggle.
+    expect(within(editable).getByText('channel')).toBeInTheDocument();
+    expect(within(editable).queryByRole('button', { name: 'View raw' })).not.toBeInTheDocument();
+    // False is a dash, with "No" for assistive technology.
+    const done = screen.getByTestId('record-field-done');
+    expect(within(done).getByText('—')).toBeInTheDocument();
+    expect(within(done).getByText('No')).toHaveClass('sr-only');
+  });
+
   it('shows the tabs slot sections as tabs after Details, and the route slot items', async () => {
     const user = userEvent.setup();
     await open(
