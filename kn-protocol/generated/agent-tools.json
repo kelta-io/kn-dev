@@ -12923,6 +12923,14 @@
             "required": {
               "type": "boolean"
             },
+            "applicableWhen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 1048576,
+              "description": "A BOOLEAN formula over the same record (kn-dev spec p8/13): while it is true the field applies (it is shown, and required if `required`); while it is false or blank the field does not apply and must be empty. Compiled at save like a validation rule's formula; it may not read its own field or an encrypted field, conditions may not form a cycle, and it is refused on a computed or `systemMaintained` field."
+            },
             "unique": {
               "type": "boolean"
             },
@@ -13173,6 +13181,14 @@
         },
         "required": {
           "type": "boolean"
+        },
+        "applicableWhen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1048576,
+          "description": "A BOOLEAN formula over the same record (kn-dev spec p8/13): while it is true the field applies (it is shown, and required if `required`); while it is false or blank the field does not apply and must be empty. Compiled at save like a validation rule's formula; it may not read its own field or an encrypted field, conditions may not form a cycle, and it is refused on a computed or `systemMaintained` field."
         },
         "unique": {
           "type": "boolean"
