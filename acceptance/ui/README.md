@@ -113,6 +113,7 @@ form, so it is an entry too.
 | `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
+| `tests/end-user/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
@@ -318,6 +319,12 @@ profile and invites portal users; Phase 1 creates a user and gives them a one-ti
 `tests/end-user/validation-rules.spec.ts`, `tests/admin/validation-rules.spec.ts` and
 `tests/admin/rollup-auto-number-fields.spec.ts` cover specs p2/26 and p2/27. They passed on a local
 all-in-one stack with kn-shell's Validation rules tab and field dialog controls; no gate run is implied.
+
+## P8/13 conditional fields UI cases
+
+`tests/end-user/conditional-fields.spec.ts` covers spec p8/13 R17–R19 (`forSlice('p8/13')`, tag
+`@p8-13`): a field shows and hides as its controller changes, is left out of a create, and is
+cleared on an update's save after a notice. Not yet run: the slice is a draft.
 
 ## P2/16 formula UI acceptance
 
