@@ -136,6 +136,29 @@ mod tests {
         assert_eq!(keys, ["mcp"]);
         // kn-dev spec p8/07 C18: the endpoint is an OAuth protected resource.
         assert!(routes.routes[0].oauth_resource);
+        // Kn-dev spec p8/12 C4: core forwards the version and the two 2026 routing headers, and
+        // no `Mcp-Param-*` (no tool marks a parameter `x-mcp-header`).
+        let forwarded: Vec<&str> = routes.routes[0]
+            .request_headers
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            forwarded,
+            ["MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"]
+        );
+        for name in &forwarded {
+            assert!(
+                [
+                    crate::transport::VERSION_HEADER,
+                    crate::transport::METHOD_HEADER,
+                    crate::transport::NAME_HEADER
+                ]
+                .iter()
+                .any(|read| read.eq_ignore_ascii_case(name)),
+                "{name} is read by the transport"
+            );
+        }
         assert_eq!(crate::package::file("module-routes.json"), ROUTES);
         // Spec p5/15 C1, p5/16 C8 and p8/05 C10: the delegated grants the hand-written tools
         // need, each with its reason in the spec. p5/15's MANAGE_WORKFLOWS also covers p5/16's
@@ -226,9 +249,22 @@ mod tests {
                 "operation-toolsets",
                 "max-operation-tools",
                 "max-view-bytes",
-                "max-listed-views"
+                "max-listed-views",
+                "list-ttl-ms"
             ]
         );
+        // Kn-dev spec p8/12 C7, Q3: 0–3600000 ms, a minute by default, as `Settings::of` reads it;
+        // its presence makes the install a 2026 one (C11).
+        assert_eq!(
+            core_modules::module_settings::defaults(&definitions)["list-ttl-ms"],
+            crate::transport::DEFAULT_LIST_TTL_MS
+        );
+        let ttl = definitions
+            .iter()
+            .find(|d| d.key == crate::transport::LIST_TTL_KEY)
+            .unwrap();
+        assert_eq!(ttl.schema["minimum"], 0);
+        assert_eq!(ttl.schema["maximum"], 3_600_000);
         let defaults = core_modules::module_settings::defaults(&definitions);
         assert_eq!(defaults["max-result-bytes"], 1_048_576);
         assert_eq!(defaults["max-collections"], 500);
@@ -344,6 +380,7 @@ mod tests {
             "max-operation-tools": 200,
             "max-view-bytes": 262_144,
             "max-listed-views": 200,
+            "list-ttl-ms": 3_600_000,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();
@@ -364,5 +401,29 @@ mod tests {
         let mut over = values;
         over.insert("instructions".to_owned(), "a".repeat(1001).into());
         assert!(!core_modules::module_settings::check_values(&definitions, &over).is_empty());
+    }
+
+    /// Kn-dev spec p8/12 §7: the OpenAPI's `MCP-Protocol-Version` enum is every version served,
+    /// newest first, and it documents the two 2026 routing headers.
+    #[test]
+    fn openapi_versions_match() {
+        let openapi = include_str!("../openapi.yaml");
+        let line = openapi
+            .lines()
+            .skip_while(|line| !line.contains("- name: MCP-Protocol-Version"))
+            .find(|line| line.contains("enum:"))
+            .expect("the header's enum");
+        let listed: Vec<String> = line
+            .split('[')
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .unwrap_or_default()
+            .split(',')
+            .map(|v| v.trim().trim_matches('\'').to_owned())
+            .collect();
+        assert_eq!(listed, crate::transport::VERSIONS);
+        for name in ["- name: Mcp-Method", "- name: Mcp-Name"] {
+            assert!(openapi.contains(name), "{name}");
+        }
     }
 }

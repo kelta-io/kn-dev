@@ -5151,6 +5151,7 @@
     one acting `sse` module route `mcp` at `/{slug}/modules/kn-mcp/`, MCP Streamable HTTP 2025-11-25,
     stateless; PAT and access-token bearers through the edge; no session store).
     built: slice p8/07 (spec specs/p8/07-mcp-oauth-discovery.md): OAuth for clients that cannot paste a token (route `mcp` sets `oauthResource`, kn-mcp 1.6.0), row `mcp.oauth-discovery`; `listChanged` stays false (C19).
+    built: slice p8/12 (spec specs/p8/12-mcp-2026-07-28.md): kn-mcp 1.11.0 speaks MCP 2026-07-28 beside the 2025 revisions on the one endpoint: the era of each request (`initialize` stays 2025's), `server/discover`, the routing headers `Mcp-Method` and `Mcp-Name` (forwarded by the route), `resultType` and the cache hints (setting `list-ttl-ms`), `-32020` and `-32022`, `subscriptions/listen` acknowledging nothing; an install held at an earlier version is served the 2025 versions only.
 
 - id: mcp.admin-schema-tools
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
@@ -5437,6 +5438,7 @@
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
+    slice p8/12: a 2026-07-28 `server/discover` advertises MCP Apps as the extension `io.modelcontextprotocol/ui`; `_meta.ui` is still always sent, with the 2026 `serverInfo` merged beside it (spec specs/p8/12-mcp-2026-07-28.md C6, C7, Q4).
     slice p8/11: `show_view` gets core-views' three new refusals with no kn-mcp code (`view::tests::the_view_check_refuses_what_would_draw_nothing`; `mcp-view.spec.ts`'s three `forSlice('p8/11')` cases); `kn://docs/view-app` names them and its chart example gains its range.
     built: slice p8/10 (spec specs/p8/10-mcp-saved-views.md): saved views by name and record pages. kn-core `ui-views.offeredToAgents` (migration 0120), core-authz `agent_views` (`GET /api/agent-views`, `/{name}`, `/api/agent-record-pages/{collection}`) on `views::Views::admit_for_agent`, core-api `ui_manifest::{record_page_candidates, record_page_winner, opened_routes}`; kn-protocol `openapi/core/agent-views.yaml`, `schemas/ui/agent-view.v1`, `view-result.v1` contract version 2; kn-ui-core's read-only session (`read_only.rs`); kn-mcp 1.10.0 `show_view {view}`, `show_record`, the setting `max-listed-views`; `@kn/mcp-view` draws `kn.record-detail` and links into the workspace through `ui/open-link`; the view builder's toggle. Black-box (written, not yet run against a stack): `api` `tests/views/agent-views.spec.ts`, `platform-modules` `mcp-saved-views.spec.ts`, `mcp-saved-views-ui.spec.ts`.
 

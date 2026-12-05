@@ -23,6 +23,7 @@ kn-mcp/crates/kn-mcp/agent
 kn-mcp/crates/kn-mcp/agent-schemas
 kn-mcp/crates/kn-mcp/mcp-schemas
 kn-mcp/crates/kn-mcp/module
+kn-mcp/crates/kn-mcp/openapi.yaml
 kn-mcp/crates/kn-mcp/schemas
 kn-mcp/crates/kn-mcp/ui-schemas
 kn-mcp/crates/kn-mcp/view-app

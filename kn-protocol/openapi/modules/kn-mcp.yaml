@@ -1,31 +1,57 @@
-# kn-mcp's module route (kn-dev spec p5/14 C6, C8, C9): one MCP endpoint, Streamable HTTP in the
-# stateless mode of MCP 2025-11-25. Served by the edge at `/{slug}/modules/kn-mcp` to the tenants
-# that installed kn-mcp, each call checked for `KN_MCP__USE` and forwarded by core as a signed
-# native route call with the caller's delegated token. The body and the answer are MCP's JSON-RPC
-# 2.0 messages, a standard JSON:API does not cover (rule 2); a platform refusal before kn-mcp is
-# the JSON:API error document (`errors.yaml`).
+# kn-mcp's module route (kn-dev spec p5/14 C6, C8, C9; p8/12): one MCP endpoint, Streamable HTTP,
+# stateless, in two protocol eras: MCP 2026-07-28, and the 2025 revisions (2025-11-25 and older).
+# Served by the edge at `/{slug}/modules/kn-mcp` to the tenants that installed kn-mcp, each call
+# checked for `KN_MCP__USE` and forwarded by core as a signed native route call with the caller's
+# delegated token. The body and the answer are MCP's JSON-RPC 2.0 messages, a standard JSON:API
+# does not cover (rule 2): this contract documents their envelope, it does not restate the MCP
+# schema. A platform refusal before kn-mcp is the JSON:API error document (`errors.yaml`).
 openapi: 3.1.0
 info:
   title: Kelta Next MCP
-  version: 1.1.0
+  version: 1.2.0
   description: |
-    Supported protocol versions, newest first: `2025-11-25`, `2025-06-18`, `2025-03-26`. A request
-    after `initialize` carries `MCP-Protocol-Version`; absent, `2025-03-26` is assumed. Nothing is
-    kept between requests: no `Mcp-Session-Id`, no resumption.
+    Supported protocol versions, newest first: `2026-07-28`, `2025-11-25`, `2025-06-18`,
+    `2025-03-26` (kn-dev spec p8/12 C1). An install whose version predates kn-mcp 1.11.0 serves the
+    three 2025 versions only (C11). Nothing is kept between requests: no `Mcp-Session-Id`, no
+    resumption.
 
-    Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`,
-    `resources/templates/list`, `resources/read`; any other is JSON-RPC `-32601`. Tools are
-    generic, built per request from the caller's view (kn-dev spec p5/14 D1): no per-collection
-    tool and no alias. The 22 tools: the record tools `list_collections`, `describe_collection`,
-    `list_records`, `get_record`, `create_record`, `update_record`, `delete_record` (each
-    `collection` argument an enum of what the caller may do; spec p5/14); the config tools
-    `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`,
-    `plan_config`, `apply_config`, `export_config`, `seed_records` (for a config reader; spec
-    p5/15); and `describe_flow`, `run_flow`, `get_flow_run`, `list_flow_runs`,
-    `submit_for_approval`, `list_approvals`, `search` (spec p5/16). Then one `<moduleId>.<key>`
-    tool per direct module action the caller may call (spec p5/16). Each API operation's agent
-    path is its `x-kn-agent` (spec p8/04, `generated/agent-surface.json`).
-    Resources: `kn://collections`, `kn://collections/{name}`, `kn://docs/{topic}`.
+    **The era of a request** (C1), in order: `initialize` is a 2025 request whatever it declares;
+    an `MCP-Protocol-Version` the install does not serve is `-32022`; a
+    `params._meta["io.modelcontextprotocol/protocolVersion"]` the header does not match (or
+    without a header) is `-32020`; a `2026-07-28` header is a 2026 request; anything else is a 2025
+    request (no header: `2025-03-26`).
+
+    **2025 era** (spec p5/14 C9): `initialize` negotiates over the 2025 versions (never
+    `2026-07-28`, which has no handshake), then `ping`, `tools/list`, `tools/call`,
+    `resources/list`, `resources/templates/list`, `resources/read`; any other method is
+    JSON-RPC `-32601` in the `200` event stream; a resource not found is `-32002`.
+
+    **2026 era** (C3–C12): no handshake. Each request carries
+    `params._meta["io.modelcontextprotocol/protocolVersion"]` equal to the header (else `-32020`;
+    absent `-32602`), `params._meta["io.modelcontextprotocol/clientCapabilities"]` (an object, else
+    `-32602`), `Mcp-Method` equal to `method` (else `-32020`), and for `tools/call` and
+    `resources/read` `Mcp-Name` equal to `params.name` or `params.uri` (else `-32020`; a value in
+    the `=?base64?…?=` form is decoded first). A failed check's `error.data` names the header or
+    the `_meta` key, never its value. Methods: `server/discover`, `tools/list`, `tools/call`,
+    `resources/list`, `resources/templates/list`, `resources/read`, `subscriptions/listen` (its
+    acknowledgement names no notification type, then it completes); any other method, `ping`
+    included, is `404` with a JSON-RPC `-32601`. Every result carries `resultType: "complete"` and
+    `_meta["io.modelcontextprotocol/serverInfo"]`; `server/discover`, the three lists and
+    `resources/read` also carry `ttlMs` (the install's `list-ttl-ms`) and `cacheScope: "private"`.
+    A resource not found is `-32602`. A notification is `202`.
+
+    Tools are generic, built per request from the caller's view (kn-dev spec p5/14 D1): no
+    per-collection tool and no alias; the same tools, results and permission decisions in both
+    eras. The record tools `list_collections`, `describe_collection`, `list_records`,
+    `get_record`, `create_record`, `update_record`, `delete_record` (each `collection` argument an
+    enum of what the caller may do; spec p5/14); the config tools `list_config_types`,
+    `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`,
+    `apply_config`, `export_config`, `seed_records` (for a config reader; spec p5/15); and
+    `describe_flow`, `run_flow`, `get_flow_run`, `list_flow_runs`, `submit_for_approval`,
+    `list_approvals`, `search` (spec p5/16). Then one `<moduleId>.<key>` tool per direct module
+    action the caller may call (spec p5/16). Each API operation's agent path is its `x-kn-agent`
+    (spec p8/04, `generated/agent-surface.json`). Resources: `kn://collections`,
+    `kn://collections/{name}`, `kn://docs/{topic}`.
 
     Credentials (kn-dev spec p8/07): a PAT or a session access token in `Authorization`, or a
     resource token: an OAuth client given this URL reads the `401`'s `resource_metadata`, signs the
@@ -50,7 +76,18 @@ paths:
         - name: MCP-Protocol-Version
           in: header
           required: false
-          schema: { enum: ['2025-11-25', '2025-06-18', '2025-03-26'] }
+          schema: { enum: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26'] }
+          description: Required on every 2026 request; absent on a 2025 request, `2025-03-26` is assumed. Another value is `400` `-32022`.
+        - name: Mcp-Method
+          in: header
+          required: false
+          schema: { type: string }
+          description: 2026 era only, required there; the body's `method`, else `400` `-32020`.
+        - name: Mcp-Name
+          in: header
+          required: false
+          schema: { type: string }
+          description: 2026 era only, required for `tools/call` (`params.name`) and `resources/read` (`params.uri`), else `400` `-32020`. A value of the form `=?base64?<RFC 4648 standard, padded>?=` is decoded first.
         - name: Accept
           in: header
           required: true
@@ -63,7 +100,7 @@ paths:
             schema: { $ref: '#/components/schemas/message' }
       responses:
         '200':
-          description: "A request's answer: one SSE event `message` whose data is the JSON-RPC response, with `: keep-alive` comments while a tool call runs."
+          description: "A request's answer: one SSE event `message` whose data is the JSON-RPC response (two for a 2026 `subscriptions/listen`: the `notifications/subscriptions/acknowledged` notification, then the response), with `: keep-alive` comments while a tool call runs."
           content:
             text/event-stream:
               schema: { type: string }
@@ -75,7 +112,7 @@ paths:
         '400': { $ref: '#/components/responses/RpcError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '406': { $ref: '#/components/responses/RpcError' }
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/RpcError' }
@@ -110,8 +147,25 @@ components:
       content:
         application/vnd.api+json:
           schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    NotFound:
+      description: |
+        Either the platform's JSON:API error document (no such install, a disabled one, `DELETE`),
+        or, from kn-mcp, a 2026 request of a method it does not serve: an `application/json`
+        JSON-RPC error `-32601` with the request's `id` (kn-dev spec p8/12 C5).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+        application/json:
+          schema: { $ref: '#/components/schemas/message' }
     RpcError:
-      description: 'A JSON-RPC error with `id: null`: `-32700` malformed JSON, `-32600` an invalid message, a batch, an unsupported protocol version, a media type or an `Accept` refused.'
+      description: |
+        A JSON-RPC error. `id: null` for `-32700` malformed JSON and `-32600` an invalid message, a
+        batch, a media type or an `Accept` refused. With the request's `id` (when it parsed):
+        `-32022` an `MCP-Protocol-Version` the install does not serve, `data: {supported: [<the
+        install's versions>], requested: <the header, at most 64 bytes>}`, in both eras; `-32020`
+        a routing header or the `_meta` version that does not match the body, `data: {header:
+        <name>}`; `-32602` a 2026 request without its `_meta` version or client capabilities,
+        `data: {meta: <key>}`.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/message' }
