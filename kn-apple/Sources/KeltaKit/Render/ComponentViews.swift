@@ -75,7 +75,7 @@ enum ComponentViews {
         },
         "kn.empty-state": entry { node, _ in
             VStack(spacing: 8) {
-                if let icon = node.props["icon"]?.string { IconView(name: icon).font(.largeTitle).foregroundStyle(.secondary) }
+                if let icon = node.props["icon"]?.string { IconView(name: icon, size: 34).foregroundStyle(.secondary) }
                 Text(node.props["title"]?.string ?? "").font(.headline)
                 if let description = node.props["description"]?.string {
                     Text(description).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -278,17 +278,3 @@ extension Text {
     }
 }
 
-/// A catalog icon name drawn as an SF Symbol where one matches, else nothing.
-struct IconView: View {
-    let name: String
-
-    static let symbols = [
-        "inbox": "tray", "search": "magnifyingglass", "file": "doc", "folder": "folder", "users": "person.2",
-        "user": "person", "calendar": "calendar", "chart": "chart.bar", "alert": "exclamationmark.triangle",
-        "check": "checkmark.circle", "settings": "gearshape", "home": "house", "star": "star", "mail": "envelope",
-    ]
-
-    var body: some View {
-        if let symbol = Self.symbols[name] { Image(systemName: symbol).accessibilityHidden(true) }
-    }
-}

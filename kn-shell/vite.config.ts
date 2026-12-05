@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { knShellHost } from '@kn/mfe-vite';
@@ -73,6 +74,39 @@ function devBundles(): Plugin {
   };
 }
 
+/**
+ * The flags of the icon set (kn-dev spec p8/14 R7): `flag:<code>` draws kn-shell's own
+ * `/ui/shell/flags/<code>.svg` (flag-icons' 4:3 drawing), one file per code of kn-protocol's
+ * `ui/icons/icon-set.json`, so `img-src 'self'` covers it. Emitted by the build, served from the
+ * package in dev.
+ */
+function shellFlags(): Plugin {
+  const flagDir = join(dirname(createRequire(import.meta.url).resolve('flag-icons/package.json')), 'flags/4x3');
+  const codes = (): string[] =>
+    (JSON.parse(readFileSync(join(root, '../kn-protocol/ui/icons/icon-set.json'), 'utf8')) as { flags: string[] })
+      .flags;
+  return {
+    name: 'kn-shell-flags',
+    generateBundle() {
+      for (const code of codes()) {
+        this.emitFile({ type: 'asset', fileName: `flags/${code}.svg`, source: readFileSync(join(flagDir, `${code}.svg`)) });
+      }
+    },
+    configureServer(server) {
+      const known = new Set(codes());
+      server.middlewares.use('/ui/shell/flags/', (req, res, next) => {
+        const code = /^\/([a-z]{2})\.svg$/.exec((req.url ?? '').split('?')[0] ?? '')?.[1];
+        if (code === undefined || !known.has(code)) {
+          next();
+          return;
+        }
+        res.setHeader('Content-Type', 'image/svg+xml');
+        res.end(readFileSync(join(flagDir, `${code}.svg`)));
+      });
+    },
+  };
+}
+
 /** Serves `/ui/shell/config.json` in dev, as the image's entrypoint does in production. */
 function devConfig(): Plugin {
   return {
@@ -102,6 +136,7 @@ export default defineConfig(({ command }) => ({
     tailwindcss(),
     devConfig(),
     devBundles(),
+    shellFlags(),
     knShellHost({
       bundles: BUNDLES,
       root,

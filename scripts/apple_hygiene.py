@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""The hygiene and source guard of kn-apple/ (kn-dev spec p8/02 R3, R7, R55, R63).
+"""The hygiene and source guard of kn-apple/ (kn-dev spec p8/02 R3, R7, R55, R63; p8/14 R8).
+
+- p8/14 R8: `LucideIcons.xcassets` holds one image set per name and alias of the icon set, drawn
+  from the set's Lucide version.
 
 - R7, R55: no literal bundle id, team id or signing identity in a project file or xcconfig
   (each is a `$(KN_*)` variable, filled from the operator's `apple-release` environment or a
@@ -215,6 +218,37 @@ def copy_problems(base: Path) -> List[str]:
     return problems
 
 
+LUCIDE_CATALOG = 'Sources/KeltaKit/Resources/LucideIcons.xcassets'
+ICON_SET = ROOT / 'kn-protocol/ui/icons/icon-set.json'
+
+
+def icon_problems(base: Path) -> List[str]:
+    """p8/14 R8: the Lucide asset catalog holds one image set per name and alias of the icon set,
+    each drawn from the set's Lucide version (`kn-apple/scripts/lucide-assets.py` writes it). The
+    checkout reads kn-protocol's set; a fixture brings its own `icon-set.json`."""
+    icon_set = ICON_SET if base.resolve() == APPLE.resolve() else base / 'icon-set.json'
+    catalog = base / LUCIDE_CATALOG
+    if not icon_set.is_file():
+        return []
+    if not catalog.is_dir():
+        return [f'R8: {LUCIDE_CATALOG} is missing; run python3 kn-apple/scripts/lucide-assets.py']
+    data = json.loads(icon_set.read_text())
+    expected = {icon['name'] for icon in data['icons']} | set(data['aliases'])
+    present = {path.name[:-len('.imageset')] for path in catalog.iterdir() if path.name.endswith('.imageset')}
+    problems: List[str] = []
+    for name in sorted(expected - present):
+        problems.append(f'R8: {LUCIDE_CATALOG} lacks {name}; run python3 kn-apple/scripts/lucide-assets.py')
+    for name in sorted(present - expected):
+        problems.append(f'R8: {LUCIDE_CATALOG} holds {name}, which the icon set does not')
+    marker = f'lucide-static v{data["lucide"]} '
+    for name in sorted(expected & present):
+        svg = catalog / f'{name}.imageset' / f'{name}.svg'
+        first = svg.read_text().split('\n', 1)[0] if svg.is_file() else ''
+        if marker not in first:
+            problems.append(f'R8: {LUCIDE_CATALOG}/{name} is not drawn from lucide-static v{data["lucide"]}')
+    return problems
+
+
 def check(base: Path) -> List[str]:
     return (
         setting_problems(base)
@@ -223,6 +257,7 @@ def check(base: Path) -> List[str]:
         + deployment_problems(base)
         + source_problems(base)
         + copy_problems(base)
+        + icon_problems(base)
     )
 
 
@@ -233,7 +268,7 @@ def main(argv: List[str]) -> int:
         print(f'apple-hygiene: {problem}', file=sys.stderr)
     if problems:
         return 1
-    print('apple-hygiene: R3, R4, R7, R36, R55, R63 and p8/03 R39, R41 pass')
+    print('apple-hygiene: R3, R4, R7, R36, R55, R63, p8/03 R39, R41 and p8/14 R8 pass')
     return 0
 
 
