@@ -73,6 +73,21 @@ enum ComponentViews {
                 Slot(node: node)
             }
         },
+        // Kn-dev spec p8/14 R12: an icon of the set, decorative without a label, in a tone's colour.
+        "kn.icon": entry { node, _ in
+            IconView(name: node.props["name"]?.string, label: node.props["label"]?.string,
+                     size: IconSizes.points(node.props["size"]?.string))
+                .foregroundStyle(DisplayParts.Tone(rawValue: node.props["tone"]?.string ?? "")?.token.map { AnyShapeStyle(ThemeColor($0)) }
+                                 ?? AnyShapeStyle(.primary))
+        },
+        // A tone badge (ops/ui-ledger R5): its icon in place of the dot, never colour alone.
+        "kn.badge": entry { node, _ in
+            ToneBadge(badge: DisplayParts.Badge(
+                text: node.props["label"]?.string ?? "",
+                tone: DisplayParts.Tone(rawValue: node.props["tone"]?.string ?? "") ?? .neutral,
+                color: nil,
+                icon: node.props["icon"]?.string))
+        },
         "kn.empty-state": entry { node, _ in
             VStack(spacing: 8) {
                 if let icon = node.props["icon"]?.string { IconView(name: icon, size: 34).foregroundStyle(.secondary) }

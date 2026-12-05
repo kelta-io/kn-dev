@@ -41,6 +41,8 @@ kn-sdk-rust/crates/kn-routes/public-api
 kn-sdk-web/packages/blocks/src/date-range/conformance
 kn-sdk-web/packages/blocks/src/date-range/presets.json
 kn-sdk-web/packages/blocks/src/format/conformance
+kn-sdk-web/packages/blocks/src/icon-names.json
+kn-sdk-web/packages/blocks/src/icon-picker/icon-set.json
 kn-sdk-web/packages/blocks/src/layout/conformance
 kn-sdk-web/packages/blocks/src/list/conformance
 kn-sdk-web/packages/blocks/src/rich-text-vectors.json

@@ -192,6 +192,8 @@ pub struct UserCollection {
     pub track_history: bool,
     /// `flowAccess` (spec p3/06 C12); absent is `write`.
     pub flow_access: FlowAccess,
+    /// `icon` (kn-dev spec p8/14 R10): a name of the icon set, or none.
+    pub icon: Option<String>,
 }
 
 impl UserCollection {
@@ -323,6 +325,7 @@ impl UserCollection {
             read_through: None,
             flow_access: self.flow_access,
             agent: None,
+            icon: self.icon.clone(),
             fields,
         })
     }
@@ -341,6 +344,7 @@ type CollectionRow = (
     Option<bool>,
     bool,
     String,
+    Option<String>,
 );
 
 macro_rules! collection_select {
@@ -348,7 +352,7 @@ macro_rules! collection_select {
         concat!(
             "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
              unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
-             coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
+             coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
             $where
         )
     };
@@ -358,16 +362,16 @@ const COLLECTIONS: &str = collection_select!("ORDER BY name");
 const SELECTED_COLLECTIONS: &str = collection_select!("AND id = ANY($2) ORDER BY name");
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
 const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
@@ -692,6 +696,7 @@ fn collection(
         reads,
         track_history,
         flow_access,
+        icon,
     ) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
     let field_types = types
@@ -717,6 +722,7 @@ fn collection(
         extensions,
         track_history,
         flow_access: FlowAccess::parse(&flow_access),
+        icon,
     })
 }
 

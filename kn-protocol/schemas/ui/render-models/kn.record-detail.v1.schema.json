@@ -97,6 +97,11 @@
             "title": {
               "type": "string"
             },
+            "icon": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none."
+            },
             "list": {
               "type": "integer"
             }
@@ -115,6 +120,11 @@
             },
             "title": {
               "type": "string"
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none."
             },
             "error": {
               "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/error"
@@ -139,6 +149,11 @@
             },
             "title": {
               "type": "string"
+            },
+            "icon": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none."
             },
             "list": {
               "type": "integer"
@@ -349,6 +364,11 @@
     "trackHistory": {
       "type": "boolean",
       "description": "The definition's `trackHistory`: the activity panel's and the History tab's timeline (read by the host's own `RecordActivity`/`RecordHistory`, with `?version=N`)."
+    },
+    "icon": {
+      "type": "string",
+      "maxLength": 50,
+      "description": "Kn-dev spec p8/14 R10: the collection's icon, drawn beside the header's object-type overline; absent when it has none."
     },
     "favorite": {
       "description": "The header's favorite: the record's own page by the `detail` route, or null.",

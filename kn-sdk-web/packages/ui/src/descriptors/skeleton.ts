@@ -6,7 +6,7 @@ export const skeletonDescriptor: ComponentDescriptor = {
   displayName: 'Skeleton',
   description: 'A placeholder shape while content loads.',
   category: 'primitives',
-  icon: 'loader',
+  icon: 'loader-circle',
   version: '1.0.0',
   placements: [],
   codeExport: {

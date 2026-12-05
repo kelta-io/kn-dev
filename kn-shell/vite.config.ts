@@ -89,7 +89,11 @@ function shellFlags(): Plugin {
     name: 'kn-shell-flags',
     generateBundle() {
       for (const code of codes()) {
-        this.emitFile({ type: 'asset', fileName: `flags/${code}.svg`, source: readFileSync(join(flagDir, `${code}.svg`)) });
+        this.emitFile({
+          type: 'asset',
+          fileName: `flags/${code}.svg`,
+          source: readFileSync(join(flagDir, `${code}.svg`)),
+        });
       }
     },
     configureServer(server) {

@@ -14,12 +14,16 @@ import {
   Textarea,
   useT,
 } from '@kn/ui';
-import { type ReactNode, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { useBlocks } from './context.tsx';
 import { fieldLabel, type Renderer } from './fields.ts';
 import { FormulaEditor } from './formula/FormulaEditor.tsx';
 import { useRenderers } from './hooks.ts';
 import { useTemplateKeys } from './templates.ts';
+
+// `kn.icon-picker` and the icon set load with the first form that holds an icon member (kn-dev
+// spec p8/14 R13): neither joins the static closure of a shared facade (kn-shell's budget B5).
+const IconPicker = lazy(async () => ({ default: (await import('./icon-picker/IconPicker.tsx')).IconPicker }));
 
 /** The part of JSON Schema and spec p2/08's `x-kn-*` vocabulary a generated form reads. */
 export interface FormSchema {
@@ -38,6 +42,8 @@ export interface FormSchema {
   readonly 'x-kn-collection-from'?: string;
   /** A `template-variables` widget lists the variables of the template this sibling member names. */
   readonly 'x-kn-template-from'?: string;
+  /** The member holds an icon name: `kn.icon-picker` edits it (kn-dev spec p8/14 R13). */
+  readonly 'x-kn-icon'?: boolean;
   readonly [keyword: string]: unknown;
 }
 
@@ -222,6 +228,18 @@ function ScalarControl({
         returnTypeFixed
         disabled={disabled}
       />
+    );
+  }
+  if (schema['x-kn-icon'] === true && type === 'string') {
+    return (
+      <Suspense fallback={<Skeleton className="h-9 w-40" />}>
+        <IconPicker
+          {...aria}
+          value={typeof value === 'string' && value !== '' ? value : null}
+          onChange={(next) => onChange(next ?? undefined)}
+          disabled={disabled}
+        />
+      </Suspense>
     );
   }
   if (schema['x-kn-ref'] !== undefined) {
@@ -1000,7 +1018,8 @@ function Fields({
  * with one generated control per field), spec p3/10 C15's `template-key`, a select of the tenant's
  * template keys, and `template-variables`, one field per variable of the template its
  * `x-kn-template-from` sibling names), `x-kn-ref` pickers by natural key, nested objects and
- * lists. The context collection is `collection`, or the plain string value of the sibling member a
+ * lists, and `kn.icon-picker` for a string marked `x-kn-icon` (kn-dev spec p8/14 R13, lazily). The
+ * context collection is `collection`, or the plain string value of the sibling member a
  * widget's `x-kn-collection-from` names; without one the widget is JSON text. A
  * required value is marked; a default is shown, not written; an emptied value removes its key.
  * The server's validator stays the authority: the form holds no rule of its own, and shows

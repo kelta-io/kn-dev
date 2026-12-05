@@ -60,6 +60,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cn } from './cn.ts';
+import type { Tone } from './tokens.ts';
 
 /**
  * The chrome set (spec p8/14 R7): the names the shell and the blocks draw on every page stay static
@@ -186,11 +187,31 @@ function resolved(name: string | null | undefined): Loaded | undefined {
   return loaded.get(name);
 }
 
+/** A drawn icon's box: 12, 16 (the default) or 24 px. */
+export type IconSize = 'sm' | 'md' | 'lg';
+
+const SIZES: Readonly<Record<IconSize, string>> = { sm: 'size-3', md: 'size-4', lg: 'size-6' };
+/** A flag keeps its 4:3 box at each size. */
+const FLAG_SIZES: Readonly<Record<IconSize, string>> = { sm: 'h-2.25 w-3', md: 'h-3 w-4', lg: 'h-4.5 w-6' };
+
+/** A tone's color for the icon itself: the tone's text color, never a tint (ops/ui-ledger R4). */
+const TONE_COLORS: Readonly<Record<Tone, string>> = {
+  success: 'text-success',
+  info: 'text-info',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  neutral: 'text-muted-fg',
+};
+
 export interface IconProps {
   /** A name of the icon set; an unknown name renders the default icon (p1/11's safety net, R6). */
   readonly name: string | null | undefined;
   /** An accessible name; without one the icon is decorative (`aria-hidden`). */
   readonly label?: string;
+  /** One of Ledger's five tones; without one the icon takes the text's color. */
+  readonly tone?: Tone | undefined;
+  /** Default `md`, 16 px; a `className` size still wins. */
+  readonly size?: IconSize | undefined;
   readonly className?: string;
   readonly testId?: string | undefined;
 }
@@ -199,9 +220,10 @@ export interface IconProps {
  * Keyboard: not focusable. ARIA: `aria-hidden` without `label`, else `role="img"` with it (a flag's
  * `alt`). Every drawn icon carries `data-icon`, the name as given (spec p8/14 R7). A name still
  * loading holds a same-size empty box, so rows do not shift. `flag:<code>` is kn-shell's own
- * `/flags/<code>.svg` (4:3), so `img-src 'self'` covers it.
+ * `/ui/shell/flags/<code>.svg` (4:3; not `/flags/`, which a workspace slug could be), so `img-src 'self'` covers it.
  */
-export function Icon({ name, label, className, testId }: IconProps): ReactNode {
+export function Icon({ name, label, tone, size = 'md', className: given, testId }: IconProps): ReactNode {
+  const className = cn('shrink-0', SIZES[size], tone === undefined ? undefined : TONE_COLORS[tone], given);
   const flag = name === null || name === undefined ? null : FLAG.exec(name);
   const [, rerender] = useState(0);
   const current = flag === null ? resolved(name) : null;
@@ -218,7 +240,14 @@ export function Icon({ name, label, className, testId }: IconProps): ReactNode {
   const aria = label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
   if (flag !== null) {
     return (
-      <FlagImage code={flag[1] ?? ''} name={name ?? ''} label={label} className={className} testId={testId} />
+      <FlagImage
+        code={flag[1] ?? ''}
+        name={name ?? ''}
+        label={label}
+        boxClassName={className}
+        className={cn(FLAG_SIZES[size], given)}
+        testId={testId}
+      />
     );
   }
   if (current === undefined) {
@@ -227,33 +256,29 @@ export function Icon({ name, label, className, testId }: IconProps): ReactNode {
         data-testid={testId}
         data-icon={name ?? undefined}
         data-icon-loading=""
-        className={cn('inline-block size-4 shrink-0', className)}
+        className={cn('inline-block', className)}
         {...aria}
       />
     );
   }
   const Component = current ?? CHROME[DEFAULT_ICON] ?? Square;
-  return (
-    <Component
-      data-testid={testId}
-      data-icon={name ?? undefined}
-      className={cn('size-4 shrink-0', className)}
-      {...aria}
-    />
-  );
+  return <Component data-testid={testId} data-icon={name ?? undefined} className={className} {...aria} />;
 }
 
 function FlagImage({
   code,
   name,
   label,
+  boxClassName,
   className,
   testId,
 }: {
   readonly code: string;
   readonly name: string;
   readonly label: string | undefined;
-  readonly className: string | undefined;
+  /** The icon box's classes, for the fallback square. */
+  readonly boxClassName: string;
+  readonly className: string;
   readonly testId: string | undefined;
 }): ReactNode {
   const [failed, setFailed] = useState(false);
@@ -262,20 +287,20 @@ function FlagImage({
       <Square
         data-testid={testId}
         data-icon={name}
-        className={cn('size-4 shrink-0', className)}
+        className={boxClassName}
         {...(label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label })}
       />
     );
   }
   return (
     <img
-      src={`/flags/${code}.svg`}
+      src={`/ui/shell/flags/${code}.svg`}
       alt={label ?? ''}
       {...(label === undefined ? { 'aria-hidden': true } : {})}
       data-testid={testId}
       data-icon={name}
       onError={() => setFailed(true)}
-      className={cn('inline-block h-3 w-4 shrink-0 rounded-sm border border-border object-cover', className)}
+      className={cn('inline-block shrink-0 rounded-sm border border-border object-cover', className)}
     />
   );
 }

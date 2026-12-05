@@ -158,7 +158,7 @@
   {
     "a11y": {
       "keyboard": [],
-      "notes": "Plain text; the tone is never the only signal.",
+      "notes": "Plain text; the tone is never the only signal. The icon is decorative.",
       "pattern": "none"
     },
     "category": "primitives",
@@ -166,15 +166,33 @@
       "module": "@kn/ui",
       "name": "Badge"
     },
-    "description": "A short status label with a tone.",
+    "description": "A short status label with a tone, and an optional icon before it.",
     "displayName": "Badge",
     "events": [],
     "icon": "star",
     "key": "kn.badge",
-    "placements": [],
+    "placements": [
+      "view"
+    ],
     "propsSchema": {
       "additionalProperties": false,
       "properties": {
+        "icon": {
+          "description": "A name of the icon set, drawn before the label in place of the dot.",
+          "maxLength": 50,
+          "title": "Icon",
+          "type": "string",
+          "x-kn-icon": true,
+          "x-kn-order": 2
+        },
+        "label": {
+          "description": "The text; the tone and the icon only repeat it.",
+          "maxLength": 200,
+          "title": "Label",
+          "type": "string",
+          "x-kn-bindable": true,
+          "x-kn-order": 1
+        },
         "tone": {
           "default": "neutral",
           "enum": [
@@ -191,18 +209,23 @@
       },
       "type": "object"
     },
+    "renderers": [
+      "web",
+      "apple"
+    ],
     "slots": [
       {
-        "description": "The label.",
+        "description": "The label as content, from code; a view gives the label prop.",
         "multiple": true,
         "name": "children"
       }
     ],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -635,6 +658,7 @@
           "description": "A name of the icon set.",
           "title": "Icon",
           "type": "string",
+          "x-kn-icon": true,
           "x-kn-order": 2
         },
         "title": {
@@ -665,7 +689,7 @@
       "parts": [],
       "root": "empty-state"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -923,7 +947,9 @@
     "events": [],
     "icon": "star",
     "key": "kn.icon",
-    "placements": [],
+    "placements": [
+      "view"
+    ],
     "propsSchema": {
       "additionalProperties": false,
       "properties": {
@@ -931,15 +957,41 @@
           "description": "An accessible name; without one the icon is decorative.",
           "title": "Label",
           "type": "string",
+          "x-kn-bindable": true,
           "x-kn-order": 1
         },
         "name": {
+          "description": "A name of the icon set: a Lucide name, an alias or flag:<code>.",
+          "maxLength": 50,
           "title": "Name",
           "type": [
             "string",
             "null"
           ],
+          "x-kn-icon": true,
           "x-kn-order": 0
+        },
+        "size": {
+          "default": "md",
+          "enum": [
+            "lg",
+            "md",
+            "sm"
+          ],
+          "title": "Size",
+          "x-kn-order": 3
+        },
+        "tone": {
+          "description": "The icon's color; without one it takes the text's.",
+          "enum": [
+            "danger",
+            "info",
+            "neutral",
+            "success",
+            "warning"
+          ],
+          "title": "Tone",
+          "x-kn-order": 2
         }
       },
       "required": [
@@ -947,12 +999,17 @@
       ],
       "type": "object"
     },
+    "renderers": [
+      "web",
+      "apple"
+    ],
     "slots": [],
+    "surface": "runtime",
     "testIds": {
       "parts": [],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1185,7 +1242,8 @@
                 "type": "boolean"
               },
               "icon": {
-                "type": "string"
+                "type": "string",
+                "x-kn-icon": true
               },
               "key": {
                 "type": "string"
@@ -1234,7 +1292,7 @@
       "parts": [],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1799,7 +1857,7 @@
     "description": "A placeholder shape while content loads.",
     "displayName": "Skeleton",
     "events": [],
-    "icon": "loader",
+    "icon": "loader-circle",
     "key": "kn.skeleton",
     "placements": [],
     "propsSchema": {

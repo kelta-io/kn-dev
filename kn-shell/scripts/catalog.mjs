@@ -71,8 +71,9 @@ export const SETUP_CORE_CONTRACTS_FILE = join(root, 'src/views/setup-compiled.js
 export const SHELL_BLOCK_CONTRACTS_FILE = join(root, 'src/views/compiled.json');
 
 // `x-kn-bindable` is a validation keyword: the runtime refuses a binding where it is absent, as
-// the SDK's own compiled contracts keep it.
-const AUTHOR_ONLY = /^(?:title|description|examples|x-kn-(?!bindable$).*)$/;
+// the SDK's own compiled contracts keep it. So is `x-kn-icon`: a name outside the icon set is
+// `VIEW_PROP_INVALID` (kn-dev spec p8/14 R5).
+const AUTHOR_ONLY = /^(?:title|description|examples|x-kn-(?!(?:bindable|icon)$).*)$/;
 
 function compiledSchema(schema) {
   if (Array.isArray(schema)) return schema.map(compiledSchema);

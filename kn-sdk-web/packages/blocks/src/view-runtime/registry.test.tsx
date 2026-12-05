@@ -1,7 +1,13 @@
 // The view registry and the compiled table agree (kn-sdk-web CLAUDE.md: a new `view` component
 // needs its descriptor placement, an implementation in `registry.tsx` and `pnpm run catalog`).
+import { render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { createViewRegistry, VIEW_COMPONENT_KEYS } from './registry.tsx';
+import { createViewRegistry, VIEW_COMPONENT_KEYS, type ViewComponentProps } from './registry.tsx';
+
+function node(props: Readonly<Record<string, unknown>>, testId: string): ViewComponentProps {
+  return { testId, nodeId: testId, props, slots: {}, slotIds: {}, on: {}, dispatch: () => {}, pending: false };
+}
 
 describe('the view registry', () => {
   it('every compiled key has an implementation, and no other key resolves', () => {
@@ -67,7 +73,31 @@ describe('the view registry', () => {
         'kn.timeline',
         'kn.wizard',
         'kn.wizard-step',
+        'kn.icon',
+        'kn.badge',
       ].sort(),
     );
+  });
+
+  // Kn-dev spec p8/14 R12: both are placeable.
+  it('kn.icon and kn.badge draw their props', () => {
+    const registry = createViewRegistry();
+    const icon = registry.get('kn.icon')?.Component;
+    const badge = registry.get('kn.badge')?.Component;
+    if (icon === undefined || badge === undefined) throw new Error('not registered');
+    render(
+      <>
+        {createElement(icon, node({ name: 'lock', label: 'Locked', tone: 'danger', size: 'lg' }, 'icon'))}
+        {createElement(badge, node({ label: 'Paid', tone: 'success', icon: 'check' }, 'badge'))}
+      </>,
+    );
+    const drawn = screen.getByRole('img', { name: 'Locked' });
+    expect(drawn).toHaveAttribute('data-icon', 'lock');
+    expect(drawn.getAttribute('class')).toContain('text-danger');
+    expect(drawn.getAttribute('class')).toContain('size-6');
+    const pill = screen.getByTestId('badge');
+    expect(pill).toHaveAttribute('data-tone', 'success');
+    expect(pill).toHaveTextContent('Paid');
+    expect(pill.querySelector('[data-icon="check"]')).not.toBeNull();
   });
 });

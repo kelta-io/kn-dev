@@ -35,6 +35,11 @@
         "title": {
           "type": "string"
         },
+        "icon": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline; absent when it has none."
+        },
         "avatar": {
           "type": [
             "string",

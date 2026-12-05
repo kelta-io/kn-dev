@@ -4,8 +4,8 @@
  * apis: 6b8971356bec7b08894595bccfcfa7b7cad0fe12f57435f8d88ea9c5a06b8398
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
- * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
- * components: 58b57ed63b2a103486383455a7563d29a04e058e38291ab0c792dcb890e2486e
+ * collections: 77de818c381f2593035b7572b5c5160512bbf7ab3e59bbf4218df729b0aa14d8
+ * components: 3470dac3965cfaf01e34e2e8bdc0339a1f2a4935f2ffcbb10b1a7039a84651e7
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -14,10 +14,10 @@
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
- * fields: 880375f2ea927da253bb332cb96aa46665066a40cd3c444375ca70156c0add32
+ * fields: 77a2cbcdbea65e7d8b849ac075e71c6a68cc602ebdf45887138841151b355373
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
- * global-picklists: 26525056bd35aeca253e07aff83267094240096c65bdeaf820d6aea0b42b966d
+ * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
  * job-types: 262466b02cd27399a252f6a9457a3368bab8df8967c0f4ec0a01522777c4b8f1
  * list-views: 8e5351193b56a12aca44ab766c4299019d18945ab199787bca2d81e8a52502e5
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
@@ -32,11 +32,11 @@
  * scheduled-jobs: 591140c4c11c75997c0a0d4a460ae9c124b769c4da421e3bffa1a3cd49b2bd2f
  * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
- * ui-hierarchies: c959ae7f4805db3dfe4fd8c5e27a217f12cbe2ce211663f32b465bb167526244
- * ui-menus: 8981e9318354d08f3b96093894376c0c74c61a54698abbeab003b9067af2408e
+ * ui-hierarchies: 26aefc1fc60013cdc68082e97ed19d02307f95fabe2f96e18f5108a1032dd957
+ * ui-menus: c1776a430ad8f136f2f5d1181519206ca1ad0653959eb24c5984b3198c23b9f9
  * ui-messages: 334490f4af62451a23a25e5463678abfd34e0e4ab2b177a4d68ff61dce75056a
- * ui-routes: 74b01fdea479fe5d43890c7839651f6fd9eb565c721d9716d10f90789015cadf
- * ui-setup-categories: 57e1ebfc52b67638d0eb4f330687e9266d092dfbf92892060783e55f031910b5
+ * ui-routes: 3f89dc385ec514fc4617359d54fcacd611842baeecc03f91f92ce1b720e1a36a
+ * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
  * ui-views: 42183550db3463da33d43532f42594bc9995d26779b98cde6b65f8f4efb5e14c
@@ -732,6 +732,12 @@ export interface CollectionsAttributes {
    */
   readonly description: string | null;
   /**
+   * icon
+   * The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.
+   * @maxLength 50
+   */
+  readonly icon: string | null;
+  /**
    * path
    * API path the collection's records are served at.
    * @readOnly true
@@ -852,6 +858,12 @@ export interface CollectionsCreate {
    */
     readonly description?: string | null;
   /**
+   * icon
+   * The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.
+   * @maxLength 50
+   */
+    readonly icon?: string | null;
+  /**
    * active
    * Whether the record is active; inactive rows are ignored by the runtime.
    * @default true
@@ -942,6 +954,12 @@ export interface CollectionsUpdate {
    * @maxLength 500
    */
     readonly description?: string | null;
+  /**
+   * icon
+   * The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.
+   * @maxLength 50
+   */
+    readonly icon?: string | null;
   /**
    * active
    * Whether the record is active; inactive rows are ignored by the runtime.
@@ -5857,7 +5875,7 @@ export interface UiMenusAttributes {
   readonly description: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
   readonly icon: string | null;
@@ -5927,7 +5945,7 @@ export interface UiMenusCreate {
     readonly description?: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
     readonly icon?: string | null;
@@ -5984,7 +6002,7 @@ export interface UiMenusUpdate {
     readonly description?: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
     readonly icon?: string | null;
@@ -6151,7 +6169,7 @@ export interface UiRoutesAttributes {
   readonly description: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
   readonly icon: string | null;
@@ -6234,7 +6252,7 @@ export interface UiRoutesCreate {
     readonly description?: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
     readonly icon?: string | null;
@@ -6310,7 +6328,7 @@ export interface UiRoutesUpdate {
     readonly description?: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
     readonly icon?: string | null;
@@ -6365,7 +6383,7 @@ export interface UiSetupCategoriesAttributes {
   readonly description: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
   readonly icon: string | null;
@@ -6417,7 +6435,7 @@ export interface UiSetupCategoriesCreate {
     readonly description?: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
     readonly icon?: string | null;
@@ -6455,7 +6473,7 @@ export interface UiSetupCategoriesUpdate {
     readonly description?: string | null;
   /**
    * icon
-   * A name of the catalog's icon set.
+   * A name of the icon set (kn-dev spec p8/14 R3), checked on write.
    * @maxLength 50
    */
     readonly icon?: string | null;

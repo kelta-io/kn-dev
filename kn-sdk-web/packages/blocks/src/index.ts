@@ -75,6 +75,7 @@ export { type FormatContext, formatValue, MISSING, type ValueFormat } from './fo
 export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
 export { htmlText } from './html.ts';
 export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
+export { IconPicker, type IconPickerProps } from './icon-picker/IconPicker.tsx';
 export { ImageNode as Image } from './image/Image.tsx';
 export { IntervalTreeNode as IntervalTree, type IntervalTreeProps } from './interval-tree/IntervalTree.tsx';
 export {

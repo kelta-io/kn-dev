@@ -12857,6 +12857,13 @@
             "active": {
               "type": "boolean"
             },
+            "icon": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "x-kn-icon": true,
+              "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
+            },
             "displayField": {
               "type": "string",
               "description": "The name of one of its fields, or an audit field."
@@ -13115,6 +13122,13 @@
         },
         "active": {
           "type": "boolean"
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
         },
         "displayField": {
           "type": "string",
@@ -13937,6 +13951,13 @@
                 "neutral"
               ],
               "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral."
+            },
+            "icon": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "x-kn-icon": true,
+              "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
             }
           }
         },
@@ -14016,6 +14037,13 @@
             "neutral"
           ],
           "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
         }
       }
     },
@@ -15599,11 +15627,12 @@
         "icon": {
           "anyOf": [
             {
-              "description": "A name of the catalog's icon set.",
+              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
               "maxLength": 50,
               "title": "icon",
               "type": "string",
               "x-kn-field-type": "STRING",
+              "x-kn-icon": true,
               "x-kn-order": 3
             },
             {
@@ -16058,7 +16087,8 @@
             "icon": {
               "type": "string",
               "maxLength": 50,
-              "description": "A name of the catalog's icon set. Absent on a source."
+              "x-kn-icon": true,
+              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source."
             },
             "areas": {
               "type": "array",
@@ -16451,7 +16481,8 @@
         "icon": {
           "type": "string",
           "maxLength": 50,
-          "description": "A name of the catalog's icon set. Absent on a source."
+          "x-kn-icon": true,
+          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source."
         },
         "areas": {
           "type": "array",

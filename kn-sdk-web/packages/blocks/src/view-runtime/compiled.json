@@ -105,7 +105,8 @@
       "additionalProperties": false,
       "properties": {
         "icon": {
-          "type": "string"
+          "type": "string",
+          "x-kn-icon": true
         },
         "label": {
           "maxLength": 200,
@@ -135,7 +136,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "a11y": {
@@ -201,6 +202,53 @@
     ],
     "surface": "runtime",
     "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.badge",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "icon": {
+          "maxLength": 50,
+          "type": "string",
+          "x-kn-icon": true
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "tone": {
+          "default": "neutral",
+          "enum": [
+            "danger",
+            "info",
+            "neutral",
+            "primary",
+            "success",
+            "warning"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -1091,7 +1139,8 @@
           "x-kn-bindable": true
         },
         "icon": {
-          "type": "string"
+          "type": "string",
+          "x-kn-icon": true
         },
         "title": {
           "type": "string",
@@ -1114,7 +1163,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -1206,6 +1255,59 @@
           "x-kn-bindable": true
         }
       },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "img"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.icon",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "name": {
+          "maxLength": 50,
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-kn-icon": true
+        },
+        "size": {
+          "default": "md",
+          "enum": [
+            "lg",
+            "md",
+            "sm"
+          ]
+        },
+        "tone": {
+          "enum": [
+            "danger",
+            "info",
+            "neutral",
+            "success",
+            "warning"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "renderers": [
@@ -3159,7 +3261,8 @@
         },
         "icon": {
           "maxLength": 64,
-          "type": "string"
+          "type": "string",
+          "x-kn-icon": true
         },
         "key": {
           "pattern": "^[a-z][a-z0-9-]{0,39}$",
@@ -3187,7 +3290,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

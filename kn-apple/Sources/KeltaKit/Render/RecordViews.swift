@@ -107,10 +107,15 @@ struct ToneBadge: View {
     var body: some View {
         let tone = badge.tone.token
         HStack(spacing: 6) {
-            Circle()
-                .fill(badge.color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(tone.map { ThemeColor($0) } ?? ThemeColor(.mutedFg)))
-                .frame(width: 6, height: 6)
-                .accessibilityHidden(true)
+            if let icon = badge.icon {
+                // Kn-dev spec p8/14 R11: the value's icon in place of the dot; decorative, the text says it.
+                IconView(name: icon, size: 12)
+            } else {
+                Circle()
+                    .fill(badge.color.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(tone.map { ThemeColor($0) } ?? ThemeColor(.mutedFg)))
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+            }
             Text(badge.text).font(.caption.weight(.medium))
         }
         .padding(.horizontal, 8)

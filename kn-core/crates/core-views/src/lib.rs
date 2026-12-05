@@ -13,6 +13,7 @@ mod catalog;
 mod chrome;
 mod definition;
 mod graph;
+pub mod icons;
 mod metadata;
 mod params;
 pub mod portability;

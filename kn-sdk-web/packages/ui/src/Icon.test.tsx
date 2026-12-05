@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import iconSet from './icon-set.json' with { type: 'json' };
 import { CHROME_ICON_NAMES, DEFAULT_ICON, hasChromeIcon, Icon, loadIcon } from './Icon.tsx';
+import iconSet from './icon-set.json' with { type: 'json' };
 
 /** The element once the lazy module has drawn it. */
 async function drawnSvg(testId: string): Promise<HTMLElement> {
@@ -48,10 +48,10 @@ describe('Icon', () => {
     );
     const flag = screen.getByTestId('flag');
     expect(flag.tagName).toBe('IMG');
-    expect(flag).toHaveAttribute('src', '/flags/de.svg');
+    expect(flag).toHaveAttribute('src', '/ui/shell/flags/de.svg');
     expect(flag).toHaveAttribute('data-icon', 'flag:de');
     expect(flag).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByRole('img', { name: 'France' })).toHaveAttribute('src', '/flags/fr.svg');
+    expect(screen.getByRole('img', { name: 'France' })).toHaveAttribute('src', '/ui/shell/flags/fr.svg');
   });
 
   it('unknown draws the default', async () => {

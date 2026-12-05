@@ -64,7 +64,7 @@ export function ErrorMessage({
       {onRetry === undefined ? null : (
         <div>
           <Button variant="secondary" size="sm" onClick={onRetry}>
-            <Icon name="refresh" />
+            <Icon name="refresh-cw" />
             {retryLabel ?? t('ui.error.retry')}
           </Button>
         </div>

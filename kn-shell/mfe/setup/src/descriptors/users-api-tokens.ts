@@ -7,7 +7,7 @@ export const usersApiTokensDescriptor: SetupDescriptor = {
   displayName: "User's API tokens",
   description: "A record action on a user: lists, creates and revokes that user's personal access tokens.",
   category: 'actions',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['record-action'],
   codeExport: null,

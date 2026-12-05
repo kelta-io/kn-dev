@@ -328,6 +328,9 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if spec.principal_email {
         p.insert("x-kn-principal-email".into(), json!(true));
     }
+    if spec.icon {
+        p.insert("x-kn-icon".into(), json!(true));
+    }
     if let Some(widget) = &spec.widget {
         p.insert("x-kn-widget".into(), json!(widget));
     }
@@ -504,6 +507,44 @@ pub(crate) fn declared_references(schema: &Value) -> Vec<(String, Ref)> {
     declared
 }
 
+/// The root attributes of `schema` (a generated type schema) that hold an `x-kn-icon` value at any
+/// depth, through embedded schemas (kn-dev spec p8/14 R4): what the icon check reads.
+pub fn icon_attributes(schema: &Value) -> Vec<String> {
+    fn holds<'s>(node: &'s Value, base: &'s Value, seen: &mut BTreeSet<*const Value>) -> bool {
+        match node {
+            Value::Object(map) => {
+                if map.get("x-kn-icon") == Some(&Value::Bool(true)) {
+                    return true;
+                }
+                let target = map
+                    .get("$ref")
+                    .and_then(Value::as_str)
+                    .and_then(|id| match id.split_once('#') {
+                        Some(("", pointer)) => base.pointer(pointer).map(|node| (node, base)),
+                        _ => protocol::schema_node(id).map(|(root, node)| (node, &root.document)),
+                    });
+                if let Some((target, document)) = target
+                    && seen.insert(target)
+                    && holds(target, document, seen)
+                {
+                    return true;
+                }
+                map.values().any(|value| holds(value, base, seen))
+            }
+            Value::Array(items) => items.iter().any(|value| holds(value, base, seen)),
+            _ => false,
+        }
+    }
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, property)| holds(property, schema, &mut BTreeSet::new()))
+        .map(|(attribute, _)| attribute.clone())
+        .collect()
+}
+
 /// `x-kn-schema-from`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SchemaFrom {
@@ -546,6 +587,9 @@ pub enum Annotation {
     /// The string is a user's email (`x-kn-principal-email`, kn-dev spec p6/03 C11): a sandbox's
     /// copy rebinds it when it names no active user of the sandbox.
     PrincipalEmail,
+    /// The string is an icon name (`x-kn-icon`, kn-dev spec p8/14 R4): a write refuses one that is
+    /// not of the set.
+    Icon(String),
 }
 
 /// One annotation and the JSON pointer of the value it applies to.
@@ -690,6 +734,12 @@ impl Walker<'_> {
             self.found.push(Found {
                 path: path.to_owned(),
                 annotation: Annotation::PrincipalEmail,
+            });
+        }
+        if let (Some(Value::Bool(true)), Value::String(name)) = (map.get("x-kn-icon"), value) {
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::Icon(name.clone()),
             });
         }
         // A string, or an authored tree's placeholder for one (spec p2/31 R5): an actual null

@@ -69,6 +69,7 @@ trait Build: Sized {
     fn filled(self) -> Self;
     fn access(self) -> Self;
     fn widget(self, w: &str) -> Self;
+    fn icon(self) -> Self;
 }
 
 impl Build for FieldSpec {
@@ -147,6 +148,11 @@ impl Build for FieldSpec {
         self.access = crate::spec::Access::Always(true);
         self
     }
+    /// Kn-dev spec p8/14 R4: the value is an icon name of the set.
+    fn icon(mut self) -> Self {
+        self.icon = true;
+        self
+    }
 }
 
 fn field(name: &str, type_key: &str) -> FieldSpec {
@@ -179,6 +185,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_through: None,
         flow_access: FlowAccess::None,
         agent: None,
+        icon: None,
         fields,
     }
 }
@@ -455,6 +462,11 @@ fn collections_collection() -> CollectionSpec {
                     .describe("API name of the collection; it forms the path /api/<name>."),
                 field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
                 field("description", "STRING").max(500).describe(DESCRIPTION),
+                // Kn-dev spec p8/14 R10.
+                field("icon", "STRING").max(50).icon().describe(
+                    "The collection's icon, a name of the icon set: drawn beside its records' header, reference \
+                     chips, related lists and menu links without an icon of their own.",
+                ),
                 // Platform-set (spec p1/07 C19): the API may send only the stored value, and a
                 // revert leaves it out (spec p1/03 → History contract).
                 field("path", "STRING")

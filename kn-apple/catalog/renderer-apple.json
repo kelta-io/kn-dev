@@ -12,6 +12,7 @@
     ],
     "view": [
       "kn.action-button",
+      "kn.badge",
       "kn.button",
       "kn.chart",
       "kn.choice-input",
@@ -21,6 +22,7 @@
       "kn.favorite-toggle",
       "kn.grid",
       "kn.html-document",
+      "kn.icon",
       "kn.interval-tree",
       "kn.menu-tree",
       "kn.module-route-button",

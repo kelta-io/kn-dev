@@ -505,6 +505,13 @@ codes:
     source: pointer
     since: p8/09
     description: "A create, update or applied item of the config type `metrics` fails the write check against the tenant's metadata as it is (kn-dev spec p8/09 R2–R5): the collection is not a user collection, a named field is missing, a formula or of the wrong type for its use (`sum`/`avg` numeric, `min`/`max` also a date, a dimension that does not admit `eq`, a `timeField` that is not a `DATE` or `DATETIME`), a ratio nests, the filter does not parse or type-check or holds a binding, there are more than `query.metrics.max-dimensions` dimensions, a `format` has a member R33 does not define, or `defaultRange` is not a date range preset key. One error per problem, each with `source.pointer` into the item (`/data/attributes/measure/numerator/field`); a plan (`plan_config`) shows them before any apply."
+  - code: ICON_UNKNOWN
+    status: 422
+    title: Unprocessable Entity
+    detail: "<item> /<member>: '<name>' is not an icon of the set"
+    source: pointer
+    since: p8/14
+    description: "A config plan (`plan_config`, a bundle or a git apply) writes an item whose icon member (a member its type's schema marks `x-kn-icon`) names no icon of kn-protocol `ui/icons/icon-names.json` (kn-dev spec p8/14 R3, R4). One entry of `meta.problems` per member: in the items form at the member's pointer under the item's `content` (`/data/attributes/items/0/content/items/2/icon`), in the files form at `/data/attributes/files`, naming the item and member. A direct write of the item answers `400` with the field code `iconUnknown` at the member's pointer instead."
   - code: METRIC_NOT_FOUND
     status: 404
     title: Not Found

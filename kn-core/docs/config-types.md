@@ -329,6 +329,23 @@ or retyping a field a metric uses is `409 IN_USE`. A view's literal `metric` sou
 edge (`graph::view_edges`). Members read metrics through `GET /api/metric-definitions`
 (`docs/query.md` → Metrics).
 
+## Icon names (kn-dev spec p8/14)
+
+A member whose generated schema carries `x-kn-icon: true` holds a name of the icon set
+(kn-protocol `ui/icons/icon-names.json`, R3): a `FieldSpec` with `"icon": true` (the `icon` field
+of `ui-routes`, `ui-menus`, `ui-setup-categories` and `collections`) or a kn-protocol schema that
+marks one (a menu item's, a hierarchy level's, a picklist value's `icon`). One function decides,
+`core_views::icons::is_valid`, shared by core-metadata, core-authz, the view validator and
+kn-ui-core. The validator `icon-check` (`core_metadata::icons::IconCheck`), bound to every config
+type whose schema marks a member, answers `400 iconUnknown` at the member's own pointer
+(`/data/attributes/items/2/icon`, `/data/attributes/picklist/values/1/icon`), `meta.icon` the
+name. A name the stored item already holds at the same pointer is not judged again, so an
+unrelated update of an old row passes; `migrate`'s `clear-unknown-icons` step cleans those
+(`docs/schema.md`). Since p2/31 plans run no validators, `config_plan::compute_plan` runs the
+same check on every changed item: `422 ICON_UNKNOWN` with `meta.problems` (items form:
+`/data/attributes/items/<i>/content/<member>`; files form: `/data/attributes/files`, the item
+named in the detail).
+
 ## List views (p2/28)
 
 `list-views` is a config type of `MASTER_DETAIL` rows under a user collection, keyed

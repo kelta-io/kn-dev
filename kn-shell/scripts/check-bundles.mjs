@@ -1,5 +1,5 @@
 // The build checks of the shell and its bundles (spec p2/09a → Build, CI and release; B1–B8, B7 is
-// Biome's; B4's no-scope rule is kn-dev spec p4/16's C15 (no module code, so no module scope); B9 is kn-dev spec p2/09's S3; B13 is kn-dev spec p3/13 D26; B10–B12 and R18 are kn-dev spec p2/41's source checks of
+// Biome's; B4's no-scope rule is kn-dev spec p4/16's C15 (no module code, so no module scope); B5's icon rule is kn-dev spec p8/14 R7; B9 is kn-dev spec p2/09's S3; B13 is kn-dev spec p3/13 D26; B10–B12 and R18 are kn-dev spec p2/41's source checks of
 // the setup bundle, `checkSetupSource`). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
 // to `.kn-build/`; `scripts/check-bundles.test.mjs` gives each check a failing fixture.
 //
@@ -52,6 +52,31 @@ const SETUP_ONLY_FACADES = new Set(['@kn/blocks/view-runtime']);
 
 /** The lazy pages of the end-user walk: `shell.app-home` and the `kn.record-*` blocks. */
 export const END_USER_PAGES = ['src/pages/AppHome.tsx', 'src/pages/blocks.tsx'];
+
+/** A per-icon module of lucide-react (kn-dev spec p8/14 R7), by its icon's file name. */
+const ICON_MODULE = /\/lucide-react\/dist\/esm\/icons\/([a-z0-9-]+)\.m?js$/;
+/** Lucide's map of every icon's dynamic import: in a walked chunk it would load them all. */
+const ICON_IMPORTS = /\/lucide-react\/dist\/esm\/dynamicIconImports\.m?js$/;
+
+/**
+ * The per-icon modules `@kn/ui`'s `Icon.tsx` imports statically (its chrome set), read from the
+ * `lucide-react` import: `KeyRound` is `key-round`, `Building2` `building-2`.
+ */
+export function chromeIconModules(iconSource) {
+  const list = /import\s*\{([^}]*)\}\s*from\s*'lucide-react';/.exec(iconSource)?.[1] ?? '';
+  return new Set(
+    list
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => /^[A-Z]\w*$/.test(name))
+      .map((name) =>
+        name
+          .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+          .replace(/([A-Za-z])([0-9])/g, '$1-$2')
+          .toLowerCase(),
+      ),
+  );
+}
 
 /**
  * A descriptor in a chunk: `propsSchema` as an object key, quoted or not (S3). Reading the
@@ -111,7 +136,7 @@ export function scripts(html) {
  *   `nginx/kn-script-hashes.conf`;
  * - `info`: `shell.json` (`knShellHost`) and `<bundle>.json` (`knMfe`).
  */
-export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinels = [] }) {
+export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinels = [], chromeIcons = new Set() }) {
   const failures = [];
   const fail = (check, message) => failures.push(`${check}: ${message}`);
   const shell = readJson(join(info, 'shell.json'));
@@ -338,6 +363,20 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinel
   if (bytes > budget) {
     fail('B5', `the end-user graph is ${bytes} bytes of JavaScript; the budget is ${budget}`);
   }
+  // B5's icons (kn-dev spec p8/14 R7): the walk holds `@kn/ui`'s static chrome set and no other
+  // per-icon module, nor Lucide's map of them all; every other icon loads its own chunk on use.
+  for (const file of graph) {
+    for (const id of chunks[file].moduleIds) {
+      const where = posix(id);
+      if (ICON_IMPORTS.test(where)) {
+        fail('B5', `${file} holds lucide-react's dynamicIconImports: it must stay a lazy chunk`);
+      }
+      const icon = ICON_MODULE.exec(where)?.[1];
+      if (icon !== undefined && !chromeIcons.has(icon)) {
+        fail('B5', `${file} holds the icon module ${icon}, which is not in @kn/ui's chrome set`);
+      }
+    }
+  }
   return { failures, endUserBytes: bytes };
 }
 
@@ -476,7 +515,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const info = process.argv[3] ?? '.kn-build';
   const catalogFile = process.argv[4] ?? 'catalog/components.json';
   const sentinels = existsSync(catalogFile) ? descriptorSentinels(readJson(catalogFile)) : [];
-  const { failures: built, endUserBytes } = checkBundles({ dist, info, sentinels });
+  const chromeIcons = chromeIconModules(readFileSync('node_modules/@kn/ui/src/Icon.tsx', 'utf8'));
+  const { failures: built, endUserBytes } = checkBundles({ dist, info, sentinels, chromeIcons });
   const failures = [...built, ...checkSetupSource(setupSources(process.cwd()))];
   for (const failure of failures) {
     console.error(`check-bundles: ${failure}`);

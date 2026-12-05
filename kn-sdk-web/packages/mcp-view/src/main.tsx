@@ -6,6 +6,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
 import { windowBridge } from './bridge.ts';
+import { installIconSheet } from './icon-sheet.ts';
 import './view.css';
 
 function decode(base64: string): Uint8Array {
@@ -20,6 +21,8 @@ const settings = JSON.parse(document.getElementById('kn-client-settings')?.textC
   string,
   unknown
 >;
+// The icon set's inline sheet (kn-dev spec p8/14 R9), inflated once; icons draw as it lands.
+void installIconSheet(document.getElementById('kn-icon-sheet')?.textContent ?? '');
 const root = document.getElementById('kn-view');
 if (root !== null) {
   createRoot(root).render(

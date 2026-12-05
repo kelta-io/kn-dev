@@ -26,6 +26,16 @@ pub(crate) struct Reference {
     pub(crate) collection: String,
     pub(crate) id: String,
     pub(crate) label_only: bool,
+    /// The target collection's icon, when its definition is loaded (kn-dev spec p8/14 R10).
+    pub(crate) icon: Option<String>,
+}
+
+/// A collection definition's `icon` (kn-dev spec p8/14 R10), when it names one.
+pub(crate) fn collection_icon(schema: Option<&Value>) -> Option<String> {
+    schema
+        .and_then(|schema| str_of(schema, "icon"))
+        .filter(|icon| !icon.is_empty())
+        .map(str::to_owned)
 }
 
 /// Target collection → id → its reference.
@@ -87,6 +97,7 @@ pub(crate) fn reference_of(
         collection,
         id,
         label_only: true,
+        icon: None,
     })
 }
 
@@ -169,8 +180,9 @@ const TONES: [&str; 5] = ["success", "info", "warning", "danger", "neutral"];
 /// At most this many top-level keys of a JSON object show as rows (R18); the rest are counted.
 pub(crate) const JSON_ROWS: usize = 8;
 
-/// A picklist value as a badge: its label, its tone (else `neutral`) and its free `color`, which a
-/// renderer draws as the dot only (C5).
+/// A picklist value as a badge: its label, its tone (else `neutral`), its free `color`, which a
+/// renderer draws as the dot only (C5), and its `icon` (kn-dev spec p8/14 R11), which a renderer
+/// draws before the label in place of the dot.
 fn badge(options: Option<&Vec<Value>>, value: &Value) -> Value {
     let option =
         options.and_then(|options| options.iter().find(|option| option["value"] == *value));
@@ -191,6 +203,12 @@ fn badge(options: Option<&Vec<Value>>, value: &Value) -> Value {
         })
     {
         badge["color"] = Value::from(color);
+    }
+    if let Some(icon) = option
+        .and_then(|option| str_of(option, "icon"))
+        .filter(|icon| !icon.is_empty())
+    {
+        badge["icon"] = Value::from(icon);
     }
     badge
 }
@@ -268,7 +286,7 @@ fn link_target(text: &str) -> Option<String> {
 /// What a field's value shows as: `{text}`, plus `href` (phone, email, url) and `copy` (email,
 /// url), `link` (a reference's `{route, params}`), `unavailable` (a reference that could not be
 /// read), `richText` (on a record's detail, the document), `error` (a computed field's formula
-/// error), `numeric` (numbers), `badges` (picklists), `check` (booleans), `age` (dates), `rows` and `more` (a JSON
+/// error), `icon` (a reference's target collection's), `numeric` (numbers), `badges` (picklists), `check` (booleans), `age` (dates), `rows` and `more` (a JSON
 /// object), and `multiline` / `code` (textarea, json) for the renderer's layout
 /// (`render-models/kn.record-list.v1` `$defs/display`).
 #[allow(clippy::too_many_arguments)]
@@ -532,10 +550,15 @@ pub(crate) fn field_display(
             let route = (linked && !reference.label_only)
                 .then(|| record_route(env, area, &reference.collection, &reference.id))
                 .flatten();
-            match route {
+            let mut shown = match route {
                 Some(route) => object([("text", Value::from(label)), ("link", route)]),
                 None => text(label),
+            };
+            // Kn-dev spec p8/14 R10: the target collection's icon beside the link or chip.
+            if let Some(icon) = reference.icon {
+                shown["icon"] = Value::from(icon);
             }
+            shown
         }
         _ => text(match &value {
             Value::Object(_) | Value::Array(_) => value.to_string(),
