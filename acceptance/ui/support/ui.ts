@@ -517,6 +517,8 @@ export interface FieldInput {
   readonly hierarchical?: boolean;
   /** p8/13: a BOOLEAN formula over the record; the field applies only while it is true. */
   readonly applicableWhen?: string;
+  /** p8/14: how the value shows (`field-display.v1`: format, icon, valueIcon, rules, align). */
+  readonly display?: Record<string, unknown>;
 }
 
 export interface Collection {
@@ -530,6 +532,8 @@ export interface DefineInput {
   readonly displayName?: string;
   readonly active?: boolean;
   readonly displayField?: string;
+  /** p8/14: a name of the icon set, drawn wherever the collection or its records are named. */
+  readonly icon?: string;
   readonly fields?: readonly FieldInput[];
 }
 
@@ -568,6 +572,7 @@ export class DataFactory {
           displayName,
           active: input.active ?? true,
           ...(input.displayField === undefined ? {} : { displayField: input.displayField }),
+          ...(input.icon === undefined ? {} : { icon: input.icon }),
           fields,
         },
       },

@@ -114,6 +114,7 @@ form, so it is an entry too.
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/end-user/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
@@ -319,6 +320,13 @@ profile and invites portal users; Phase 1 creates a user and gives them a one-ti
 `tests/end-user/validation-rules.spec.ts`, `tests/admin/validation-rules.spec.ts` and
 `tests/admin/rollup-auto-number-fields.spec.ts` cover specs p2/26 and p2/27. They passed on a local
 all-in-one stack with kn-shell's Validation rules tab and field dialog controls; no gate run is implied.
+
+## P8/14 icons and value display UI cases
+
+`tests/end-user/value-display.spec.ts` covers spec p8/14 R7, R10, R11 and R20–R24
+(`forSlice('p8/14')`, tag `@p8-14`): a money field's format, a rule's icon and tone on a negative
+amount, flags from a picklist value and from a string, a list column's display over the field's,
+and the collection icon in the record header. Not yet run: the slice is a draft.
 
 ## P8/13 conditional fields UI cases
 
