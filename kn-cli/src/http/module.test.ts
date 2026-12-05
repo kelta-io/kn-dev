@@ -4,7 +4,7 @@ import { resolveConnection } from '../config/resolve.ts';
 import type { CliError } from '../errors.ts';
 import { FakePlatform, type FakeRuntime, fakeRuntime, json, SLUG } from '../testing/fakes.ts';
 import { browserLogin } from '../testing/seed.ts';
-import { moduleUrl, sendModule } from './module.ts';
+import { mcpNameHeader, moduleUrl, sendModule } from './module.ts';
 import { verbose } from './verbose.ts';
 
 async function signedIn(answer: (request: Request) => Response) {
@@ -21,8 +21,11 @@ async function signedIn(answer: (request: Request) => Response) {
 }
 
 const BODY = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
-const send = (rt: FakeRuntime, log = verbose(rt, false), extra: { protocolVersion?: string } = {}) =>
-  sendModule(rt, resolveConnection(rt, log, undefined), log, { body: BODY, timeoutMs: 5000, ...extra });
+const send = (
+  rt: FakeRuntime,
+  log = verbose(rt, false),
+  extra: { protocolVersion?: string; method?: string; name?: string } = {},
+) => sendModule(rt, resolveConnection(rt, log, undefined), log, { body: BODY, timeoutMs: 5000, ...extra });
 
 describe('sendModule (kn-dev spec p5/22 C7)', () => {
   it('the URL is <origin>/<slug>/modules/kn-mcp only', async () => {
@@ -72,6 +75,28 @@ describe('sendModule (kn-dev spec p5/22 C7)', () => {
     expect(plain?.headers.accept).toBe('application/json, text/event-stream');
     expect(plain?.headers.authorization).toMatch(/^Bearer at_/);
     expect(versioned?.headers['mcp-protocol-version']).toBe('2025-11-25');
+  });
+
+  it('the MCP 2026-07-28 routing headers, when given', async () => {
+    const { rt } = await signedIn(() => json({}));
+    await send(rt, verbose(rt, false), { protocolVersion: '2026-07-28', method: 'tools/call', name: 'x' });
+    const headers = rt.requests[0]?.headers ?? {};
+    expect(Object.keys(headers).sort()).toEqual([
+      'accept',
+      'authorization',
+      'content-type',
+      'mcp-method',
+      'mcp-name',
+      'mcp-protocol-version',
+    ]);
+    expect(headers['mcp-method']).toBe('tools/call');
+    expect(headers['mcp-name']).toBe('x');
+  });
+
+  it('mcpNameHeader: plain ASCII as is, anything else in the base64 sentinel form', () => {
+    expect(mcpNameHeader('kn://records/a/1')).toBe('kn://records/a/1');
+    expect(mcpNameHeader('ü')).toBe('=?base64?w7w=?=');
+    expect(mcpNameHeader('=?base64?w7w=?=')).toBe('=?base64?PT9iYXNlNjQ/dzd3PT89?=');
   });
 
   it('--verbose redacts and prints no body', async () => {
