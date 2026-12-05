@@ -15,6 +15,8 @@
 //! A user collection's table ([`Origin::User`]) is named through its tenant's
 //! `TenantTx::user_table`, so it always carries the tenant's data schema (spec p1/07 C7).
 
+use std::collections::BTreeMap;
+
 use core_catalogs::StorageType;
 use core_model::{Collection, Field, Origin, Tenancy};
 use kn_db::{ExportGuardMode, PlatformTx, TenantId, TenantTx};
@@ -443,6 +445,74 @@ pub async fn find(
     }
     let row: Option<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
     row.map(|r| to_record(collection, &r)).transpose()
+}
+
+/// Whether each of `fields` (encrypted fields of `collection`) holds a value on record `id`, by
+/// name: only whether the column is `NULL`, which the database knows without the key, so no
+/// ciphertext leaves it (kn-dev spec p8/13 R12). A missing record reads as none filled.
+pub async fn filled(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    id: Uuid,
+    fields: &[&Field],
+) -> Result<BTreeMap<String, bool>, WriteError> {
+    if fields.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let pairs: Vec<String> = fields
+        .iter()
+        .map(|f| format!("{}, t.{} IS NOT NULL", literal(f.name()), quote(&f.column)))
+        .collect();
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT jsonb_build_object({})::text FROM {} AS t",
+        pairs.join(", "),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" AND t.\"id\" = ");
+    qb.push_bind(id);
+    let row: Option<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
+    let values: BTreeMap<String, bool> = row
+        .map(|text| serde_json::from_str(&text))
+        .transpose()
+        .map_err(|e| WriteError::Internal(format!("filled columns: {e}")))?
+        .unwrap_or_default();
+    Ok(fields
+        .iter()
+        .map(|f| (f.name().to_owned(), values.get(f.name()).copied().unwrap_or(false)))
+        .collect())
+}
+
+/// One page of `collection`'s records after `after`, by id, each with whether the encrypted field
+/// `sealed` holds a value (its column's null-ness: no ciphertext leaves the database, kn-dev spec
+/// p8/13 R12). `None` when `sealed` is.
+pub async fn page_with_filled(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    after: Option<Uuid>,
+    limit: usize,
+    sealed: Option<&Field>,
+) -> Result<Vec<(Record, Option<bool>)>, WriteError> {
+    let filled = sealed.map_or_else(
+        || "NULL::boolean".to_owned(),
+        |field| format!("t.{} IS NOT NULL", quote(&field.column)),
+    );
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {}, {filled} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    if let Some(after) = after {
+        qb.push(" AND t.\"id\" > ");
+        qb.push_bind(after);
+    }
+    qb.push(" ORDER BY t.\"id\" LIMIT ");
+    qb.push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
+    let rows: Vec<(String, Option<bool>)> = on_conn!(tx, |conn| qb.build_query_as().fetch_all(conn).await)?;
+    rows.iter()
+        .map(|(row, filled)| Ok((to_record(collection, row)?, *filled)))
+        .collect()
 }
 
 /// The records `ids` of `collection` that exist, by id: [`find`] for a set, one read.

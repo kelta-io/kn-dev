@@ -3854,6 +3854,22 @@
       "exposure": "platform"
     },
     {
+      "key": "config.plan.condition-check-max-records",
+      "label": "Plan condition check max records",
+      "description": "Kn-dev spec p8/13 Q2: records a plan reads per added or changed field condition to count those that break it (meta.conditionViolations); past it the count is marked incomplete.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "config.apply.approval-ttl-seconds",
       "label": "Approval lifetime",
       "description": "P2/31 how long a person's approval of one plan digest lasts.",

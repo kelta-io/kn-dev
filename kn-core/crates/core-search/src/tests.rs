@@ -31,6 +31,7 @@ fn field(type_key: &str) -> Field {
         companion_of: None,
         column: "label".to_owned(),
         audit: false,
+        applicable_when: None,
     }
 }
 

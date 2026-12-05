@@ -69,6 +69,8 @@ pub(crate) const ADMIN_DEADLINE: &str = "config.apply.admin-deadline-seconds";
 pub(crate) const APPROVAL_TTL: &str = "config.apply.approval-ttl-seconds";
 const LOCK_TIMEOUT: &str = "config.apply.lock-timeout-ms";
 pub(crate) const DEADLINE: &str = "config.apply.deadline-seconds";
+/// Kn-dev spec p8/13 Q2: the records a plan reads per added or changed field condition.
+const CONDITION_CHECK_MAX: &str = "config.plan.condition-check-max-records";
 const DESTRUCTIVE_BY_PAT: &str = "config.apply.destructive-by-pat";
 const DDL_LOCK_TIMEOUT: &str = "metadata.ddl.lock-timeout-ms";
 
@@ -1048,6 +1050,73 @@ pub(crate) async fn annotate_counts(tx: &mut TenantTx<'_>, plan: &mut Plan) -> R
     Ok(())
 }
 
+/// Kn-dev spec p8/13 Q2: for each `fields` step that adds or changes an `applicableWhen`, how many
+/// stored records break it now: `{type, key, count, complete}`, no ids. A condition that does not
+/// compile, or a collection that is not the tenant's own, has no entry (the plan's save check names
+/// why). Information only: it never blocks a plan.
+async fn condition_violations(state: &AuthzState, tx: &mut TenantTx<'_>, plan: &Plan) -> Result<Vec<Value>, ApiError> {
+    let attribute = format!("/{}", core_metadata::conditions::ATTRIBUTE);
+    let planned: Vec<(&Step, &str)> = plan
+        .steps
+        .iter()
+        .filter(|step| {
+            step.node.kind == core_model::kernel::FIELDS && matches!(step.action, Action::Create | Action::Update)
+        })
+        .filter_map(|step| {
+            let condition = step
+                .changes
+                .iter()
+                .find(|change| change.pointer == attribute)?
+                .after
+                .as_ref()?
+                .as_str()
+                .filter(|condition| !condition.trim().is_empty())?;
+            Some((step, condition))
+        })
+        .collect();
+    if planned.is_empty() {
+        return Ok(Vec::new());
+    }
+    let max = state
+        .settings
+        .platform()
+        .get::<u64>(CONDITION_CHECK_MAX)
+        .map_err(|e| ApiError::busy(&e))?;
+    let mut found = Vec::new();
+    for (step, condition) in planned {
+        let Some((collection, field)) = step.node.key.split_once('.') else {
+            continue;
+        };
+        let required = step
+            .changes
+            .iter()
+            .find(|change| change.pointer == "/required")
+            .and_then(|change| change.after.as_ref())
+            .and_then(Value::as_bool);
+        let mut write = core_metadata::store::Tx::Tenant(&mut *tx);
+        let counted = core_metadata::conditions::violations(
+            &mut write,
+            state.pipeline.registry(),
+            &state.settings,
+            collection,
+            field,
+            condition,
+            required,
+            max,
+        )
+        .await?;
+        if let Some(counted) = counted {
+            found.push(json!({
+                "type": step.node.kind,
+                "key": step.node.key,
+                "count": counted.count,
+                "complete": counted.complete,
+            }));
+        }
+    }
+    Ok(found)
+}
+
 fn step_json(step: &Step, caller: &ForCaller) -> Value {
     let ddl: Vec<Value> = step
         .ddl
@@ -1449,8 +1518,12 @@ async fn planned(
     } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     annotate_counts(tx, &mut plan).await?;
+    let violations = condition_violations(state, tx, &plan).await?;
     let for_this = for_caller(&plan, &snapshot, types, &principal, &inputs, frozen);
     let mut document = plan_document(&plan, &for_this, installed.as_ref());
+    if !violations.is_empty() {
+        document["meta"] = json!({"conditionViolations": violations});
+    }
     if let Some(copy) = &request.sandbox {
         // Kn-dev spec p6/03 → Refresh step 3.
         document["data"]["type"] = json!(SANDBOX_REFRESH_PLANS);

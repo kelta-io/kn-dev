@@ -91,6 +91,28 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `fit_bounds`, `tiles_for`, grid clusters above 50 points, the view as node state fed by the
   `viewport`, `pan` and `zoom` events; vectors `ui/conformance/map/`, `KN_WRITE_MAP_VECTORS=1`
   records their `expected`).
+- **Conditional fields** (kn-dev spec p8/13 R17–R21, `models/record_form.rs`). A field's
+  `applicableWhen` is compiled with `core_formula` against the form's schema. Only a condition
+  typed `BOOLEAN` counts. `not_applying` evaluates the conditions on the live values in the
+  collection's `formulaTimeZone`. A false or blank result means the field does not apply. A
+  condition that does not compile, is not boolean, or fails to evaluate applies. The fields that
+  do not apply are then set to null and the conditions run again until nothing changes, so a
+  chain of conditions holds. Each `start`, `reset_values`, `change`, check and submit refreshes
+  two node locals:
+  - `notApplicable`: the fields that do not apply now;
+  - `clears`: on an edit, the editable fields that do not apply and hold a stored value. A
+    write-only field counts when it applied on the stored record.
+
+  A field that does not apply leaves the flat form and the problems list. Its control is
+  `{"status":"notApplicable"}`, and a section with none of its fields showing does not show. A
+  value input maps that status to `hidden`, because its schemas have no `notApplicable`. A field
+  that does not apply is never checked. On a create it is left out of the body. On an edit each
+  field in `clears` is sent as `null`, and the model's `notices` shows
+  `blocks.form.notApplicable` as soon as the field stops applying. The detail page
+  (`record_form::blank_not_applying`, used by `record_page` and `record_detail`'s generated body)
+  hides a blank field that does not apply and shows one with a stored value. Fixture:
+  `render/models/kn.record-form.conditional.json`. `@kn/blocks`' standalone `RecordForm` mirrors
+  this through `clientRules.notApplying`.
 
 ## Fixtures and tests
 

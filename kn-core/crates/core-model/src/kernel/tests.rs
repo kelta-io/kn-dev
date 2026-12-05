@@ -245,6 +245,16 @@ fn kernel_matches_reference() {
                     .clone();
                 let at = fields.iter().position(|f| f["name"] == "relationshipName").unwrap() + 1;
                 fields.insert(at, inverse);
+                // Kn-dev spec p8/13: `applicableWhen` follows `required`.
+                let applicable = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "applicableWhen")
+                    .unwrap()
+                    .clone();
+                let at = fields.iter().position(|f| f["name"] == "required").unwrap() + 1;
+                fields.insert(at, applicable);
                 // Kn-dev spec p2/42 C4: `hierarchical` follows `referenceCollectionId`.
                 let hierarchical = added["fields"]
                     .as_array()

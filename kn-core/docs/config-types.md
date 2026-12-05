@@ -151,6 +151,14 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
   core refuses it again by `amr`. The apply on a PAT consumes the approval in its own transaction,
   after rechecking that the approver is active, admitted, sees the tree and can write each step.
 
+- A plan that sets or changes a field's `applicableWhen` (kn-dev spec p8/13 Q2) carries
+  `meta.conditionViolations`: per such field `{type: "fields", key, count, complete}`, the stored
+  records that break the condition as the plan leaves the field (a value where it does not apply,
+  a blank where it applies and is `required`, or an evaluation error), counted by
+  `core_metadata::conditions::violations` in pages of 500 up to
+  `config.plan.condition-check-max-records` (`complete: false` past it; `0` skips the scan). The
+  count changes nothing: a record is judged at its next write that touches the field or a source.
+
 ### The items form (kn-dev spec p5/20)
 
 In place of `files`, a plan, apply or approval may send `items` (`[{configType, content}]`) and

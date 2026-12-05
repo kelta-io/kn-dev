@@ -509,6 +509,8 @@
   "core.field.actions": "Actions",
   "core.field.add": "Add field",
   "core.field.addTitle": "Add field",
+  "core.field.applicableWhen": "Applies when",
+  "core.field.applicableWhenHint": "A true-or-false formula over the record's other fields. Leave it empty and the field always applies.",
   "core.field.chooseTarget": "Choose a collection",
   "core.field.chooseType": "Choose a type",
   "core.field.delete": "Delete",

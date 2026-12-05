@@ -350,3 +350,37 @@ describe('collection detail, p2/26 and p2/27', () => {
     await waitFor(() => expect(within(dialog).getByText('The rule does not check')).toBeVisible());
   });
 });
+
+it('sends a field condition only when it changes, a cleared one as null (kn-dev spec p8/13)', async () => {
+  const bodies: unknown[] = [];
+  const { user } = renderShell(`/collections/${ID}`, {
+    api: api({
+      'GET /api/fields': () => list([fieldRow('f2', 'reason', 'STRING', { applicableWhen: 'ISBLANK(note)' })]),
+      'PATCH /api/fields/f2': (request) => {
+        bodies.push(request.body);
+        return bodies.length === 1
+          ? apiError(400, 'VALIDATION_FAILED', 'Unknown field nope', '/data/attributes/applicableWhen')
+          : jsonApi(200, { data: fieldRow('f2', 'reason', 'STRING') });
+      },
+    }),
+  });
+  await user.click(await screen.findByTestId('edit-field-button-0'));
+  const dialog = screen.getByRole('dialog');
+  const condition = within(within(dialog).getByTestId('field-dialog-condition')).getByRole('textbox', {
+    name: /expression/i,
+  });
+  expect(condition).toHaveValue('ISBLANK(note)');
+  await user.clear(condition);
+  await user.type(condition, 'nope');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(await within(dialog).findByText('Unknown field nope')).toBeVisible();
+  expect(bodies[0]).toEqual({
+    data: { type: 'fields', id: 'f2', attributes: { displayName: 'reason', required: false, applicableWhen: 'nope' } },
+  });
+  await user.clear(condition);
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(bodies[1]).toEqual({
+    data: { type: 'fields', id: 'f2', attributes: { displayName: 'reason', required: false, applicableWhen: null } },
+  });
+});

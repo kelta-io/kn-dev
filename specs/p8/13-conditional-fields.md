@@ -1,7 +1,9 @@
 # P8.13 — Conditional fields (security): a field that applies only when a condition on its record holds
 
-> **Status:** ⚪ Draft. Product decisions Q1 and Q2 were recorded with Craig on 2026-12-05 (§5).
-> This is a **security slice**: the field gate's new refusal (R9) lives in `kn-core/crates/core-authz/`,
+> **Status:** 🟡 Built, in review (implementer, 2026-12-05). Product decisions Q1 and Q2 were
+> recorded with Craig on 2026-12-05 (§5); the implementer added two design calls (§5: a
+> defaulted value that does not apply, a hidden conditional field's sources).
+> This is a **security slice**: the field gate's new refusal (R13) lives in `kn-core/crates/core-authz/`,
 > a listed security path, so the implementing PR waits for Craig's review. The reviewer bot reads
 > this spec too.
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (field contracts, render model,
@@ -86,13 +88,13 @@ the body merged over it, as stage 8a uses it. It binds as an every-collection ho
 
 | # | Rule |
 |---|---|
-| R7 | **A field that does not apply must be empty.** If its condition is false or null on the merged record and its value is not blank, the write is refused: `400`, code `notApplicable`, detail `Field does not apply to this record`, pointer `/data/attributes/<field>`. Nothing is stored or emitted. A write that sets the field to `null` in the same body passes (Q1). |
+| R7 | **A field that does not apply must be empty.** If its condition is false or null on the merged record and its value is not blank, the write is refused: `400`, code `notApplicable`, detail `Field does not apply to this record`, pointer `/data/attributes/<field>`. Nothing is stored or emitted. A write that sets the field to `null` in the same body passes (Q1). On create, a value the field's `default` filled (stage 6), not the body, is left out of the row instead: the caller never sent it. |
 | R8 | **A field that applies and is `required` must not be blank.** If its condition is true on the merged record and the value is blank, the write is refused: `400`, code `nullable`, detail `Field is required`, pointer `/data/attributes/<field>`, the code stage 7 answers for a plain required field. A `required` field with `applicableWhen` is not required by stage 7: stage 8a′ decides it. |
 | R9 | **When it runs.** On create, every conditional field is checked. On update, a conditional field is checked only when the body supplies the field or any field its condition reads, directly or through formula sources (Q2). A record stored before the condition existed is not refused for an unrelated edit, and it gets no backfill. |
 | R10 | Every failure of R7 and R8 is collected and answered together, after stage 7 and 8 errors (which answer first) and after validation rule errors. Field order is the collection's field order. |
 | R11 | A condition that fails to evaluate at run time (a division by zero through a formula source) refuses the write with `422 VALIDATION_RULE_ERROR`, `meta.field` the conditional field, like a rule error (p2/26). |
 | R12 | **Protected values are never opened.** For an encrypted field, both "is blank" tests read only whether the stored column is null, which the database knows without the key (p2/21 §1). The body's own value is tested before it leaves for the `Secret` map. No ciphertext is opened and no plaintext reaches the merged record (p2/21 R5, R7). A protected field that does not apply and is omitted from an update is blank only if its column is null. |
-| R13 | **Field-level security (p2/24 R14).** If a condition reads a field the caller may not read, the caller may not write the conditional field: the field gate refuses it with `403 FORBIDDEN` before the body is read, as `dependency_refused` does for a dependent picklist. Answering R7 or R8 would tell the caller the hidden value. A caller who supplies neither the field nor its sources is not affected. |
+| R13 | **Field-level security (p2/24 R14).** If a condition reads a field the caller may not read, the caller may not write the conditional field: the field gate refuses it with `403 FORBIDDEN` before the body is read, as `dependency_refused` does for a dependent picklist. Answering R7 or R8 would tell the caller the hidden value. A caller who supplies neither the field nor its sources is not affected. The other way round too: if the caller may not read the conditional field, its condition's sources are read-only to that caller, since an R7 or R8 refusal of a source change would tell whether the hidden field holds a value (p2/15's dependent picklist rule, both ways). |
 | R14 | The checks run for every actor except the import and migration purposes of `Actor::Platform`, exactly the set stage 8a skips (p2/26). Approval field updates (`PlatformWriter::APPROVALS`) and flow writes run them: a flow that switches a country must clear the old country's fields. The delete cascade's lookup clear skips them. |
 
 ### Reads and definitions
@@ -153,6 +155,9 @@ the body merged over it, as stage 8a uses it. It binds as an every-collection ho
 | Empty result of the formula | does not apply | A blank condition (`country` not yet chosen) shows no country fields; showing them all would ask for every country's numbers. |
 | Encrypted condition sources | refused (R2) | A record event and a merged record hold no protected value (p2/21 R7); the client could not evaluate it either. |
 | A hidden condition source | the caller may not write the field (R13) | Skipping the check stores invalid data, and answering it discloses the value. This is p2/24's design call for fields validated against a hidden field. |
+| A hidden conditional field | its sources are read-only to that caller (R13, implementer) | A source change would be answered `notApplicable` or `nullable` on the hidden field, which discloses whether it holds a value; p2/15 makes a hidden dependent picklist's controller read-only for the same reason. |
+| A create's default that does not apply | left out of the row (R7, implementer) | Refusing it would fail a create the caller never filled; storing it breaks R7. |
+| The plan's violation count | a capped scan, `complete: false` past `config.plan.condition-check-max-records` (default 100000; 0 skips the scan) | A plan must answer in bounded time on a large collection; a count marked incomplete is still a warning. |
 | Read projection | none (R15) | Q1 keeps non-applicable fields empty, so a per-record projection would cost every read for records already corrected by their next write. |
 | Detail page and legacy values | shown (R20) | Hiding a stored value from someone allowed to read it hides data quietly; it disappears at the next relevant write. |
 
@@ -167,9 +172,9 @@ No product question remains open.
 | R2 (own field) | `core-metadata::conditions::tests::refuses_own_field` | kn-core unit |
 | R3 | `… › conditions may chain but not cycle` | black-box |
 | C3 | `… › a condition may combine fields` | black-box |
-| R4 | `… › a field a condition reads cannot be deleted` | black-box |
+| R4 | `… › a field a condition reads cannot be deleted`; `core-metadata::formulas::reference_tests::a_condition_restricts_the_deletes_of_what_it_reads` | black-box; kn-core unit |
 | R5 | `… › a computed field takes no condition`; `core-metadata::conditions::tests::refuses_system_and_package_fields` | black-box; kn-core unit |
-| R6 | `core-storage::registry::tests::condition_change_reloads_in_handler_only`; `kn-core::records_it::conditional_fields::stale_pod_retries_after_condition_change` | kn-core unit; kn-core integration |
+| R6 | `kn-core::records_it::conditional_fields::condition_change_reloads_in_handler_only`; `kn-core::records_it::conditional_fields::stale_pod_retries_after_condition_change` | kn-core integration |
 | R7 | `… › a field that does not apply refuses a value`; `… › changing the controller refuses a stale value unless it is cleared` | black-box |
 | R8 | `… › a required field that applies must be given`; `… › switching into a condition asks for the field in the same write` | black-box |
 | R9 | `… › a record from before the condition takes unrelated edits` | black-box |
@@ -184,8 +189,9 @@ No product question remains open.
 | R17 (client failure) | `kn-ui-core::models::record_form::tests::uncompilable_condition_applies` | kn-ui-core unit |
 | R19 | `kn-ui-core::models::record_form::tests::submit_clears_fields_that_stop_applying`; `acceptance/ui/tests/end-user/conditional-fields.spec.ts › a field that stops applying is cleared on save, with a notice` | kn-ui-core unit; black-box |
 | R20 | `kn-ui-core::models::record_page::tests::detail_hides_blank_non_applicable_field` | kn-ui-core unit |
-| R21 | `core-views::record::tests::required_conditional_field_must_be_placed` | kn-core unit |
-| Q2 (plan count) | `kn-core::config_it::plan_reports_condition_violations` | kn-core integration |
+| R7 (a default that does not apply) | `core-metadata::conditions::tests::applies_follows_the_record` | kn-core unit |
+| R21 | `core-authz::views::tests::required_conditional_field_must_be_placed` | kn-core unit |
+| Q2 (plan count) | `kn-core::authz_it::config_items::plan_reports_condition_violations` | kn-core integration |
 | C1, C2, C4, C5 | covered by R7–R19 above | — |
 
 ## 7. Contracts touched

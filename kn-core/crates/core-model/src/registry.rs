@@ -148,6 +148,10 @@ pub struct Field {
     pub column: String,
     /// One of the four audit fields (R2).
     pub audit: bool,
+    /// A user collection's field's `applicableWhen` (kn-dev spec p8/13): the BOOLEAN formula over
+    /// the record while which the field applies. `None` on a system collection, a companion and a
+    /// field without one. A field that has one is not `required` at stage 7: stage 8a′ decides.
+    pub applicable_when: Option<String>,
 }
 
 impl Field {
@@ -1349,6 +1353,7 @@ fn resolve(
                     column: format!("{column}_{}", companion.suffix),
                     audit: false,
                     companion_of: Some(fname.clone()),
+                    applicable_when: None,
                 }
             })
             .collect();
@@ -1365,6 +1370,7 @@ fn resolve(
             column,
             audit,
             companion_of: None,
+            applicable_when: None,
             entry: entry.clone(),
             spec: field.clone(),
         });

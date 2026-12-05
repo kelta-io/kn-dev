@@ -4,6 +4,7 @@ expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
 * rules validation-rules
+* applicability conditions
 * delete-guard document-record-delete
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
@@ -94,6 +95,7 @@ fields validator picklists
 fields validator owner-rules
 fields validator user-definitions
 fields validator formulas
+fields validator conditions
 fields validator rollups
 fields validator auto-number
 fields validator reference-guard

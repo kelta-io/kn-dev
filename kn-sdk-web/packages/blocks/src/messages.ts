@@ -253,6 +253,7 @@ export const blocksMessages: Messages = {
   'blocks.form.summary': 'Fix these problems and save again:',
   'blocks.form.loading': 'Loading form',
   'blocks.form.saved': 'Saved',
+  'blocks.form.notApplicable': '{field} no longer applies and will be cleared',
   'blocks.check.required': '{field} is required',
   'blocks.check.minLength': {
     one: '{field} needs at least {count} character',

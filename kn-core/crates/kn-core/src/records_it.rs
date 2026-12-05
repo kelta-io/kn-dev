@@ -1867,6 +1867,7 @@ mod picklists;
 #[path = "formulas_it.rs"]
 mod formulas;
 
+mod conditional_fields;
 mod rollups;
 mod rules;
 

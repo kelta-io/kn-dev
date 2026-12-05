@@ -44,6 +44,8 @@ export function RecordControl({
   const form = useContext(RecordFormContext);
   const { permissions } = useBlocks();
   if (form && fieldVisibility(permissions, form.schema.name, name) === 'HIDDEN') return null;
+  // Kn-dev spec p8/13 R18: a field that does not apply is not drawn.
+  if (form?.notApplicable?.includes(name) === true) return null;
   const field = form?.visible.find((candidate) => candidate.name === name);
   if (form === null || field === undefined) {
     return form?.schema.fields.some((candidate) => candidate.name === name) === true ? null : (

@@ -235,3 +235,24 @@ fn formula_creation_cycles_are_rejected_before_any_pipeline_write() {
         .collect::<Vec<_>>();
     assert!(formula_order(&list).is_err());
 }
+
+/// Kn-dev spec p8/13: a condition's sources are written before its field, so a definition may name
+/// a later field in a condition.
+#[test]
+fn condition_sources_are_written_first() {
+    let fields = json!([
+        {"name":"ssn","type":"STRING","applicableWhen":"country = \"US\""},
+        {"name":"country","type":"STRING"}
+    ]);
+    let list = fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field.as_object().unwrap().clone())
+        .collect::<Vec<_>>();
+    assert_eq!(formula_order(&list).unwrap(), vec![1, 0]);
+    assert_eq!(
+        field_body(&json!("c1"), 0, &list[0])["applicableWhen"],
+        json!("country = \"US\"")
+    );
+}

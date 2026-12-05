@@ -261,3 +261,57 @@ async fn writability_before_consent(pool: PgPoolOptions, connect: PgConnectOptio
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert_eq!(refused["errors"][0]["code"], "ITEM_NOT_WRITABLE", "{refused}");
 }
+
+/// Kn-dev spec p8/13 Q2: a plan that sets a field's condition counts the stored records that
+/// break it, and a plan with no condition change says nothing; nothing is changed or backfilled.
+#[sqlx::test(migrations = false)]
+async fn plan_reports_condition_violations(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let field = |name: &str, kind: &str, extra: Value| {
+        let mut content = json!({"collectionId": "orders", "name": name, "fieldType": kind});
+        content
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({"configType": "fields", "content": content})
+    };
+    let mut items = orders();
+    items.push(field("size", "DOUBLE", json!({})));
+    items.push(field("note", "STRING", json!({})));
+    h.items_applied(&h.a, json!({"items": items})).await;
+    for (title, size, note) in [("a", 1, Some("kept")), ("b", 5, None), ("c", 1, None)] {
+        let mut attributes = json!({"title": title, "size": size});
+        if let Some(note) = note {
+            attributes["note"] = json!(note);
+        }
+        let (status, body) = h.post(&h.a, h.a.admin, "orders", attributes).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let violations = |plan: &Value| plan["meta"]["conditionViolations"].clone();
+
+    // `a` holds a note where it does not apply.
+    let conditional = json!({"items": [field("note", "STRING", json!({"applicableWhen": "size > 2"}))]});
+    let (status, plan) = h.plan_items(&h.a, conditional).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(
+        violations(&plan),
+        json!([{"type": "fields", "key": "orders.note", "count": 1, "complete": true}]),
+        "{plan}"
+    );
+
+    // Required as well: `b` applies and is blank.
+    let required = json!({"items": [field("note", "STRING", json!({"applicableWhen": "size > 2", "required": true}))]});
+    let (status, plan) = h.plan_items(&h.a, required).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(violations(&plan)[0]["count"], 2, "{plan}");
+
+    // A plan that changes no condition carries no count.
+    let (status, plan) = h
+        .plan_items(
+            &h.a,
+            json!({"items": [field("note", "STRING", json!({"displayName": "Note"}))]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert!(plan["meta"]["conditionViolations"].is_null(), "{plan}");
+}

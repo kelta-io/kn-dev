@@ -27,6 +27,7 @@ import { COLLECTIONS } from '../../../api.ts';
 import { FieldDialog } from '../../../core/FieldDialog.tsx';
 import {
   autoNumberOf,
+  conditionOf,
   EMPTY_FIELD,
   type FieldDraft,
   type FieldDraftErrors,
@@ -54,6 +55,7 @@ const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
   formula: 'formula',
   rollup: 'rollup',
   autoNumber: 'autoNumber',
+  applicableWhen: 'applicableWhen',
 };
 
 interface FieldEditor {
@@ -88,6 +90,17 @@ function configurationOf(draft: FieldDraft): Readonly<Record<string, unknown>> {
   const rollup = rollupOf(draft);
   const autoNumber = autoNumberOf(draft);
   return { ...(rollup === undefined ? {} : { rollup }), ...(autoNumber === undefined ? {} : { autoNumber }) };
+}
+
+/** The condition only when it changed: a cleared one is `null` (kn-dev spec p8/13). */
+function conditionChange(
+  draft: FieldDraft,
+  stored: FieldDraft,
+  types: Parameters<typeof conditionOf>[1],
+): Readonly<Record<string, unknown>> {
+  const next = conditionOf(draft, types);
+  const before = stored.applicableWhen?.trim() ?? '';
+  return (next ?? '') === before ? {} : { applicableWhen: next ?? null };
 }
 
 function useCollectionFields(collectionId: string) {
@@ -146,6 +159,9 @@ function RecordFields({
               ...configurationOf(draft),
               ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
               ...(draft.referenceTarget === '' ? {} : { referenceTarget: draft.referenceTarget }),
+              ...(conditionOf(draft, types.data) === undefined
+                ? {}
+                : { applicableWhen: conditionOf(draft, types.data) }),
             },
             // The field's collection is a reference: a relationship (spec p2/40 D6).
             relationships: { collectionId: { type: COLLECTIONS, id: collectionId } },
@@ -163,6 +179,7 @@ function RecordFields({
                 ...(formulaOf(draft, types.data) === undefined ? {} : { formula: formulaOf(draft, types.data) }),
                 ...configurationOf(draft),
                 ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
+                ...conditionChange(draft, toDraft(editor.field), types.data),
               },
             },
             editor.field.id,

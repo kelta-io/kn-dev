@@ -33,7 +33,7 @@
 //! the bundle compile closes the trigger for that caller. There is no default: a new hook states
 //! its reads, and an empty answer is a reviewed statement.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_model::{Collection, SystemCollectionRegistry};
@@ -233,6 +233,34 @@ pub trait RuleHook: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>>;
 }
 
+/// What stage 8a′ (kn-dev spec p8/13) judges: the write about to be stored.
+#[derive(Clone, Copy, Debug)]
+pub struct Applicability<'a> {
+    /// The stored record on an update; `None` on a create.
+    pub before: Option<&'a Record>,
+    /// The body after stages 6 to 8 (defaults included on a create), without protected values.
+    pub body: &'a Record,
+    /// The protected fields the write supplied, by name (their values stay in their map).
+    pub protected: &'a BTreeSet<String>,
+    /// Whether each encrypted conditional field holds a value on the record about to be stored:
+    /// the supplied value's, else the stored column's null-ness (R12). No value is opened.
+    pub filled: &'a BTreeMap<String, bool>,
+    /// On a create, the fields whose value came only from their field default (stage 6).
+    pub defaulted: &'a BTreeSet<String>,
+}
+
+/// Stage 8a′ (kn-dev spec p8/13): after the validation rules, before quota.
+pub trait ApplicabilityHook: Send + Sync {
+    /// A refusal of `write`, or the defaulted fields to leave out of it: a create's default of a
+    /// field that does not apply is dropped, not refused.
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tenant: Option<kn_db::TenantId>,
+        write: Applicability<'a>,
+    ) -> BoxFuture<'a, Result<BTreeSet<String>, WriteError>>;
+}
+
 /// Stage 10b: runs after the store, in the same transaction. The events it enqueues (through
 /// [`HookContext::emitter`]) commit with the write.
 pub trait EffectHook: Send + Sync {
@@ -355,6 +383,8 @@ pub struct Hooks {
     every: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 8a hooks of every collection (spec p2/26), so a new write path cannot miss them.
     every_rules: Vec<(String, Arc<dyn RuleHook>)>,
+    /// Stage 8a′ hooks of every collection (kn-dev spec p8/13), after the rules.
+    every_applicability: Vec<(String, Arc<dyn ApplicabilityHook>)>,
     /// Delete guards of every collection (kn-dev spec p6/12 C28: a record's documents go with
     /// it), run before each collection's own; a cascade's deletes run them too.
     every_delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
@@ -385,6 +415,11 @@ impl Hooks {
     /// The stage 8a hooks bound to every collection, in registration order.
     pub fn every_rules(&self) -> &[(String, Arc<dyn RuleHook>)] {
         &self.every_rules
+    }
+
+    /// The stage 8a′ hooks bound to every collection, in registration order.
+    pub fn every_applicability(&self) -> &[(String, Arc<dyn ApplicabilityHook>)] {
+        &self.every_applicability
     }
 
     /// The delete guards bound to every collection, in registration order.
@@ -432,6 +467,11 @@ impl Hooks {
     pub fn bindings(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
         lines.extend(self.every_rules.iter().map(|(n, _)| format!("* rules {n}")));
+        lines.extend(
+            self.every_applicability
+                .iter()
+                .map(|(n, _)| format!("* applicability {n}")),
+        );
         lines.extend(
             self.every_delete_guards
                 .iter()
@@ -496,6 +536,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn rules_every(mut self, name: &str, hook: Arc<dyn RuleHook>) -> Self {
         self.hooks.every_rules.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a stage 8a′ hook named `name` to every collection (kn-dev spec p8/13).
+    #[must_use]
+    pub fn applicability_every(mut self, name: &str, hook: Arc<dyn ApplicabilityHook>) -> Self {
+        self.hooks.every_applicability.push((name.to_owned(), hook));
         self
     }
 

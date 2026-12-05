@@ -68,6 +68,7 @@ trait Build: Sized {
     fn replace_on_change(self) -> Self;
     fn filled(self) -> Self;
     fn access(self) -> Self;
+    fn widget(self, w: &str) -> Self;
 }
 
 impl Build for FieldSpec {
@@ -93,6 +94,11 @@ impl Build for FieldSpec {
     }
     fn describe(mut self, d: &str) -> Self {
         self.description = Some(d.to_owned());
+        self
+    }
+    /// The editor's control for the attribute (`x-kn-widget`), as a package field's `widget`.
+    fn widget(mut self, w: &str) -> Self {
+        self.widget = Some(w.to_owned());
         self
     }
     fn references(mut self, collection: &str, relationship: &str) -> Self {
@@ -575,6 +581,14 @@ fn fields() -> CollectionSpec {
                 field("required", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether a value must be supplied."),
+                // Kn-dev spec p8/13: a BOOLEAN formula over the record; the field applies while it is true.
+                field("applicableWhen", "STRING")
+                    .max(1_048_576)
+                    .widget("formula.boolean")
+                    .describe(
+                        "BOOLEAN formula over the record: while it is true the field applies (shown, and required if \
+                     required); while it is false or blank the field does not apply and must be empty.",
+                    ),
                 field("uniqueConstraint", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether values must be unique across the collection."),

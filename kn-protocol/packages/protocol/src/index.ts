@@ -2145,7 +2145,7 @@ export type RenderModelPropertyList = {
  * Source: `schemas/ui/render-models/kn.record-control.v1.schema.json`.
  */
 export type RenderModelRecordControl = ({
-  status: "loading" | "hidden";
+  status: "loading" | "hidden" | "notApplicable";
 } | {
   status: "unknown";
   errorText: string;
@@ -2306,7 +2306,7 @@ export type RenderModelRecordField = ({
 /**
  * kn.record-form render model v1
  *
- * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control. The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
+ * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
  *
  * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json`.
  */
@@ -2345,6 +2345,11 @@ export type RenderModelRecordForm = {
     reload: string;
     busy: boolean;
   };
+  /** On an edit, each field that no longer applies (its `applicableWhen` is false or blank on the form's values, kn-dev spec p8/13 R19) while the stored record holds a value for it, in form order: `text` is `blocks.form.notApplicable` (`{field} no longer applies and will be cleared`). The save sends `null` for each. Present only when not empty. */
+  notices?: {
+    field: string;
+    text: string;
+  }[];
 };
 
 /**
@@ -7169,6 +7174,8 @@ export type CollectionSchemaField = {
   displayName: string | null;
   type: string;
   required: boolean;
+  /** The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying). */
+  applicableWhen?: string;
   /** The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it. */
   unique: boolean;
   /** Set on create only; an update that changes it is refused. */

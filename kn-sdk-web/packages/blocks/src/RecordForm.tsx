@@ -1,3 +1,4 @@
+import type { FormulaEngine } from '@kn/formula';
 import type { RenderModelRecordForm } from '@kn/protocol';
 import {
   type CollectionSchema,
@@ -15,7 +16,7 @@ import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useMemo
 import { Controller, useForm } from 'react-hook-form';
 import { BlockError } from './BlockError.tsx';
 import { CoreFieldControl, controlId as coreControlId } from './CoreFieldControl.tsx';
-import { failedClientRules } from './clientRules.ts';
+import { failedClientRules, hasConditions, notApplying } from './clientRules.ts';
 import { RouteLink, type RouteNames, useBlocks } from './context.tsx';
 import { FieldControl, KeepsWhenBlank } from './FieldControl.tsx';
 import {
@@ -35,6 +36,7 @@ import { useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
+import { loadSharedFormula } from './view-runtime/formula.ts';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
 import { focusControl } from './web/focus.ts';
 
@@ -103,13 +105,17 @@ export interface RecordFormProps {
  * and `cancel-button`. Create `POST`s, edit `PATCH`es the changed fields with `If-Match`; `409`
  * `STALE_WRITE` opens `record-conflict-dialog`. A field the `sections` leave out keeps its value.
  * The definition's client rules (spec p2/26) are checked on submit: an `ERROR` shows at its field
- * or in the summary and sends nothing; a `WARNING`, also the server's, shows as a toast.
+ * or in the summary and sends nothing; a `WARNING`, also the server's, shows as a toast. A field
+ * whose `applicableWhen` is false or blank on the form's values (kn-dev spec p8/13 R17–R19) is not
+ * drawn, is not checked, is left out of a create and, on an edit, is sent as `null` when the record
+ * holds a value for it, with a notice in `form-fields` as soon as it stops applying.
  */
 export function RecordForm({ collection, id, routes, fieldControls, controls, sections }: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
   const { schema, record, include } = useDetailRecord(collection, id);
   const renderers = useRenderers();
+  const conditions = useConditionEngine(schema.data);
   if (schema.isError || record.isError) {
     return (
       <Page testId="record-form">
@@ -121,7 +127,12 @@ export function RecordForm({ collection, id, routes, fieldControls, controls, se
       </Page>
     );
   }
-  if (schema.data === undefined || (id !== undefined && record.data === undefined) || !renderers.ready) {
+  if (
+    schema.data === undefined ||
+    (id !== undefined && record.data === undefined) ||
+    !renderers.ready ||
+    conditions === undefined
+  ) {
     return (
       <Page testId="record-form" aria-busy="true">
         <VisuallyHidden>{t('blocks.form.loading')}</VisuallyHidden>
@@ -139,6 +150,7 @@ export function RecordForm({ collection, id, routes, fieldControls, controls, se
       controls={controls}
       sections={sections}
       schema={schema.data}
+      conditions={conditions}
       include={include}
       loaded={id === undefined ? null : (record.data ?? null)}
       reload={async () => (await record.refetch()).data ?? null}
@@ -146,7 +158,41 @@ export function RecordForm({ collection, id, routes, fieldControls, controls, se
   );
 }
 
+/**
+ * The formula engine a form with conditional fields needs (kn-dev spec p8/13 R17): `undefined`
+ * while it loads, `null` when no field has a condition or it failed to load (every field then
+ * applies and the server decides).
+ */
+function useConditionEngine(schema: CollectionSchema | undefined): FormulaEngine | null | undefined {
+  const needed = schema !== undefined && hasConditions(schema);
+  const [engine, setEngine] = useState<FormulaEngine | null | undefined>(undefined);
+  useEffect(() => {
+    if (!needed) {
+      return;
+    }
+    let live = true;
+    loadSharedFormula().then(
+      (loaded) => {
+        if (live) setEngine(loaded);
+      },
+      () => {
+        if (live) setEngine(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [needed]);
+  return needed ? engine : null;
+}
+
 type FormValues = Record<string, ControlValue>;
+
+const NOTHING: readonly string[] = [];
+
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+}
 
 const NO_ROUTES: Partial<RouteNames> = {};
 
@@ -157,6 +203,8 @@ interface BodyProps {
   readonly controls: RecordFormControls | undefined;
   readonly sections: ReactNode;
   readonly schema: CollectionSchema;
+  /** The engine that evaluates the fields' conditions; null when every field applies. */
+  readonly conditions: FormulaEngine | null;
   /** The record being edited, with its `ETag`; null on create. */
   readonly loaded: RecordWithEtag | null;
   readonly include: readonly string[];
@@ -179,6 +227,7 @@ function RecordFormBody({
   controls,
   sections,
   schema,
+  conditions,
   loaded,
   include,
   reload,
@@ -231,7 +280,42 @@ function RecordFormBody({
     () => Object.fromEntries(schema.fields.map((field) => [field.name, field.default])),
     [schema],
   );
-  const recordValues = { ...defaults, ...loaded?.record.attributes, ...form.watch() };
+  const watched = form.watch();
+  const recordValues = { ...defaults, ...loaded?.record.attributes, ...watched };
+  // Kn-dev spec p8/13 R17: the fields that do not apply to the form's values, on every change.
+  const off =
+    conditions === null
+      ? NOTHING
+      : notApplying({ engine: conditions, schema, values: ruleValues(watched, NOTHING), storageTypeOf });
+  const applying = fields.filter((field) => !off.includes(field.name));
+  // R19: on an edit, the fields that stopped applying while the record holds a value for them. A
+  // write-only value is never read: it counts as held while its condition held on the record.
+  const storedOff = useMemo(
+    () =>
+      conditions === null || loaded === null
+        ? NOTHING
+        : notApplying({
+            engine: conditions,
+            schema,
+            values: Object.fromEntries(
+              schema.fields.map((field) => [field.name, fieldValue(loaded.record, field.name) ?? null]),
+            ),
+            storageTypeOf,
+          }),
+    [conditions, loaded, schema, storageTypeOf],
+  );
+  const clears =
+    loaded === null
+      ? []
+      : fields.filter(
+          (field) =>
+            off.includes(field.name) &&
+            (field.writeOnly === true
+              ? !storedOff.includes(field.name)
+              : !isBlank(fieldValue(loaded.record, field.name))),
+        );
+  const offNow = useRef(off);
+  offNow.current = off;
   const create = useCreateRecord(collection);
   const update = useUpdateRecord(collection);
   const [summary, setSummary] = useState<readonly string[]>([]);
@@ -256,7 +340,8 @@ function RecordFormBody({
   function writeOf(values: FormValues): RecordWrite {
     const dirty = form.formState.dirtyFields;
     const attributes: Record<string, unknown> = {};
-    for (const field of fields) {
+    // A field that does not apply is left out of a create, and cleared on an edit (R19).
+    for (const field of applying) {
       const converted = fromControlValue(field, rendererOf(field), values[field.name] ?? null, t, storageTypeOf(field));
       if (!converted.ok) {
         continue;
@@ -276,6 +361,9 @@ function RecordFormBody({
         Object.assign(attributes, converted.companions);
       }
     }
+    for (const field of clears) {
+      attributes[field.name] = null;
+    }
     return recordWrite(fields, attributes);
   }
 
@@ -293,7 +381,7 @@ function RecordFormBody({
       const found = fieldErrors(error);
       const rest = [...found.summary];
       for (const [name, messages] of Object.entries(found.fields)) {
-        if (fields.some((field) => field.name === name)) {
+        if (applying.some((field) => field.name === name)) {
           form.setError(name, { type: 'server', message: messages.join(' ') });
         } else {
           rest.push(...messages);
@@ -302,7 +390,7 @@ function RecordFormBody({
       // A unique violation without a pointer names its field in `meta.field`.
       const named = error.errors[0]?.meta?.field;
       if (kind === 'unique-violation' && Object.keys(found.fields).length === 0 && typeof named === 'string') {
-        if (fields.some((field) => field.name === named)) {
+        if (applying.some((field) => field.name === named)) {
           form.setError(named, { type: 'server', message: error.detail ?? '' });
           rest.length = 0;
         }
@@ -321,17 +409,23 @@ function RecordFormBody({
     }
   }
 
-  /** The record stage 8a will see: the loaded record merged with the form (spec p2/26). */
-  function ruleValues(values: FormValues): Record<string, unknown> {
+  /**
+   * The record stage 8a will see: the loaded record merged with the form (spec p2/26), the fields
+   * that do not apply blank (kn-dev spec p8/13 R19).
+   */
+  function ruleValues(values: FormValues, blank: readonly string[]): Record<string, unknown> {
     const merged: Record<string, unknown> = {};
     for (const field of schema.fields) {
-      merged[field.name] = loaded === null ? (field.default ?? null) : fieldValue(loaded.record, field.name);
+      merged[field.name] = loaded === null ? (field.default ?? null) : (fieldValue(loaded.record, field.name) ?? null);
     }
     for (const field of fields) {
       const converted = fromControlValue(field, rendererOf(field), values[field.name] ?? null, t, storageTypeOf(field));
       if (converted.ok) {
         merged[field.name] = converted.value;
       }
+    }
+    for (const name of blank) {
+      merged[name] = null;
     }
     return merged;
   }
@@ -340,7 +434,7 @@ function RecordFormBody({
   async function refusedByRules(values: FormValues): Promise<ReadonlySet<string> | null> {
     const failures = await failedClientRules({
       schema,
-      values: ruleValues(values),
+      values: ruleValues(values, off),
       create: loaded === null,
       storageTypeOf,
     });
@@ -348,7 +442,7 @@ function RecordFormBody({
     if (refusals.length > 0) {
       const rest: string[] = [];
       for (const { field, message } of refusals) {
-        if (field !== null && fields.some((editable) => editable.name === field)) {
+        if (field !== null && applying.some((editable) => editable.name === field)) {
           form.setError(field, { type: 'rule', message });
         } else {
           rest.push(message);
@@ -379,7 +473,7 @@ function RecordFormBody({
   const [focusTarget, setFocusTarget] = useState<{ readonly name: string } | null>(null);
   function focusFirstInvalid(): void {
     const name = firstInvalidField(
-      fields.map((field) => field.name),
+      applying.map((field) => field.name),
       (candidate) => form.getFieldState(candidate).invalid,
     );
     if (name !== null) {
@@ -452,7 +546,7 @@ function RecordFormBody({
   }
 
   const errors = form.formState.errors;
-  const fieldProblems = fields.flatMap((field) => {
+  const fieldProblems = applying.flatMap((field) => {
     const error = errors[field.name];
     const message = error?.message;
     if (typeof message !== 'string' || message === '') {
@@ -493,7 +587,7 @@ function RecordFormBody({
       <Controller
         control={form.control}
         name={field.name}
-        rules={{ validate: (value) => check(field, renderer, value) }}
+        rules={{ validate: (value) => offNow.current.includes(field.name) || check(field, renderer, value) }}
         render={({ field: input, fieldState }) => (
           <KeepsWhenBlank.Provider value={mode !== 'create'}>
             {Editor !== undefined ? (
@@ -527,6 +621,10 @@ function RecordFormBody({
     );
   }
 
+  const notices = clears.map((field) => ({
+    field: field.name,
+    text: t('blocks.form.notApplicable', { field: fieldLabel(field) }),
+  }));
   const cancelRoute = loaded === null ? routes.list : routes.detail;
   return (
     <Page testId="record-form">
@@ -567,15 +665,25 @@ function RecordFormBody({
       ) : null}
       <form noValidate onSubmit={(event) => void onSubmit(event)} className="kn-record-form flex flex-col gap-4">
         <RecordFormContext.Provider
-          value={{ schema, visible, editable: fields, record: loaded?.record ?? null, references, control }}
+          value={{
+            schema,
+            visible,
+            editable: fields,
+            notApplicable: off,
+            record: loaded?.record ?? null,
+            references,
+            control,
+          }}
         >
           <RecordPageChildren>
             {sections === undefined ? (
               <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
-                {fields.map((field) => control(field))}
+                <FormNotices notices={notices} />
+                {applying.map((field) => control(field))}
               </div>
             ) : (
               <div data-testid="form-fields" className="flex flex-col gap-4">
+                <FormNotices notices={notices} />
                 {sections}
               </div>
             )}
@@ -696,12 +804,14 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
           <RecordPageChildren>
             {sections === undefined ? (
               <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
+                <FormNotices notices={model.notices} />
                 {(model.fields ?? []).map((control) => (
                   <CoreFieldControl key={control.field} control={control} dispatch={dispatch} />
                 ))}
               </div>
             ) : (
               <div data-testid="form-fields" className="flex flex-col gap-4">
+                <FormNotices notices={model.notices} />
                 {sections}
               </div>
             )}
@@ -736,6 +846,27 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
         onReload={() => dispatch('reloadRecord')}
       />
     </Page>
+  );
+}
+
+/**
+ * The fields an edit's save will clear because they stopped applying (kn-dev spec p8/13 R19), shown
+ * as soon as they stop applying, before the save is sent.
+ */
+function FormNotices({ notices }: { readonly notices: RenderModelRecordForm['notices'] }): ReactNode {
+  if (notices === undefined || notices.length === 0) return null;
+  return (
+    <div
+      role="status"
+      data-testid="form-notices"
+      className="flex flex-col gap-1 rounded-lg border border-warning p-3 text-fg text-sm"
+    >
+      {notices.map(({ field, text }) => (
+        <p key={field} className="m-0">
+          {text}
+        </p>
+      ))}
+    </div>
   );
 }
 

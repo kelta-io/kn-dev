@@ -13,6 +13,7 @@ pub mod auto_number;
 pub mod checks;
 pub mod collection_schema;
 pub mod collections;
+pub mod conditions;
 pub mod config;
 pub mod define;
 pub mod definitions;

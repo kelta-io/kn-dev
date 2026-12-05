@@ -25,7 +25,7 @@ use crate::models::record_detail::{
     shown_field,
 };
 use crate::models::record_list::{error_of, link, pagination_model};
-use crate::models::record_write;
+use crate::models::{record_form, record_write};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
 pub(crate) const FIELD_KEY: &str = "kn.record-field";
@@ -49,7 +49,8 @@ fn text_prop<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
 /// A child of a section as `sectionChildren` reads it: `None` when the view hides it.
 enum Child {
     Field(String),
-    Control,
+    /// A form's control of a field (`kn.record-control`, or a value input naming a `field`).
+    Control(Option<String>),
     Related(String, String),
     Section(Vec<Child>),
     Block,
@@ -78,7 +79,10 @@ fn child_of(controller: &Controller, env: &Env<'_>, node: &Value) -> Option<Chil
                 .map_or(&[], Vec::as_slice),
         ))),
         Some(FIELD_KEY) => Some(text("field").map_or(Child::Block, Child::Field)),
-        Some(CONTROL_KEY) => Some(Child::Control),
+        Some(CONTROL_KEY) => Some(Child::Control(text("field"))),
+        Some(key) if record_form::FIELD_CONTROLS.contains(&key) => {
+            Some(text("field").map_or(Child::Block, |field| Child::Control(Some(field))))
+        }
         Some(RELATED_KEY) => Some(match (text("collection"), text("field")) {
             (Some(collection), Some(field)) => Child::Related(collection, field),
             _ => Child::Block,
@@ -99,13 +103,19 @@ struct Served {
     collection: String,
     defined: Vec<String>,
     served: Vec<String>,
+    /// Kn-dev spec p8/13 R20: the fields that do not apply to the record and are blank.
+    off: Vec<String>,
 }
 
 fn served_of(controller: &Controller, env: &Env<'_>, detail: &str) -> Option<Served> {
     let empty = Map::new();
     let props = controller.block_props(detail).unwrap_or(&empty);
-    let (schema, _) = schema_ref(controller, props)?;
+    let (schema, types) = schema_ref(controller, props)?;
+    let off = record_ref(controller, detail).map_or_else(Vec::new, |record| {
+        record_form::blank_not_applying(env, schema, &types, record)
+    });
     Some(Served {
+        off,
         collection: record_detail::collection_of(props)
             .unwrap_or_default()
             .to_owned(),
@@ -125,37 +135,43 @@ fn field_shown(served: Option<&Served>, env: &Env<'_>, name: &str) -> bool {
         return true;
     };
     field_visibility(env, &served.collection, name) != "HIDDEN"
+        && !served.off.iter().any(|each| each == name)
         && (served.served.iter().any(|each| each == name)
             || !served.defined.iter().any(|each| each == name))
 }
 
-fn shows(child: &Child, served: Option<&Served>, env: &Env<'_>) -> bool {
+/// `off`: the fields of the enclosing form that do not apply (kn-dev spec p8/13 R18).
+fn shows(child: &Child, served: Option<&Served>, off: &[String], env: &Env<'_>) -> bool {
     match child {
         Child::Field(name) => field_shown(served, env, name),
-        // The form's own controls come with kn.record-form; outside one a control shows.
-        Child::Control => true,
+        // The form's own controls come with kn.record-form; outside one a control shows. A
+        // control of a field that does not apply is not drawn.
+        Child::Control(field) => field
+            .as_ref()
+            .is_none_or(|field| !off.iter().any(|each| each == field)),
         Child::Related(collection, field) => {
             served.is_some()
                 && object_permission(env, collection).read
                 && field_visibility(env, collection, field) != "HIDDEN"
         }
-        Child::Section(children) => children.iter().any(|child| shows(child, served, env)),
+        Child::Section(children) => children.iter().any(|child| shows(child, served, off, env)),
         Child::Block => true,
     }
 }
 
 /// Whether one of `nodes` shows (a section's children, the detail's rail).
 pub(crate) fn any_shows(controller: &Controller, env: &Env<'_>, nodes: &[Value]) -> bool {
-    let detail = nodes
-        .first()
-        .and_then(|node| str_of(node, "id"))
-        .and_then(|id| detail_of(controller, id));
+    let first = nodes.first().and_then(|node| str_of(node, "id"));
+    let detail = first.and_then(|id| detail_of(controller, id));
     let served = detail
         .as_deref()
         .and_then(|detail| served_of(controller, env, detail));
+    let off = first
+        .and_then(|id| controller.ancestor(id, &[record_form::KEY]))
+        .map_or_else(Vec::new, |form| record_form::off_fields(controller, &form));
     children_of(controller, env, nodes)
         .iter()
-        .any(|child| shows(child, served.as_ref(), env))
+        .any(|child| shows(child, served.as_ref(), &off, env))
 }
 
 // ---- kn.record-field ----
@@ -191,15 +207,23 @@ pub(crate) fn field_model(
     };
     let empty = Map::new();
     let detail_props = controller.block_props(&detail).unwrap_or(&empty);
-    let Some((schema, _)) = schema_ref(controller, detail_props) else {
+    let Some((schema, types)) = schema_ref(controller, detail_props) else {
         return object([("status", Value::from("loading"))]);
     };
-    if record_ref(controller, &detail).is_none() {
+    let Some(record) = record_ref(controller, &detail) else {
         return object([("status", Value::from("loading"))]);
-    }
+    };
     let name = text_prop(props, "field").unwrap_or_default();
     let collection = str_of(schema, "name").unwrap_or_default();
     if field_visibility(env, collection, name) == "HIDDEN" {
+        return object([("status", Value::from("hidden"))]);
+    }
+    // Kn-dev spec p8/13 R20: a field that does not apply and is blank is not shown; one that
+    // still holds a stored value shows it.
+    if record_form::blank_not_applying(env, schema, &types, record)
+        .iter()
+        .any(|each| each == name)
+    {
         return object([("status", Value::from("hidden"))]);
     }
     let Some((field, editable)) = field_props(controller, env, &detail, props) else {
@@ -1253,5 +1277,114 @@ mod tests {
             with_collapsed(&stored, "v/a", false),
             serde_json::json!({"v/c": false, "v/a": false})
         );
+    }
+
+    /// Kn-dev spec p8/13 R20: the slots fixture's record page with two conditional fields that
+    /// do not apply (`code` is not `US`): `ssn` is blank and is not shown, nor the section that
+    /// holds only it; `legacy` still holds a stored value and shows it. The generated body (the
+    /// plain fixture's page) leaves the blank one out as well.
+    #[test]
+    fn detail_hides_blank_non_applicable_field() {
+        use serde_json::json;
+
+        fn find<'a>(value: &'a Value, id: &str) -> Option<&'a Value> {
+            match value {
+                Value::Object(map)
+                    if map.get("id") == Some(&Value::from(id)) && map.contains_key("key") =>
+                {
+                    Some(value)
+                }
+                Value::Object(map) => map.values().find_map(|each| find(each, id)),
+                Value::Array(items) => items.iter().find_map(|each| find(each, id)),
+                _ => None,
+            }
+        }
+        fn field(id: &str, name: &str) -> Value {
+            json!({"componentVersion": "1.0.0", "events": {}, "id": id, "kind": "component",
+                "props": {"field": name}, "slots": {}, "type": FIELD_KEY})
+        }
+        let conditional = json!([
+            {"name": "ssn", "type": "string", "applicableWhen": "code = 'US'"},
+            {"name": "legacy", "displayName": "Legacy", "type": "string", "applicableWhen": "code = 'US'"},
+        ]);
+        let drive = |file: &str, steps: usize, edit: &dyn Fn(&mut Value)| {
+            let path = format!(
+                "{}/../../../kn-protocol/ui/conformance/render/models/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let mut fixture: Value =
+                serde_json::from_str(&std::fs::read_to_string(path).expect("fixture"))
+                    .expect("json");
+            edit(&mut fixture);
+            for step in fixture["steps"].as_array_mut().into_iter().flatten() {
+                let Some(attributes) = step
+                    .pointer_mut("/input/result/body/data/attributes")
+                    .filter(|attributes| attributes.is_object())
+                else {
+                    continue;
+                };
+                if attributes["name"] == "items" {
+                    attributes["formulaTimeZone"] = Value::from("UTC");
+                    let fields = attributes["fields"].as_array_mut().expect("fields");
+                    if !fields.iter().any(|each| each["name"] == "code") {
+                        fields.push(json!({"name": "code", "type": "string"}));
+                    }
+                    fields.extend(conditional.as_array().into_iter().flatten().cloned());
+                } else if attributes["code"].is_string() || attributes["name"] == "Alpha" {
+                    attributes["legacy"] = Value::from("kept");
+                    attributes["ssn"] = Value::Null;
+                }
+            }
+            let now = fixture["context"]["now"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let mut core = crate::UiCore::new(
+                &fixture["catalog"],
+                fixture["manifest"].clone(),
+                fixture["context"].clone(),
+            );
+            for step in fixture["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(steps)
+            {
+                core.handle(&step["input"], Some(&now));
+            }
+            core.tree("s1").expect("the session").clone()
+        };
+
+        let tree = drive("kn.record-detail.slots.json", 9, &|fixture| {
+            let body = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+                ["nodes"][0]["slots"]["body"];
+            let main = &mut body[0]["slots"]["children"];
+            main.as_array_mut()
+                .expect("children")
+                .extend([field("f-ssn", "ssn"), field("f-legacy", "legacy")]);
+            let only = json!({"componentVersion": "1.0.0", "events": {}, "id": "only",
+                "kind": "component", "props": {"title": "Only"},
+                "slots": {"children": [field("f-ssn-2", "ssn")]}, "type": SECTION_KEY});
+            body.as_array_mut().expect("body").push(only);
+        });
+        let model = |id: &str| find(&tree, id).map(|node| node["model"].clone());
+        assert_eq!(model("f-ssn"), Some(json!({"status": "hidden"})));
+        let legacy = model("f-legacy").expect("f-legacy");
+        assert_eq!(legacy["status"], "ready", "{legacy}");
+        assert_eq!(legacy["value"]["text"], "kept", "{legacy}");
+        assert_eq!(model("only").expect("only")["shows"], false);
+        assert_eq!(model("main").expect("main")["shows"], true);
+
+        // The generated body: every readable field but the blank one that does not apply.
+        let tree = drive("kn.record-detail.json", 6, &|_| {});
+        let detail = find(&tree, "detail").expect("the record page");
+        let shown: Vec<&str> = detail["model"]["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field["field"].as_str())
+            .collect();
+        assert!(shown.contains(&"legacy"), "{shown:?}");
+        assert!(!shown.contains(&"ssn"), "{shown:?}");
     }
 }

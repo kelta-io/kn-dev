@@ -128,6 +128,8 @@ export interface RecordFormContextValue {
   readonly visible: readonly CollectionSchemaField[];
   /** The fields the caller may change here. */
   readonly editable: readonly CollectionSchemaField[];
+  /** The fields that do not apply to the form's values (kn-dev spec p8/13 R18): not drawn. */
+  readonly notApplicable?: readonly string[] | undefined;
   /** The record being edited; null on create. */
   readonly record: JsonApiResource | null;
   readonly references: ReferenceLabels;

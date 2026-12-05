@@ -326,17 +326,17 @@
   decisionSource: reviewed
   why: "Kelta Next only: a field's `applicableWhen` (country-specific employee fields are the first case). Today's client-only layout rules (`core.ui-meta.layout-rules`) did the field-level job in one client; here the server enforces it and every renderer follows it"
   target: { repo: kn-core, phase: 8 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
-  docs: []
+  docs:
+    - "kn-dev:kn-core/docs/query.md"
+    - "kn-dev:kn-core/docs/config-types.md"
   tests:
     - "kn-dev:acceptance/api/tests/conditional-fields.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/conditional-fields.spec.ts"
   notes: |
-    planned: slice p8/13
-    Spec specs/p8/13-conditional-fields.md (product decisions Q1, Q2 with Craig, 2026-12-05; a security slice for its core-authz field gate).
-    Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/13')`).
+    built: slice p8/13 (spec specs/p8/13-conditional-fields.md; product decisions Q1, Q2 with Craig, 2026-12-05; a security slice for its core-authz field gate): `fields.applicableWhen`, compiled with the definition (core-metadata `conditions`), write stage 8a′ (`notApplicable`, `nullable` on the merged record), the field gate both ways (core-authz `field_access::condition_refused`), the plan's `meta.conditionViolations` (setting `config.plan.condition-check-max-records`), kn-ui-core's form and detail models, the setup field dialog's condition input.
 
 - id: core.metadata.value-display
   name: "Field value display: formats (money, compact numbers, units, dates), value icons and flags, display rules"

@@ -235,6 +235,8 @@ fn base(
             match str_of(&control, "status") {
                 Some("unknown") => return invalid(env, "field"),
                 Some("ready" | "readOnly") => {}
+                // Kn-dev spec p8/13 R18: an input has no `notApplicable`; it is not drawn either.
+                Some("notApplicable") => return object([("status", Value::from("hidden"))]),
                 _ => return control,
             }
             let Some((_, field, types)) = form_field(controller, node, name) else {
