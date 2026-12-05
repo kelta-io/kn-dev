@@ -338,6 +338,25 @@
     Spec specs/p8/13-conditional-fields.md (product decisions Q1, Q2 with Craig, 2026-12-05; a security slice for its core-authz field gate).
     Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/13')`).
 
+- id: core.metadata.value-display
+  name: "Field value display: formats (money, compact numbers, units, dates), value icons and flags, display rules"
+  area: core.metadata
+  decision: port
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig 2026-12-05: formatting options for money and numbers, values bound to icons such as country flags): a field's `display` (field-display.v1) with a value format, a fixed icon, a flag binding and rules as BOOLEAN formulas giving an icon and a tone; list-view column overrides; the runtime formats in the user's locale. kn-ui-core decides every displayed value, so web, Apple and the MCP view app agree"
+  target: { repo: kn-ui-core, phase: 8 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/api/tests/value-display.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/value-display.spec.ts"
+  notes: |
+    planned: slice p8/14
+    Spec specs/p8/14-icons-value-display.md (product decisions Q1–Q3 with Craig, 2026-12-05).
+    Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/14')`).
+
 - id: core.metadata.unique-constraints
   name: "Composite unique constraints"
   area: core.metadata
@@ -5459,6 +5478,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-saved-views.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-saved-views-ui.spec.ts"
     - "kn-dev:acceptance/api/tests/views/agent-views.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
@@ -7601,6 +7621,25 @@
   notes: |
     Kelta Next only.
     built: slice p2/42 part 2: `@kn/blocks`' `kn.tree-select` 1.0.0, the control `FieldControl` gives a `hierarchical` lookup (the value's path by `ancestorsOf`; a `kn.tree` picker that hides the edited record and its subtree).
+
+- id: shell.icon-set
+  name: "Icon set: every Lucide icon and the ISO 3166 flags as one closed list, checked on write and drawn alike by every renderer"
+  area: shell
+  decision: port
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig 2026-12-05: an icon library, icons beside items; all of Lucide, an SVG flag set with emoji on Apple): kn-protocol `ui/icons/icon-set.json` is the one list; kn-core refuses an unknown name; collections and picklist values take icons; `kn.icon-picker` in every editor of an icon member"
+  target: { repo: kn-sdk-web, phase: 8 }
+  status: planned
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/api/tests/value-display.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/value-display.spec.ts"
+  notes: |
+    planned: slice p8/14
+    Spec specs/p8/14-icons-value-display.md (§9 PR 1). Today's set is `@kn/ui` `Icon.tsx`'s 57 names and kn-apple's 14 SF Symbols.
+    Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/14')`).
 
 - id: shell.ui-portability
   name: "UI portability contract (one UI on web, desktop and native from the same metadata)"

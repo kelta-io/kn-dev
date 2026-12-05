@@ -100,6 +100,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
@@ -748,6 +749,20 @@ The describe takes `forSlice('p8/13')` (tag `@p8-13`). Environment as for slice 
 `MEMBER_TOKEN`: it hides one field from the member's profile through
 `/api/profile-field-permissions` and removes the grant after. The form cases are
 [`../ui/tests/end-user/conditional-fields.spec.ts`](../ui/README.md).
+
+## Icons and value display (slice p8/14)
+
+Spec: [`specs/p8/14-icons-value-display.md`](../../specs/p8/14-icons-value-display.md) §6. Icon
+names are checked against the one icon set on every write (`iconUnknown` at the member's pointer);
+a collection and a picklist value take an icon; a field takes a `display` (a value format, an
+icon, a flag binding, rules as BOOLEAN formulas) and a list view a `columnDisplay`. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/value-display.spec.ts` | Playwright `request` spec: `› P8.14 icons and value display` (its own collection per case) | R2–R4, R10, R11, R14, R16–R18, R22, R24, C1 |
+
+The describe takes `forSlice('p8/14')` (tag `@p8-14`). Environment as for slice p2/03 above. The
+display cases are [`../ui/tests/end-user/value-display.spec.ts`](../ui/README.md).
 
 ## Push devices (slice p8/02)
 
