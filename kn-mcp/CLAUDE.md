@@ -9,8 +9,9 @@ below are relative to `kn-mcp/` unless they start at the kn-dev root. The approv
 [slice 16](../specs/p5/16-mcp-automation-tools.md) (automation, approval, search and module-action tools),
 [Phase 8 slice 05](../specs/p8/05-mcp-operation-tools.md) (generated operation tools),
 [slice 06](../specs/p8/06-mcp-admin-read-plan.md) (admin reads, draft tools, the generated grant),
-[slice 08](../specs/p8/08-mcp-view-app.md) (the view app, MCP Apps) and
-[slice 10](../specs/p8/10-mcp-saved-views.md) (saved views and record pages).
+[slice 08](../specs/p8/08-mcp-view-app.md) (the view app, MCP Apps),
+[slice 10](../specs/p8/10-mcp-saved-views.md) (saved views and record pages) and
+[slice 12](../specs/p8/12-mcp-2026-07-28.md) (MCP 2026-07-28 beside the 2025 revisions).
 
 kn-mcp is an MCP server (Streamable HTTP, stateless) for AI agents that act as the signed-in
 user: record tools, config tools and their resources generated per request from the caller's view
@@ -38,11 +39,11 @@ one waits for Craig's review.
 
 | Path | Owns | Spec |
 |---|---|---|
-| `crates/kn-mcp/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`mcp`), `SERVICE_NAMES`, `BUILD`; the package tests (`version_files`, `route_table_only_grows`, `module_settings_parse` (with `max-seed-records`), `instructions_fit_the_route_settings_bound`) | C6, C17, C20; p5/15 C13 |
+| `crates/kn-mcp/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`mcp`), `SERVICE_NAMES`, `BUILD`; the package tests (`version_files`, `route_table_only_grows`, `module_settings_parse` (with `max-seed-records` and `list-ttl-ms`), `instructions_fit_the_route_settings_bound`, `openapi_versions_match`) | C6, C17, C20; p5/15 C13; p8/12 §7 |
 | `src/config.rs` | `VARS` (`KN_CORE_INTERNAL_URL` and the `kn-module` variables; `KN_MODULE_API_BASE` required in split, the edge's own listener in `kn`; `KN_MODULE_BASE_URL` and any `KN_MCP_*` refused), `Config`, `Topology`, the native `ModuleConfig` (JWKS defaults to core's internal module-call JWKS) | C3, C20, C21 |
 | `src/settings.rs` | the platform settings it reads: `platform.public-base-url` (the issuer when `KN_MODULE_ISSUER` is unset), `service.*`, `events.*`, `telemetry.*`; no setting of its own (its knobs are module settings, C17) | C20 |
 | `src/wiring.rs` | the native mount `BASE_PATH` (`/modules/kn-mcp`), the route paths `/modules/kn-mcp/routes` and `…/routes/` (`GET`, `POST`), the config task (`module-signing-keys` and the settings), the module task, `CoreTenants`, health, the NATS drain | C3, C20 |
-| `src/transport.rs` | Streamable HTTP, stateless: `Mcp::new(version)`, `Mcp::register(builder)`; the log lines `mcp request refused` (status and `parse`'s fixed reason), `mcp message accepted`, `mcp request answered` (in the `mcp.request` span: method, tool; `duration_ms`, `outcome`, the error's code only) and `mcp catalog read` (`duration_ms`, `collections`) | C8, C9 |
+| `src/transport.rs` | Streamable HTTP, stateless, in two eras (p8/12): `VERSIONS` (every version served, `2026-07-28` first) and `LEGACY_VERSIONS` (the 2025 ones `initialize` negotiates; `LATEST` is the newest of them); `parse` in C3's order (`405`/`406`/`415`, the body, `era_of`: `initialize` is 2025's, an unserved header `-32022`, a `_meta` version the header does not match `-32020`, a `2026-07-28` header 2026's, then the 2026 envelope checks and `MODERN_METHODS`' `404` `-32601`); `header_text` (the `=?base64?…?=` form); `Settings::served` (no `list-ttl-ms` in `route.settings`: a 2025-only install, C11); `answer_all` (`server/discover`, `subscriptions/listen`'s two events, `complete`: `resultType` and `serverInfo` merged into `_meta`, `ttlMs` and `cacheScope: private` on the lists and reads); `Mcp::new(version)`, `Mcp::register(builder)`; the log lines `mcp request refused` (status, `parse`'s fixed reason, `code`, `era`, and for `-32022` `requested`'s version shape: `RefusalLog`), `mcp message accepted`, `mcp request answered` (in the `mcp.request` span: method, era, tool; `duration_ms`, `outcome`, the error's code only) and `mcp catalog read` (`duration_ms`, `collections`) | C8, C9; p8/12 C1–C12 |
 | `src/platform.rs` | the platform API seam over `kn-module`'s `PlatformClient` (the delegated token, the deadline); `Base` (`Api`: `/api/…`; `Tenant`: the issuer base `/{slug}/…` through `request_path`, never `/{slug}/modules/`), `tenant_path` | C11, C13, C18; p8/06 R17 |
 | `src/catalog.rs` | the per-request catalog: `TOOL_NAMES` (`RECORD_TOOL_NAMES` then `CONFIG_TOOL_NAMES`; spec p5/16's tools follow, from `automation.rs`), `Limits`, the reads (definitions with the sparse fieldset `DEFINITION_FIELDS`, permissions, and `GET /api/admin/config/types` for a config reader only), each tool's schema, enums and annotations; `agent_readable` (a system collection tagged `agent.read`, in the manifest's `objects` and whose readPermission the meet holds, `readOnlySystemPermissions` included): only the read tools' enums take it, the write tools take user collections only | C11, C12; p5/15 C2–C4; p8/06 R6 |
 | `src/config_schema.rs` | the write tools' input schemas: kn-protocol `config-plan.v1` `PlanRequestAttributes` / `ApplyRequestAttributes` (with `bundle.v1`) and `config-export.v1` `RequestAttributes`, embedded with `include_str!` through the link `crates/kn-mcp/schemas` (kn-protocol `schemas/config/`, `monorepo/symlinks.txt`) and dereferenced once per process (no `$ref`, no top-level combinator); `plan_form_problem`, `export_form_problem` (the removed combinators, checked here); `with_type_enums` | p5/15 C4 |
@@ -52,11 +53,12 @@ one waits for Craig's review.
 | `src/operations.rs` (tests `src/operations_tests.rs`) | spec p8/05's generated tools: `AGENT_TOOLS` (kn-protocol `generated/agent-tools.json`, embedded through the link `crates/kn-mcp/agent`) and `TOOLSETS` (`schemas/agent/toolsets.json`, link `crates/kn-mcp/agent-schemas`); `CLAIMS` (the hand-written tools' operations); the generated set (a toolset, tier `read`/`write`, server `/{tenantSlug}` under `/api/`, unclaimed, no security-area write); `Operations::of(catalog, limits)` (the gate on the meet, a `{collection}` gate as an enum, toolset order then name, cut at `max-operation-tools`); `call` (arguments → one request, JSON:API families and `attributes`/`relationships`, the body checked before sending, `204` as `done`, results bounded); p8/06's servers (`{tenantSlug}` under `/api/` and `{issuer}` under `/{slug}/`), a read's gate on `readOnlySystemPermissions` too, and the drafts: `DRAFTS`, `draft_<snake>` per plan-tier operation, `plan_request` (`POST /api/operation-plans`, `BASES`), `name_draft_tools` | p8/05 C1–C8, C11; p8/06 R17 |
 | `src/view.rs` | spec p8/10: `show_view {view, params?}` (`saved_views` reads `GET /api/agent-views` with `max-listed-views` for `tools/list` only, into `view`'s enum and the description; `show_saved` reads `GET /api/agent-views/{name}` and checks it with `check_saved`: `navigate` to a listed route, `submitForm` and `invoke` admitted, no `max-view-bytes`, `VIEW_NOT_FOUND`, `VIEW_NOT_SHOWABLE`), `show_record {collection, id}` (`GET /api/agent-record-pages/{collection}`, reads no record), the result's contract version 2 (`origin`, `view`, `routes`, `readOnly`); spec p8/08's view app: `show_view` (the input is kn-protocol `view.v1` dereferenced once; `check` runs `core_views::validate` published, area `app`, against `ViewCatalog` (the view app's catalog `COMPONENTS` and the caller's non-system readable collections, typed from their served schema; no routes, adapters, flows or module routes) plus R3's read-only refusals and the unknown-collection refusal; the result `kn-view` with the workspace and the permissions, never record data), `view_request` (the app-only relay: R14's checks in the order 1, 2, 4, 3: `canonical`, `matched` (the most literal segments from the left, a tie is unknown), `tier_and_area`, `relayable` (the claimed `listRecords`, `getRecord`, `getCollectionDefinition`, `search` with their tools' bounds, or an operation tool of `Operations::of` with its collection enum and declared query names); one `GET` through `Api::answer`, the deadline less 2 s; `{status, headers, body}`), `resource` (`ui://kn-mcp/view`, `text/html;profile=mcp-app`, empty CSP lists). Embedded through the links `view-app` (kn-sdk-web `packages/mcp-view/built/`), `view-catalog` (kn-protocol `ui/mcp-view/`), `ui-schemas` (`schemas/ui/`) and `mcp-schemas` (`schemas/mcp/`), all in `monorepo/symlinks.txt` | p8/08 R1–R18; p8/10 R9–R12 |
 | `src/schema_deref.rs` | the one dereferencer (`inline` over a `Resolver`: the config files or `agent-tools.json`'s components), `has_ref` | p8/05 C3; p5/15 C4 |
-| `src/metrics.rs` | the closed-label instruments, `kn_mcp_catalog_reads_total{part, outcome}` and p8/08's `kn.mcp.view_requests{outcome}` (`sent` or a refusal reason) and p8/10's `kn.mcp.saved_views{outcome}` (`shown`, `not-found`, `not-showable`, `default-page`, `assigned-page`) included | C19; p5/15 C13; p8/10 R13 |
+| `src/metrics.rs` | the closed-label instruments, `kn_mcp_requests_total{method, era, outcome}` (`era` `2025`, `2026` or `unknown`; p8/12 C10), `kn_mcp_catalog_reads_total{part, outcome}` and p8/08's `kn.mcp.view_requests{outcome}` (`sent` or a refusal reason) and p8/10's `kn.mcp.saved_views{outcome}` (`shown`, `not-found`, `not-showable`, `default-page`, `assigned-page`) included | C19; p5/15 C13; p8/10 R13 |
 | `src/migrate.rs` | `MIGRATE_COMMAND` (`kn-mcp migrate`), the one step `seed-mcp-module` (`kn_core::module_seed`) | C6 |
 | `src/package.rs` | the manifest and package (`include_bytes!` through the link), `version_files`, `seed_module` | C6 |
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
 | `crates/kn-mcp/kn-conformance.json` | the kit's route fixture (`initialize`) | C23 |
+| `crates/kn-mcp/openapi.yaml` | a link to kn-protocol `openapi/modules/kn-mcp.yaml` (`monorepo/symlinks.txt`): `openapi_versions_match` checks its header enum against `VERSIONS` | p8/12 §7 |
 | `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16); `operations` (p8/05); `view-app` (p8/08); `metrics` (p8/09 R17: prefer a metric over `aggregate_records`); `administration` (p8/06 R20) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
 
@@ -84,14 +86,30 @@ The install's settings (`module-settings.json`): `max-result-bytes`, `max-collec
 `max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),
 `instructions`, `max-seed-records`, `operation-toolsets` (the toolsets, all by default; `metrics` from 1.8.0 and `admin` from 1.9.0, spec p8/09 R16: an install with a stored value adds them by hand) and
 `max-operation-tools` (0–200, 100), p8/08's `max-view-bytes` (4096–262144, 65536: the
-largest `show_view` definition) and p8/10's `max-listed-views` (0–200, 50: the offered views
-`show_view` names; 0 turns `view` off). `resources/read` of `ui://kn-mcp/view` is not bounded by
+largest `show_view` definition), p8/10's `max-listed-views` (0–200, 50: the offered views
+`show_view` names; 0 turns `view` off) and p8/12's `list-ttl-ms` (0–3600000, 60000: the 2026
+results' `ttlMs`; an install whose version has no such key is served the 2025 versions only). `resources/read` of `ui://kn-mcp/view` is not bounded by
 `max-result-bytes`. The manifest's delegated grants: `system`, `readOnlySystem`
 and `objects` are **generated** by kn-protocol `scripts/agent-grant.mjs` (p8/06 R2: the hand
 grants `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`, `GENERATE_DOCUMENTS`, plus what
 the `agent.read` collections and the `admin` reads and drafts need; `--check` in the Protocol job;
 it prints what delegation cannot reach). `userCollections` and `directActions` are hand-written
 (spec p5/16 C8; a new hand grant is named in the spec first).
+
+## Two protocol eras (p8/12)
+
+One endpoint serves MCP **2026-07-28** and the **2025 revisions** (2025-11-25, 2025-06-18,
+2025-03-26). A request is 2026's when its `MCP-Protocol-Version` header is `2026-07-28` (and its
+`params._meta` says the same): no handshake, each request carries
+`_meta["io.modelcontextprotocol/clientCapabilities"]` and the routing headers `Mcp-Method` and, for
+`tools/call` and `resources/read`, `Mcp-Name`, which the route forwards (`requestHeaders`) and the
+transport checks against the body. The 2026 methods are `server/discover`, the lists, `tools/call`,
+`resources/read` and `subscriptions/listen` (acknowledges nothing: kn-mcp sends no notification);
+`ping` and anything else is `404` `-32601`. Every 2026 result is `resultType: "complete"` with
+`_meta["io.modelcontextprotocol/serverInfo"]`. `initialize` is always 2025's and never answers
+`2026-07-28`. The era changes the envelope only: the tools, resources and permission decisions are
+the same. kn-mcp never asks the client for input (no MRTR), so it reads nothing from the client's
+capabilities.
 
 ## Connecting a client
 

@@ -59,7 +59,7 @@
     {
       "key": "instructions",
       "displayName": "Agent instructions",
-      "description": "What initialize tells the agent; empty uses the packaged instructions.",
+      "description": "What initialize and server/discover tell the agent; empty uses the packaged instructions.",
       "schema": {
         "type": [
           "string",
@@ -149,6 +149,17 @@
         "maximum": 200
       },
       "default": 50
+    },
+    {
+      "key": "list-ttl-ms",
+      "displayName": "How long an agent may reuse a list",
+      "description": "How long an agent may reuse a list or a read resource (tools, resources, templates, resource contents) before asking again, in milliseconds (kn-dev spec p8/12 C7); 0 asks every time.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600000
+      },
+      "default": 60000
     }
   ]
 }

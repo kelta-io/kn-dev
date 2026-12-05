@@ -14,7 +14,9 @@
       "actsFor": "caller",
       "oauthResource": true,
       "requestHeaders": [
-        "MCP-Protocol-Version"
+        "MCP-Protocol-Version",
+        "Mcp-Method",
+        "Mcp-Name"
       ],
       "timeoutMs": 120000,
       "maxBodyBytes": 1048576

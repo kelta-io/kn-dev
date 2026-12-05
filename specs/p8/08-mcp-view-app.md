@@ -183,7 +183,7 @@ The jobs a user does today with an agent connected to kn-mcp, which this slice m
 
 | # | Call | Why |
 |---|---|---|
-| C1 | `_meta.ui` is always sent, and the text result carries the meaning. | kn-mcp is stateless (p5/14 C9): `initialize`'s client capabilities are gone by the next request. Unknown `_meta` is ignored by spec. |
+| C1 | `_meta.ui` is always sent, and the text result carries the meaning. | kn-mcp is stateless (p5/14 C9): `initialize`'s client capabilities are gone by the next request. Unknown `_meta` is ignored by spec. Kept in the 2026 era ([p8/12](12-mcp-2026-07-28.md) Q4): `server/discover` advertises the extension, and the 2026 `serverInfo` is merged beside `_meta.ui`. |
 | C2 | The View reaches Kelta only through the host's `tools/call`, never by `fetch` (empty `connectDomains`). | The host proxies every call on its own authenticated connection, so the View never holds a credential. The host can log, rate or refuse each one, and one CSP fits every tenant. A View that called the edge directly would need a token in the iframe, CORS on the API and a per-tenant CSP. |
 | C3 | The client-side core over WASM, not a server-rendered tree, subject to R6a. | It reuses p2/46 unchanged: the same admission, effects, controls and formulas as every other renderer, interactive with no server state. The alternative, kn-mcp running `kn-ui-core` natively and sending trees, needs session state that a stateless kn-mcp does not have. It becomes the design only if R6a fails (§5 Q2). |
 | C4 | Definitions only, no saved views, in this slice. | Saved views need `renderUiView` to admit a delegated token, which changes p5/01 C11 for one route: a core-authz decision with its own review (§5 Q1). |
