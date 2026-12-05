@@ -142,7 +142,7 @@ pub enum Epoch {
 #[must_use]
 pub fn settings() -> Vec<(&'static str, String)> {
     vec![
-        ("wasmtime", "50.0.3".to_owned()),
+        ("wasmtime", "50.0.4".to_owned()),
         ("component-model", "on".to_owned()),
         ("async", "on".to_owned()),
         ("consume-fuel", "on".to_owned()),
