@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakePlatform, type FakeRuntime, fakeRuntime, json, pushableStdin, SLUG } from '../../testing/fakes.ts';
 import { browserLogin, cli, until } from '../../testing/seed.ts';
-import { eventMessages, lines, MAX_LINE_BYTES } from './serve.ts';
+import { eventMessages, lines, MAX_LINE_BYTES, mcpHeaders } from './serve.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed JSON in a test, read by member
 type Message = Record<string, any>;
@@ -458,5 +458,127 @@ describe('kelta mcp serve: the session (kn-dev spec p5/22 C10)', () => {
     expect(answers.result).toEqual({});
     s.stdin.end();
     expect(await s.exit).toBe(0);
+  });
+});
+
+const V26 = '2026-07-28';
+const META = { 'io.modelcontextprotocol/protocolVersion': V26, 'io.modelcontextprotocol/clientCapabilities': {} };
+const modern = (id: number, method: string, params: Message = {}): Message => ({
+  jsonrpc: '2.0',
+  id,
+  method,
+  params: { ...params, _meta: META },
+});
+
+describe('kelta mcp serve: MCP 2026-07-28 (kn-dev spec p5/22 C7, p8/12 C1, C3)', () => {
+  it('a 2026 request without initialize carries its version, Mcp-Method and Mcp-Name', async () => {
+    const s = await serve((m) => result(m));
+    s.send(modern(1, 'server/discover'));
+    s.send(modern(2, 'tools/call', { name: 'list_records', arguments: {} }));
+    s.send(modern(3, 'resources/read', { uri: 'kn://collections/accounts' }));
+    s.send(modern(4, 'tools/list'));
+    s.stdin.end();
+    expect(await s.exit).toBe(0);
+    const byId = new Map(kn(s.rt).map((r) => [JSON.parse(r.body as string).id as number, r.headers]));
+    for (const id of [1, 2, 3, 4]) expect(byId.get(id)?.['mcp-protocol-version']).toBe(V26);
+    expect(byId.get(1)?.['mcp-method']).toBe('server/discover');
+    expect(byId.get(1)?.['mcp-name']).toBeUndefined();
+    expect(byId.get(2)?.['mcp-method']).toBe('tools/call');
+    expect(byId.get(2)?.['mcp-name']).toBe('list_records');
+    expect(byId.get(3)?.['mcp-name']).toBe('kn://collections/accounts');
+    expect(byId.get(4)?.['mcp-name']).toBeUndefined();
+    expect(s.out()).toHaveLength(4);
+  });
+
+  it('a 2025 session is unchanged: no routing headers, the negotiated version', async () => {
+    const s = await serve((m) =>
+      m.method === 'initialize' ? result(m, { protocolVersion: '2025-11-25' }) : result(m),
+    );
+    s.send(INIT);
+    s.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } });
+    s.stdin.end();
+    await s.exit;
+    const [first, second] = kn(s.rt);
+    expect(Object.keys(first?.headers ?? {}).sort()).toEqual(['accept', 'authorization', 'content-type']);
+    expect(Object.keys(second?.headers ?? {}).sort()).toEqual([
+      'accept',
+      'authorization',
+      'content-type',
+      'mcp-protocol-version',
+    ]);
+    expect(second?.headers['mcp-protocol-version']).toBe('2025-11-25');
+  });
+
+  it("a message's own _meta version wins over the negotiated one", async () => {
+    const s = await serve((m) =>
+      m.method === 'initialize' ? result(m, { protocolVersion: '2025-11-25' }) : result(m),
+    );
+    s.send(INIT);
+    s.send(modern(1, 'tools/list'));
+    s.stdin.end();
+    await s.exit;
+    expect(kn(s.rt)[1]?.headers['mcp-protocol-version']).toBe(V26);
+  });
+
+  it('a JSON -32022 reaches the client as the JSON-RPC error, with its id', async () => {
+    const error = {
+      code: -32022,
+      message: 'Unsupported protocol version',
+      data: { supported: ['2025-11-25', '2025-06-18', '2025-03-26'], requested: V26 },
+    };
+    const s = await serve(() => json({ jsonrpc: '2.0', id: null, error }, 400));
+    s.send(modern(7, 'server/discover'));
+    s.stdin.end();
+    await s.exit;
+    expect(s.out()).toEqual([{ jsonrpc: '2.0', id: 7, error }]);
+  });
+});
+
+describe('mcpHeaders (kn-dev spec p5/22 C7)', () => {
+  const call = (name: unknown, meta: unknown = META): Message => ({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name, _meta: meta },
+  });
+
+  it('plain ASCII names go as they are', () => {
+    expect(mcpHeaders(call('get_record'), undefined)).toEqual({
+      protocolVersion: V26,
+      method: 'tools/call',
+      name: 'get_record',
+    });
+  });
+
+  it('a name that is not plain ASCII, or looks like the sentinel, is base64 (standard, padded)', () => {
+    expect(mcpHeaders(call('Hello, 世界'), undefined).name).toBe('=?base64?SGVsbG8sIOS4lueVjA==?=');
+    expect(mcpHeaders(call('=?base64?eA==?='), undefined).name).toBe(
+      `=?base64?${Buffer.from('=?base64?eA==?=').toString('base64')}?=`,
+    );
+    expect(mcpHeaders(call(' padded'), undefined).name).toBe(`=?base64?${Buffer.from(' padded').toString('base64')}?=`);
+    expect(mcpHeaders(call('a\nb'), undefined).name).toBe(`=?base64?${Buffer.from('a\nb').toString('base64')}?=`);
+    expect(mcpHeaders(call(''), undefined).name).toBe('=?base64??=');
+    // Not the sentinel (kn-mcp compares the exact prefix): sent as is.
+    expect(mcpHeaders(call('=?BASE64?eA==?='), undefined).name).toBe('=?BASE64?eA==?=');
+  });
+
+  it('a non-string name is left out, so kn-mcp refuses it', () => {
+    expect(mcpHeaders(call(3), undefined)).toEqual({ protocolVersion: V26, method: 'tools/call' });
+  });
+
+  it('a version that cannot be a header is left out; no _meta string means the 2025 shape', () => {
+    expect(mcpHeaders(call('x', { 'io.modelcontextprotocol/protocolVersion': 'bad\nvalue' }), '2025-06-18')).toEqual({
+      method: 'tools/call',
+      name: 'x',
+    });
+    expect(mcpHeaders(call('x', { 'io.modelcontextprotocol/protocolVersion': 20260728 }), '2025-06-18')).toEqual({
+      protocolVersion: '2025-06-18',
+    });
+    expect(mcpHeaders(call('x', null), undefined)).toEqual({});
+  });
+
+  it('a method that cannot be a header is left out', () => {
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/llamar ñ', params: { _meta: META } };
+    expect(mcpHeaders(message, undefined)).toEqual({ protocolVersion: V26 });
   });
 });

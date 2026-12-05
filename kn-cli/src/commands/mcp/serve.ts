@@ -4,7 +4,9 @@
  *
  * - stdin is MCP's stdio transport: one JSON-RPC message per line. Each message is `POST`ed to
  *   `<origin>/<slug>/modules/kn-mcp` (`http/module.ts`) unchanged, and each answer is written to
- *   stdout as one line. stdout carries JSON-RPC lines only; stderr a start line and error lines.
+ *   stdout as one line. A 2026-07-28 message carries its own `_meta` version: the proxy sends it as
+ *   `MCP-Protocol-Version` with `Mcp-Method` and `Mcp-Name` (`mcpHeaders`); a 2025 message gets
+ *   the version `initialize` answered. stdout carries JSON-RPC lines only; stderr a start line and error lines.
  * - The first message is forwarded alone; then up to `--max-in-flight` requests at once, in order;
  *   notifications, client responses and `ping` never wait. Each request has `--timeout`'s deadline
  *   (`MCP_TIMEOUT`); a `notifications/cancelled` aborts the request locally (no answer written).
@@ -20,13 +22,40 @@ import { type CommandDefinition, type Context, intOption, PRINTED } from '../../
 import { resolveConnection } from '../../config/resolve.ts';
 import { CliError, type ErrorObject, errorObjectsOf } from '../../errors.ts';
 import { type Exchange, LostAnswer } from '../../http/fetch.ts';
-import { sendModule } from '../../http/module.ts';
+import { mcpNameHeader, plainHeader, sendModule } from '../../http/module.ts';
 
 /** kn-mcp's `maxBodyBytes` (spec p5/14): a longer line is refused unread. */
 export const MAX_LINE_BYTES = 1_048_576;
 export const DEFAULT_MAX_IN_FLIGHT = 8;
 export const DEFAULT_TIMEOUT_SECONDS = 130;
 const PROTOCOL_VERSION = /^[0-9A-Za-z.-]{1,32}$/;
+/** Where an MCP 2026-07-28 message declares its version (kn-dev spec p8/12 C1). */
+const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
+
+/**
+ * The MCP headers of one message (kn-dev spec p5/22 C7, as amended for MCP 2026-07-28). A message
+ * whose `params._meta` names a version is a 2026 message: it gets that version, `Mcp-Method`, and
+ * for `tools/call` and `resources/read` `Mcp-Name`. Any other message gets the `initialize`
+ * answer's version, if any, and nothing else. A value that cannot be a header is left out, so
+ * kn-mcp refuses the message (`-32020`) rather than the proxy guessing.
+ */
+export function mcpHeaders(
+  message: Message,
+  negotiated: string | undefined,
+): { protocolVersion?: string; method?: string; name?: string } {
+  const params = isObject(message.params) ? message.params : undefined;
+  const meta = params !== undefined && isObject(params._meta) ? params._meta : undefined;
+  const declared = meta?.[META_VERSION];
+  if (typeof declared !== 'string') return negotiated === undefined ? {} : { protocolVersion: negotiated };
+  const headers: { protocolVersion?: string; method?: string; name?: string } = {};
+  if (PROTOCOL_VERSION.test(declared)) headers.protocolVersion = declared;
+  const method = message.method;
+  if (typeof method !== 'string') return headers;
+  if (plainHeader(method)) headers.method = method;
+  const name = method === 'tools/call' ? params?.name : method === 'resources/read' ? params?.uri : undefined;
+  if (typeof name === 'string') headers.name = mcpNameHeader(name);
+  return headers;
+}
 
 type Id = string | number | null;
 type Message = Record<string, unknown>;
@@ -262,7 +291,7 @@ export class McpProxy {
           body: JSON.stringify(message),
           timeoutMs: this.options.timeoutMs,
           signal: controller.signal,
-          ...(this.protocolVersion === undefined ? {} : { protocolVersion: this.protocolVersion }),
+          ...mcpHeaders(message, this.protocolVersion),
         });
       } catch (error) {
         if (flight.cancelled || this.stopped) return;

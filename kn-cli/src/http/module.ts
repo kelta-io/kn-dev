@@ -6,6 +6,8 @@
  *   message changes it, so the session's token reaches the tenant's API and this endpoint only.
  * - No redirect is followed (`fetch.ts`).
  * - A `401` refreshes once and resends once (spec p5/19 C1).
+ * - Headers: `Content-Type`, `Accept`, `Authorization`, and the MCP headers the caller gives
+ *   (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`); no other.
  * - `--verbose` prints the request line and headers with the token redacted, never a body.
  */
 import type { Connection } from '../auth/session.ts';
@@ -19,10 +21,35 @@ export const MCP_MODULE = 'kn-mcp';
 export interface ModuleRequest {
   /** The JSON-RPC message, as sent. */
   body: string;
-  /** `MCP-Protocol-Version`, once `initialize` has been answered. */
+  /**
+   * `MCP-Protocol-Version`: the message's own `_meta` version (MCP 2026-07-28), else the
+   * `initialize` answer's (the 2025 revisions).
+   */
   protocolVersion?: string;
+  /** `Mcp-Method` (a 2026-07-28 message only; kn-dev spec p5/22 C7). */
+  method?: string;
+  /** `Mcp-Name`, as `mcpNameHeader` writes it (a 2026 `tools/call` or `resources/read` only). */
+  name?: string;
   timeoutMs: number;
   signal?: AbortSignal;
+}
+
+const PLAIN_HEADER = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
+
+/**
+ * An `Mcp-Name` value (MCP 2026-07-28 → Streamable HTTP → routing headers; kn-dev spec p8/12 C3):
+ * the name as is when it is printable ASCII with no edge whitespace and does not itself look like
+ * the sentinel, else `=?base64?<RFC 4648 standard, padded, of its UTF-8>?=`.
+ */
+export function mcpNameHeader(value: string): string {
+  const sentinel = value.startsWith('=?base64?') && value.endsWith('?=');
+  if (PLAIN_HEADER.test(value) && !sentinel) return value;
+  return `=?base64?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+/** Whether a value can be sent as a header as is (`Mcp-Method`). */
+export function plainHeader(value: string): boolean {
+  return PLAIN_HEADER.test(value);
 }
 
 export function moduleUrl(connection: Connection): URL {
@@ -46,6 +73,8 @@ export async function sendModule(
       Accept: 'application/json, text/event-stream',
     };
     if (req.protocolVersion !== undefined) headers['MCP-Protocol-Version'] = req.protocolVersion;
+    if (req.method !== undefined) headers['Mcp-Method'] = req.method;
+    if (req.name !== undefined) headers['Mcp-Name'] = req.name;
     headers.Authorization = `Bearer ${await connection.token()}`;
     log.request('POST', url.toString(), headers);
     const answer = await exchange(rt, url, {
