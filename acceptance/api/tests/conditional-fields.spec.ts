@@ -219,7 +219,14 @@ test.describe('P8.13 conditional fields', forSlice('p8/13'), () => {
       } },
     });
     expect(grant.status, JSON.stringify(grant.body)).toBe(201);
+    // The member's own access to the new collection: the fixture grants only the admin's profile.
+    const access = await call(request, tenantA, 'POST', '/api/profile-object-permissions', {
+      data: { type: 'profile-object-permissions', attributes: { canCreate: true, canRead: true, canEdit: true, canDelete: false },
+        relationships: { profileId: { data: { type: 'profiles', id: profile } }, collectionId: { data: { type: 'collections', id: target.id } } } },
+    });
+    expect(access.status, JSON.stringify(access.body)).toBe(201);
     try {
+      await expect.poll(async () => (await call(request, member!, 'GET', `/api/${target.name}`)).status, { timeout: 15_000 }).toBe(200);
       const write = await postRecord(request, member!, target.name, { ssn: SSN });
       expect(write.status, JSON.stringify(write.body)).toBe(403);
       expect(JSON.stringify(write.body)).not.toContain('notApplicable');
@@ -228,6 +235,7 @@ test.describe('P8.13 conditional fields', forSlice('p8/13'), () => {
       const ssn = (definition.fields as Array<Record<string, unknown>>).find((f) => f.name === 'ssn');
       expect(ssn?.applicableWhen ?? null).toBeNull();
     } finally {
+      await call(request, tenantA, 'DELETE', `/api/profile-object-permissions/${resourceOf(access).id}`);
       await call(request, tenantA, 'DELETE', `/api/profile-field-permissions/${resourceOf(grant).id}`);
       await deleteCollection(request, tenantA, target);
     }

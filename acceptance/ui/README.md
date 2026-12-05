@@ -332,7 +332,9 @@ and the collection icon in the record header. Not yet run: the slice is a draft.
 
 `tests/end-user/conditional-fields.spec.ts` covers spec p8/13 R17–R19 (`forSlice('p8/13')`, tag
 `@p8-13`): a field shows and hides as its controller changes, is left out of a create, and is
-cleared on an update's save after a notice. Not yet run: the slice is a draft.
+cleared on an update's save after a notice. **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8
+KN_SLICES=p8/13` on a local all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the
+slice's branch: both cases passed.
 
 ## P2/16 formula UI acceptance
 

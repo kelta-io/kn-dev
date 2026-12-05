@@ -664,7 +664,13 @@ impl ValidatorHook for Rules {
                 // The formula validator reports a formula that does not compile.
                 return Ok(Vec::new());
             };
+            // The written field's own condition first: a cycle through it is reported once, there.
+            let own_cycle = collection
+                .field(&name)
+                .filter(|field| field.applicable_when.is_some())
+                .is_some_and(|field| matches!(problem(&collection, &formulas, field, limits), Some(Problem::Cycle(_))));
             let mut errors = Vec::new();
+            let mut others = Vec::new();
             for field in collection.fields.iter().filter(|f| f.applicable_when.is_some()) {
                 let own = field.name() == name;
                 if own && !takes_condition(field) {
@@ -677,8 +683,13 @@ impl ValidatorHook for Rules {
                 if own {
                     errors.push(refusal(problem, ATTRIBUTE));
                 } else {
+                    if own_cycle && matches!(&problem, Problem::Cycle(path) if path.contains(&name)) {
+                        continue;
+                    }
                     // A change to another field must leave every condition valid (as p2/26 C4).
-                    let attribute = if after.get("active").and_then(Value::as_bool) == Some(false) {
+                    let attribute = if condition.is_some() {
+                        ATTRIBUTE
+                    } else if after.get("active").and_then(Value::as_bool) == Some(false) {
                         "active"
                     } else if after.get("formula").is_some_and(|f| !f.is_null()) {
                         "formula"
@@ -697,9 +708,10 @@ impl ValidatorHook for Rules {
                             format!("Conditions form a cycle: {}", path.join(" → ")),
                         ),
                     };
-                    errors.push(error);
+                    others.push(error);
                 }
             }
+            errors.extend(others);
             errors.dedup_by(|a, b| a.field == b.field && a.code() == b.code());
             Ok(errors)
         }
