@@ -154,11 +154,18 @@
           ]
         },
         "value": {
-          "description": "The operand as the list grammar takes it; `$today`, `$now` and `$user` are bound when the level is read.",
-          "type": [
-            "string",
-            "number",
-            "boolean"
+          "description": "The operand as the list grammar takes it, or a `relative-value.v1` token bound when the level is read (kn-dev spec p8/18 R13): `{\"$today\": \"P0D\"}`, `{\"$now\": \"-PT6H\"}`, `{\"$user\": \"id\"}`. A string is always a literal, `\"$today\"` included. `ui-hierarchy-rules` checks where a token may stand against the level's collection (`invalidToken` at the value).",
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json"
+            }
           ]
         }
       }
@@ -206,7 +213,9 @@
           {
             "field": "endsOn",
             "op": "gte",
-            "value": "$today"
+            "value": {
+              "$today": "P0D"
+            }
           }
         ]
       }

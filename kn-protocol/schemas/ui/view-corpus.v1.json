@@ -1272,6 +1272,54 @@
       "renderers": [
         "web"
       ]
+    },
+    {
+      "key": "kn.map-probe",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "params": {
+            "type": "object",
+            "description": "A map whose members are literals only (kn-dev spec p8/18 R5).",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "controls": {
+            "type": "object",
+            "description": "A map of objects whose `value` is bindable (kn.record-form's fieldControls).",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ],
+                  "x-kn-bindable": true
+                },
+                "hidden": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
     }
   ],
   "cases": [
@@ -5466,6 +5514,381 @@
       },
       "valid": true,
       "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "in-array-operand",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ],
+            "pageSize": 10,
+            "filter": {
+              "status": {
+                "in": [
+                  "open",
+                  "won"
+                ]
+              },
+              "tags": {
+                "containsAny": [
+                  "a",
+                  "b"
+                ]
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "in-array-operand-aggregate",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status"
+            ],
+            "filter": {
+              "status": {
+                "in": [
+                  "open",
+                  1,
+                  true
+                ]
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "in-comma-string-stays-valid",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ],
+            "pageSize": 10,
+            "filter": {
+              "status": {
+                "in": "open,won"
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "in-item-with-a-comma",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ],
+            "pageSize": 10,
+            "filter": {
+              "status": {
+                "in": [
+                  "open",
+                  "a,b"
+                ]
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/filter/status/in/1"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "array-on-eq",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ],
+            "pageSize": 10,
+            "filter": {
+              "status": {
+                "eq": [
+                  "open"
+                ]
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/filter/status/eq"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "empty-in-array",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ],
+            "pageSize": 10,
+            "filter": {
+              "status": {
+                "in": []
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/filter/status/in"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "in-item-not-a-scalar",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "tickets",
+            "select": [
+              "status"
+            ],
+            "pageSize": 10,
+            "filter": {
+              "status": {
+                "in": [
+                  "open",
+                  {
+                    "a": 1
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/filter/status/in/1"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "map-prop-binding-where-bindable",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "probe",
+            "type": "kn.map-probe",
+            "componentVersion": "1.0.0",
+            "props": {
+              "controls": {
+                "status": {
+                  "value": {
+                    "$route": "status"
+                  }
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "map-prop-binding-not-bindable",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "probe",
+            "type": "kn.map-probe",
+            "componentVersion": "1.0.0",
+            "props": {
+              "params": {
+                "parent": {
+                  "$route": "id"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_BINDING_POSITION",
+          "pointer": "/nodes/0/props/params/parent"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "map-prop-nested-binding-not-bindable",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "probe",
+            "type": "kn.map-probe",
+            "componentVersion": "1.0.0",
+            "props": {
+              "controls": {
+                "status": {
+                  "hidden": {
+                    "$state": "flag"
+                  }
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_BINDING_POSITION",
+          "pointer": "/nodes/0/props/controls/status/hidden"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "map-prop-literal-against-member-schema",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "probe",
+            "type": "kn.map-probe",
+            "componentVersion": "1.0.0",
+            "props": {
+              "params": {
+                "parent": 7
+              },
+              "controls": {
+                "status": {
+                  "other": true
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/params/parent"
+        },
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/controls/status/other"
+        }
+      ],
+      "onlyErrors": true,
       "schemaValid": true
     }
   ]

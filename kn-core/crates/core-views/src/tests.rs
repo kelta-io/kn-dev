@@ -687,9 +687,11 @@ fn record_collections_names_each_literal_once() {
     assert_eq!(names, ["accounts", "bills", "calls", "replies", "tickets"]);
 }
 
-/// The seeded views pass the validator against the seeded catalog and routes (spec p2/35, p2/41).
+/// The seeded views, and the views the seeded modules package, pass the validator against the
+/// seeded catalog and routes (spec p2/35, p2/41). Kn-dev spec p8/18 R9: the props walk that
+/// follows `additionalProperties` (R5) breaks none of them.
 #[test]
-fn seeded_views_are_valid() {
+fn seeded_and_packaged_views_pass() {
     struct Seeded {
         components: BTreeMap<String, Descriptor>,
         routes: Vec<String>,
@@ -708,7 +710,12 @@ fn seeded_views_are_valid() {
             true
         }
         fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
-            None
+            // A packaged view reads its own module's routes: what a caller who may not learn
+            // module facts is told ("readable, any params").
+            Some(ModuleRoute {
+                stars: None,
+                readable: true,
+            })
         }
         fn metric(&self, _name: &str) -> Option<Metric> {
             None
@@ -723,7 +730,36 @@ fn seeded_views_are_valid() {
     let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
     let components = file(include_str!("../../../metadata/system/records/components.json"));
     let routes = file(include_str!("../../../metadata/system/records/ui-routes.json"));
-    let views = file(include_str!("../../../metadata/system/records/ui-views.json"));
+    let mut views = file(include_str!("../../../metadata/system/records/ui-views.json"));
+    let mut routes = routes;
+    // Kn-dev spec p8/18 R9: every module package of kn-protocol that ships views.
+    for (module_views, module_routes) in [
+        (
+            include_str!("../../../../kn-protocol/modules/kn-files/package/records/ui-views.json"),
+            None,
+        ),
+        (
+            include_str!("../../../../kn-protocol/modules/kn-notify/package/records/ui-views.json"),
+            Some(include_str!("../../../../kn-protocol/modules/kn-notify/package/records/ui-routes.json")),
+        ),
+        (
+            include_str!("../../../../kn-protocol/modules/kn-observability/package/records/ui-views.json"),
+            Some(include_str!(
+                "../../../../kn-protocol/modules/kn-observability/package/records/ui-routes.json"
+            )),
+        ),
+    ] {
+        views
+            .as_array_mut()
+            .unwrap()
+            .extend(file(module_views).as_array().unwrap().iter().cloned());
+        if let Some(text) = module_routes {
+            routes
+                .as_array_mut()
+                .unwrap()
+                .extend(file(text).as_array().unwrap().iter().cloned());
+        }
+    }
     let catalog = Seeded {
         components: components
             .as_array()
@@ -742,10 +778,15 @@ fn seeded_views_are_valid() {
             .collect(),
     };
     for view in views.as_array().unwrap() {
+        let area = match view["area"].as_str() {
+            Some("app") => Area::App,
+            Some("portal") => Area::Portal,
+            _ => Area::Setup,
+        };
         let report = validate(&Input {
             definition: &view["definition"],
             published: true,
-            area: Area::Setup,
+            area,
             catalog: &catalog,
             limits: Limits::default(),
             required_renderers: &["web".to_owned()],
@@ -1605,5 +1646,76 @@ fn time_bucket_needs_both_bounds() {
             json!({"openedAt": {"gte": {"$state": "from"}, "lt": {"$state": "to"}}})
         )),
         Vec::<String>::new()
+    );
+}
+
+/// Kn-dev spec p8/18 R5: a map-typed prop's members are checked against its
+/// `additionalProperties` schema: a binding needs `x-kn-bindable` there, an unknown tag is
+/// `VIEW_BINDING_UNKNOWN`, a literal meets the member schema, and a relative value is a literal.
+#[test]
+fn additional_properties_are_walked() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let controls = json!({
+        "type": "object",
+        "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "value": {"type": ["string", "number", "boolean"], "x-kn-bindable": true},
+                "hidden": {"type": "boolean"}
+            }
+        }
+    });
+    let params = json!({"type": "object", "additionalProperties": {"type": "string", "maxLength": 10}});
+    let fixed = json!({"type": "array", "items": {"type": "object", "properties": {"value": {}}}});
+    let record = json!({"key": "kn.mapped", "version": "1.0.0", "placements": ["view"], "events": [],
+        "propsSchema": {"type": "object", "properties": {"controls": controls, "params": params, "fixed": fixed}},
+        "slots": []});
+    catalog
+        .components
+        .insert("kn.mapped".to_owned(), Descriptor::from_record(&record).unwrap());
+    let codes = |props: Value| -> Vec<(&'static str, String)> {
+        run(
+            &page(node("one", "kn.mapped", props, json!({}))),
+            &catalog,
+            true,
+            Area::App,
+            Limits::default(),
+        )
+        .diagnostics
+        .into_iter()
+        .filter(|item| item.severity == Severity::Error)
+        .map(|item| (item.code, item.pointer))
+        .collect()
+    };
+    // A bindable member takes a binding.
+    assert_eq!(codes(json!({"controls": {"status": {"value": {"$route": "id"}}}})), vec![]);
+    // A member that is not bindable refuses one, at its pointer.
+    assert_eq!(
+        codes(json!({"controls": {"status": {"hidden": {"$route": "id"}}}})),
+        vec![("VIEW_BINDING_POSITION", "/nodes/0/props/controls/status/hidden".to_owned())]
+    );
+    assert_eq!(
+        codes(json!({"params": {"parent": {"$route": "id"}}})),
+        vec![("VIEW_BINDING_POSITION", "/nodes/0/props/params/parent".to_owned())]
+    );
+    assert_eq!(
+        codes(json!({"params": {"parent": {"$nope": "id"}}})),
+        vec![("VIEW_BINDING_UNKNOWN", "/nodes/0/props/params/parent".to_owned())]
+    );
+    // A literal meets the member schema.
+    assert_eq!(
+        codes(json!({"params": {"parent": "much too long"}})),
+        vec![("VIEW_PROP_INVALID", "/nodes/0/props/params/parent".to_owned())]
+    );
+    assert_eq!(
+        codes(json!({"controls": {"status": {"other": true}}})),
+        vec![("VIEW_PROP_INVALID", "/nodes/0/props/controls/status/other".to_owned())]
+    );
+    // Kn-dev spec p8/18 R14: a relative value is a literal the prop's schema judges.
+    assert_eq!(
+        codes(json!({"fixed": [{"value": {"$today": "P14D"}}, {"value": {"$now": "-PT6H"}}, {"value": {"$user": "id"}}]})),
+        vec![]
     );
 }

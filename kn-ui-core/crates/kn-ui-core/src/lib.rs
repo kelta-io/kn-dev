@@ -25,6 +25,7 @@ mod normalize;
 mod project;
 mod query;
 mod read_only;
+mod relative;
 mod rich_text;
 mod routes;
 mod theme;

@@ -56,6 +56,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json": "ListViewModes",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json": "ListViewSort",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/presigned-upload.v1.schema.json": "PresignedUpload",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json": "RelativeValue",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.accordion-item.v1.schema.json": "RenderModelAccordionItem",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.accordion.v1.schema.json": "RenderModelAccordion",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.alert.v1.schema.json": "RenderModelAlert",

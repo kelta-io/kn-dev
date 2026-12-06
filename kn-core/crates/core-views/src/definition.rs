@@ -845,10 +845,45 @@ fn check_filter(owner: &str, filter: &Value, at: &str, walk: &mut Walk<'_>) {
             let operator_at = child(&field_at, operator);
             if is_binding(value) {
                 binding::check(value, &operator_at, Position::Source(owner), walk);
-            } else if value.is_object() || value.is_array() {
+            } else if let Some(items) = value.as_array() {
+                check_list_operand(operator, items, &operator_at, walk);
+            } else if value.is_object() {
                 walk.report
                     .error(CODE, operator_at, "A filter value is a literal or a binding");
             }
+        }
+    }
+}
+
+/// The most items of a literal list operand (kn-dev spec p8/18 R1).
+const MAX_LIST_OPERAND: usize = 500;
+
+/// A literal array operand (kn-dev spec p8/18 R1, R2): only `in`, `containsAny` and
+/// `containsAll` take one, of 1 to 500 strings, numbers or booleans, and an `in` item holds no
+/// comma, since the wire form joins the items with commas.
+fn check_list_operand(operator: &str, items: &[Value], at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    if !matches!(operator, "in" | "containsAny" | "containsAll") {
+        walk.report
+            .error(CODE, at, "A list value belongs to in, containsAny or containsAll");
+        return;
+    }
+    if items.is_empty() || items.len() > MAX_LIST_OPERAND {
+        walk.report
+            .error(CODE, at, "A list value holds 1 to 500 items");
+        return;
+    }
+    for (index, item) in items.iter().enumerate() {
+        let item_at = format!("{at}/{index}");
+        match item {
+            Value::String(text) if operator == "in" && text.contains(',') => {
+                walk.report
+                    .error(CODE, item_at, "An in item holds no comma");
+            }
+            Value::String(_) | Value::Number(_) | Value::Bool(_) => {}
+            _ => walk
+                .report
+                .error(CODE, item_at, "A list item is a string, a number or a boolean"),
         }
     }
 }
@@ -1072,8 +1107,9 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
             value,
             &prop_at,
             &mut |schema, value, pointer| {
-                // Kn-dev spec p3/12 D4: `{"$user": "id"}` is a literal the prop's schema judges.
-                if binding::is_user_token(value) || !is_binding(value) {
+                // Kn-dev spec p3/12 D4, p8/18 R14: a relative value (`{"$user": "id"}`,
+                // `{"$today": …}`, `{"$now": …}`) is a literal the prop's schema judges.
+                if crate::relative::is_token(value) || !is_binding(value) {
                     return false;
                 }
                 bindings.push((schema.clone(), value.clone(), pointer.to_owned()));

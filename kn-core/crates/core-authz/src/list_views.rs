@@ -17,6 +17,7 @@ use core_metadata::{FieldError, WriteError};
 use core_model::Collection;
 use core_query::Operator;
 use core_query::grammar::query_field;
+use core_views::relative;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_settings::Settings;
@@ -132,6 +133,44 @@ fn operand(value: &Value, op: Operator, many: bool) -> Option<String> {
     }
 }
 
+/// A token's code (kn-dev spec p8/18 R11, the code of spec p3/12 C10).
+const INVALID_TOKEN: &str = relative::INVALID_TOKEN;
+
+/// Whether `value` is meant as a relative value: an object with a `$` member.
+fn tokenish(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|members| members.keys().any(|key| key.starts_with('$')))
+}
+
+/// What a token on field `name` with operator `op` means: `None` when `value` holds none, else
+/// the stand-in literal the list grammar parses in its place, or why it may not stand there
+/// (kn-dev spec p8/18 R10–R12). A token is never an item of a list.
+fn token_problem(collection: &Collection, name: &str, op: &str, value: &Value) -> Option<Result<Value, &'static str>> {
+    if let Some(items) = value.as_array() {
+        return items
+            .iter()
+            .any(tokenish)
+            .then_some(Err("A relative value is never an item of a list"));
+    }
+    if !tokenish(value) {
+        return None;
+    }
+    let field = collection.field(name)?;
+    let kind = relative::FieldKind::of(
+        &field.spec.type_key,
+        field.spec.reference.as_ref().map(core_model::ReferenceSpec::target),
+    );
+    if let Some(message) = relative::problem(value, kind, op) {
+        return Some(Err(message));
+    }
+    Some(Ok(match kind {
+        relative::FieldKind::Date => json!("2000-01-01"),
+        relative::FieldKind::DateTime => json!("2000-01-01T00:00:00Z"),
+        _ => json!("00000000-0000-4000-8000-000000000000"),
+    }))
+}
+
 /// Each filter through the list grammar's own parser (spec p2/28 → The config type): an
 /// operator that does not exist or does not apply is at `op`, a value the parser refuses at
 /// `value`.
@@ -155,6 +194,19 @@ fn filter_problems(collection: &Collection, filters: &[Value], in_max: usize, er
             ));
             continue;
         };
+        let value = filter.get("value").unwrap_or(&Value::Null);
+        // Kn-dev spec p8/18 R12: a relative value stands where R11 says (its operator included),
+        // then a stand-in literal of the field's type runs through the parser, so a token passes
+        // exactly where a literal would.
+        let stand_in = match token_problem(collection, name, op, value) {
+            Some(Err(message)) => {
+                errors.push(FieldError::new(&at("value"), INVALID_TOKEN, message));
+                continue;
+            }
+            Some(Ok(literal)) => Some(literal),
+            None => None,
+        };
+        let value = stand_in.as_ref().unwrap_or(value);
         let Some(operator) =
             Operator::parse(op).filter(|o| o.applies_to_field(field.storage, field.config.many, field.codec))
         else {
@@ -168,7 +220,6 @@ fn filter_problems(collection: &Collection, filters: &[Value], in_max: usize, er
             ));
             continue;
         };
-        let value = filter.get("value").unwrap_or(&Value::Null);
         let refused = match operand(value, operator, field.config.many) {
             None => true,
             Some(raw) => {
@@ -268,13 +319,26 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
     errors
 }
 
-/// The shapes the JSON fields' schemas state. A column listed twice is reported by its index.
+/// The shapes the JSON fields' schemas state. A column listed twice is reported by its index,
+/// and a filter value meant as a relative value by the token check alone (`invalidToken`).
 fn shapes(row: &Record) -> Vec<FieldError> {
+    let token_values: Vec<String> = items(row, "filters")
+        .iter()
+        .enumerate()
+        .filter(|(_, filter)| filter.get("value").is_some_and(tokenish))
+        .map(|(index, _)| format!("filters/{index}/value"))
+        .collect();
     SHAPES
         .iter()
         .filter_map(|(field, id)| row.get(*field).filter(|v| !v.is_null()).map(|v| (field, id, v)))
         .flat_map(|(field, id, value)| core_metadata::theme::shape(field, id, value))
         .filter(|error| !(error.code() == "uniqueItems" && error.field.as_deref() == Some("columns")))
+        .filter(|error| {
+            !error
+                .field
+                .as_deref()
+                .is_some_and(|at| token_values.iter().any(|token| at.starts_with(token.as_str())))
+        })
         .collect()
 }
 
