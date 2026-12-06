@@ -25,6 +25,7 @@ use crate::models::record_detail::{
     shown_field,
 };
 use crate::models::record_list::{error_of, link, pagination_model};
+use crate::models::line_grid::{self, Grid};
 use crate::models::{record_form, record_write};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
@@ -652,13 +653,15 @@ pub(crate) fn section_answered(
 
 /// What one related list shows: from a `kn.related-list`'s props or a definition's
 /// `relatedLists` entry.
-struct Related {
-    collection: String,
-    field: String,
-    columns: Option<Vec<String>>,
-    sort: Option<(String, bool)>,
-    limit: u64,
-    title: Option<String>,
+pub(crate) struct Related {
+    pub(crate) collection: String,
+    pub(crate) field: String,
+    pub(crate) columns: Option<Vec<String>>,
+    pub(crate) sort: Option<(String, bool)>,
+    pub(crate) limit: u64,
+    pub(crate) title: Option<String>,
+    /// Kn-dev spec p8/15: the line grid's props (none on a definition's default list).
+    pub(crate) grid: Grid,
 }
 
 fn related_of(props: &Map<String, Value>) -> Option<Related> {
@@ -684,6 +687,7 @@ fn related_of(props: &Map<String, Value>) -> Option<Related> {
             .filter(|n| (1..=200).contains(n))
             .unwrap_or(DEFAULT_LIMIT),
         title: text_prop(props, "title").map(str::to_owned),
+        grid: Grid::of(props),
     })
 }
 
@@ -700,6 +704,7 @@ fn default_related(schema: &Value) -> Vec<Related> {
                 sort: None,
                 limit: DEFAULT_LIMIT,
                 title: str_of(entry, "displayName").map(str::to_owned),
+                grid: Grid::default(),
             })
         })
         .collect()
@@ -711,11 +716,59 @@ fn readable(env: &Env<'_>, related: &Related) -> bool {
 }
 
 fn shown_columns(schema: &Value, env: &Env<'_>, related: &Related) -> Vec<Value> {
-    list_columns(schema, env, related.columns.as_deref())
+    let shown = list_columns(schema, env, related.columns.as_deref())
         .into_iter()
         .filter(|column| related.columns.is_some() || name_of(column) != related.field)
         .cloned()
-        .collect()
+        .collect();
+    line_grid::must_supply_columns(schema, env, related, shown)
+}
+
+/// The `include` of a related list's reads: its readable reference columns (a self-reference
+/// may point to primary data, which JSON:API leaves out of `included`), unless a read refused it.
+fn include_of(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    prefix: &str,
+    related: &Related,
+    schema: &Value,
+) -> Option<String> {
+    let include: Vec<String> = shown_columns(schema, env, related)
+        .iter()
+        .filter(|column| {
+            str_of(&column["reference"], "target").is_some_and(|target| {
+                target != related.collection && object_permission(env, target).read
+            })
+        })
+        .map(|column| name_of(column).to_owned())
+        .take(MAX_INCLUDE)
+        .collect();
+    (!include.is_empty()
+        && controller.local(node, &format!("{prefix}plain")) != Some(&Value::Bool(true)))
+    .then(|| include.join(","))
+}
+
+/// The line grid's context of a `kn.related-list` (kn-dev spec p8/15).
+fn grid_ctx<'a>(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    related: &'a Related,
+    detail: &str,
+) -> Option<line_grid::Ctx<'a>> {
+    let schema = controller.schema_of(&related.collection)?.clone();
+    let record = parent_id(controller, detail)?;
+    let detail_props = controller.block_props(detail).cloned().unwrap_or_default();
+    Some(line_grid::Ctx {
+        columns: shown_columns(&schema, env, related),
+        include: include_of(controller, env, node, "", related, &schema),
+        types: controller.known_field_types(),
+        schema,
+        related,
+        record,
+        list_route: crate::models::record_list::route_name(&detail_props, "list").map(str::to_owned),
+    })
 }
 
 /// Reads one related list's page (`node` holds it under `prefix`).
@@ -772,23 +825,11 @@ fn related_read(
             },
         ));
     }
+    line_grid::page_query(related, &mut query);
     query.push(("page[number]".to_owned(), page.to_string()));
     query.push(("page[size]".to_owned(), related.limit.to_string()));
-    // A self-reference may point to primary data, which JSON:API leaves out of `included`.
-    let include: Vec<String> = shown_columns(&schema, env, related)
-        .iter()
-        .filter(|column| {
-            str_of(&column["reference"], "target").is_some_and(|target| {
-                target != related.collection && object_permission(env, target).read
-            })
-        })
-        .map(|column| name_of(column).to_owned())
-        .take(MAX_INCLUDE)
-        .collect();
-    if !include.is_empty()
-        && controller.local(node, &format!("{prefix}plain")) != Some(&Value::Bool(true))
-    {
-        query.push(("include".to_owned(), include.join(",")));
+    if let Some(include) = include_of(controller, env, node, prefix, related, &schema) {
+        query.push(("include".to_owned(), include));
     }
     if controller
         .local(node, &format!("{prefix}rows"))
@@ -805,6 +846,8 @@ fn related_read(
     ) {
         controller.set_local(io, node, &format!("{prefix}status"), Value::from("error"));
     }
+    // Kn-dev spec p8/15 R6, R7: the totals read with every page read.
+    line_grid::read_totals(controller, io, env, node, related, parent);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -831,6 +874,13 @@ fn related_answer(
             let document = document.clone();
             controller.set_local(io, node, &format!("{prefix}rows"), document);
             controller.set_local(io, node, &format!("{prefix}status"), Value::from("ready"));
+            // Kn-dev spec p8/15 R5: the levels below the roots.
+            if related.grid.parent.is_some()
+                && let Some(schema) = controller.schema_of(&related.collection).cloned()
+            {
+                let include = include_of(controller, env, node, prefix, related, &schema);
+                line_grid::roots_read(controller, io, env, node, related, parent, include.as_deref());
+            }
         }
         None => {
             // The child answered that the caller may not have it: as without read permission.
@@ -1037,7 +1087,16 @@ fn related_model(
     let records = document["data"].as_array().cloned().unwrap_or_default();
     let shown = shown_columns(&schema, env, related);
     let types = controller.known_field_types();
-    let references = crate::models::record_list::references_in(controller, node, &document);
+    let grid = related.grid.active() && prefix.is_empty();
+    let references = if grid {
+        crate::models::record_list::references_in(
+            controller,
+            node,
+            &line_grid::merged(controller, node, &document),
+        )
+    } else {
+        crate::models::record_list::references_in(controller, node, &document)
+    };
     let display = str_of(&schema, "displayField");
     model["columns"] = Value::Array(
         shown
@@ -1050,35 +1109,39 @@ fn related_model(
             })
             .collect(),
     );
+    let cells_of = |record: &Value| -> (Value, Vec<Value>) {
+        let id = str_of(record, "id").unwrap_or_default();
+        let target = record_route(env, controller.area, &related.collection, id);
+        let cells: Vec<Value> = shown
+            .iter()
+            .enumerate()
+            .map(|(position, column)| {
+                if position == 0 && Some(name_of(column)) == display {
+                    object([("text", Value::from(display_value(record, Some(&schema))))])
+                } else {
+                    field_display(
+                        env,
+                        controller.area,
+                        column,
+                        record,
+                        &types,
+                        &references,
+                        false,
+                        position != 0 || target.is_none(),
+                    )
+                }
+            })
+            .collect();
+        (target.unwrap_or(Value::Null), cells)
+    };
     model["rows"] = Value::Array(
         records
             .iter()
             .map(|record| {
-                let id = str_of(record, "id").unwrap_or_default();
-                let target = record_route(env, controller.area, &related.collection, id);
-                let cells: Vec<Value> = shown
-                    .iter()
-                    .enumerate()
-                    .map(|(position, column)| {
-                        if position == 0 && Some(name_of(column)) == display {
-                            object([("text", Value::from(display_value(record, Some(&schema))))])
-                        } else {
-                            field_display(
-                                env,
-                                controller.area,
-                                column,
-                                record,
-                                &types,
-                                &references,
-                                false,
-                                position != 0 || target.is_none(),
-                            )
-                        }
-                    })
-                    .collect();
+                let (link, cells) = cells_of(record);
                 object([
-                    ("key", Value::from(id)),
-                    ("link", target.unwrap_or(Value::Null)),
+                    ("key", Value::from(str_of(record, "id").unwrap_or_default())),
+                    ("link", link),
                     ("cells", Value::Array(cells)),
                 ])
             })
@@ -1086,6 +1149,21 @@ fn related_model(
     );
     if records.is_empty() {
         model["emptyText"] = Value::from(message(env, "blocks.related.empty", &[]));
+    }
+    // Kn-dev spec p8/15: the line grid's rows (nested, with their drafts) and parts.
+    if grid
+        && let Some(record) = detail_of(controller, node).and_then(|detail| parent_id(controller, &detail))
+    {
+        let ctx = line_grid::Ctx {
+            related,
+            schema: schema.clone(),
+            types: types.clone(),
+            columns: shown.clone(),
+            record,
+            include: None,
+            list_route: list_route.map(str::to_owned),
+        };
+        line_grid::model(controller, env, node, &ctx, &mut model, &references, &cells_of);
     }
     let more = document["meta"]["page"]["totalPages"].as_u64().unwrap_or(1) > 1;
     if more {
@@ -1160,6 +1238,14 @@ pub(crate) fn related_start(
     let (Some(related), Some(detail)) = (related_of(props), detail_of(controller, node)) else {
         return;
     };
+    if related.grid.active() && readable(env, &related) {
+        // Kn-dev spec p8/15 R7: a change of the child collection reads the grid again.
+        controller.hold_collections(
+            io,
+            node,
+            std::collections::BTreeSet::from([related.collection.clone()]),
+        );
+    }
     if let Some(parent) = parent_id(controller, &detail) {
         related_read(controller, io, env, node, "", &related, &parent);
     }
@@ -1177,14 +1263,28 @@ pub(crate) fn related_list_answered(
     let (Some(related), Some(detail)) = (related_of(&props), detail_of(controller, node)) else {
         return;
     };
-    match step {
-        "rows" => {
-            if let Some(parent) = parent_id(controller, &detail) {
-                related_answer(controller, io, env, node, "", &related, &parent, reply);
-            }
+    if step == "rows" {
+        if let Some(parent) = parent_id(controller, &detail) {
+            related_answer(controller, io, env, node, "", &related, &parent, reply);
         }
-        _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
+        return;
     }
+    if related.grid.active()
+        && let Some(ctx) = grid_ctx(controller, env, node, &related, &detail)
+    {
+        match line_grid::answered(controller, io, env, node, &ctx, step, reply) {
+            Some(true) => return,
+            Some(false) => {
+                // A level refused its `include`: everything reads again without it.
+                controller.set_local(io, node, "plain", Value::Bool(true));
+                let parent = ctx.record.clone();
+                related_read(controller, io, env, node, "", &related, &parent);
+                return;
+            }
+            None => {}
+        }
+    }
+    crate::models::record_list::refs_answered(controller, io, node, step, reply);
 }
 
 pub(crate) fn related_list_event(
@@ -1202,6 +1302,12 @@ pub(crate) fn related_list_event(
     let Some(parent) = parent_id(controller, &detail) else {
         return true;
     };
+    if related.grid.active()
+        && !matches!(name, "page" | "retry")
+        && let Some(ctx) = grid_ctx(controller, env, node, &related, &detail)
+    {
+        return line_grid::event(controller, io, env, node, &ctx, name, payload);
+    }
     match name {
         "page" => {
             let Some(number) = payload
