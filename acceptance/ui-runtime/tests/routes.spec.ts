@@ -2,6 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { forSlice } from '../support/slices';
 import { api, attributes, definition, expect, heading, required, resource, signIn, test } from '../support/runtime';
+import { patch, reset, row } from '../support/admin';
 import { Owned, errorOf, expectFieldError, expectNoReload, key, makeRoute, makeView, manifest, markDocument, routeNames, routeRow, rowsOf, segment, shellPath, update, write } from '../support/routing';
 
 const viewTarget = (ref: string) => ({ kind: 'view', ref });
@@ -282,6 +283,7 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
   test('an admin adds a route on the page by keyboard', async ({ page, request }) => {
     const view = await makeView(request, owned);
     const path = `/${segment()}`;
+    const name = key();
     await signIn(page);
     await page.goto(shellPath('/routes'));
     await expect(page.getByRole('tab', { name: 'Routes' })).toBeVisible();
@@ -290,24 +292,88 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     expect(axe.violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([]);
     await page.getByRole('link', { name: 'New', exact: true }).focus();
     await page.keyboard.press('Enter');
-    // The list's own "Path" filter stays mounted until the form's page renders.
+    // The generated config form (p2/19), its start values from the view's data.
     await expect(page).toHaveURL(/\/routes\/new$/);
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
-    await page.getByLabel('Path').fill(path);
-    await page.getByLabel('Title').fill('Keyboard route');
-    await page.getByLabel('Target kind').selectOption('view');
-    await page.getByLabel('View').selectOption(view.name);
-    await expect(page.getByLabel('Path')).toHaveValue(path);
-    await page.getByRole('button', { name: 'Save' }).focus();
+    const form = page.getByTestId('config-form');
+    await expect(form.getByRole('button', { name: 'Save' })).toBeVisible();
+    const nameInput = form.getByRole('textbox', { name: /^name\b/i });
+    await expect(nameInput).toHaveValue('tenant.');
+    await nameInput.fill(name);
+    await form.getByRole('textbox', { name: /^path\b/i }).fill(path);
+    await form.getByRole('textbox', { name: /^title\b/i }).fill('Keyboard route');
+    // The target is one custom block: the kind, then a picker.
+    await form.getByLabel('Target kind').selectOption('view');
+    await form.getByLabel('View', { exact: true }).selectOption(view.name);
+    await form.getByRole('button', { name: 'Save' }).focus();
     const posted = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/api/ui-routes'));
     await page.keyboard.press('Enter');
     const reply = await posted;
     // The refusal's error objects name the field and code the form sent wrong.
     expect(reply.status(), await reply.text()).toBe(201);
-    await expect(page.getByText(path)).toBeVisible();
-    const saved = await api(request, 'GET', `/api/ui-routes?filter[path][eq]=${encodeURIComponent(path)}`);
-    const row = (saved.body.data as { id: string }[])[0];
-    owned.add('ui-routes', row.id);
-    expect(attributes({ data: row }).target).toEqual(viewTarget(view.name));
+    const id = String(resource(await reply.json()).id);
+    owned.add('ui-routes', id);
+    await expect(page).toHaveURL(new RegExp(`/routes/${id}/edit$`));
+    await expect(page.getByTestId('config-item-provenance')).toContainText('This workspace');
+    const saved = await api(request, 'GET', `/api/ui-routes/${id}`);
+    expect(attributes(saved.body).target).toEqual(viewTarget(view.name));
+    expect(attributes(saved.body)).toMatchObject({ name, path, area: 'app', chrome: 'app' });
+  });
+
+  test('a refused target shows at its block', async ({ page }) => {
+    await signIn(page);
+    await page.goto(shellPath('/routes/new'));
+    const form = page.getByTestId('config-form');
+    await form.getByRole('textbox', { name: /^name\b/i }).fill(key());
+    await form.getByRole('textbox', { name: /^path\b/i }).fill(`/${segment()}`);
+    await form.getByLabel('Target kind').selectOption('external');
+    await form.getByTestId('route-target-url').fill('javascript:alert(1)');
+    const posted = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/api/ui-routes'));
+    await form.getByRole('button', { name: 'Save' }).click();
+    expect((await posted).status()).toBe(400);
+    await expect(form.getByTestId('route-target').getByRole('alert')).toBeVisible();
+    await expect(page).toHaveURL(/\/routes\/new$/);
+  });
+
+  test('the list shows each row\'s provenance and the modified mark', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    const own = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name), { title: `Own ${segment()}` }));
+    const seededRow = await row(request, 'ui-routes', 'core.routes');
+    const title = String((seededRow.attributes as { title: string }).title);
+    expect((await patch(request, 'ui-routes', seededRow, { title: `${title} (changed)` })).status).toBe(200);
+    try {
+      await signIn(page);
+      // The list sorts by `-updatedAt`: both changed rows are on its first page.
+      await page.goto(shellPath('/routes'));
+      const changed = page.getByRole('row').filter({ hasText: `${title} (changed)` });
+      await expect(changed.getByTestId('config-provenance')).toHaveText(/Core/);
+      await expect(changed.getByTestId('config-modified')).toBeVisible();
+      const mine = page.getByRole('row').filter({ hasText: own.path });
+      await expect(mine.getByTestId('config-provenance')).toHaveText('This workspace');
+      await expect(mine.getByTestId('config-modified')).toHaveCount(0);
+    } finally {
+      expect((await reset(request, { configType: 'ui-routes', key: 'core.routes' })).status).toBe(201);
+    }
+    const restored = await row(request, 'ui-routes', 'core.routes');
+    expect((restored.attributes as { title: string }).title).toBe(title);
+  });
+
+  test('an admin reverts a route from its history', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    const route = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name), { title: 'First title' }));
+    expect((await update(request, 'ui-routes', route.id, { title: 'Second title' })).status).toBe(200);
+    await signIn(page);
+    await page.goto(shellPath(`/routes/${route.id}/edit`));
+    const history = page.getByTestId('config-history');
+    await expect(history.getByTestId('config-version')).toHaveCount(2);
+    const first = history.locator('[data-testid="config-version"][data-version="1"]');
+    await first.getByRole('button', { name: 'Compare with current' }).click();
+    await expect(first.getByTestId('config-diff')).toContainText('title');
+    await first.getByRole('button', { name: 'Revert' }).click();
+    const reverted = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/_revert'));
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revert' }).click();
+    expect((await reverted).status()).toBeLessThan(300);
+    await expect(history.getByTestId('config-version')).toHaveCount(3);
+    const stored = await api(request, 'GET', `/api/ui-routes/${route.id}`);
+    expect(attributes(stored.body).title).toBe('First title');
   });
 });

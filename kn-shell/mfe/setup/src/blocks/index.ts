@@ -43,7 +43,7 @@ import { ThemeEditor } from './pages/themes/ThemeEditor.tsx';
 import { CollectionBasics } from './pages/wizard/CollectionBasics.tsx';
 import { CollectionReview } from './pages/wizard/CollectionReview.tsx';
 import { Wizard, WizardStep } from './pages/wizard/Wizard.tsx';
-import { RouteForm } from './routes/RouteForm.tsx';
+import { RouteTargetBlock } from './routes/RouteTarget.tsx';
 import { SetupTabs } from './routes/SetupTabs.tsx';
 import { Sandboxes } from './sandboxes/Sandboxes.tsx';
 
@@ -55,7 +55,8 @@ export const builderDiagnosticsBlock = defineBlock('kn.builder-diagnostics', Dia
 export const viewNewBlock = defineBlock('kn.view-new', NewView);
 export const recordPageStartBlock = defineBlock('kn.record-page-start', RecordPageStart);
 export const setupTabsBlock = defineBlock('kn.setup-tabs', SetupTabs);
-export const routeFormBlock = defineBlock('kn.route-form', RouteForm);
+// Spec p2/33 R33: a route's target, in a record form's view or a config editor's `fieldEditors`.
+export const routeTargetBlock = defineBlock('kn.route-target', RouteTargetBlock);
 export const configEditorBlock = defineBlock('kn.config-editor', ConfigEditor);
 // Kn-dev spec p5/05 C14: a sign-in method's `mfa` rule, in a record form's view or a config editor's `fieldEditors`.
 export const mfaRuleBlock = defineBlock('core.auth-methods.mfa-rule', MfaRuleBlock);
