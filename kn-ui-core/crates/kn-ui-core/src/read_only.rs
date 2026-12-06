@@ -11,6 +11,15 @@
 //!   is `inert` `invoke` ([`action_inert`]);
 //! - **view actions:** `submitForm` and `invoke` are `inert`, as a preview's (spec p2/35 R15);
 //!   `navigate` runs;
+//! - **the record list** (kn-dev spec p8/17 R17): `kn.record-list` draws its props' table whatever
+//!   its `views` prop says ([`list_views`]): no saved list view is read (`/api/list-views`,
+//!   `/api/me/list-views`), no picker, mode switcher or save control is drawn and no
+//!   `ui.list.mode-choices` is written, so there are no group totals either; its favourite is null
+//!   ([`record_list`]);
+//! - **reads the relay admits** (kn-dev spec p8/08 R14): collection definitions are read one
+//!   `GET …/collection-definitions/{name}` each, never batched through the list
+//!   ([`batch_definitions`]); a reference target whose read is refused (`403`) shows its ids
+//!   ([`reference_refused`]);
 //! - **the guard:** an `http` effect whose method is not `GET` (an own-preference write too) and
 //!   an `upload` are never emitted: the request is answered in the core as `403
 //!   VIEW_REQUEST_REFUSED` with `meta.reason` `read-only` ([`refusal`]).
@@ -19,7 +28,7 @@ use serde_json::{Value, json};
 
 use crate::controller::Env;
 use crate::fields::ObjectPermission;
-use crate::io::{Io, Pending, PendingKind};
+use crate::io::{Io, Pending, PendingKind, Reply};
 
 /// The `meta.reason` of a refused write.
 pub(crate) const REASON: &str = "read-only";
@@ -55,6 +64,33 @@ pub(crate) fn record_detail(env: &Env<'_>, model: &mut Value) {
     model["actions"] = Value::Array(Vec::new());
     // The favourite is the record's own page (`detail`): a read-only page links it instead.
     model["open"] = model["favorite"].take();
+}
+
+/// Whether `kn.record-list` with `views` set runs its views mode (spec p2/28): never in a read-only
+/// session (kn-dev spec p8/17 R17), which draws the props' columns, sort and filters in table mode.
+pub(crate) fn list_views(env: &Env<'_>, views: bool) -> bool {
+    views && !env.read_only
+}
+
+/// `kn.record-list`'s model in a read-only session: no favourite (its toggle writes the caller's
+/// menus).
+pub(crate) fn record_list(env: &Env<'_>, model: &mut Value) {
+    if env.read_only {
+        model["favorite"] = Value::Null;
+    }
+}
+
+/// Whether two or more collection definitions are read in one list read
+/// (`GET /api/collection-definitions?filter[name][in]=…`): not in a read-only session, whose
+/// relay refuses that operation (kn-dev spec p8/08 R14.3); each name is its own `GET`.
+pub(crate) fn batch_definitions(read_only: bool) -> bool {
+    !read_only
+}
+
+/// Whether a reference target's read answered `reply` was refused in a read-only session (kn-dev
+/// spec p8/17 R17): the references it would label show their ids instead.
+pub(crate) fn reference_refused(read_only: bool, reply: &Reply) -> bool {
+    read_only && reply.error_status() == Some(403)
 }
 
 /// The local answer of a refused write: what the core reads as the request's reply.

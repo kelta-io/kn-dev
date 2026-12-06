@@ -70,9 +70,7 @@ async fn is_owner(tx: &mut Tx<'_, '_>, collection: Uuid, name: &str) -> Result<b
         .bind(tenant.as_uuid())
         .bind(collection);
     let row = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
-    Ok(row.is_some_and(|(field, scope)| {
-        field.as_deref() == Some(name) && scope.as_deref().is_some_and(|scope| scope != NONE)
-    }))
+    Ok(row.is_some_and(|(field, scope)| names_owner(field.as_deref(), scope.as_deref(), name)))
 }
 
 impl OwnerRules {
@@ -129,16 +127,8 @@ impl OwnerRules {
         ) else {
             return Ok(Vec::new());
         };
-        if name == OWNER_AUDIT_FIELD || !is_owner(tx, parent, name).await? {
-            return Ok(Vec::new());
-        }
-        let active = after.get("active").and_then(serde_json::Value::as_bool).unwrap_or(true);
-        let kind = text(after, "fieldType").unwrap_or_default();
-        if lookup_to_users(kind, active, text(after, "referenceTarget")) {
-            Ok(Vec::new())
-        } else {
-            Ok(refused("fieldType", INVALID_OWNER_FIELD, invalid_field(name)))
-        }
+        let owner = name != OWNER_AUDIT_FIELD && is_owner(tx, parent, name).await?;
+        Ok(field_problem(owner, None, after).into_iter().collect())
     }
 
     async fn field(tx: &mut Tx<'_, '_>, before: &Record, after: &Record) -> Result<Vec<FieldError>, WriteError> {
@@ -148,17 +138,31 @@ impl OwnerRules {
         ) else {
             return Ok(Vec::new());
         };
-        if name == OWNER_AUDIT_FIELD || !is_owner(tx, parent, name).await? {
-            return Ok(Vec::new());
-        }
-        let active = after.get("active").and_then(serde_json::Value::as_bool).unwrap_or(true);
-        let kind = text(after, "fieldType").unwrap_or_default();
-        if lookup_to_users(kind, active, text(after, "referenceTarget")) {
-            Ok(Vec::new())
-        } else {
-            Ok(refused("active", INVALID_OWNER_FIELD, invalid_field(name)))
-        }
+        let owner = name != OWNER_AUDIT_FIELD && is_owner(tx, parent, name).await?;
+        Ok(field_problem(owner, Some(before), after).into_iter().collect())
     }
+}
+
+/// R11 for one `fields` write (kn-dev spec p8/17 C3: the save's hook and the plan share it):
+/// `owner`, the field holds its collection's live owner scope (never `createdBy`). An owner field
+/// stays an active `LOOKUP` to `users`.
+pub(crate) fn field_problem(owner: bool, before: Option<&Record>, after: &Record) -> Option<FieldError> {
+    let name = text(before.unwrap_or(after), "name")?;
+    if !owner || name == OWNER_AUDIT_FIELD {
+        return None;
+    }
+    let active = after.get("active").and_then(serde_json::Value::as_bool).unwrap_or(true);
+    let kind = text(after, "fieldType").unwrap_or_default();
+    if lookup_to_users(kind, active, text(after, "referenceTarget")) {
+        return None;
+    }
+    let attribute = if before.is_some() { "active" } else { "fieldType" };
+    Some(FieldError::new(attribute, INVALID_OWNER_FIELD, invalid_field(name)))
+}
+
+/// Whether a collection's `ownerField` and `ownerScope` name `field` as a live owner field.
+pub(crate) fn names_owner(owner_field: Option<&str>, owner_scope: Option<&str>, field: &str) -> bool {
+    owner_field == Some(field) && owner_scope.is_some_and(|scope| scope != NONE)
 }
 
 /// R11: a sent scope outside the enum is `INVALID_OWNER_SCOPE`. The field's `enum` (the

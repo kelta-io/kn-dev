@@ -1,0 +1,1554 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.data-table",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "format": {
+                  "default": "text",
+                  "enum": [
+                    "text",
+                    "number",
+                    "duration",
+                    "datetime",
+                    "bytes",
+                    "status",
+                    "reference"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "maxLength": 200,
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "path": {
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "maxItems": 16,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "label",
+                "path"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "empty": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "rowActions": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "navigate"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "type": "object"
+                    },
+                    "route": {
+                      "maxLength": 200,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "route"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "confirm": {
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "moduleRoute"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "method": {
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "DELETE"
+                      ],
+                      "type": "string"
+                    },
+                    "module": {
+                      "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                      "type": "string"
+                    },
+                    "params": {
+                      "items": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "maxItems": 8,
+                      "type": "array"
+                    },
+                    "route": {
+                      "pattern": "^[a-z][a-z0-9-]{0,55}$",
+                      "type": "string"
+                    },
+                    "save": {
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "maxLength": 100,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "module",
+                    "route"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "rowKey": {
+            "default": [
+              "id"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "select": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          }
+        },
+        "required": [
+          "source",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.3.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.data-table over a query source with include (kn-dev spec p8/15 R29-R31): the read sends include, leaving out a field the caller cannot read (HIDDEN); each row's relationship gains meta.label from the included resource's meta.displayLabel (else its display value), and a reference column shows that label, blocks.reference.unavailable for an id with no label, and nothing for null; never the id. A read that refuses its include (400 or 403 naming the parameter, or 413) is sent once more without it.",
+  "manifest": {
+    "messages": {
+      "blocks.reference.open": "Open record",
+      "blocks.reference.search": "Search {collection}",
+      "blocks.reference.unavailable": "Record unavailable",
+      "blocks.reference.unknownUser": "Unknown user"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "fieldPermissions": {
+          "orders": {
+            "owner": "HIDDEN"
+          }
+        },
+        "objectPermissions": {
+          "customers": {
+            "canRead": true
+          },
+          "orders": {
+            "canRead": true
+          },
+          "refunds": {
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/orders",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "3"
+              ],
+              [
+                "fields[orders]",
+                "name,customer,owner"
+              ],
+              [
+                "include",
+                "customer"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/refunds",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ],
+              [
+                "fields[refunds]",
+                "name,customer"
+              ],
+              [
+                "include",
+                "customer"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Orders",
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "orders",
+                        "key": "kn.data-table",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "columns": [
+                            {
+                              "label": "Name",
+                              "path": [
+                                "attributes",
+                                "name"
+                              ]
+                            },
+                            {
+                              "format": "reference",
+                              "label": "Customer",
+                              "path": [
+                                "relationships",
+                                "customer"
+                              ]
+                            },
+                            {
+                              "format": "reference",
+                              "label": "Owner",
+                              "path": [
+                                "relationships",
+                                "owner"
+                              ]
+                            }
+                          ],
+                          "label": "Orders",
+                          "source": "orders"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-orders",
+                        "version": "1.3.0"
+                      },
+                      {
+                        "a11y": {
+                          "label": "Refunds",
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "refunds",
+                        "key": "kn.data-table",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "columns": [
+                            {
+                              "label": "Name",
+                              "path": [
+                                "attributes",
+                                "name"
+                              ]
+                            },
+                            {
+                              "format": "reference",
+                              "label": "Customer",
+                              "path": [
+                                "relationships",
+                                "customer"
+                              ]
+                            }
+                          ],
+                          "label": "Refunds",
+                          "source": "refunds"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-refunds",
+                        "version": "1.3.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.3.0",
+                      "events": {},
+                      "id": "orders",
+                      "kind": "component",
+                      "props": {
+                        "columns": [
+                          {
+                            "label": "Name",
+                            "path": [
+                              "attributes",
+                              "name"
+                            ]
+                          },
+                          {
+                            "format": "reference",
+                            "label": "Customer",
+                            "path": [
+                              "relationships",
+                              "customer"
+                            ]
+                          },
+                          {
+                            "format": "reference",
+                            "label": "Owner",
+                            "path": [
+                              "relationships",
+                              "owner"
+                            ]
+                          }
+                        ],
+                        "label": "Orders",
+                        "source": "orders"
+                      },
+                      "slots": {},
+                      "type": "kn.data-table"
+                    },
+                    {
+                      "componentVersion": "1.3.0",
+                      "events": {},
+                      "id": "refunds",
+                      "kind": "component",
+                      "props": {
+                        "columns": [
+                          {
+                            "label": "Name",
+                            "path": [
+                              "attributes",
+                              "name"
+                            ]
+                          },
+                          {
+                            "format": "reference",
+                            "label": "Customer",
+                            "path": [
+                              "relationships",
+                              "customer"
+                            ]
+                          }
+                        ],
+                        "label": "Refunds",
+                        "source": "refunds"
+                      },
+                      "slots": {},
+                      "type": "kn.data-table"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "orders": {
+                      "collection": "orders",
+                      "include": [
+                        "customer",
+                        "owner"
+                      ],
+                      "kind": "query",
+                      "pageSize": 3,
+                      "select": [
+                        "name",
+                        "customer",
+                        "owner"
+                      ]
+                    },
+                    "refunds": {
+                      "collection": "refunds",
+                      "include": [
+                        "customer"
+                      ],
+                      "kind": "query",
+                      "pageSize": 2,
+                      "select": [
+                        "name",
+                        "customer"
+                      ]
+                    }
+                  },
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "orders",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "orders",
+                "op": "add",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "orders",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "orders",
+                "op": "add",
+                "path": "/model/paging",
+                "value": {
+                  "failed": false,
+                  "loading": false,
+                  "more": false
+                }
+              },
+              {
+                "id": "orders",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": [],
+                    "cells": [
+                      {
+                        "raw": "First",
+                        "text": "First",
+                        "tone": null
+                      },
+                      {
+                        "raw": {
+                          "data": {
+                            "id": "c1",
+                            "type": "customers"
+                          },
+                          "meta": {
+                            "label": "Acme Ltd"
+                          }
+                        },
+                        "text": "Acme Ltd",
+                        "tone": null
+                      },
+                      {
+                        "raw": null,
+                        "text": "",
+                        "tone": null
+                      }
+                    ],
+                    "key": "o1",
+                    "selected": false
+                  },
+                  {
+                    "actions": [],
+                    "cells": [
+                      {
+                        "raw": "Second",
+                        "text": "Second",
+                        "tone": null
+                      },
+                      {
+                        "raw": {
+                          "data": {
+                            "id": "c9",
+                            "type": "customers"
+                          }
+                        },
+                        "text": "Record unavailable",
+                        "tone": null,
+                        "unavailable": true
+                      },
+                      {
+                        "raw": null,
+                        "text": "",
+                        "tone": null
+                      }
+                    ],
+                    "key": "o2",
+                    "selected": false
+                  },
+                  {
+                    "actions": [],
+                    "cells": [
+                      {
+                        "raw": "Third",
+                        "text": "Third",
+                        "tone": null
+                      },
+                      {
+                        "raw": {
+                          "data": null
+                        },
+                        "text": "",
+                        "tone": null
+                      },
+                      {
+                        "raw": null,
+                        "text": "",
+                        "tone": null
+                      }
+                    ],
+                    "key": "o3",
+                    "selected": false
+                  }
+                ]
+              },
+              {
+                "id": "orders",
+                "op": "add",
+                "path": "/model/selectable",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Orders",
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "orders",
+                  "key": "kn.data-table",
+                  "kind": "component",
+                  "model": {
+                    "actions": [],
+                    "confirm": null,
+                    "data": "ready",
+                    "paging": {
+                      "failed": false,
+                      "loading": false,
+                      "more": false
+                    },
+                    "rows": [
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "First",
+                            "text": "First",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": {
+                                "id": "c1",
+                                "type": "customers"
+                              },
+                              "meta": {
+                                "label": "Acme Ltd"
+                              }
+                            },
+                            "text": "Acme Ltd",
+                            "tone": null
+                          },
+                          {
+                            "raw": null,
+                            "text": "",
+                            "tone": null
+                          }
+                        ],
+                        "key": "o1",
+                        "selected": false
+                      },
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "Second",
+                            "text": "Second",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": {
+                                "id": "c9",
+                                "type": "customers"
+                              }
+                            },
+                            "text": "Record unavailable",
+                            "tone": null,
+                            "unavailable": true
+                          },
+                          {
+                            "raw": null,
+                            "text": "",
+                            "tone": null
+                          }
+                        ],
+                        "key": "o2",
+                        "selected": false
+                      },
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "Third",
+                            "text": "Third",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": null
+                            },
+                            "text": "",
+                            "tone": null
+                          },
+                          {
+                            "raw": null,
+                            "text": "",
+                            "tone": null
+                          }
+                        ],
+                        "key": "o3",
+                        "selected": false
+                      }
+                    ],
+                    "selectable": false
+                  },
+                  "props": {
+                    "columns": [
+                      {
+                        "label": "Name",
+                        "path": [
+                          "attributes",
+                          "name"
+                        ]
+                      },
+                      {
+                        "format": "reference",
+                        "label": "Customer",
+                        "path": [
+                          "relationships",
+                          "customer"
+                        ]
+                      },
+                      {
+                        "format": "reference",
+                        "label": "Owner",
+                        "path": [
+                          "relationships",
+                          "owner"
+                        ]
+                      }
+                    ],
+                    "label": "Orders",
+                    "source": "orders"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-orders",
+                  "version": "1.3.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Refunds",
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "refunds",
+                  "key": "kn.data-table",
+                  "kind": "component",
+                  "model": {
+                    "data": "pending"
+                  },
+                  "props": {
+                    "columns": [
+                      {
+                        "label": "Name",
+                        "path": [
+                          "attributes",
+                          "name"
+                        ]
+                      },
+                      {
+                        "format": "reference",
+                        "label": "Customer",
+                        "path": [
+                          "relationships",
+                          "customer"
+                        ]
+                      }
+                    ],
+                    "label": "Refunds",
+                    "source": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-refunds",
+                  "version": "1.3.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "First"
+                },
+                "id": "o1",
+                "relationships": {
+                  "customer": {
+                    "data": {
+                      "id": "c1",
+                      "type": "customers"
+                    }
+                  }
+                },
+                "type": "orders"
+              },
+              {
+                "attributes": {
+                  "name": "Second"
+                },
+                "id": "o2",
+                "relationships": {
+                  "customer": {
+                    "data": {
+                      "id": "c9",
+                      "type": "customers"
+                    }
+                  }
+                },
+                "type": "orders"
+              },
+              {
+                "attributes": {
+                  "name": "Third"
+                },
+                "id": "o3",
+                "relationships": {
+                  "customer": {
+                    "data": null
+                  }
+                },
+                "type": "orders"
+              }
+            ],
+            "included": [
+              {
+                "attributes": {
+                  "name": "Acme Ltd"
+                },
+                "id": "c1",
+                "meta": {
+                  "displayLabel": "Acme Ltd"
+                },
+                "type": "customers"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 3,
+                "total": 3,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "orders answers: o1's customer is labelled from its displayLabel; o2's customer was not served (a target the caller cannot read), so it shows unavailable, never its id; o3 has none; owner is HIDDEN, so it was left out of include and its cells are empty"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/refunds",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ],
+              [
+                "fields[refunds]",
+                "name,customer"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "INCLUDE_INVALID",
+                "detail": "customer cannot be included.",
+                "source": {
+                  "parameter": "include"
+                },
+                "status": "400",
+                "title": "Invalid include"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 400
+        }
+      },
+      "note": "refunds refuses its include: it reads once more without it"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "refunds",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "refunds",
+                "op": "add",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "refunds",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "refunds",
+                "op": "add",
+                "path": "/model/paging",
+                "value": {
+                  "failed": false,
+                  "loading": false,
+                  "more": false
+                }
+              },
+              {
+                "id": "refunds",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": [],
+                    "cells": [
+                      {
+                        "raw": "Refund",
+                        "text": "Refund",
+                        "tone": null
+                      },
+                      {
+                        "raw": {
+                          "data": {
+                            "id": "c1",
+                            "type": "customers"
+                          }
+                        },
+                        "text": "Record unavailable",
+                        "tone": null,
+                        "unavailable": true
+                      }
+                    ],
+                    "key": "f1",
+                    "selected": false
+                  }
+                ]
+              },
+              {
+                "id": "refunds",
+                "op": "add",
+                "path": "/model/selectable",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Orders",
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "orders",
+                  "key": "kn.data-table",
+                  "kind": "component",
+                  "model": {
+                    "actions": [],
+                    "confirm": null,
+                    "data": "ready",
+                    "paging": {
+                      "failed": false,
+                      "loading": false,
+                      "more": false
+                    },
+                    "rows": [
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "First",
+                            "text": "First",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": {
+                                "id": "c1",
+                                "type": "customers"
+                              },
+                              "meta": {
+                                "label": "Acme Ltd"
+                              }
+                            },
+                            "text": "Acme Ltd",
+                            "tone": null
+                          },
+                          {
+                            "raw": null,
+                            "text": "",
+                            "tone": null
+                          }
+                        ],
+                        "key": "o1",
+                        "selected": false
+                      },
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "Second",
+                            "text": "Second",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": {
+                                "id": "c9",
+                                "type": "customers"
+                              }
+                            },
+                            "text": "Record unavailable",
+                            "tone": null,
+                            "unavailable": true
+                          },
+                          {
+                            "raw": null,
+                            "text": "",
+                            "tone": null
+                          }
+                        ],
+                        "key": "o2",
+                        "selected": false
+                      },
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "Third",
+                            "text": "Third",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": null
+                            },
+                            "text": "",
+                            "tone": null
+                          },
+                          {
+                            "raw": null,
+                            "text": "",
+                            "tone": null
+                          }
+                        ],
+                        "key": "o3",
+                        "selected": false
+                      }
+                    ],
+                    "selectable": false
+                  },
+                  "props": {
+                    "columns": [
+                      {
+                        "label": "Name",
+                        "path": [
+                          "attributes",
+                          "name"
+                        ]
+                      },
+                      {
+                        "format": "reference",
+                        "label": "Customer",
+                        "path": [
+                          "relationships",
+                          "customer"
+                        ]
+                      },
+                      {
+                        "format": "reference",
+                        "label": "Owner",
+                        "path": [
+                          "relationships",
+                          "owner"
+                        ]
+                      }
+                    ],
+                    "label": "Orders",
+                    "source": "orders"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-orders",
+                  "version": "1.3.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Refunds",
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "refunds",
+                  "key": "kn.data-table",
+                  "kind": "component",
+                  "model": {
+                    "actions": [],
+                    "confirm": null,
+                    "data": "ready",
+                    "paging": {
+                      "failed": false,
+                      "loading": false,
+                      "more": false
+                    },
+                    "rows": [
+                      {
+                        "actions": [],
+                        "cells": [
+                          {
+                            "raw": "Refund",
+                            "text": "Refund",
+                            "tone": null
+                          },
+                          {
+                            "raw": {
+                              "data": {
+                                "id": "c1",
+                                "type": "customers"
+                              }
+                            },
+                            "text": "Record unavailable",
+                            "tone": null,
+                            "unavailable": true
+                          }
+                        ],
+                        "key": "f1",
+                        "selected": false
+                      }
+                    ],
+                    "selectable": false
+                  },
+                  "props": {
+                    "columns": [
+                      {
+                        "label": "Name",
+                        "path": [
+                          "attributes",
+                          "name"
+                        ]
+                      },
+                      {
+                        "format": "reference",
+                        "label": "Customer",
+                        "path": [
+                          "relationships",
+                          "customer"
+                        ]
+                      }
+                    ],
+                    "label": "Refunds",
+                    "source": "refunds"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-refunds",
+                  "version": "1.3.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Refund"
+                },
+                "id": "f1",
+                "relationships": {
+                  "customer": {
+                    "data": {
+                      "id": "c1",
+                      "type": "customers"
+                    }
+                  }
+                },
+                "type": "refunds"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 2,
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the plain read answers: no label, so the customer shows unavailable"
+    }
+  ]
+}

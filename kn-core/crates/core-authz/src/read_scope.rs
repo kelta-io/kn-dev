@@ -109,6 +109,19 @@ pub fn cedar_access(
         .subject_decision(tenant, subject, stamp, collection, action)
         .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
     if !decided.allowed {
+        // Kn-dev spec p8/19 R5: a signed-in user's launch reaches the member launch, which
+        // `records::CedarPermission` judges in the write (`flow_launch::decide`). A write's scope
+        // is not read; this one reads no row.
+        if matches!(operation, Operation::Create)
+            && matches!(subject, crate::compiler::Subject::User(_))
+            && collection.name() == crate::flow_launch::FLOW_RUNS
+        {
+            return Ok(ReadScope::from_access_stage(
+                Some(vec![Condition::Nothing]),
+                Some(decided.access.readable(collection)),
+                Some(stamp),
+            ));
+        }
         return Err(denied());
     }
     // Kn-dev spec p3/12 C5 (amends p3/11 C13): a guest is never among those involved, so its one
@@ -195,6 +208,42 @@ pub async fn run_record_scope(
         ReadScope::from_access_stage(Some(rows), Some(crate::run_scope::fields()), runs.authorization_version)
             .with_reduced(reduced, &members),
     )
+}
+
+/// **A launcher's own runs** (kn-dev spec p8/19 R18, R19): what a signed-in user whom the access
+/// stage refused the read of `flow-runs` reads of one run by id and of their launch's answer: the
+/// runs whose `actor` is the caller, `actorSource` `CALLER`, not `test` and with no `parentRun`,
+/// projected as p3/12 C6's record scope projects a run. A delegated request reads them only when
+/// its delegation side holds `MANAGE_WORKFLOWS` (R8). `None` for every other caller or collection:
+/// the refusal stands. Never a list's scope (core-api asks only for one record by id).
+///
+/// # Errors
+/// `503` while the bundle converges.
+pub fn own_run_scope(
+    authorization: &crate::runtime::TenantAuthorization,
+    caller: &RecordCaller,
+    runs: &Collection,
+) -> Result<Option<ReadScope>, ApiError> {
+    let RecordCaller::User(principal) = caller else {
+        return Ok(None);
+    };
+    if runs.name() != crate::run_scope::FLOW_RUNS {
+        return Ok(None);
+    }
+    let reach = authorization
+        .with_input(principal.tenant_id, |input| crate::flow_launch::reach(input, principal))
+        .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
+    if reach == crate::flow_launch::Reach::Nothing {
+        return Ok(None);
+    }
+    let Some(rows) = crate::run_scope::own_rows(runs, principal.user_id) else {
+        return Ok(None);
+    };
+    let (reduced, members) = crate::run_scope::TRIGGER;
+    Ok(Some(
+        ReadScope::from_access_stage(Some(rows), Some(crate::run_scope::fields()), runs.authorization_version)
+            .with_reduced(reduced, &members),
+    ))
 }
 
 /// The Cedar subject of `caller`. No subject is the `401` of a request with no credential.

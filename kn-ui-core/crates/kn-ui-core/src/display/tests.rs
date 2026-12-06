@@ -225,6 +225,7 @@ fn reference_carries_target_icon() {
             id: "a1".to_owned(),
             label_only: false,
             icon: collection_icon(Some(&schema)),
+            refused: false,
         },
     );
     let out = field_display(

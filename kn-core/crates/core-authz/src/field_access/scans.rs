@@ -411,6 +411,10 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/caller.rs",
             "core-authz/src/config_export.rs",
             "core-authz/src/config_plan.rs",
+            // Kn-dev spec p8/19 R7, R12, R14: a launch's flow row (under `FOR SHARE`) and the
+            // caller's active runs, read for the launch's decision; the launchable flows, served to
+            // the profiles a flow's `launchers` name with five reviewed attributes (R14).
+            "core-authz/src/flow_launch.rs",
             "core-authz/src/grant.rs",
             "core-authz/src/identity_policy.rs",
             "core-authz/src/identity_security.rs",

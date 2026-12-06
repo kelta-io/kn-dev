@@ -885,7 +885,15 @@ impl TenantAuthorization {
             edit_exempt: exempt(Action::Edit)?,
             delete_exempt: exempt(Action::Delete)?,
         };
-        let entry = decided.access.owned_admission(decided.allowed, owner);
+        // Kn-dev spec p8/19 R5: a signed-in user's launch goes to the member launch decision.
+        let launch = matches!(create, Decision::Deny)
+            && matches!(subject, Subject::User(_))
+            && collection.name() == crate::flow_launch::FLOW_RUNS;
+        let entry = if launch {
+            decided.access.launch_open().owned_admission(decided.allowed, owner)
+        } else {
+            decided.access.owned_admission(decided.allowed, owner)
+        };
         let table = self.table(tenant)?;
         let profile = self.subject_profile(tenant, subject)?;
         let exempt = core_metadata::OwnerAdmission {

@@ -1,4 +1,7 @@
 /** The View's `Host` (kn-dev spec p8/08 R9, R11, R12). */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { type CoreEffect, execute, type HttpEffect } from '@kn/ui-core';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -416,5 +419,89 @@ describe('the View host', () => {
     await settle(40);
     expect(reads()).toBe(2);
     expect(intervals).not.toHaveBeenCalled();
+  });
+
+  it('a related list draws totals and no write control', async () => {
+    // Kn-dev spec p8/15 R23, R26: the core's totals fixture answers the reads; the caller may
+    // create, edit and delete lines, yet the read-only session draws no write affordance.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const fixture = JSON.parse(
+      readFileSync(
+        path.resolve(here, '../../../../kn-protocol/ui/conformance/render/models/kn.related-list.totals.json'),
+        'utf8',
+      ),
+    ) as {
+      steps: {
+        input: { kind: string; id?: string; result?: { status: number; body: unknown } };
+        expect: { effects: { kind: string; id: string; path?: string; query?: [string, string][] }[] };
+      }[];
+    };
+    const keyOf = (requestPath: string, query: readonly [string, string][] = []) =>
+      `${requestPath}?${[...query]
+        .map(([name, value]) => `${name}=${value}`)
+        .sort()
+        .join('&')}`;
+    const effects = new Map<string, string>();
+    const answers = new Map<string, unknown>();
+    let definition: Record<string, unknown> = {};
+    for (const step of fixture.steps) {
+      const { input } = step;
+      if (input.kind === 'answer' && input.id !== undefined && input.result?.status === 200) {
+        const key = effects.get(input.id);
+        if (key?.startsWith('/api/ui-views/') === true) {
+          const body = input.result.body as { data: { attributes: { definition: Record<string, unknown> } } };
+          definition = body.data.attributes.definition;
+        } else if (key !== undefined) {
+          answers.set(key, input.result.body);
+        }
+      }
+      for (const effect of step.expect.effects) {
+        if (effect.kind === 'http' && effect.path !== undefined)
+          effects.set(effect.id, keyOf(effect.path, effect.query));
+      }
+    }
+    const nodes = definition.nodes as { slots: { body: { props: Record<string, unknown> }[] } }[];
+    const list = nodes[0]?.slots.body[0];
+    if (list === undefined) throw new Error('the fixture has no related list');
+    list.props = { ...list.props, edit: true, create: true, delete: true };
+    const host = fakeHost(({ path: requestPath, query }) => {
+      const answer = answers.get(keyOf(requestPath, query));
+      return answer === undefined ? relayed(404) : relayed(200, answer);
+    });
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult(
+        { nodes: definition.nodes },
+        {
+          permissions: {
+            data: {
+              type: 'principal-permissions',
+              id: 'u1',
+              attributes: {
+                systemPermissions: {},
+                objectPermissions: {
+                  orders: { canRead: true, canEdit: true },
+                  'order-items': { canRead: true, canCreate: true, canEdit: true, canDelete: true },
+                },
+                fieldPermissions: { 'order-items': { cost: 'HIDDEN' } },
+              },
+            },
+          },
+        },
+      ),
+    );
+    await settle(60);
+    // The totals read went through the relay, as a GET like every other read.
+    expect(host.relayed.some((call) => call.path === '/api/order-items/_aggregate')).toBe(true);
+    expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
+    const totals = await screen.findByTestId('related-totals');
+    expect(totals.textContent).toContain('3 rows');
+    // Nested rows draw; nothing writes.
+    expect(screen.getAllByTestId(/^related-row-\d+$/).length).toBeGreaterThan(2);
+    expect(screen.queryByTestId('related-add')).toBeNull();
+    expect(screen.queryByTestId(/^related-row-menu-/)).toBeNull();
+    expect(screen.queryByTestId('related-delete-confirm')).toBeNull();
+    expect(document.querySelector('input, textarea, select, [draggable="true"]')).toBeNull();
   });
 });

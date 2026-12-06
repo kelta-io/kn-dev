@@ -28,6 +28,9 @@ pub(crate) struct Reference {
     pub(crate) label_only: bool,
     /// The target collection's icon, when its definition is loaded (kn-dev spec p8/14 R10).
     pub(crate) icon: Option<String>,
+    /// The target's read was refused in a read-only session (kn-dev spec p8/17 R17): the id
+    /// shows, unlinked.
+    pub(crate) refused: bool,
 }
 
 /// A collection definition's `icon` (kn-dev spec p8/14 R10), when it names one.
@@ -98,6 +101,7 @@ pub(crate) fn reference_of(
         id,
         label_only: true,
         icon: None,
+        refused: false,
     })
 }
 
@@ -542,6 +546,9 @@ pub(crate) fn field_display(
                 }
                 return text(as_text(Some(&value)));
             };
+            if reference.refused {
+                return text(reference.id);
+            }
             let label = if is_record_id(&Value::from(reference.label.clone())) {
                 message(env, "blocks.reference.open", &[])
             } else {

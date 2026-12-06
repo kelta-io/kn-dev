@@ -260,7 +260,7 @@
     },
     "flowLaunchInput": {
       "type": "object",
-      "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13). On run the shell reads the flow (`GET /api/flows?filter[name][eq]=<flow>&fields[flows]=displayName`, which needs `MANAGE_WORKFLOWS`), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`) and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
+      "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16, R17). On run the shell reads the flow from the caller's launchable flows (`GET /api/launchable-flows?filter[name][eq]=<flow>&fields[launchable-flows]=displayName`; an empty page fails the action before any dialog), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`), has the page's sources read again and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
       "required": ["flow"],
       "dependentRequired": { "collection": ["id"], "id": ["collection"] },
       "additionalProperties": false,
@@ -385,7 +385,15 @@
           "items": { "type": "string", "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$", "maxLength": 101 }
         },
         "pageSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
-        "activation": { "$ref": "#/$defs/activation" }
+        "activation": { "$ref": "#/$defs/activation" },
+        "include": {
+          "type": "array",
+          "description": "Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`.",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fieldName" }
+        }
       }
     },
     "recordSource": {

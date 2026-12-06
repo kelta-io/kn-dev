@@ -317,3 +317,437 @@ fn favorite_and_record_actions_are_absent() {
         "{effects:?}"
     );
 }
+
+// ---- `kn.record-list` (kn-dev spec p8/17 R17) ----
+
+/// The collections the View's caller may list in these tests; every other collection (`users`, a
+/// security area, and the system catalogs such as `field-types`) is refused by the relay.
+const LISTABLE: [&str; 2] = ["items", "projects"];
+
+/// The relay's answer for `path` (kn-dev spec p8/08 R14) to a caller who may list [`LISTABLE`]:
+/// `listRecords`, `getRecord`, `aggregateRecords` and `getCollectionDefinition` of those, nothing
+/// else.
+fn relay_admits(path: &str) -> bool {
+    let segments: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
+    match segments[..] {
+        ["collection-definitions", name] => LISTABLE.contains(&name),
+        [collection] | [collection, _] => LISTABLE.contains(&collection),
+        _ => false,
+    }
+}
+
+fn refused_answer() -> Value {
+    json!({"status": 403, "headers": {"Content-Type": "application/vnd.api+json"},
+        "body": {"errors": [{"status": "403", "code": "VIEW_REQUEST_REFUSED", "meta": {"reason": "not-in-catalog"}}]}})
+}
+
+/// `kn.record-list.json`'s answers by request path: each expected `http` effect's path with the
+/// first answer to it. The items definition gains its collection id, so a list with views reads
+/// its saved views.
+fn answers_by_path(fixture: &Value) -> std::collections::BTreeMap<String, Value> {
+    let mut asked = std::collections::BTreeMap::new();
+    let mut answers = std::collections::BTreeMap::new();
+    for step in fixture["steps"].as_array().into_iter().flatten() {
+        let input = &step["input"];
+        if input["kind"] == "answer"
+            && let Some(path) = input["id"].as_str().and_then(|id| asked.get(id))
+        {
+            answers
+                .entry(String::clone(path))
+                .or_insert_with(|| input["result"].clone());
+        }
+        for effect in step["expect"]["effects"].as_array().into_iter().flatten() {
+            if effect["kind"] == "http"
+                && let (Some(id), Some(path)) = (effect["id"].as_str(), effect["path"].as_str())
+            {
+                asked.insert(id.to_owned(), path.to_owned());
+            }
+        }
+    }
+    if let Some(items) = answers.get_mut("/api/collection-definitions/items") {
+        items["body"]["data"]["relationships"] =
+            json!({"collection": {"data": {"type": "collections", "id": "c1"}}});
+    }
+    answers
+}
+
+/// One session of `kn.record-list.json`'s list as the View opens it (a `{definition}` target),
+/// with every request answered: refused where `refuses` says, else by path from the fixture, else
+/// an empty page.
+struct ListSession {
+    core: UiCore,
+    now: String,
+    answers: std::collections::BTreeMap<String, Value>,
+    refuses: fn(&str) -> bool,
+    /// Every `http` effect that left the core, in order.
+    requests: Vec<Value>,
+}
+
+impl ListSession {
+    fn open(
+        read_only: bool,
+        query: Value,
+        refuses: fn(&str) -> bool,
+        edit: impl FnOnce(&mut Value),
+    ) -> Self {
+        Self::open_with(read_only, query, refuses, edit, |_| {})
+    }
+
+    /// [`ListSession::open`] with `answer` applied to the answers by path first.
+    fn open_with(
+        read_only: bool,
+        query: Value,
+        refuses: fn(&str) -> bool,
+        edit: impl FnOnce(&mut Value),
+        answer: impl FnOnce(&mut std::collections::BTreeMap<String, Value>),
+    ) -> Self {
+        let fixture = fixture("models/kn.record-list.json");
+        let mut definition =
+            fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+                .clone();
+        edit(&mut definition["nodes"][0]["props"]);
+        let mut session = Self {
+            core: UiCore::new(
+                &fixture["catalog"],
+                fixture["manifest"].clone(),
+                fixture["context"].clone(),
+            ),
+            now: now(&fixture),
+            answers: {
+                let mut answers = answers_by_path(&fixture);
+                answer(&mut answers);
+                answers
+            },
+            refuses,
+            requests: Vec::new(),
+        };
+        let mut open = json!({"kind": "open", "sizeClass": "regular",
+            "target": {"definition": definition, "params": {}, "query": query}});
+        if read_only {
+            open["readOnly"] = Value::Bool(true);
+        }
+        let effects = session.core.handle(&open, Some(&session.now)).effects;
+        session.settle(effects);
+        session
+    }
+
+    fn settle(&mut self, effects: Vec<Value>) {
+        let mut queue: std::collections::VecDeque<Value> = effects.into();
+        let mut rounds = 0;
+        while let Some(effect) = queue.pop_front() {
+            rounds += 1;
+            assert!(rounds < 500, "the list never settles");
+            let result = match effect["kind"].as_str() {
+                Some("http") => {
+                    self.requests.push(effect.clone());
+                    let path = effect["path"].as_str().unwrap_or_default();
+                    if (self.refuses)(path) {
+                        refused_answer()
+                    } else {
+                        self.answers.get(path).cloned().unwrap_or_else(|| {
+                            json!({"status": 200, "headers": {}, "body": {"data": [], "links": {},
+                                "meta": {"page": {"number": 1, "size": 25, "total": 0, "totalPages": 0}}}})
+                        })
+                    }
+                }
+                Some("timer") if effect["afterMs"].as_u64().is_some_and(|ms| ms <= 1000) => {
+                    json!({"fired": true})
+                }
+                _ => continue,
+            };
+            let Some(id) = effect["id"].as_str() else {
+                continue;
+            };
+            let answer = json!({"kind": "answer", "id": id, "result": result});
+            queue.extend(self.core.handle(&answer, Some(&self.now)).effects);
+        }
+    }
+
+    fn event(&mut self, name: &str, payload: Value) -> Vec<Value> {
+        let effects = event(&mut self.core, &self.now.clone(), "list", name, payload);
+        self.settle(effects.clone());
+        effects
+    }
+
+    fn model(&self) -> Value {
+        let tree = self.core.tree("s1").expect("the session");
+        let mut found = Value::Null;
+        find(&tree["root"], "list", &mut found);
+        found["model"].clone()
+    }
+
+    fn paths(&self) -> Vec<&str> {
+        self.requests
+            .iter()
+            .filter_map(|request| request["path"].as_str())
+            .collect()
+    }
+}
+
+/// The list with every prop R17 names, `views` on and its row actions, as an admin page sets it.
+fn full_list(props: &mut Value) {
+    props["views"] = Value::Bool(true);
+    props["rowActions"] = json!(["edit", "delete"]);
+}
+
+fn no_refusal(_: &str) -> bool {
+    false
+}
+
+fn list_view_read(path: &str) -> bool {
+    path.starts_with("/api/list-views")
+        || path.starts_with("/api/me/list-views")
+        || path.starts_with("/api/me/setting-values")
+}
+
+#[test]
+fn record_list_reads_no_list_view() {
+    // The control: an ordinary session with `views` reads the saved views.
+    let control = ListSession::open(false, json!({}), no_refusal, full_list);
+    assert!(
+        control.paths().iter().any(|path| list_view_read(path)),
+        "{:?}",
+        control.paths()
+    );
+    assert!(
+        control.model().get("views").is_some(),
+        "{}",
+        control.model()
+    );
+
+    let mut list = ListSession::open(true, json!({}), |path| !relay_admits(path), full_list);
+    let model = list.model();
+    assert_eq!(model["status"], "ready", "{model}");
+    assert_eq!(model["list"]["status"], "ready", "{model}");
+    // No picker, mode switcher, column chooser, filter builder or save control.
+    for member in [
+        "views",
+        "mode",
+        "modeField",
+        "columnChooser",
+        "filterBuilder",
+        "dialog",
+    ] {
+        assert!(model.get(member).is_none(), "{member}: {model}");
+    }
+    // The props' table: `columnLayout`'s headings, `defaultSort`, `filters`.
+    let columns: Vec<&str> = model["columns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|column| column["label"].as_str())
+        .collect();
+    assert!(columns.contains(&"Total"), "{model}");
+    let amount = model["columns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|column| column["field"] == "amount")
+        .expect("the amount column");
+    assert_eq!(amount["sort"], "desc", "{model}");
+    let filters: Vec<&str> = model["filters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|filter| filter["field"].as_str())
+        .collect();
+    assert_eq!(filters, ["state", "tags"], "{model}");
+    // The list's reads go with the fixed filter and the default sort.
+    let first = list
+        .requests
+        .iter()
+        .find(|request| request["path"] == "/api/items")
+        .expect("the page");
+    assert!(
+        first["query"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|pair| pair == &json!(["sort", "-amount"])),
+        "{first}"
+    );
+    // What views mode would do instead does nothing: no saved view, mode choice or column write.
+    for (name, payload) in [
+        ("mode", json!({"mode": "kanban"})),
+        ("selectView", json!({"view": "v1"})),
+        ("columns", json!({"fields": ["name"]})),
+        ("group", json!({"field": "state"})),
+        ("viewSave", Value::Null),
+        ("dialogSubmit", Value::Null),
+    ] {
+        let effects = list.event(name, payload);
+        assert!(writes(&effects).is_empty(), "{name}: {effects:?}");
+    }
+    assert!(
+        !list.paths().iter().any(|path| list_view_read(path)),
+        "{:?}",
+        list.paths()
+    );
+    assert!(
+        list.requests
+            .iter()
+            .all(|request| request["method"] == "GET"),
+        "{:?}",
+        list.requests
+    );
+}
+
+#[test]
+fn record_list_without_aggregate_has_no_totals() {
+    // The control: grouped by the URL, an ordinary views list reads its totals.
+    let group = json!({"group": "state"});
+    let control = ListSession::open(false, group.clone(), no_refusal, full_list);
+    assert!(
+        control
+            .paths()
+            .iter()
+            .any(|path| path.ends_with("/_aggregate")),
+        "{:?}",
+        control.paths()
+    );
+    // Read-only, with `_aggregate` refused too: the table draws, with no totals and no error.
+    let list = ListSession::open(
+        true,
+        group,
+        |path| !relay_admits(path) || path.ends_with("/_aggregate"),
+        full_list,
+    );
+    let model = list.model();
+    assert_eq!(model["status"], "ready", "{model}");
+    assert_eq!(model["list"]["status"], "ready", "{model}");
+    assert!(model["list"]["error"].is_null(), "{model}");
+    assert!(model.get("groups").is_none(), "{model}");
+    assert_eq!(model["rows"].as_array().map(Vec::len), Some(2), "{model}");
+    assert!(
+        !list
+            .paths()
+            .iter()
+            .any(|path| path.ends_with("/_aggregate")),
+        "{:?}",
+        list.paths()
+    );
+}
+
+fn project_cell(model: &Value, row: usize) -> Value {
+    let index = model["columns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .position(|column| column["field"] == "project")
+        .expect("the project column");
+    model["rows"][row]["cells"][index].clone()
+}
+
+/// The project the first row references, as a record id.
+const PROJECT: &str = "0190a0c0-0000-7000-8000-000000000001";
+
+/// The fixture's answers with the first row's project, and its read, under [`PROJECT`].
+fn project_ids(answers: &mut std::collections::BTreeMap<String, Value>) {
+    if let Some(items) = answers.get_mut("/api/items") {
+        items["body"]["data"][0]["relationships"]["project"]["data"]["id"] = Value::from(PROJECT);
+    }
+    if let Some(projects) = answers.get_mut("/api/projects") {
+        projects["body"]["data"][0]["id"] = Value::from(PROJECT);
+    }
+}
+
+#[test]
+fn record_list_reference_refused_shows_id() {
+    let refuses: fn(&str) -> bool =
+        |path| path == "/api/projects" || path == "/api/collection-definitions/projects";
+    let list = ListSession::open_with(true, json!({}), refuses, |_| {}, project_ids);
+    let model = list.model();
+    assert_eq!(model["list"]["status"], "ready", "{model}");
+    assert!(
+        list.paths().contains(&"/api/projects"),
+        "{:?}",
+        list.paths()
+    );
+    // The target's read was refused: its id, unlinked.
+    assert_eq!(project_cell(&model, 0), json!({"text": PROJECT}), "{model}");
+    // A projected label is the server's own, as before.
+    assert_eq!(project_cell(&model, 1)["text"], "Projected", "{model}");
+    // The control: an ordinary session shows a refused target as unavailable.
+    let control = ListSession::open_with(false, json!({}), refuses, |_| {}, project_ids);
+    let cell = project_cell(&control.model(), 0);
+    assert!(cell.get("unavailable").is_some(), "{cell}");
+    // Answered, the label shows as before.
+    let read = ListSession::open_with(true, json!({}), no_refusal, |_| {}, project_ids);
+    assert_eq!(project_cell(&read.model(), 0)["text"], "Apollo");
+}
+
+/// Kn-dev spec p8/17 R17: every read a read-only `kn.record-list` makes, through each thing a
+/// person can do with it, is one the relay admits for a caller who may list the collection, or
+/// one of these, which the relay refuses and the list draws without.
+const REFUSED_READS: [(&str, &str); 2] = [
+    (
+        "/api/field-types",
+        "a system catalog: the core reads it as empty, so every field draws as text",
+    ),
+    (
+        "/api/collection-definitions/users",
+        "a security area's definition: the related column `owner.email` is left out",
+    ),
+];
+
+#[test]
+fn record_list_reads_are_listed() {
+    let mut list = ListSession::open(true, json!({}), |path| !relay_admits(path), full_list);
+    assert_eq!(list.model()["list"]["status"], "ready", "{}", list.model());
+    for (name, payload) in [
+        ("search", json!({"text": "Al"})),
+        ("sort", json!({"field": "name"})),
+        ("filter", json!({"field": "state", "value": "open"})),
+        ("filterText", json!({"field": "tags", "text": "[\"red\"]"})),
+        ("page", json!({"number": 2})),
+        ("retryList", Value::Null),
+        ("open", json!({"key": "r1"})),
+        ("delete", json!({"key": "r1"})),
+        ("confirmDelete", Value::Null),
+    ] {
+        list.event(name, payload);
+    }
+    let effects = list.core.handle(
+        &json!({"kind": "realtime", "frame": {"type": "record.changed", "collection": "items",
+            "recordId": "r1", "changeType": "UPDATED", "timestamp": "2026-11-28T10:00:00Z"}}),
+        Some(&list.now.clone()),
+    );
+    list.settle(effects.effects);
+
+    let mut refused = std::collections::BTreeSet::new();
+    for request in &list.requests {
+        let path = request["path"].as_str().unwrap_or_default();
+        assert_eq!(request["method"], "GET", "{request}");
+        if relay_admits(path) {
+            // A JSON:API family the operation's tool declares.
+            for pair in request["query"].as_array().into_iter().flatten() {
+                let name = pair[0].as_str().unwrap_or_default();
+                assert!(
+                    ["filter[", "page[", "fields["]
+                        .iter()
+                        .any(|family| name.starts_with(family))
+                        || matches!(name, "sort" | "include"),
+                    "{request}"
+                );
+            }
+        } else {
+            assert!(
+                REFUSED_READS.iter().any(|(listed, _)| *listed == path),
+                "an unlisted read: {request}"
+            );
+            refused.insert(path.to_owned());
+        }
+    }
+    let listed: std::collections::BTreeSet<String> = REFUSED_READS
+        .iter()
+        .map(|(path, _)| (*path).to_owned())
+        .collect();
+    assert_eq!(refused, listed, "each listed read is still made");
+    // The page reads happened: the list, its search and its sort.
+    let pages = list
+        .requests
+        .iter()
+        .filter(|request| request["path"] == "/api/items")
+        .count();
+    assert!(pages >= 6, "{:?}", list.paths());
+}

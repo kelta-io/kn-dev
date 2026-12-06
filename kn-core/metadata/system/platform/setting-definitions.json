@@ -3891,6 +3891,22 @@
       "exposure": "platform"
     },
     {
+      "key": "config.plan.max-problems",
+      "label": "Plan max problems",
+      "description": "Kn-dev spec p8/17 R12: the problems a refused config plan answers, one error each; past it meta.truncated is true.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "config.apply.approval-ttl-seconds",
       "label": "Approval lifetime",
       "description": "P2/31 how long a person's approval of one plan digest lasts.",
@@ -5349,6 +5365,24 @@
       "allowedScopes": [
         "platform",
         "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.launch.max-active-per-user",
+      "label": "Active launches per member",
+      "description": "The most runs one member may have launched without MANAGE_WORKFLOWS that have not ended (QUEUED, RUNNING, WAITING) (kn-dev spec p8/19 R12): another launch is 429 FLOW_LAUNCH_LIMIT. MANAGE_WORKFLOWS launches are not counted.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
       ],
       "exposure": "admin"
     },

@@ -12,7 +12,6 @@ import {
   type ApiClient,
   type CollectionSchema,
   fetchCollectionDefinition,
-  type JsonValue,
   records,
   type ViewDefinition,
 } from '@kn/sdk';
@@ -79,12 +78,12 @@ export async function recordPageView(
           displayName: t(VIEW_NAME[slot], { collection: displayName }),
           area: 'app',
           published: false,
-          definition: (await startingDefinition(api, schema, slot)) as unknown as NonNullable<JsonValue>,
+          definition: await startingDefinition(api, schema, slot),
         },
       });
       return candidate;
     }
-    if (recordPageCollection(row.attributes.definition as unknown as ViewDefinition, slot) === name) {
+    if (recordPageCollection(row.attributes.definition, slot) === name) {
       return candidate;
     }
   }

@@ -29,6 +29,8 @@ export interface CoreFieldControlProps {
   readonly control: RenderModelRecordFormControl;
   /** Sends one event of the node that owns the control: `change {field, value}`, `search {field, text}`. */
   readonly dispatch: (name: string, payload?: unknown) => void;
+  /** The label for assistive technology only: a line grid cell, whose column names it (kn-dev spec p8/15 R24). */
+  readonly labelHidden?: boolean;
 }
 
 /**
@@ -37,7 +39,7 @@ export interface CoreFieldControlProps {
  * `field-<name>-<part>`), with every value, option, error and label the core's. An edit is a
  * `change {field, value}` event, a reference's typing a `search {field, text}`.
  */
-export function CoreFieldControl({ control, dispatch }: CoreFieldControlProps): ReactNode {
+export function CoreFieldControl({ control, dispatch, labelHidden = false }: CoreFieldControlProps): ReactNode {
   const { field, renderer } = control;
   const change = useCallback((value: ControlValue) => dispatch('change', { field, value }), [dispatch, field]);
   return (
@@ -47,6 +49,7 @@ export function CoreFieldControl({ control, dispatch }: CoreFieldControlProps): 
       description={control.help}
       error={control.error}
       required={control.required && renderer !== 'checkbox'}
+      labelHidden={labelHidden}
     >
       {(aria) => <Control aria={aria} control={control} onChange={change} dispatch={dispatch} />}
     </Field>

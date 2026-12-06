@@ -295,6 +295,44 @@ impl ValidatorHook for SlotAssignment {
     }
 }
 
+/// A view an active slot assignment of `rows` names stays published, active and fit for its page
+/// (kn-dev spec p8/17 C3: the save's hook and a config plan share it). Only an update is judged: a
+/// new view has no assignment yet.
+pub(crate) fn assigned_problems(rows: &[Record], before: Option<&Record>, after: &Record) -> Vec<FieldError> {
+    if before.is_none() {
+        return Vec::new();
+    }
+    let name = text(after, "name").unwrap_or_default();
+    let assigned = rows.iter().filter(|row| {
+        let target = row.get("target").unwrap_or(&Value::Null);
+        flag(row, "active", true)
+            && target.get("kind") == Some(&json!("view"))
+            && target.get("ref") == Some(&json!(name))
+    });
+    let mut errors = Vec::new();
+    for row in assigned {
+        if !flag(after, "published", false) {
+            errors.push(error(
+                "published",
+                INACTIVE,
+                "An active slot assignment names this view",
+            ));
+        } else if !flag(after, "active", true) {
+            errors.push(error("active", INACTIVE, "An active slot assignment names this view"));
+        } else if !fits(row, after) {
+            errors.push(error(
+                "definition",
+                MISMATCH,
+                "A slot assignment needs this view as a record page",
+            ));
+        }
+        if !errors.is_empty() {
+            break;
+        }
+    }
+    errors
+}
+
 /// `ui-views`: a view an active row names stays published, active and fit for its page.
 #[derive(Debug, Default)]
 pub struct AssignedView;
@@ -315,36 +353,8 @@ impl ValidatorHook for AssignedView {
                 .registry
                 .get(UI_SLOT_ASSIGNMENTS)
                 .ok_or_else(|| WriteError::Internal("the ui-slot-assignments collection is missing".into()))?;
-            let name = text(after, "name").unwrap_or_default();
             let rows = store::list(tx, slots).await?;
-            let assigned = rows.iter().filter(|row| {
-                let target = row.get("target").unwrap_or(&Value::Null);
-                flag(row, "active", true)
-                    && target.get("kind") == Some(&json!("view"))
-                    && target.get("ref") == Some(&json!(name))
-            });
-            let mut errors = Vec::new();
-            for row in assigned {
-                if !flag(after, "published", false) {
-                    errors.push(error(
-                        "published",
-                        INACTIVE,
-                        "An active slot assignment names this view",
-                    ));
-                } else if !flag(after, "active", true) {
-                    errors.push(error("active", INACTIVE, "An active slot assignment names this view"));
-                } else if !fits(row, after) {
-                    errors.push(error(
-                        "definition",
-                        MISMATCH,
-                        "A slot assignment needs this view as a record page",
-                    ));
-                }
-                if !errors.is_empty() {
-                    break;
-                }
-            }
-            Ok(errors)
+            Ok(assigned_problems(&rows, before, after))
         }
         .boxed()
     }

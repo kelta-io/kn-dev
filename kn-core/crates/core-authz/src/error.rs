@@ -80,6 +80,15 @@ impl ApiError {
         self
     }
 
+    /// Many errors under one status (kn-dev spec p8/17 R12: a refused plan's problems).
+    pub(crate) fn many(status: StatusCode, errors: Vec<Value>) -> Self {
+        Self {
+            status,
+            errors,
+            retry_after_secs: None,
+        }
+    }
+
     /// One error with a `source.pointer`.
     pub fn at(status: StatusCode, code: &str, detail: impl Into<String>, pointer: &str) -> Self {
         let mut error = Self::new(status, code, detail);
@@ -241,7 +250,9 @@ impl From<WriteError> for ApiError {
                 let meta = serde_json::Map::from_iter([("field".to_owned(), json!(field))]);
                 Self::new(status, "ROLLUP_OVERFLOW", "The rollup value does not fit its field").with_meta(meta)
             }
-            WriteError::Conflict { code, detail, meta } => Self::new(status, code, detail).with_meta(meta),
+            WriteError::Conflict { code, detail, meta } | WriteError::Capped { code, detail, meta } => {
+                Self::new(status, code, detail).with_meta(meta)
+            }
             WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
             // Kn-dev spec p8/16 R13–R15: at the derived field's pointer, when it may be named.
             WriteError::Derived(derived) => match derived.field.clone() {

@@ -24,7 +24,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 42] = [
+const FILES: [(&str, &str); 43] = [
     (
         "metadata/derive.v1.schema.json",
         include_str!("../../../schemas/metadata/derive.v1.schema.json"),
@@ -198,6 +198,11 @@ const FILES: [(&str, &str); 42] = [
     (
         "ui/value-format.v1.schema.json",
         include_str!("../../../schemas/ui/value-format.v1.schema.json"),
+    ),
+    // Kn-dev spec p8/17 R1: `ui-views.definition`, the view language an agent reads.
+    (
+        "ui/view.v1.schema.json",
+        include_str!("../../../schemas/ui/view.v1.schema.json"),
     ),
 ];
 

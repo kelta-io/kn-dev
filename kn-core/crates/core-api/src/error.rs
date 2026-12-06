@@ -489,7 +489,9 @@ impl From<WriteError> for ApiError {
                 let meta = serde_json::Map::from_iter([("field".to_owned(), serde_json::json!(field))]);
                 Self::new(status, "ROLLUP_OVERFLOW", "The rollup value does not fit its field").with_meta(meta)
             }
-            WriteError::Conflict { code, detail, meta } => Self::new(status, code, detail).with_meta(meta),
+            WriteError::Conflict { code, detail, meta } | WriteError::Capped { code, detail, meta } => {
+                Self::new(status, code, detail).with_meta(meta)
+            }
             WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
             // Kn-dev spec p8/16 R13–R15: at the derived field's pointer, when it may be named.
             WriteError::Derived(derived) => {

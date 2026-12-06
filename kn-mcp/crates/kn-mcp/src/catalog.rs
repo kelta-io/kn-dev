@@ -557,6 +557,11 @@ impl Catalog {
         &self.permissions
     }
 
+    /// The meet holds `VIEW_SETUP`: the caller reads config types (spec p5/15 C2).
+    pub fn reads_config(&self) -> bool {
+        self.reader
+    }
+
     /// The served config types, when this caller is a config reader whose types read answered.
     pub fn config_types(&self) -> Option<&[ConfigType]> {
         self.config_types.as_deref()
@@ -1035,7 +1040,7 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         PLAN_CONFIG => (
             "Plan a configuration change",
-            "Plans a change and writes nothing: the items form (items and deletes, each item an item form with its configType), a tree as files, or a bundle. Read describe_config_type first. The plan lists every step, which are destructive, and which are unwritable and why. Show the person the steps before you apply, then call apply_config with the plan's digest. See kn://docs/configuration.",
+            "Plans a change and writes nothing: the items form (items and deletes, each item an item form with its configType), a tree as files, or a bundle. Read describe_config_type first. The plan lists every step, which are destructive, and which are unwritable and why. The plan checks views and fields against its end state (a view over a collection the same plan creates passes) and refuses with every problem at its item's pointer. Show the person the steps before you apply, then call apply_config with the plan's digest. See kn://docs/configuration.",
             read_only,
         ),
         APPLY_CONFIG => (
@@ -1206,6 +1211,31 @@ pub(crate) mod tests {
             ("auth-methods", true, false),
             ("profile-system-permissions", false, false),
         ]))
+    }
+
+    /// Kn-dev spec p8/17 R7: `plan_config`'s, `show_view`'s and `show_record`'s descriptions say
+    /// the plan checks views and fields.
+    #[test]
+    fn descriptions_name_the_plan_checks() {
+        let catalog = writer_catalog();
+        let mut tools = catalog.tools();
+        tools.extend(crate::view::tools(&catalog, None));
+        for name in [
+            PLAN_CONFIG,
+            crate::view::SHOW_VIEW,
+            crate::view::SHOW_RECORD,
+        ] {
+            let tool = tools
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap_or_else(|| panic!("{name} not listed"));
+            let description = tool["description"].as_str().unwrap();
+            assert!(
+                description.contains("the plan checks views and fields")
+                    || description.contains("The plan checks views and fields"),
+                "{name}: {description}"
+            );
+        }
     }
 
     fn names(catalog: &Catalog) -> Vec<String> {

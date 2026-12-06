@@ -19,11 +19,11 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.action-button': 'runs actions that write or navigate',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
-  // A block that writes by itself, with no view action. `kn.record-detail` is drawn: the View's
-  // read-only session (kn-dev spec p8/10 R14, R16) turns its writes off, and its guard answers
-  // any request but a `GET` locally.
+  // A block that writes by itself, with no view action. `kn.record-detail` and `kn.record-list`
+  // are drawn: the View's read-only session (kn-dev spec p8/10 R14, R16; p8/17 R17) turns their
+  // writes off, the list reads no list view, and the guard answers any request but a `GET`
+  // locally.
   'kn.stage-path': 'moves a record with PATCH',
-  'kn.record-list': 'deletes records and writes its list views',
   'kn.tree': 'reparents records with PATCH',
   // An embedded document.
   'kn.html-document': 'content Kelta does not draw itself',

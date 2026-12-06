@@ -6093,14 +6093,15 @@
                   "properties": {
                     "format": {
                       "default": "text",
-                      "description": "duration reads milliseconds; bytes shows decimal units; status shows a badge.",
+                      "description": "duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
                       "enum": [
                         "text",
                         "number",
                         "duration",
                         "datetime",
                         "bytes",
-                        "status"
+                        "status",
+                        "reference"
                       ],
                       "title": "Format",
                       "type": "string"
@@ -6364,7 +6365,7 @@
             ],
             "root": "data-table"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -13813,12 +13814,24 @@
           "a11y": {
             "keyboard": [
               {
-                "action": "Moves to each record link and the full list link.",
+                "action": "Moves to each record link and the full list link; in an edited row, to its next editable cell.",
                 "keys": "Tab"
+              },
+              {
+                "action": "With edit, create or delete: move between cells of the grid.",
+                "keys": "Arrow keys"
+              },
+              {
+                "action": "Opens the cell; Enter on the last editable cell of the row saves it.",
+                "keys": "Enter, F2"
+              },
+              {
+                "action": "Cancels the cell; a second Escape cancels the row.",
+                "keys": "Escape"
               }
             ],
-            "notes": "A section labelled by its h2 with a native table.",
-            "pattern": "none"
+            "notes": "A section labelled by its h2 with a native table. With edit, create or delete it is an ARIA grid, a treegrid (aria-level, aria-expanded, aria-setsize, aria-posinset) when rows nest; leaving a row saves it, row errors are announced politely, and rows move from the row menu without a drag.",
+            "pattern": "grid"
           },
           "category": "data",
           "codeExport": {
@@ -13857,6 +13870,27 @@
                 "uniqueItems": true,
                 "x-kn-order": 2
               },
+              "create": {
+                "default": false,
+                "description": "An Add row action; with a parent field, also Add under a row. The reference is set to the page's record.",
+                "title": "Add rows",
+                "type": "boolean",
+                "x-kn-order": 8
+              },
+              "delete": {
+                "default": false,
+                "description": "A Delete row action, after a confirmation.",
+                "title": "Delete rows",
+                "type": "boolean",
+                "x-kn-order": 9
+              },
+              "edit": {
+                "default": false,
+                "description": "Cells of editable fields edit in place; a row saves as one write when the user leaves it.",
+                "title": "Edit in place",
+                "type": "boolean",
+                "x-kn-order": 7
+              },
               "field": {
                 "description": "The child's reference to this record's collection.",
                 "title": "Reference field",
@@ -13870,6 +13904,27 @@
                 "title": "Rows",
                 "type": "integer",
                 "x-kn-order": 5
+              },
+              "maxDepth": {
+                "default": 3,
+                "description": "With a parent field: how many levels below the roots are read.",
+                "maximum": 5,
+                "minimum": 1,
+                "title": "Levels",
+                "type": "integer",
+                "x-kn-order": 12
+              },
+              "orderField": {
+                "description": "A stored numeric field that holds each row's position among its siblings; rows sort by it and can be moved.",
+                "title": "Order field",
+                "type": "string",
+                "x-kn-order": 10
+              },
+              "parentField": {
+                "description": "The child collection's self lookup: rows nest under their parent row.",
+                "title": "Parent field",
+                "type": "string",
+                "x-kn-order": 11
               },
               "sortDirection": {
                 "default": "asc",
@@ -13892,6 +13947,47 @@
                 "title": "Title",
                 "type": "string",
                 "x-kn-order": 6
+              },
+              "totals": {
+                "description": "A totals row over every child row, read with _aggregate.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "description": "The measured field; none for count.",
+                      "type": "string"
+                    },
+                    "measure": {
+                      "enum": [
+                        "sum",
+                        "avg",
+                        "min",
+                        "max",
+                        "count"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "measure"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "title": "Totals",
+                "type": "array",
+                "x-kn-order": 13
+              },
+              "totalsOf": {
+                "default": "all",
+                "description": "With a parent field: whether totals count every row or the roots only.",
+                "enum": [
+                  "all",
+                  "roots"
+                ],
+                "title": "Totals count",
+                "type": "string",
+                "x-kn-order": 14
               }
             },
             "required": [
@@ -13913,17 +14009,49 @@
                 "id": "error-message"
               },
               {
+                "description": "Adds a row at the end of the roots.",
+                "id": "related-add"
+              },
+              {
+                "description": "Cancels the open row.",
+                "id": "related-cancel-{index}"
+              },
+              {
+                "description": "One cell of a row (`{cell}` is `<row index>-<field>`); its control while the row is edited.",
+                "id": "related-cell-{cell}"
+              },
+              {
+                "description": "Confirms deleting a row.",
+                "id": "related-delete-confirm"
+              },
+              {
                 "description": "Opens the full list when more rows exist.",
                 "id": "related-more"
               },
               {
+                "description": "A row's errors and notices.",
+                "id": "related-row-error-{index}"
+              },
+              {
+                "description": "A row's menu: Add under, Move up, Move down, Delete.",
+                "id": "related-row-menu-{index}"
+              },
+              {
                 "description": "One child record.",
                 "id": "related-row-{index}"
+              },
+              {
+                "description": "Saves the open row.",
+                "id": "related-save-{index}"
+              },
+              {
+                "description": "The totals row.",
+                "id": "related-totals"
               }
             ],
             "root": "related-list"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -34262,9 +34390,10 @@
           "type": "BOOLEAN"
         },
         {
-          "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
+          "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
           "name": "definition",
           "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
           "type": "JSON"
         }
       ],
@@ -52426,11 +52555,47 @@
                   "scope": "tenant",
                   "type": "collections"
                 }
+              },
+              "launchers": {
+                "additionalProperties": false,
+                "description": "Who may launch the flow without MANAGE_WORKFLOWS (kn-dev spec p8/19 R1): the named profiles, on a record of collection, which the flow then needs. Optional: without it only MANAGE_WORKFLOWS holders launch.",
+                "properties": {
+                  "profiles": {
+                    "description": "Profile names, sorted on write.",
+                    "items": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-kn-ref": {
+                        "by": "key",
+                        "onDelete": "restrict",
+                        "scope": "tenant",
+                        "type": "profiles"
+                      }
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "recordAccess": {
+                    "description": "The record access a launcher needs: edit (the default), or read for a flow that only produces something from the record.",
+                    "enum": [
+                      "edit",
+                      "read"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "profiles"
+                ],
+                "type": "object"
               }
             },
             "type": "object"
           },
-          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs. A flow that declares its collection may be launched against a record of it; $.record then holds the record as the caller reads it.",
+          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs. A flow that declares its collection may be launched against a record of it; $.record then holds the record as the caller reads it. launchers opens the flow to members of the named profiles (kn-dev spec p8/19): each launches it on a record of its collection they may edit (or read, with recordAccess read), as themself.",
           "displayName": "Manual",
           "inputSchemaAllowed": true,
           "key": "manual",
@@ -61904,6 +62069,22 @@
             "platform"
           ],
           "category": "config",
+          "default": 200,
+          "description": "Kn-dev spec p8/17 R12: the problems a refused config plan answers, one error each; past it meta.truncated is true.",
+          "exposure": "platform",
+          "key": "config.plan.max-problems",
+          "label": "Plan max problems",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
           "default": 3600,
           "description": "P2/31 how long a person's approval of one plan digest lasts.",
           "exposure": "platform",
@@ -63357,6 +63538,24 @@
           "label": "Pending signals per run",
           "schema": {
             "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 10,
+          "description": "The most runs one member may have launched without MANAGE_WORKFLOWS that have not ended (QUEUED, RUNNING, WAITING) (kn-dev spec p8/19 R12): another launch is 429 FLOW_LAUNCH_LIMIT. MANAGE_WORKFLOWS launches are not counted.",
+          "exposure": "admin",
+          "key": "flows.launch.max-active-per-user",
+          "label": "Active launches per member",
+          "schema": {
+            "maximum": 1000,
             "minimum": 1,
             "type": "integer"
           }

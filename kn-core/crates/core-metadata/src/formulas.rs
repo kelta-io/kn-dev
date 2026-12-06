@@ -653,6 +653,7 @@ mod rules;
 pub use options::FormulaOptions;
 pub use rules::bind;
 pub(crate) use rules::prospective as rules_prospective;
+pub(crate) use rules::{Judged as FormulaJudged, judge as formula_judge};
 
 mod evaluate;
 pub use evaluate::FormulaResults;

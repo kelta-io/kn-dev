@@ -30,7 +30,7 @@ env: { KN_PHASE: "5" }                 # KN_SLICES must be unset (R8): the schem
 suites:                                # in run order
   # 3600 s: its cases take about 2050 s and the suite about 2400 s, and gate run 43640217369 cut
   # it off at 584 of 592 at the old 2400 s.
-  - { id: kn-api,      dir: acceptance/api,      cases: 751, timeout: 3600 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 766, timeout: 3600 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 88,  timeout: 1200 }
   - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 181, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
@@ -41,7 +41,7 @@ suites:                                # in run order
   - { id: kn-authz,    dir: acceptance/authz,    cases: 167, timeout: 1800 }
   - { id: kn-authz-runtime, dir: acceptance/authz, config: playwright.runtime.config.ts, cases: 1, timeout: 1200 }
   - { id: kn-config,   dir: acceptance/config,   cases: 123, timeout: 2400 }
-  - { id: kn-ui,       dir: acceptance/ui,       cases: 206, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 216, timeout: 3300 }   # its globalTimeout is 50 min
   - { id: kn-ui-runtime, dir: acceptance/ui-runtime, grepInvert: "P2\\.41 admin as views|UI portability", cases: 187, timeout: 3300 }
   # Admin as views (p2/41) mutates and resets the shared setup rows: a pass of its own, after the
   # rest of the suite, as the limited author (LIMITED_AUTHOR_TOKEN) and tenant A's admin.
@@ -61,7 +61,7 @@ suites:                                # in run order
   - { id: edge-lifecycle, dir: acceptance/platform, probes: { edge-lifecycle.sh: 3 }, env: { CASES: lifecycle }, topologies: [split] }
   # Phase 3 (spec p3/16 C1, C2): scheduled jobs, flows, approvals, the vault, webhooks and the git
   # connector against the GitHub stand-in; its browser cases sign in as the shell does.
-  - { id: kn-automation, dir: acceptance/automation, cases: 385, timeout: 3600 }
+  - { id: kn-automation, dir: acceptance/automation, cases: 405, timeout: 3600 }
   # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
   # module fixture runs in the suite's one worker.
   - { id: kn-modules, dir: acceptance/modules, cases: 327, timeout: 3600 }
@@ -79,7 +79,7 @@ suites:                                # in run order
   # Phase 5 (spec p5/23 C1–C3): identity (slices 01–11), then notify, kn-mcp, kn-observability
   # and kn-cli (slices 12–22). One worker each; budgets from C12 until a diagnostic measures them.
   - { id: kn-auth, dir: acceptance/auth, cases: 369, timeout: 5400 }
-  - { id: kn-platform-modules, dir: acceptance/platform-modules, cases: 476, timeout: 5400 }
+  - { id: kn-platform-modules, dir: acceptance/platform-modules, cases: 502, timeout: 5400 }
   # The OIDF plans against tenant A's issuer (C8): basic 31, RP-initiated logout 11, config 1;
   # the 4 expected skips are INFO lines.
   - { id: kn-oidf, dir: acceptance/identity, probes: { oidf.sh: 43 } }

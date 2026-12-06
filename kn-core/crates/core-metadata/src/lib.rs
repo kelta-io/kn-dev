@@ -46,6 +46,7 @@ pub mod owner_rules;
 pub mod packaged;
 pub mod personal;
 pub mod pipeline;
+pub mod plan_checks;
 pub mod protection;
 pub mod provenance;
 pub mod quota;

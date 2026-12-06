@@ -11,7 +11,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "kn-view" },
-        "contractVersion": { "enum": [1, 2], "description": "1 is p8/08's; 2 (kn-dev spec p8/10 R10) adds `origin`, `view`, `routes` and `readOnly`. kn-mcp sends 2; the View accepts both." },
+        "contractVersion": { "enum": [1, 2, 3], "description": "1 is p8/08's; 2 (kn-dev spec p8/10 R10) adds `origin`, `view`, `routes` and `readOnly`; 3 (kn-dev spec p8/17 R21) adds the origin `draft`. The View accepts all three." },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "definition": {
           "type": "object",
@@ -36,20 +36,26 @@
           "description": "The caller's `GET /api/me/permissions` document (`principal-permissions.v1`): the meet of the caller's profile and the install's consent, which the catalog read already holds."
         },
         "origin": {
-          "enum": ["agent", "saved", "record"],
-          "description": "Who wrote the definition (kn-dev spec p8/10 R10): the model (`show_view {definition}`), an admin's offered view (`show_view {view}`) or the collection's record page (`show_record`)."
+          "enum": ["agent", "saved", "record", "draft"],
+          "description": "Who wrote the definition (kn-dev spec p8/10 R10): the model (`show_view {definition}`), an admin's offered view (`show_view {view}`), the collection's record page (`show_record`), or the model's draft of a record page, not saved (`show_record {definition}`, kn-dev spec p8/17 R21; contract version 3 only)."
         },
         "view": { "type": ["string", "null"], "description": "The saved view's name, or the assigned record page's; null for `agent` and the default record page." },
         "routes": { "$ref": "#/$defs/routes" },
         "readOnly": { "const": true, "description": "The View opens a read-only `kn-ui-core` session (kn-dev spec p8/10 R14)." }
       },
       "allOf": [
-        { "if": { "properties": { "contractVersion": { "const": 2 } } }, "then": { "required": ["origin", "view", "routes", "readOnly"] } }
+        { "if": { "properties": { "contractVersion": { "enum": [2, 3] } } }, "then": { "required": ["origin", "view", "routes", "readOnly"] } },
+        { "if": { "properties": { "contractVersion": { "const": 2 } } }, "then": { "properties": { "origin": { "enum": ["agent", "saved", "record"] } } } },
+        {
+          "description": "Kn-dev spec p8/17 R21: a draft names no saved view and links nothing.",
+          "if": { "required": ["origin"], "properties": { "origin": { "const": "draft" } } },
+          "then": { "properties": { "view": { "const": null }, "routes": { "maxItems": 0 } } }
+        }
       ]
     },
     "routes": {
       "type": "array",
-      "description": "Kn-dev spec p8/10 R18: the routes the View may link into the workspace, as core's agent render answers them (`agent-view.v1` `$defs/routes`); `[]` for `agent`.",
+      "description": "Kn-dev spec p8/10 R18: the routes the View may link into the workspace, as core's agent render answers them (`agent-view.v1` `$defs/routes`); `[]` for `agent` and `draft`.",
       "items": {
         "type": "object",
         "required": ["name", "path"],
@@ -86,11 +92,14 @@
       "type": "object",
       "required": ["collection", "id"],
       "additionalProperties": false,
-      "description": "`show_record`'s input (kn-dev spec p8/10 R12); kn-mcp sets `collection`'s enum to the caller's non-system readable collections.",
+      "description": "`show_record`'s input (kn-dev spec p8/10 R12); kn-mcp sets `collection`'s enum to the caller's non-system readable collections. Kn-dev spec p8/17 R19: `definition` is a draft record page (`view.v1`, unsaved) drawn on the record in place of the saved one, and `title` only goes with it.",
       "properties": {
         "collection": { "type": "string", "minLength": 1 },
-        "id": { "type": "string", "minLength": 1, "maxLength": 200 }
-      }
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "definition": { "type": "object", "description": "A draft record page, a `view.v1` definition that binds `$route.id`." },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 }
+      },
+      "dependentRequired": { "title": ["definition"] }
     },
     "relayInput": {
       "type": "object",

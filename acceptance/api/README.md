@@ -101,6 +101,8 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
+| `tests/config/plan-checks.spec.ts` | `mcp.admin-ui-tools` |
+| `tests/views/related-list-grid.spec.ts` | `shell.related-list-editing` |
 | `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
@@ -752,6 +754,14 @@ The describe takes `forSlice('p8/13')` (tag `@p8-13`). Environment as for slice 
 [`../ui/tests/end-user/conditional-fields.spec.ts`](../ui/README.md). That case grants the member's
 own profile access to its collection (the fixture's grant is the admin's alone).
 
+### P8/15 line grid
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/views/related-list-grid.spec.ts` | Playwright `request` spec: `› P8.15 related list grid props` (a quotes and a lines collection, `acc.<prefix>-…` views) | R1's black-box case (every other refusal is kn-core's `core_views::tests::related_list_edit_props_are_checked`) |
+
+The describe takes `forSlice('p8/15')` (tag `@p8-15`). Not yet run against a stack.
+
 **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8 KN_SLICES=p8/13 ALLOW_MUTATION=1` on a local
 all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the slice's branch,
 `API_TOKEN` a tenant admin's session token (the fixture's object grant refuses a PAT) and
@@ -774,6 +784,26 @@ p2/03 above. `› a caller who cannot read a source` also needs `MEMBER_TOKEN`: 
 `listPrice` from the member's profile through `/api/profile-field-permissions`, grants the
 member's profile access to both collections, and removes the grants after. The form cases are
 [`../ui/tests/end-user/derived-values.spec.ts`](../ui/README.md) and `record-form-saved.spec.ts`.
+
+## View and field checks at plan (slice p8/17)
+
+Spec: [`specs/p8/17-mcp-view-authoring.md`](../../specs/p8/17-mcp-view-authoring.md) §6. A config
+plan (`POST /api/admin/config/plans`) runs the definition-only save checks of `ui-views` and
+`fields` (beside p8/09's `metrics`) against the plan's end state; any problem refuses the plan with
+`422`, one error per problem, each with the apply's code, `meta.item` and a pointer into the
+request. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/config/plan-checks.spec.ts` | Playwright `request` spec: `› P8.17 view and field checks at plan` (its own one-collection fixture, `acc.p817-view-…` views) | K2, K3, R9, R10, R12, R13's non-delegated case, R14, C1 |
+
+The describe takes `forSlice('p8/17')` (tag `@p8-17`). Environment as for slice p2/03 above;
+`API_TOKEN` must be a session token: cases apply config deletes (a field, and the views they
+wrote), which a PAT may not without `config.apply.destructive-by-pat`.
+`› past config.plan.max-problems meta.truncated` lowers the platform setting
+`config.plan.max-problems` to 10 and puts the old value back with `ALLOW_MUTATION=1` and
+`PLATFORM_TOKEN`; without them it plans 201 problems against the default (200). The delegated
+cases of R13 (K4) are kn-core's `authz_it::delegated`.
 
 ## Icons and value display (slice p8/14)
 

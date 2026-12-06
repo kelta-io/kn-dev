@@ -207,7 +207,7 @@ pub(crate) fn resume(
             record_detail::resume(controller, io, env, node, &props);
             record_page::related_resume(controller, io, env, node);
         }
-        "kn.related-list" => record_page::related_resume(controller, io, env, node),
+        "kn.related-list" => record_page::related_schema_resume(controller, io, env, node),
         "kn.record-form" => record_form::resume(controller, io, env, node, &props),
         "kn.stage-path" => stage_path::resume(controller, io, env, node, &props),
         _ => {}

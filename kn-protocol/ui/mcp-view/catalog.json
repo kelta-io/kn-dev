@@ -741,7 +741,8 @@
                   "duration",
                   "datetime",
                   "bytes",
-                  "status"
+                  "status",
+                  "reference"
                 ],
                 "type": "string"
               },
@@ -938,7 +939,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "events": [],
@@ -1826,6 +1827,208 @@
   },
   {
     "events": [],
+    "key": "kn.record-list",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "columnLayout": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "field"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "defaultSort": {
+          "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+          "type": "string"
+        },
+        "filters": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "control": {
+                "enum": [
+                  "select",
+                  "text",
+                  "toggle"
+                ]
+              },
+              "field": {
+                "type": "string"
+              },
+              "filterValue": {},
+              "label": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "filterValue": {},
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "whenOff": {}
+            },
+            "required": [
+              "control",
+              "field",
+              "label",
+              "op"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "fixedFilters": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string"
+              },
+              "value": {
+                "x-kn-bindable": true
+              }
+            },
+            "required": [
+              "field",
+              "op",
+              "value"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "hierarchy": {
+          "enum": [
+            "tree",
+            "scoped"
+          ],
+          "type": "string"
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "edit": {
+              "type": "string"
+            },
+            "list": {
+              "type": "string"
+            },
+            "new": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "type": "object"
+        },
+        "rowActions": {
+          "items": {
+            "enum": [
+              "delete",
+              "edit"
+            ]
+          },
+          "type": "array"
+        },
+        "rowParams": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "selectState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "slots": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "tree": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "view": {
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "type": "string"
+        },
+        "views": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "collection",
+        "routes"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.10.0"
+  },
+  {
+    "events": [],
     "key": "kn.record-section",
     "placements": [
       "view"
@@ -1890,6 +2093,18 @@
           },
           "type": "array"
         },
+        "create": {
+          "default": false,
+          "type": "boolean"
+        },
+        "delete": {
+          "default": false,
+          "type": "boolean"
+        },
+        "edit": {
+          "default": false,
+          "type": "boolean"
+        },
         "field": {
           "type": "string"
         },
@@ -1898,6 +2113,18 @@
           "maximum": 200,
           "minimum": 1,
           "type": "integer"
+        },
+        "maxDepth": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "orderField": {
+          "type": "string"
+        },
+        "parentField": {
+          "type": "string"
         },
         "sortDirection": {
           "default": "asc",
@@ -1913,6 +2140,40 @@
         "title": {
           "maxLength": 200,
           "type": "string"
+        },
+        "totals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "measure": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "measure"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "totalsOf": {
+          "default": "all",
+          "enum": [
+            "all",
+            "roots"
+          ],
+          "type": "string"
         }
       },
       "required": [
@@ -1927,7 +2188,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "events": [],

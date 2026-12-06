@@ -397,7 +397,7 @@
         }
       },
       "summary": "Compare a config tree with the tenant, without writing.",
-      "description": "A preview, not a proof: stage 8 validators and data checks run only at apply. Holds no\nwrite lock and leaves no row, history, outbox entry or cache change. Kn-dev spec p5/20 C1:\nin place of `files` the request may send the items form (`items`, item forms with their\nconfig type, and `deletes`, natural keys of tenant items): always `merge`, and the server\nderives each item's key and tree path, so a client needs no tree codec.",
+      "description": "A preview, not a proof: data checks and the stage 8 validators kn-dev spec p8/17 R11 lists\nas apply-only run only at apply. The definition-only save checks of `metrics`, `ui-views`\nand `fields` run here against the plan's end state (the stored items with the plan's items\nlaid over them and its deletes taken out); any problem is a `422` with one error per\nproblem, at most `config.plan.max-problems` (past it `meta.truncated: true`), each with the\ncode the apply would give, `meta.item` `{type, key}` and `source.pointer` under\n`/data/attributes/items/<n>/content` (or `/data/attributes/files`, the item named in\n`detail`). Holds no write lock and leaves no row, history, outbox entry or cache change.\nKn-dev spec p5/20 C1:\nin place of `files` the request may send the items form (`items`, item forms with their\nconfig type, and `deletes`, natural keys of tenant items): always `merge`, and the server\nderives each item's key and tree path, so a client needs no tree codec.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -3053,11 +3053,9 @@
       "tag": {
         "expose": "tool",
         "tier": "write",
-        "gate": {
-          "system": "MANAGE_WORKFLOWS"
-        }
+        "gate": "none"
       },
-      "summary": "Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`).",
+      "summary": "Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`); a member launches a flow that names their profile (kn-dev spec p8/19).",
       "description": "A launch names `flow` and carries `input` (default `{}`), checked against the flow's `inputSchema` when it has one: `400` with the constraint's code at `/data/attributes/input/…` (C2). An inactive flow is `409 FLOW_INACTIVE` unless `test: true` (R2, C18). The run pins the flow's current version (`flowVersion`, C3) and answers `201` with `status: QUEUED` at once; the run proceeds in the background.\n\nA retry names `retryOf` and `mode`: `full` (default) runs the same version with the same input from `startAt`; `from-failure` resumes at the state that failed, with the run state as it was before that state (C13). Only a `FAILED` or `CANCELLED` root run is retried: else `409 FLOW_RUN_NOT_RETRYABLE`. A retry acts as the original run's actor: when that is another user, the caller's profile must give every grant the actor's profile gives, else `403 RUN_AS_NOT_PERMITTED`.\n\nA launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9, or a manual flow that dec",
       "parameters": [],
       "body": {
@@ -3130,12 +3128,10 @@
       "tag": {
         "expose": "tool",
         "tier": "read",
-        "gate": {
-          "system": "MANAGE_WORKFLOWS"
-        }
+        "gate": "none"
       },
       "summary": "One run.",
-      "description": "",
+      "description": "With `MANAGE_WORKFLOWS`, the run. Without it (kn-dev spec p8/19 R19), the caller's own run: its `actor` is the caller, `actorSource` `CALLER`, not `test`, no `parentRun`, served as a record's reader reads it (kn-dev spec p3/12 C6: `status`, `flowName`, `flowDisplayName`, `trigger` as `{\"type\"}`, `queuedAt`, `startedAt`, `finishedAt`, `actor`, `record`). Any other run is `404 NOT_FOUND`, the answer of an unknown id. A delegated request reads it when its delegation side holds `MANAGE_WORKFLOWS`. Steps, signals and every list but a record's stay `MANAGE_WORKFLOWS`-only.",
       "parameters": [
         {
           "name": "id",
@@ -3554,6 +3550,123 @@
         }
       },
       "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_launchable_flows",
+      "operationId": "listLaunchableFlows",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows",
+      "file": "openapi/core/launchable-flows.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "The flows you may launch now.",
+      "description": "R14, R15: the flows the caller may launch, sorted by `sort` (`name`, `-name`,\n`displayName` or `-displayName`; default `name`), then by id. `filter[name][eq]` (one\nvalue) narrows to one flow; a flow the caller may not launch is absent. Pages by\n`page[size]` (1–200, default 50) and `page[after]` (the last `id` of the previous page),\nwith `links.next` while more follow. `fields[launchable-flows]` names the attributes\nserved. Any other parameter is `400 INVALID_QUERY` at it.",
+      "parameters": [
+        {
+          "name": "filter[name][eq]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One flow name.",
+          "schema": {
+            "$ref": "schemas/flows/launchable-flow.v1.schema.json#/$defs/name"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "name",
+              "-name",
+              "displayName",
+              "-displayName"
+            ],
+            "default": "name"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "1–200, default 50. Anything else is `400 INVALID_QUERY`.",
+          "schema": {
+            "type": "string",
+            "default": "50"
+          }
+        },
+        {
+          "name": "page[after]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "The last `id` of the previous page (`links.next` carries it).",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "fields[launchable-flows]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "Comma-separated attribute names; an unknown one is `400 INVALID_QUERY`.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_launchable_flow",
+      "operationId": "getLaunchableFlow",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows/{id}",
+      "file": "openapi/core/launchable-flows.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "One flow you may launch now.",
+      "description": "R14, R15: one `launchable-flows` resource. An unknown id and a flow the caller may not\nlaunch are the same `404 NOT_FOUND`. Takes `fields[launchable-flows]` only; any other\nparameter is `400 INVALID_QUERY`.",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "fields[launchable-flows]",
+          "in": "query",
+          "required": false,
+          "family": "fields",
+          "description": "Comma-separated attribute names; an unknown one is `400 INVALID_QUERY`.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
       "successMediaType": "application/vnd.api+json"
     },
     {
@@ -12374,6 +12487,12 @@
           "description": "An IANA zone such as `Europe/Amsterdam`."
         }
       }
+    },
+    "schemas/flows/launchable-flow.v1.schema.json#/$defs/name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "description": "The flow's name: what a view's `flow.launch` and kn-mcp's `run_flow` name."
     },
     "schemas/identity/account-unlock.v1.schema.json#/$defs/unlockRequest": {
       "type": "object",

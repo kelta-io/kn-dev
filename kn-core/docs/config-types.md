@@ -130,6 +130,23 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
 
 - A plan holds no write lock, reads under the export guards, and leaves no row, history, event or
   cache change. It is not stored: its id is its digest, and the client sends the tree back.
+- **The plan checks views and fields** (kn-dev spec p8/17 R9–R15). After `for_caller`,
+  `config_plan::save_problems` runs the definition-only save checks of every created, updated or
+  replaced `ui-views` and `fields` item that is writable and differs from the stored one, against
+  the plan's **end state** (`core_metadata::plan_checks::EndState`: the snapshot with the desired
+  items laid over it, the deletes and their cascades taken out), as the planning caller. Each
+  check is one function with two callers, the apply's hook and the plan: `views::plan_problems`
+  (name, offer, size, `core_views::validate` over a `TenantCatalog` of the end state, the outlet,
+  `assigned-view`) and `plan_checks::field_problems` (the `FieldRules` row checks, formulas against
+  the end-state collection, picklists, rollups, auto-number, owner rules, conditions). Which hook
+  runs where is the closed list `plan_checks::CLASSIFIED` (a test fails on a bound validator it
+  does not name): the author limits, the DDL, required fields on stored rows, backfills, quotas
+  and the condition violations stay at apply. Any problem, with `metrics`' and icons', refuses the
+  plan `422`, one error per problem with the apply's code, `meta.item {type, key}` and a pointer
+  into its item (files form: `/data/attributes/files`, the item named in `detail`), at most
+  `config.plan.max-problems` (past it the last error says `meta.truncated: true`). The checks add
+  nothing to the digest, and the apply runs every check again. A plan with no such item reads
+  nothing more.
 - An apply is one connection, one physical transaction, one deadline. It takes the universal lock
   order of p2/20 (catalog guard `SHARE`, tenant guard, the UI fence, the metadata fence, then
   `core_authz::grant::LOCK_KEY` when the plan's `touchesAdministrators` says so), admits the caller
@@ -320,8 +337,8 @@ a single read answers it (`CollectionSpec.listOmit`, core-api `records`).
 
 `metrics` is a config type of the core package (`readPermission` `VIEW_SETUP`, `writePermission`
 `CUSTOMIZE_APPLICATION`); its JSON members are `metric-definition.v1`'s. `core_authz::metrics` checks
-an item against the tenant's metadata as it is now (R2–R5) as a stage hook and, since p2/31 plans run
-no validators, `config_plan::compute_plan` runs the same check on every changed `metrics` item:
+an item against the tenant's metadata as it is now (R2–R5) as a stage hook, and
+`config_plan::compute_plan` runs the same check (with the view and field checks, Plan and apply) on every changed `metrics` item:
 `422 METRIC_INVALID` with `meta.problems` (items form: `/data/attributes/items/<i>/content/<member>`;
 files form: `/data/attributes/files`, the item named in the detail). The references (`collection`,
 `timeField` and every field name in `measure`, `filter` and `dimensions`) are `x-kn-ref`s, so deleting
@@ -341,7 +358,7 @@ type whose schema marks a member, answers `400 iconUnknown` at the member's own 
 (`/data/attributes/items/2/icon`, `/data/attributes/picklist/values/1/icon`), `meta.icon` the
 name. A name the stored item already holds at the same pointer is not judged again, so an
 unrelated update of an old row passes; `migrate`'s `clear-unknown-icons` step cleans those
-(`docs/schema.md`). Since p2/31 plans run no validators, `config_plan::compute_plan` runs the
+(`docs/schema.md`). `config_plan::compute_plan` runs the
 same check on every changed item: `422 ICON_UNKNOWN` with `meta.problems` (items form:
 `/data/attributes/items/<i>/content/<member>`; files form: `/data/attributes/files`, the item
 named in the detail).

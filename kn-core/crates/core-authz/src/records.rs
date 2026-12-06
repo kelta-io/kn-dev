@@ -742,6 +742,14 @@ impl Gate for RecordGate {
         Box::pin(crate::read_scope::run_record_scope(caller, tx, collection, through))
     }
 
+    fn own_scope(&self, caller: &RecordCaller, collection: &Collection) -> Result<Option<ReadScope>, ApiError> {
+        // Kn-dev spec p8/19 R18, R19: a launcher's own runs.
+        match &self.authorization {
+            Some(authorization) => crate::read_scope::own_run_scope(authorization, caller, collection),
+            None => Ok(None),
+        }
+    }
+
     fn admissions(
         &self,
         caller: &RecordCaller,
@@ -1555,8 +1563,17 @@ fn reads_as_converging(
 /// Production write hook, bound explicitly after service authorization wiring. Every user
 /// write (including nested writes) requires gate-created request evidence and current user
 /// identity in the write transaction. Trusted existing actors retain their separate contract.
-#[derive(Debug)]
-pub struct CedarPermission(pub Arc<crate::runtime::TenantAuthorization>);
+///
+/// Kn-dev spec p8/19 R5–R12: a user the bundle refuses the create of `flow-runs` may still
+/// launch a flow that names their profile; [`crate::flow_launch::decide`] judges that launch here,
+/// in the write's transaction, with the settings for R12's cap.
+pub struct CedarPermission(pub Arc<crate::runtime::TenantAuthorization>, pub kn_settings::Settings);
+
+impl std::fmt::Debug for CedarPermission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("CedarPermission").finish_non_exhaustive()
+    }
+}
 
 impl CedarPermission {
     /// C24 and C22's backstop (spec p2/25 → Create): for each reference the write sets or changes,
@@ -1731,7 +1748,35 @@ impl AccessHook for CedarPermission {
                         return Err(WriteError::NotFound);
                     }
                 }
-                Some(crate::compiler::Decision::Deny) => return Err(deny("policy")),
+                Some(crate::compiler::Decision::Deny) => {
+                    // Kn-dev spec p8/19 R5–R12: a member's launch, never under an apply.
+                    let (Access::Create, Some(principal), Some(body), false) = (access, principal, body, apply) else {
+                        return Err(deny("policy"));
+                    };
+                    if context.collection.name() != crate::flow_launch::FLOW_RUNS {
+                        return Err(deny("policy"));
+                    }
+                    let reach = self
+                        .0
+                        .with_input(*tenant_id, |input| crate::flow_launch::reach(input, principal))
+                        .ok_or_else(converging)?;
+                    let cap = self
+                        .1
+                        .tenant(*tenant_id)
+                        .await
+                        .unwrap_or_else(|_| self.1.platform())
+                        .u64_or(
+                            crate::flow_launch::MAX_ACTIVE_KEY,
+                            crate::flow_launch::DEFAULT_MAX_ACTIVE,
+                        );
+                    let Tx::Tenant(tenant_tx) = &mut *tx else {
+                        return Err(deny("not-tenant-tx"));
+                    };
+                    let input = context.pipeline.input_only(crate::flow_launch::FLOW_RUNS);
+                    crate::flow_launch::decide(tenant_tx, principal, &reach, body, input, cap).await?;
+                    // The run's own hooks go on; a launch names no reference a member hangs on.
+                    return Ok(());
+                }
                 None => return Err(converging()),
             }
             let Some(body) = body else {

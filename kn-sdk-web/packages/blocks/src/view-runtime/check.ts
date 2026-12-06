@@ -426,7 +426,7 @@ function recordSourceProblems(source: Readonly<Record<string, unknown>>, pointer
   };
   const members =
     source.kind === 'query'
-      ? ['kind', 'collection', 'select', 'filter', 'sort', 'pageSize', 'activation']
+      ? ['kind', 'collection', 'select', 'filter', 'sort', 'pageSize', 'activation', 'include']
       : ['kind', 'collection', 'id', 'select', 'activation'];
   if (!onlyMembers(source, members)) {
     invalid(pointer);
@@ -459,6 +459,9 @@ function recordSourceProblems(source: Readonly<Record<string, unknown>>, pointer
         invalid(`${pointer}/filter/${field}`);
       }
     }
+    if (source.include !== undefined) {
+      problems.push(...includeProblems(source, `${pointer}/include`));
+    }
   } else if (
     !(typeof source.id === 'string' && source.id.length >= 1 && source.id.length <= 100) &&
     !isBinding(source.id)
@@ -466,6 +469,31 @@ function recordSourceProblems(source: Readonly<Record<string, unknown>>, pointer
     invalid(`${pointer}/id`);
   }
   return problems;
+}
+
+/**
+ * Kn-dev spec p8/15 R28, as Core's `check_include` reports it: a query source's `include` is 1 to
+ * 5 distinct field names, each in a non-empty `select` (`VIEW_SOURCE_INVALID` at `/include/<i>`).
+ * Whether each is a reference field of the collection is the server's check (`serverOnly` in the
+ * corpus).
+ */
+function includeProblems(source: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const include = source.include;
+  if (
+    !Array.isArray(include) ||
+    include.length < 1 ||
+    include.length > 5 ||
+    !include.every(isField) ||
+    new Set(include).size !== include.length
+  ) {
+    return [{ code: 'VIEW_SOURCE_INVALID', pointer }];
+  }
+  const selected = Array.isArray(source.select) ? source.select : [];
+  return include.flatMap((name, index): ViewProblem[] =>
+    selected.length > 0 && !selected.includes(name)
+      ? [{ code: 'VIEW_SOURCE_INVALID', pointer: `${pointer}/${index}` }]
+      : [],
+  );
 }
 
 /** `timeBucket`'s units (kn-dev spec p2/43 R1, R6). */
@@ -739,6 +767,17 @@ function flowLaunchProblems(action: Readonly<Record<string, unknown>>, pointer: 
     : [{ code: 'VIEW_ACTION_INVALID', pointer: `${pointer}/input/flow` }];
 }
 
+/** Each action kind's required members (kn-core `core-views` `check_action`). */
+const REQUIRED_MEMBERS: Readonly<Record<string, readonly string[]>> = {
+  navigate: ['routeId'],
+  setState: ['name', 'value'],
+  openDialog: ['nodeId'],
+  closeDialog: ['nodeId'],
+  submitForm: ['nodeId'],
+  toast: ['message', 'severity'],
+  invoke: ['adapter', 'operation'],
+};
+
 function actionProblems(
   actions: Readonly<Record<string, unknown>>,
   scope: Scope,
@@ -752,6 +791,12 @@ function actionProblems(
     };
     if (!isName(name) || !isRecord(action)) {
       invalid();
+      continue;
+    }
+    // Kn-dev spec p8/17 R3, as kn-core's: each missing required member at its own pointer.
+    const missing = (REQUIRED_MEMBERS[String(action.kind)] ?? []).filter((member) => !Object.hasOwn(action, member));
+    if (missing.length > 0) {
+      problems.push(...missing.map((member) => ({ code: 'VIEW_ACTION_INVALID', pointer: `${pointer}/${member}` })));
       continue;
     }
     switch (action.kind) {
@@ -1197,11 +1242,50 @@ export function catalogProblems(
         ...sourceRefProblems(node, contract, isRecord(definition.sources) ? definition.sources : {}, pointer),
       );
       problems.push(...componentRuleProblems(node, contract, initialized, pointer));
+      problems.push(
+        ...tableColumnProblems(node, contract.key, isRecord(definition.sources) ? definition.sources : {}, pointer),
+      );
       const inForm = forms.some((form) => pointer.startsWith(form));
       problems.push(...valueInputProblems(node, contract.key, inForm, pointer));
     }
   }
   return problems;
+}
+
+/**
+ * Kn-dev spec p8/15 R31, R32, as Core's `table_columns` reports them: a `kn.data-table` column
+ * of a `record` or `query` source that reads a relationship's label (a `reference` column, path
+ * `["relationships", <f>]`, or the path `["relationships", <f>, "meta", "label"]`) needs `<f>` in
+ * the source's `include` (`VIEW_SOURCE_PATH_INVALID` at `…/path/1`); a `reference` column with
+ * another path is refused at `…/path`.
+ */
+export function tableColumnProblems(
+  node: Readonly<Record<string, unknown>>,
+  key: string,
+  sources: Readonly<Record<string, unknown>>,
+  pointer: string,
+): ViewProblem[] {
+  if (key !== 'kn.data-table') return [];
+  const props = isRecord(node.props) ? node.props : {};
+  const source =
+    typeof props.source === 'string' && Object.hasOwn(sources, props.source) ? sources[props.source] : null;
+  if (!isRecord(source) || (source.kind !== 'record' && source.kind !== 'query')) return [];
+  const include = source.kind === 'query' && Array.isArray(source.include) ? source.include : [];
+  const columns = Array.isArray(props.columns) ? props.columns : [];
+  return columns.flatMap((column: unknown, index: number): ViewProblem[] => {
+    if (!isRecord(column) || !Array.isArray(column.path)) return [];
+    const path: readonly unknown[] = column.path;
+    const at = `${pointer}/props/columns/${index}/path`;
+    const relationship = path[0] === 'relationships';
+    const reference = column.format === 'reference';
+    if (reference && !(relationship && path.length === 2 && typeof path[1] === 'string')) {
+      return [{ code: 'VIEW_SOURCE_PATH_INVALID', pointer: at }];
+    }
+    const label = reference || (relationship && path[2] === 'meta' && path[3] === 'label');
+    return label && typeof path[1] === 'string' && !include.includes(path[1])
+      ? [{ code: 'VIEW_SOURCE_PATH_INVALID', pointer: `${at}/1` }]
+      : [];
+  });
 }
 
 /**

@@ -148,6 +148,17 @@ pub enum WriteError {
         /// `Retry-After`, in seconds.
         retry_after_secs: u32,
     },
+    /// `429` with its own code and `meta`, without `Retry-After` (kn-dev spec p8/19 R12:
+    /// `FLOW_LAUNCH_LIMIT`, a cap that only a run's end lifts).
+    #[error("{detail}")]
+    Capped {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// The error's `meta`.
+        meta: Map<String, Value>,
+    },
     /// A module's wasm capability ended the write (kn-dev spec p4/11 → What the client sees):
     /// `422 MODULE_REJECTED`, `409 MODULE_CONFLICT`, `422 MODULE_FAILED` or `503
     /// MODULE_UNAVAILABLE`, one error object per problem.
@@ -198,7 +209,7 @@ impl WriteError {
             WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
-            WriteError::Limited { .. } => 429,
+            WriteError::Limited { .. } | WriteError::Capped { .. } => 429,
             WriteError::Unavailable { .. } => 503,
             _ => 500,
         }
@@ -236,7 +247,8 @@ impl WriteError {
             WriteError::Conflict { code, .. }
             | WriteError::Refused { code, .. }
             | WriteError::Unavailable { code, .. }
-            | WriteError::Limited { code, .. } => code,
+            | WriteError::Limited { code, .. }
+            | WriteError::Capped { code, .. } => code,
             _ => "INTERNAL_ERROR",
         }
     }

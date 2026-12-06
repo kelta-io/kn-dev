@@ -558,6 +558,33 @@ fn view_definition(component: &str, props: Value) -> Value {
     }]})
 }
 
+/// Kn-dev spec p8/17 K4, R13: a delegated plan runs the view checks as the apply would for the
+/// meet: an invalid prop refuses the plan `422 VIEW_INVALID` at the item's pointer, and the valid
+/// view plans with nothing unwritable.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_plan_checks_views_on_the_meet(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let bad = json!({"configType": "ui-views", "content": {"name": "tenant.agent-bad", "displayName": "Bad",
+        "published": true, "definition": view_definition("kn.page-header", json!({"title": 5}))}});
+    let (status, refused) = f.agent_plan(via, json!({"items": [bad]})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(first_code(&refused), "VIEW_INVALID", "{refused}");
+    assert_eq!(
+        refused["errors"][0]["meta"]["diagnostic"], "VIEW_PROP_INVALID",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["errors"][0]["source"]["pointer"], "/data/attributes/items/0/content/definition/nodes/0/props/title",
+        "{refused}"
+    );
+    let good = json!({"configType": "ui-views", "content": {"name": "tenant.agent-good", "displayName": "Good",
+        "published": true, "definition": view_definition("kn.page-header", json!({"title": "Good"}))}});
+    let (status, plan) = f.agent_plan(via, json!({"items": [good]})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(unwritable(&plan), json!([]), "{plan}");
+}
+
 /// Kn-dev spec p5/15 C7 (b): an author limit the caller passes and the meet does not
 /// (`kn.grant-matrix` needs `MANAGE_USERS`) refuses the delegated apply; the admin's own apply of
 /// the same view passes.
@@ -1117,4 +1144,78 @@ async fn config_routes_keep_p5_15(pool: PgPoolOptions, connect: PgConnectOptions
             "{path}: {answer}"
         );
     }
+}
+
+/// Kn-dev spec p8/19 R8: a member's delegated launch needs both sides: R7 for the member's own
+/// profile, and `MANAGE_WORKFLOWS` on the delegation side; launchable flows follow the same rule.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_member_launch_needs_both_sides(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let objects = json!([{ "collection": "users", "actions": ["read"] },
+        { "collection": super::flow_launch::QUOTES, "actions": ["read", "edit"] }]);
+    let (rep, quote, flow) = super::flow_launch::rep_and_flow(&f.h).await;
+    let (_, without) = f
+        .acting_install(&acting_as("dl-member-reading", json!({"objects": objects})))
+        .await;
+    let (_, with) = f
+        .acting_install(&acting_as(
+            "dl-member-launching",
+            json!({"system": ["MANAGE_WORKFLOWS"], "objects": objects}),
+        ))
+        .await;
+    let runs = api_path(&f.h.b, "flow-runs");
+    let body = super::flow_launch::World::body(&flow, Some((super::flow_launch::QUOTES, &quote)), json!({"input": {}}));
+    let (status, answer) = f.delegated(rep, without, Method::POST, &runs, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the delegation side lacks it: {answer}");
+    let listed = api_path(&f.h.b, "launchable-flows");
+    let (status, answer) = f.delegated(rep, without, Method::GET, &listed, None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["data"], json!([]), "{answer}");
+    let (status, answer) = f.delegated(rep, with, Method::GET, &listed, None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["data"][0]["id"], json!(flow), "{answer}");
+    let (status, answer) = f.delegated(rep, with, Method::POST, &runs, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let run = resource_id(&answer);
+    let (status, answer) = f
+        .delegated(rep, with, Method::GET, &format!("{runs}/{run}"), None)
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the launcher reads their run through the module: {answer}"
+    );
+    let (status, answer) = f
+        .delegated(rep, without, Method::GET, &format!("{runs}/{run}"), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+}
+
+/// Kn-dev spec p8/19 R8, R13: a member's delegated run records `actorVia` and acts as the member.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_member_run_records_actor_via(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (rep, quote, flow) = super::flow_launch::rep_and_flow(&f.h).await;
+    let objects = json!([{ "collection": "users", "actions": ["read"] },
+        { "collection": super::flow_launch::QUOTES, "actions": ["read", "edit"] }]);
+    let (_, via) = f
+        .acting_install(&acting_as(
+            "dl-member-via",
+            json!({"system": ["MANAGE_WORKFLOWS"], "objects": objects}),
+        ))
+        .await;
+    let runs = api_path(&f.h.b, "flow-runs");
+    let body = super::flow_launch::World::body(&flow, Some((super::flow_launch::QUOTES, &quote)), json!({"input": {}}));
+    let (status, answer) = f.delegated(rep, via, Method::POST, &runs, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let run = resource_id(&answer);
+    let mut db = f.h.tdb.admin().await;
+    let actor: (Option<Uuid>, Option<Uuid>, String) =
+        sqlx::query_as("SELECT actor_id, actor_via, actor_source FROM flow_run WHERE tenant_id = $1 AND id = $2")
+            .bind(f.h.b.uuid())
+            .bind(Uuid::parse_str(&run).unwrap())
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+    assert_eq!(actor, (Some(rep), Some(via), "CALLER".to_owned()));
 }

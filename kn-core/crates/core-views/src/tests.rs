@@ -68,17 +68,61 @@ fn fixture(corpus: &Value) -> Fixture {
         components.insert(descriptor.key.clone(), descriptor);
     }
     // The corpus's `tickets` (its description): the record and query source paths' fields
-    // (kn-dev spec p8/11 R1).
-    let tickets = ["status", "amount", "openedAt", "dueOn", "team"]
-        .map(|name| CollectionField {
-            name: name.to_owned(),
-            must_supply: false,
-            references: None,
-        })
-        .to_vec();
+    // (kn-dev spec p8/11 R1), and `assignee`, a reference a query source includes (kn-dev spec
+    // p8/15 R28).
+    let ordered = |name: &str| CollectionField {
+        name: name.to_owned(),
+        ordered: true,
+        stored: true,
+        ..CollectionField::default()
+    };
+    let numeric = |name: &str| CollectionField {
+        numeric: true,
+        ..ordered(name)
+    };
+    let reference = |name: &str, target: &str| CollectionField {
+        name: name.to_owned(),
+        references: Some(target.to_owned()),
+        stored: true,
+        ..CollectionField::default()
+    };
+    let tickets = vec![
+        ordered("status"),
+        numeric("amount"),
+        ordered("openedAt"),
+        ordered("dueOn"),
+        ordered("team"),
+        reference("assignee", "users"),
+    ];
+    // The corpus's `tasks`, a ticket's lines (kn-dev spec p8/15 R1, R2): `ticket` and `title` a
+    // create must supply, `position` and `hours` stored numbers, `parent` its self lookup,
+    // `total` a formula and `number` an auto-number.
+    let tasks = vec![
+        CollectionField {
+            must_supply: true,
+            ..reference("ticket", "tickets")
+        },
+        CollectionField {
+            must_supply: true,
+            ..ordered("title")
+        },
+        numeric("position"),
+        reference("parent", "tasks"),
+        numeric("hours"),
+        CollectionField {
+            name: "total".to_owned(),
+            formula: true,
+            ..CollectionField::default()
+        },
+        CollectionField {
+            stored: false,
+            ..ordered("number")
+        },
+        ordered("dueOn"),
+    ];
     Fixture {
         components,
-        collections: BTreeMap::from([("tickets".to_owned(), tickets)]),
+        collections: BTreeMap::from([("tickets".to_owned(), tickets), ("tasks".to_owned(), tasks)]),
     }
 }
 
@@ -375,6 +419,7 @@ fn field(name: &str, must_supply: bool, references: Option<&str>) -> CollectionF
         name: name.to_owned(),
         must_supply,
         references: references.map(str::to_owned),
+        ..CollectionField::default()
     }
 }
 
@@ -782,7 +827,7 @@ fn the_generated_record_page_and_form_publish_and_are_record_views() {
     let field = |name: &str, must_supply: bool| CollectionField {
         name: name.to_owned(),
         must_supply,
-        references: None,
+        ..CollectionField::default()
     };
     let catalog = Fixture {
         collections: BTreeMap::from([(
@@ -1209,8 +1254,7 @@ fn aggregate_source_checks_fields_and_buckets() {
     let mut catalog = fixture(&corpus);
     let field = |name: &str| CollectionField {
         name: name.to_owned(),
-        must_supply: false,
-        references: None,
+        ..CollectionField::default()
     };
     catalog.collections.insert(
         "tickets".to_owned(),
@@ -1605,5 +1649,436 @@ fn time_bucket_needs_both_bounds() {
             json!({"openedAt": {"gte": {"$state": "from"}, "lt": {"$state": "to"}}})
         )),
         Vec::<String>::new()
+    );
+}
+
+/// The member a "missing" diagnostic names (kn-dev spec p8/17 R3), if it is one.
+fn named_missing(message: &str) -> Option<&str> {
+    let named = |prefix: &str, suffix: &str| message.strip_prefix(prefix).and_then(|rest| rest.strip_suffix(suffix));
+    named("The action needs `", "`")
+        .or_else(|| named("The prop `", "` is required"))
+        .or_else(|| named("The member `", "` is required"))
+}
+
+/// Kn-dev spec p8/17 R3: each action kind with its required members left out reports one
+/// `VIEW_ACTION_INVALID` per member, at the member's own pointer, naming it, and nothing else.
+#[test]
+fn a_missing_member_is_named_at_its_pointer() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let kinds: [(&str, &[&str]); 7] = [
+        ("navigate", &["routeId"]),
+        ("setState", &["name", "value"]),
+        ("openDialog", &["nodeId"]),
+        ("closeDialog", &["nodeId"]),
+        ("submitForm", &["nodeId"]),
+        ("toast", &["message", "severity"]),
+        ("invoke", &["adapter", "operation"]),
+    ];
+    for (kind, members) in kinds {
+        let mut view = definition(json!([]));
+        view["actions"] = json!({"go": {"kind": kind}});
+        let report = run(&view, &catalog, true, Area::App, Limits::default());
+        let found: Vec<(&str, &str, &str)> = report
+            .diagnostics
+            .iter()
+            .map(|item| (item.code, item.pointer.as_str(), item.message.as_str()))
+            .collect();
+        let wanted: Vec<(String, String)> = members
+            .iter()
+            .map(|member| (format!("/actions/go/{member}"), format!("The action needs `{member}`")))
+            .collect();
+        let wanted: Vec<(&str, &str, &str)> = wanted
+            .iter()
+            .map(|(pointer, message)| ("VIEW_ACTION_INVALID", pointer.as_str(), message.as_str()))
+            .collect();
+        assert_eq!(found, wanted, "{kind}");
+    }
+}
+
+/// Kn-dev spec p8/17 R3: every corpus diagnostic about a missing member points at the member
+/// and names it; the corpus holds one such case per action kind.
+#[test]
+fn corpus_missing_members_point_at_the_member() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let mut kinds = std::collections::BTreeSet::new();
+    for case in corpus["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let report = run(&case["definition"], &catalog, true, Area::App, Limits::default());
+        for item in &report.diagnostics {
+            let Some(member) = named_missing(&item.message) else {
+                assert!(
+                    !item.message.contains("missing"),
+                    "{name}: {} at {} names no member: {}",
+                    item.code,
+                    item.pointer,
+                    item.message
+                );
+                continue;
+            };
+            assert_eq!(
+                item.pointer.rsplit('/').next(),
+                Some(member),
+                "{name}: {} at {}",
+                item.code,
+                item.pointer
+            );
+            if item.code == "VIEW_ACTION_INVALID" {
+                let action = item.pointer.split('/').nth(2).unwrap();
+                if let Some(kind) = case["definition"]["actions"][action]["kind"].as_str() {
+                    kinds.insert(kind.to_owned());
+                }
+            }
+        }
+    }
+    let every = [
+        "closeDialog",
+        "invoke",
+        "navigate",
+        "openDialog",
+        "setState",
+        "submitForm",
+        "toast",
+    ];
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), every);
+}
+
+/// The corpus's `tickets` and `tasks` with the seeded `kn.record-detail`, `kn.related-list` (1.2.0)
+/// and `kn.data-table` (1.3.0): kn-dev spec p8/15's props as authors save them.
+fn grid_fixture() -> Fixture {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    for record in crate::catalog::tests::seeded() {
+        if matches!(
+            record["key"].as_str(),
+            Some("kn.record-detail" | "kn.related-list" | "kn.data-table")
+        ) {
+            let descriptor = Descriptor::from_record(&record).unwrap();
+            catalog.components.insert(descriptor.key.clone(), descriptor);
+        }
+    }
+    catalog
+}
+
+/// A ticket's page holding one `kn.related-list` of its tasks with `props` added.
+fn grid(props: Value) -> Value {
+    let mut all = json!({"collection": "tasks", "field": "ticket"});
+    all.as_object_mut().unwrap().extend(props.as_object().unwrap().clone());
+    let mut list = node("lines", "kn.related-list", all, json!({}));
+    list["componentVersion"] = json!("1.2.0");
+    let mut root = node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": "tickets", "id": {"$route": "id"}}),
+        json!({"body": [list]}),
+    );
+    root["componentVersion"] = json!("1.5.0");
+    page(root)
+}
+
+fn grid_codes(definition: &Value, published: bool) -> Vec<(&'static str, String, Severity)> {
+    run(definition, &grid_fixture(), published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.code, item.pointer, item.severity))
+        .collect()
+}
+
+const LINES: &str = "/nodes/0/slots/body/0";
+
+/// Kn-dev spec p8/15 R1: each refusal of the grid's props, at its pointer.
+#[test]
+fn related_list_edit_props_are_checked() {
+    let found = |props: Value| -> Vec<(&'static str, String)> {
+        grid_codes(&grid(props), true)
+            .into_iter()
+            .map(|(code, pointer, _)| (code, pointer))
+            .collect()
+    };
+    let at = |code: &'static str, member: &str| (code, format!("{LINES}/props/{member}"));
+    let valid = json!({
+        "edit": true, "create": true, "delete": true, "orderField": "position", "sortField": "position",
+        "parentField": "parent", "maxDepth": 4, "totalsOf": "roots", "columns": ["title", "hours"],
+        "totals": [{"measure": "count"}, {"measure": "sum", "field": "hours"},
+                   {"measure": "max", "field": "dueOn"}, {"measure": "min", "field": "title"}],
+    });
+    assert_eq!(found(valid), []);
+    let invalid = "VIEW_PROP_INVALID";
+    let unknown = "VIEW_FIELD_UNKNOWN";
+    // The order field: a stored number, not the reference or the parent field.
+    for name in ["title", "total", "number", "ticket"] {
+        assert_eq!(
+            found(json!({"orderField": name})),
+            [at(invalid, "orderField")],
+            "{name}"
+        );
+    }
+    assert_eq!(
+        found(json!({"orderField": "position", "parentField": "position"})),
+        [at(invalid, "parentField"), at(invalid, "orderField")]
+    );
+    assert_eq!(found(json!({"orderField": "gone"})), [at(unknown, "orderField")]);
+    // With an order field, the rows sort by it.
+    assert_eq!(
+        found(json!({"orderField": "position", "sortField": "hours"})),
+        [at(invalid, "sortField")]
+    );
+    assert_eq!(found(json!({"sortField": "hours"})), []);
+    // The parent field: the collection's lookup to itself.
+    assert_eq!(found(json!({"parentField": "ticket"})), [at(invalid, "parentField")]);
+    assert_eq!(found(json!({"parentField": "hours"})), [at(invalid, "parentField")]);
+    assert_eq!(found(json!({"parentField": "gone"})), [at(unknown, "parentField")]);
+    // Levels and the totals' scope need a parent field.
+    assert_eq!(
+        found(json!({"maxDepth": 2, "totalsOf": "all"})),
+        [at(invalid, "maxDepth"), at(invalid, "totalsOf")]
+    );
+    // Totals: what `_aggregate` takes, never a formula, count with no field, one per pair.
+    let totals = |entries: Value| found(json!({"totals": entries}));
+    assert_eq!(
+        totals(json!([{"measure": "sum", "field": "title"}])),
+        [at(invalid, "totals/0/field")]
+    );
+    assert_eq!(
+        totals(json!([{"measure": "avg", "field": "total"}])),
+        [at(invalid, "totals/0/field")]
+    );
+    assert_eq!(
+        totals(json!([{"measure": "min", "field": "parent"}])),
+        [at(invalid, "totals/0/field")]
+    );
+    assert_eq!(
+        totals(json!([{"measure": "count", "field": "hours"}])),
+        [at(invalid, "totals/0/field")]
+    );
+    assert_eq!(totals(json!([{"measure": "sum"}])), [at(invalid, "totals/0")]);
+    assert_eq!(
+        totals(json!([{"measure": "sum", "field": "hours"}, {"measure": "sum", "field": "hours"}])),
+        [at(invalid, "totals/1")]
+    );
+    assert_eq!(
+        totals(json!([{"measure": "count"}, {"measure": "count"}])),
+        [at(invalid, "totals/1")]
+    );
+    assert_eq!(
+        totals(json!([{"measure": "max", "field": "gone"}])),
+        [at(unknown, "totals/0/field")]
+    );
+    // An unknown name is a reference: a draft's warning.
+    let draft = grid_codes(&grid(json!({"orderField": "gone"})), false);
+    assert_eq!(draft[0].2, Severity::Warning);
+    // An order field that is not a number is an error on a draft too.
+    let draft = grid_codes(&grid(json!({"orderField": "title"})), false);
+    assert_eq!(draft[0].2, Severity::Error);
+}
+
+/// Kn-dev spec p8/15 R2: with `create`, each field a write must supply has a column, but the
+/// reference, the parent and the order field, which the grid fills. An error on a published view,
+/// a warning on a draft, as a form's. A required field with a condition (p8/13 R21) is
+/// `must_supply` in the catalog (core-authz `required_conditional_field_must_be_placed`), so it
+/// counts here exactly as on a form.
+#[test]
+fn grid_create_needs_required_columns() {
+    let missing = |props: Value, published: bool| -> Vec<(String, Severity)> {
+        grid_codes(&grid(props), published)
+            .into_iter()
+            .filter(|item| item.0 == "VIEW_FORM_REQUIRED_FIELD_MISSING")
+            .map(|item| (item.1, item.2))
+            .collect()
+    };
+    let lacking = json!({"create": true, "columns": ["hours"]});
+    assert_eq!(missing(lacking.clone(), true), [(LINES.to_owned(), Severity::Error)]);
+    assert_eq!(missing(lacking, false), [(LINES.to_owned(), Severity::Warning)]);
+    assert_eq!(missing(json!({"create": true, "columns": ["title"]}), true), []);
+    // No `columns`: the runtime adds the required fields to the default columns.
+    assert_eq!(missing(json!({"create": true}), true), []);
+    // Without `create` nothing is added, so nothing is missing.
+    assert_eq!(missing(json!({"edit": true, "columns": ["hours"]}), true), []);
+    // The grid fills the reference, the parent and the order field.
+    let mut catalog = grid_fixture();
+    for item in catalog.collections.get_mut("tasks").unwrap() {
+        if matches!(item.name.as_str(), "parent" | "position") {
+            item.must_supply = true;
+        }
+    }
+    let filled = grid(json!({"create": true, "columns": ["title"], "parentField": "parent", "orderField": "position"}));
+    let report = run(&filled, &catalog, true, Area::App, Limits::default());
+    assert_eq!(codes(&report), Vec::<&str>::new());
+    let report = run(
+        &grid(json!({"create": true, "columns": ["title"]})),
+        &catalog,
+        true,
+        Area::App,
+        Limits::default(),
+    );
+    assert_eq!(
+        codes(&report),
+        ["VIEW_FORM_REQUIRED_FIELD_MISSING", "VIEW_FORM_REQUIRED_FIELD_MISSING"]
+    );
+}
+
+/// Kn-dev spec p8/15 R3: the grid's props are literals; the generic walk refuses a binding in
+/// any of them, and the grid's own checks read nothing from it.
+#[test]
+fn grid_props_take_no_binding() {
+    for (name, value) in [
+        ("edit", json!({"$state": "editing"})),
+        ("create", json!({"$route": "create"})),
+        ("delete", json!({"$state": "editing"})),
+        ("orderField", json!({"$route": "order"})),
+        ("parentField", json!({"$route": "parent"})),
+        ("maxDepth", json!({"$route": "depth"})),
+        ("totals", json!({"$route": "totals"})),
+        ("totalsOf", json!({"$route": "scope"})),
+    ] {
+        // `maxDepth` and `totalsOf` need a parent field, which is not the finding here.
+        let mut props = json!({ name: value });
+        if name != "parentField" {
+            props["parentField"] = json!("parent");
+        }
+        let mut view = grid(props);
+        view["state"] = json!({"editing": {"schema": {"type": "boolean"}, "default": false}});
+        let found = grid_codes(&view, true);
+        assert_eq!(
+            found,
+            [(
+                "VIEW_BINDING_POSITION",
+                format!("{LINES}/props/{name}"),
+                Severity::Error
+            )],
+            "{name}"
+        );
+    }
+}
+
+/// A query source over the corpus's `tickets` with `include` and `select`.
+fn included(include: Value, select: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "actions": {}, "nodes": [],
+        "sources": {"rows": {"kind": "query", "collection": "tickets", "select": select,
+            "pageSize": 20, "include": include}}})
+}
+
+/// Kn-dev spec p8/15 R28: `include` is 1 to 5 distinct reference fields of the collection, each
+/// selected when `select` names any.
+#[test]
+fn query_source_include_is_checked() {
+    let catalog = grid_fixture();
+    let found = |view: &Value, published: bool| -> Vec<(&'static str, String, Severity)> {
+        run(view, &catalog, published, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| (item.code, item.pointer, item.severity))
+            .collect()
+    };
+    let error = |code: &'static str, pointer: &str| (code, pointer.to_owned(), Severity::Error);
+    assert_eq!(found(&included(json!(["assignee"]), json!([])), true), []);
+    assert_eq!(
+        found(&included(json!(["assignee"]), json!(["status", "assignee"])), true),
+        []
+    );
+    // Not selected, though `select` names fields.
+    assert_eq!(
+        found(&included(json!(["assignee"]), json!(["status"])), true),
+        [error("VIEW_SOURCE_INVALID", "/sources/rows/include/0")]
+    );
+    // Not a reference.
+    assert_eq!(
+        found(&included(json!(["assignee", "status"]), json!([])), true),
+        [error("VIEW_SOURCE_INVALID", "/sources/rows/include/1")]
+    );
+    // Not a field: a reference finding, a draft's warning.
+    assert_eq!(
+        found(&included(json!(["owner"]), json!([])), true),
+        [error("VIEW_SOURCE_UNRESOLVED", "/sources/rows/include/0")]
+    );
+    assert_eq!(
+        found(&included(json!(["owner"]), json!([])), false),
+        [(
+            "VIEW_SOURCE_UNRESOLVED",
+            "/sources/rows/include/0".to_owned(),
+            Severity::Warning
+        )]
+    );
+    // The list itself: 1 to 5 distinct names of one level.
+    for bad in [
+        json!([]),
+        json!(["assignee", "assignee"]),
+        json!(["a", "b", "c", "d", "e", "f"]),
+        json!(["assignee.team"]),
+        json!(["relationships"]),
+        json!("assignee"),
+    ] {
+        assert_eq!(
+            found(&included(bad.clone(), json!([])), true),
+            [error("VIEW_SOURCE_INVALID", "/sources/rows/include")],
+            "{bad}"
+        );
+    }
+    // A record source takes none.
+    let record = json!({"schemaVersion": 1, "state": {}, "actions": {}, "nodes": [],
+        "sources": {"one": {"kind": "record", "collection": "tickets", "id": "x", "select": [],
+            "include": ["assignee"]}}});
+    assert_eq!(
+        found(&record, true),
+        [error("VIEW_SOURCE_INVALID", "/sources/one/include")]
+    );
+}
+
+/// Kn-dev spec p8/15 R31, R32: a `kn.data-table` column reads a relationship's label, as a
+/// `reference` column or by the path `["relationships", <f>, "meta", "label"]`, only when `<f>` is
+/// in its query source's `include`.
+#[test]
+fn label_path_needs_include() {
+    let catalog = grid_fixture();
+    let table = |include: Option<Value>, columns: Value| {
+        let mut source = json!({"kind": "query", "collection": "tickets", "select": [], "pageSize": 20});
+        if let Some(include) = include {
+            source["include"] = include;
+        }
+        let mut node = node(
+            "table",
+            "kn.data-table",
+            json!({"source": "rows", "columns": columns}),
+            json!({}),
+        );
+        node["componentVersion"] = json!("1.3.0");
+        json!({"schemaVersion": 1, "state": {}, "actions": {}, "sources": {"rows": source}, "nodes": [node]})
+    };
+    let found = |view: &Value| -> Vec<(&'static str, String)> {
+        run(view, &catalog, true, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| (item.code, item.pointer))
+            .collect()
+    };
+    let path = |at: &str| ("VIEW_SOURCE_PATH_INVALID", format!("/nodes/0/props/columns/0/path{at}"));
+    let reference = json!([{"label": "Assignee", "path": ["relationships", "assignee"], "format": "reference"}]);
+    let label = json!([{"label": "Assignee", "path": ["relationships", "assignee", "meta", "label"]}]);
+    let id = json!([{"label": "Assignee", "path": ["relationships", "assignee", "data", "id"]}]);
+    assert_eq!(found(&table(Some(json!(["assignee"])), reference.clone())), []);
+    assert_eq!(found(&table(Some(json!(["assignee"])), label.clone())), []);
+    assert_eq!(found(&table(None, reference)), [path("/1")]);
+    assert_eq!(found(&table(None, label)), [path("/1")]);
+    // The id needs no include.
+    assert_eq!(found(&table(None, id)), []);
+    // A reference column names a relationship, and nothing below it.
+    for wrong in [
+        json!(["attributes", "status"]),
+        json!(["relationships", "assignee", "meta", "label"]),
+    ] {
+        let columns = json!([{"label": "Assignee", "path": wrong, "format": "reference"}]);
+        assert_eq!(found(&table(Some(json!(["assignee"])), columns)), [path("")], "{wrong}");
+    }
+    // A `$source` binding never reaches a relationship (p2/29: `relationships` is refused).
+    let mut bound = table(
+        Some(json!(["assignee"])),
+        json!([{"label": "Status", "path": ["attributes", "status"]}]),
+    );
+    bound["nodes"] = json!([{"kind": "text", "id": "who",
+        "value": {"$source": "rows", "path": ["data", 0, "relationships", "assignee", "meta", "label"]}}]);
+    assert_eq!(
+        found(&bound),
+        [("VIEW_BINDING_UNKNOWN", "/nodes/0/value/path/2".to_owned())]
     );
 }

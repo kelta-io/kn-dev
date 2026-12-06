@@ -84,6 +84,16 @@ WHERE status = 'WAITING' ORDER BY step_started_at LIMIT 50;
 `409 FLOW_SIGNAL_BUFFER_FULL` means the run holds `flows.signal.max-pending-per-run` signals no
 wait took: look for a wrong `name` or `key` at the sender before raising the limit.
 
+## A member whose launch is refused
+
+A member's launch (kn-dev spec p8/19, `docs/flows.md` → Member launches) answers one `403
+FORBIDDEN` with no `meta` for an unknown, inactive or record-triggered flow and for a flow whose
+`trigger.config.launchers.profiles` does not name their profile: check the flow is active and
+`manual` and that the list holds the profile's exact name. `403` with `meta.reason`
+`recordAccess` means the flow's `recordAccess` is `edit` and the member may not update that
+record. `429 FLOW_LAUNCH_LIMIT` means they have `flows.launch.max-active-per-user` runs that are
+not final (`meta.limit`): look for runs stuck `WAITING` before raising the limit.
+
 ## Dead step jobs
 
 A step job the queue could not record goes to `job_queue_dead` and the engine fails the run with

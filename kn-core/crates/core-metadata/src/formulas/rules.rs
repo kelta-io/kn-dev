@@ -139,71 +139,21 @@ impl ValidatorHook for Rules {
             let Some(parent) = uuid(after, "collectionId") else {
                 return Ok(Vec::new());
             };
-            let parsed = match formula(after) {
-                Ok(formula) => formula,
-                Err(error) => return Ok(vec![*error]),
-            };
-            if let Some(old) = before.and_then(|record| formula(record).ok()).flatten()
-                && parsed.as_ref().is_some_and(|new| new.return_type != old.return_type)
-            {
-                return Ok(vec![FieldError::new(
-                    "formula",
-                    "FORMULA_RETURN_TYPE_IMMUTABLE",
-                    "Formula returnType cannot change after creation",
-                )]);
-            }
-            let Some(mut user) = definition::load_one(tenant_tx(tx)?, parent).await? else {
-                return Ok(Vec::new());
+            let Some(user) = definition::load_one(tenant_tx(tx)?, parent).await? else {
+                return Ok(preliminary(before, after).err().unwrap_or_default());
             };
             let stored_rules = definition::stored_rules(tenant_tx(tx)?, parent).await?;
-            if parsed.is_none()
-                && !user.fields.iter().any(|field| field.attributes.formula.is_some())
-                && text(after, "fieldType") != Some("FORMULA")
-                && stored_rules.is_empty()
-            {
-                return Ok(Vec::new());
-            }
-            let field = prospective(after, parsed)?;
-            let check_inactive = field.attributes.formula.is_some() && !field.active;
-            let edited = field.id;
-            user.fields.retain(|old| old.id != field.id);
-            user.fields.push(field);
             let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
-            user.field_types = catalog.entries().cloned().collect();
             let options = FormulaOptions::resolve(&self.0, tx.tenant()).await?;
-            // Validate the actual prospective active graph first: deactivating a computed
-            // source must not leave an active dependant referring to an absent field.
-            let checked = CollectionFormulas::compile_user(&user, context.registry, options.limits).and_then(|plan| {
-                // Spec p2/26 C4: the change must leave every rule of the collection valid.
-                let diagnostics = crate::rules::broken(&plan, &stored_rules, options.limits);
-                if !diagnostics.is_empty() {
-                    return Ok(Err(diagnostics));
-                }
-                if check_inactive {
-                    // Also validate an inactive formula's submitted source without changing
-                    // the persisted active graph or making any other inactive source visible.
-                    if let Some(field) = user.fields.iter_mut().find(|field| field.id == edited) {
-                        field.active = true;
-                    }
-                    CollectionFormulas::compile_user(&user, context.registry, options.limits).map(Ok)
-                } else {
-                    Ok(Ok(plan))
-                }
-            });
-            match checked {
-                Ok(Ok(_)) => Ok(Vec::new()),
-                Ok(Err(diagnostics)) => {
-                    let attribute = if flag_active(after) { "fieldType" } else { "active" };
-                    Ok(vec![crate::rules::invalid(
-                        attribute,
-                        "The change breaks a validation rule of the collection",
-                        &diagnostics,
-                    )])
-                }
-                Err(problems) => Ok(vec![invalid(
-                    problems.into_iter().map(|problem| problem.diagnostic).collect(),
-                )]),
-            }
+            Ok(judge(&Judged {
+                user,
+                rules: &stored_rules,
+                catalog: &catalog,
+                registry: context.registry,
+                limits: options.limits,
+                before,
+                after,
+            }))
         }
         .boxed()
     }
@@ -241,5 +191,101 @@ impl ValidatorHook for Rules {
             .collect();
         reads.push(StoredRead::new(Trigger::AnyUpdate, "fields", "collectionId"));
         reads
+    }
+}
+
+/// The checks of the written row alone: the formula parses and keeps its return type.
+fn preliminary(before: Option<&Record>, after: &Record) -> Result<Option<FormulaSpec>, Vec<FieldError>> {
+    let parsed = formula(after).map_err(|error| vec![*error])?;
+    if let Some(old) = before.and_then(|record| formula(record).ok()).flatten()
+        && parsed.as_ref().is_some_and(|new| new.return_type != old.return_type)
+    {
+        return Err(vec![FieldError::new(
+            "formula",
+            "FORMULA_RETURN_TYPE_IMMUTABLE",
+            "Formula returnType cannot change after creation",
+        )]);
+    }
+    Ok(parsed)
+}
+
+/// What [`judge`] reads: the collection as it stands before the write (stored for a save, the
+/// plan's end state for a plan, kn-dev spec p8/17 R10), its rules, and the field types.
+pub(crate) struct Judged<'a> {
+    /// The collection; the written field, if it holds it, is replaced by `after`.
+    pub user: core_storage::definition::UserCollection,
+    /// The collection's validation rules (spec p2/26 C4).
+    pub rules: &'a [core_model::ValidationRule],
+    /// The tenant's field types.
+    pub catalog: &'a core_catalogs::FieldTypeCatalog,
+    /// The system collections.
+    pub registry: &'a core_model::SystemCollectionRegistry,
+    /// The formula limits.
+    pub limits: core_formula::Limits,
+    /// The stored row on update.
+    pub before: Option<&'a Record>,
+    /// The merged row.
+    pub after: &'a Record,
+}
+
+/// The formula check of one `fields` write (kn-dev spec p8/17 C3: the save's hook and the plan
+/// share it): the formula parses, its return type is kept, and the collection's prospective
+/// definition compiles and keeps every rule valid.
+pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
+    let after = judged.after;
+    let parsed = match preliminary(judged.before, after) {
+        Ok(parsed) => parsed,
+        Err(errors) => return errors,
+    };
+    let mut user = judged.user.clone();
+    if parsed.is_none()
+        && !user.fields.iter().any(|field| field.attributes.formula.is_some())
+        && text(after, "fieldType") != Some("FORMULA")
+        && judged.rules.is_empty()
+    {
+        return Vec::new();
+    }
+    let field = match prospective(after, parsed) {
+        Ok(field) => field,
+        Err(_) => return Vec::new(),
+    };
+    let check_inactive = field.attributes.formula.is_some() && !field.active;
+    let edited = field.id;
+    user.fields.retain(|old| old.id != field.id);
+    user.fields.push(field);
+    user.field_types = judged.catalog.entries().cloned().collect();
+    let (registry, limits) = (judged.registry, judged.limits);
+    // Validate the actual prospective active graph first: deactivating a computed
+    // source must not leave an active dependant referring to an absent field.
+    let checked = CollectionFormulas::compile_user(&user, registry, limits).and_then(|plan| {
+        // Spec p2/26 C4: the change must leave every rule of the collection valid.
+        let diagnostics = crate::rules::broken(&plan, judged.rules, limits);
+        if !diagnostics.is_empty() {
+            return Ok(Err(diagnostics));
+        }
+        if check_inactive {
+            // Also validate an inactive formula's submitted source without changing
+            // the persisted active graph or making any other inactive source visible.
+            if let Some(field) = user.fields.iter_mut().find(|field| field.id == edited) {
+                field.active = true;
+            }
+            CollectionFormulas::compile_user(&user, registry, limits).map(Ok)
+        } else {
+            Ok(Ok(plan))
+        }
+    });
+    match checked {
+        Ok(Ok(_)) => Vec::new(),
+        Ok(Err(diagnostics)) => {
+            let attribute = if flag_active(after) { "fieldType" } else { "active" };
+            vec![crate::rules::invalid(
+                attribute,
+                "The change breaks a validation rule of the collection",
+                &diagnostics,
+            )]
+        }
+        Err(problems) => vec![invalid(
+            problems.into_iter().map(|problem| problem.diagnostic).collect(),
+        )],
     }
 }

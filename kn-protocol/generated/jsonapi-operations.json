@@ -2589,7 +2589,7 @@
       "method": "POST",
       "path": "/api/flow-runs",
       "operationId": "createFlowRun",
-      "caller": "admin",
+      "caller": "member",
       "body": true,
       "families": [],
       "familyParameters": [],
@@ -2599,9 +2599,7 @@
       "agent": {
         "expose": "tool",
         "tier": "write",
-        "gate": {
-          "system": "MANAGE_WORKFLOWS"
-        }
+        "gate": "none"
       }
     },
     {
@@ -2638,7 +2636,7 @@
       "method": "GET",
       "path": "/api/flow-runs/{id}",
       "operationId": "getFlowRun",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
       "families": [
         "fields"
@@ -2652,9 +2650,7 @@
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "gate": {
-          "system": "MANAGE_WORKFLOWS"
-        }
+        "gate": "none"
       }
     },
     {
@@ -2843,6 +2839,57 @@
           "system": "CUSTOMIZE_APPLICATION"
         },
         "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows",
+      "operationId": "listLaunchableFlows",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[launchable-flows]",
+        "filter[name][eq]",
+        "page[after]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/launchable-flows.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows/{id}",
+      "operationId": "getLaunchableFlow",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[launchable-flows]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/launchable-flows.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
       }
     },
     {

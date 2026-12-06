@@ -561,27 +561,11 @@ impl Rules {
         before: Option<&Record>,
         after: &Record,
     ) -> Result<Option<FieldError>, WriteError> {
-        let spec = match spec_of(after) {
-            Ok(spec) => spec,
+        let spec = match row_problem(before, after) {
+            Ok(Some(spec)) => spec,
+            Ok(None) => return Ok(None),
             Err(error) => return Ok(Some(*error)),
         };
-        let Some(spec) = spec else {
-            return Ok(is_entry(after).then(|| invalid("A rollup field needs a rollup definition")));
-        };
-        if !is_entry(after) {
-            return Ok(Some(invalid("Only a rollup field takes a rollup definition")));
-        }
-        if flag(after, "required")
-            || flag(after, "uniqueConstraint")
-            || after.get("defaultValue").is_some_and(|v| !v.is_null())
-        {
-            return Ok(Some(invalid("A rollup has no default, required or unique")));
-        }
-        if let Some(old) = before.and_then(attribute)
-            && (old.child_collection != spec.child_collection || old.relationship_field != spec.relationship_field)
-        {
-            return Ok(Some(invalid("childCollection and relationshipField are immutable")));
-        }
         let Some(parent_id) = uuid(after, "collectionId") else {
             return Ok(None);
         };
@@ -591,19 +575,59 @@ impl Rules {
         let child = definition::load_by_name(tenant_tx(tx)?, &spec.child_collection, false)
             .await?
             .filter(|child| child.active);
-        let Some(child) = child else {
-            return Ok(Some(invalid(
-                "childCollection is no active user collection of the tenant",
-            )));
+        let child = match child {
+            Some(mut user) => {
+                user.field_types = tenant_catalog(context.registry, tx).await?.entries().cloned().collect();
+                Some(
+                    user.resolve(context.registry)
+                        .map_err(|problems| WriteError::Internal(problems.join("; ")))?,
+                )
+            }
+            None => None,
         };
-        let mut user = child;
-        user.field_types = tenant_catalog(context.registry, tx).await?.entries().cloned().collect();
-        let child = user
-            .resolve(context.registry)
-            .map_err(|problems| WriteError::Internal(problems.join("; ")))?;
-        let key = text(after, "fieldType").unwrap_or_default();
-        Ok(definition_error(key, &parent, &child, &spec))
+        Ok(collections_problem(after, &parent, child.as_ref(), &spec))
     }
+}
+
+/// The rollup checks of the written row alone (kn-dev spec p8/17 C3: the save's hook and the plan
+/// share them): `Ok(Some(spec))` when the definition still needs its two collections judged.
+pub(crate) fn row_problem(before: Option<&Record>, after: &Record) -> Result<Option<RollupSpec>, Box<FieldError>> {
+    let Some(spec) = spec_of(after)? else {
+        return match is_entry(after) {
+            true => Err(Box::new(invalid("A rollup field needs a rollup definition"))),
+            false => Ok(None),
+        };
+    };
+    if !is_entry(after) {
+        return Err(Box::new(invalid("Only a rollup field takes a rollup definition")));
+    }
+    if flag(after, "required")
+        || flag(after, "uniqueConstraint")
+        || after.get("defaultValue").is_some_and(|v| !v.is_null())
+    {
+        return Err(Box::new(invalid("A rollup has no default, required or unique")));
+    }
+    if let Some(old) = before.and_then(attribute)
+        && (old.child_collection != spec.child_collection || old.relationship_field != spec.relationship_field)
+    {
+        return Err(Box::new(invalid("childCollection and relationshipField are immutable")));
+    }
+    Ok(Some(spec))
+}
+
+/// The rollup's definition against its parent and its active child collection, resolved
+/// (`None` when the child is no active user collection).
+pub(crate) fn collections_problem(
+    after: &Record,
+    parent: &UserCollection,
+    child: Option<&Collection>,
+    spec: &RollupSpec,
+) -> Option<FieldError> {
+    let Some(child) = child else {
+        return Some(invalid("childCollection is no active user collection of the tenant"));
+    };
+    let key = text(after, "fieldType").unwrap_or_default();
+    definition_error(key, parent, child, spec)
 }
 
 impl ValidatorHook for Rules {

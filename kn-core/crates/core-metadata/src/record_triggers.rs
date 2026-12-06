@@ -216,7 +216,8 @@ pub(crate) async fn checks(
 /// The save check of a `manual` trigger that declares its collection (kn-dev spec p3/12 C8): a
 /// launch puts the named record in the run state, so a collection whose flow access is `none` is
 /// refused as a record trigger's is (`noFlowAccess`). A collection the tenant lacks answers
-/// nothing here: the reference guard refuses it.
+/// nothing here: the reference guard refuses it. A trigger that opens the flow to `launchers`
+/// names its collection (kn-dev spec p8/19 R2): a member launch is always about a record.
 pub(crate) async fn manual_checks(
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
@@ -225,6 +226,9 @@ pub(crate) async fn manual_checks(
     if trigger.get("type").and_then(Value::as_str) != Some(MANUAL) {
         return Ok(Vec::new());
     }
+    if let Some(missing) = launchers_need_collection(trigger) {
+        return Ok(vec![missing]);
+    }
     let Some(name) = trigger.pointer("/config/collection").and_then(Value::as_str) else {
         return Ok(Vec::new());
     };
@@ -232,6 +236,43 @@ pub(crate) async fn manual_checks(
         return Ok(Vec::new());
     };
     Ok(no_flow_access(&collection, name).into_iter().collect())
+}
+
+/// The `manual` trigger config's member that opens a flow to members (kn-dev spec p8/19 R1).
+pub const LAUNCHERS: &str = "launchers";
+
+/// Kn-dev spec p8/19 R2: `400 required` at `trigger/config/collection` for a `manual` trigger whose
+/// config holds `launchers` but no `collection`.
+fn launchers_need_collection(trigger: &Value) -> Option<FieldError> {
+    let config = trigger.get("config")?;
+    (config.get(LAUNCHERS).is_some_and(|l| !l.is_null()) && config.get("collection").is_none_or(Value::is_null)).then(
+        || {
+            FieldError::new(
+                "trigger/config/collection",
+                "required",
+                "A flow that names launchers names the collection whose records they launch it on",
+            )
+        },
+    )
+}
+
+/// Kn-dev spec p8/19 R3: a `manual` trigger's `launchers.profiles` is a set, stored sorted, so a
+/// reordering is no change (as `mfa.profiles`, spec p5/05). Values that are not all strings are
+/// left for the schema to refuse.
+pub fn sort_launchers(body: &mut Record) {
+    let Some(trigger) = body.get_mut("trigger") else {
+        return;
+    };
+    if trigger.get("type").and_then(Value::as_str) != Some(MANUAL) {
+        return;
+    }
+    if let Some(profiles) = trigger
+        .pointer_mut("/config/launchers/profiles")
+        .and_then(Value::as_array_mut)
+        && profiles.iter().all(Value::is_string)
+    {
+        profiles.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    }
 }
 
 /// `noFlowAccess` at `trigger/config/collection` when flows may not read `collection` (C2).
@@ -273,6 +314,61 @@ mod tests {
 
     fn trigger(config: Value) -> RecordTrigger {
         RecordTrigger::of(&json!({"type": "record", "config": config})).unwrap_or_else(|| panic!("a record trigger"))
+    }
+
+    /// Kn-dev spec p8/19 R2: launchers need the trigger's collection.
+    #[test]
+    fn launchers_need_a_collection() {
+        let missing =
+            launchers_need_collection(&json!({"type": "manual", "config": {"launchers": {"profiles": ["Sales Rep"]}}}))
+                .unwrap_or_else(|| panic!("refused"));
+        assert_eq!(missing.field.as_deref(), Some("trigger/config/collection"));
+        assert_eq!(missing.code.as_deref(), Some("required"));
+        let null = json!({"type": "manual", "config": {"collection": null, "launchers": {"profiles": ["A"]}}});
+        assert!(launchers_need_collection(&null).is_some());
+        for fine in [
+            json!({"type": "manual", "config": {"collection": "quotes", "launchers": {"profiles": ["A"]}}}),
+            json!({"type": "manual", "config": {}}),
+            json!({"type": "manual"}),
+            json!({"type": "manual", "config": {"launchers": null}}),
+        ] {
+            assert!(launchers_need_collection(&fine).is_none(), "{fine}");
+        }
+    }
+
+    /// Kn-dev spec p8/19 R3: `launchers.profiles` is stored sorted; other triggers stay as sent.
+    #[test]
+    fn launchers_profiles_are_sorted() {
+        let mut body = Record::new();
+        body.insert(
+            "trigger".into(),
+            json!({"type": "manual", "config": {"collection": "quotes", "launchers": {"profiles": ["Sales Rep", "Account Manager"]}}}),
+        );
+        sort_launchers(&mut body);
+        assert_eq!(
+            body["trigger"].pointer("/config/launchers/profiles"),
+            Some(&json!(["Account Manager", "Sales Rep"]))
+        );
+        let mut mixed = Record::new();
+        mixed.insert(
+            "trigger".into(),
+            json!({"type": "manual", "config": {"launchers": {"profiles": ["b", 1, "a"]}}}),
+        );
+        sort_launchers(&mut mixed);
+        assert_eq!(
+            mixed["trigger"].pointer("/config/launchers/profiles"),
+            Some(&json!(["b", 1, "a"]))
+        );
+        let mut other = Record::new();
+        other.insert(
+            "trigger".into(),
+            json!({"type": "record", "config": {"launchers": {"profiles": ["b", "a"]}}}),
+        );
+        sort_launchers(&mut other);
+        assert_eq!(
+            other["trigger"].pointer("/config/launchers/profiles"),
+            Some(&json!(["b", "a"]))
+        );
     }
 
     #[test]

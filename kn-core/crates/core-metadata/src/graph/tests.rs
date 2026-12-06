@@ -570,3 +570,18 @@ fn metric_edges_from_x_kn_ref() {
         assert_eq!(restricting, ["metrics 'win-rate'"], "{field}");
     }
 }
+
+/// Kn-dev spec p8/17 R1: embedding `view.v1` adds no `x-kn-ref`, so the references a `ui-views`
+/// item may hold are those of its other members, and none sits under `definition` (a view's
+/// edges are `view_edges`, read from the item).
+#[test]
+fn ui_views_references_unchanged() {
+    let registry = registry_with(&[], Vec::new());
+    let collection = registry.get("ui-views").unwrap();
+    let schema = crate::schema::config_type_schema(collection, "core");
+    let declared = crate::schema::declared_references(&schema);
+    let attributes: std::collections::BTreeSet<&str> =
+        declared.iter().map(|(attribute, _)| attribute.as_str()).collect();
+    assert!(!attributes.contains("definition"), "{attributes:?}");
+    assert!(!include_str!("../../../../schemas/ui/view.v1.schema.json").contains("x-kn-ref"));
+}
