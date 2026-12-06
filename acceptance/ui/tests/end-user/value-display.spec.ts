@@ -1,7 +1,8 @@
 /**
- * P8.14 extraction: icons, value formats and display rules on the default record page and list
- * (specs/p8/14-icons-value-display.md R10, R11, R20–R24). Not a deployed pass. The admin's locale is
- * the stack's `users.locale.default` (`en_US`), so the texts are en-US.
+ * P8.14: icons, value formats and display rules on the default record page and list
+ * (specs/p8/14-icons-value-display.md R10, R11, R20–R24). The icon cases (PR 1) wait for
+ * `forSlice('p8/14')`, the format and display cases (PR 2) for `forSlice('p8/14b')` (spec §9). The
+ * admin's locale is the stack's `users.locale.default` (`en_US`), so the texts are en-US.
  */
 import type { Locator, Page } from '@playwright/test';
 import { api, expect, test } from '../../support/ui';
@@ -28,12 +29,40 @@ const FIELDS = [
   { name: 'origin', displayName: 'Origin', type: 'STRING', display: { valueIcon: 'flag' } },
 ];
 
+/** PR 1's fields: no `display` member (PR 2's). */
+const ICON_FIELDS = [
+  { name: 'title', displayName: 'Title', type: 'STRING', required: true },
+  { name: 'country', displayName: 'Country', type: 'PICKLIST', picklist: { values: COUNTRIES } },
+];
+
 /** The value beside a label in the default page's Details list (`field-values`, a `dl`). */
 function valueOf(page: Page, label: string): Locator {
   return page.getByTestId('field-values').locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
 }
 
-test.describe('P8.14 icons and value display', forSlice('p8/14'), () => {
+test.describe('P8.14 icons', forSlice('p8/14'), () => {
+  test('a country picklist shows flags', async ({ page, data }) => {
+    // R7, R11: a picklist value's flag, from the shell's own origin.
+    const collection = await data.defineCollection({ displayField: 'title', fields: ICON_FIELDS }, ACCESS);
+    const id = await data.createRecord(collection, { title: 'Order', country: 'DE' });
+    await new RecordDetailPage(page).goto(collection.name, id);
+    const country = valueOf(page, 'Country');
+    await expect(country).toContainText('Germany');
+    const flag = country.locator('img[data-icon="flag:de"]');
+    await expect(flag).toBeVisible();
+    expect(new URL(String(await flag.getAttribute('src')), page.url()).origin).toBe(new URL(page.url()).origin);
+  });
+
+  test('the record header shows the collection icon', async ({ page, data }) => {
+    // R10
+    const collection = await data.defineCollection({ displayField: 'title', icon: 'briefcase', fields: ICON_FIELDS }, ACCESS);
+    const id = await data.createRecord(collection, { title: 'Order' });
+    await new RecordDetailPage(page).goto(collection.name, id);
+    await expect(page.getByTestId('record-header').locator('[data-icon="briefcase"]')).toBeVisible();
+  });
+});
+
+test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
   test('a money field shows its format', async ({ page, data }) => {
     // R20: no record code, so the field's EUR; accounting puts a negative in parentheses.
     const collection = await data.defineCollection({ displayField: 'title', fields: FIELDS }, ACCESS);
@@ -60,16 +89,11 @@ test.describe('P8.14 icons and value display', forSlice('p8/14'), () => {
     await expect(valueOf(page, 'Amount').locator('[data-icon]')).toHaveCount(0);
   });
 
-  test('a country picklist shows flags', async ({ page, data }) => {
-    // R7, R11, R21: a value's icon and a string bound to its flag, both from the shell's own origin.
+  test('a string bound to its flag shows it', async ({ page, data }) => {
+    // R21: `valueIcon: flag` reads the value as a country code.
     const collection = await data.defineCollection({ displayField: 'title', fields: FIELDS }, ACCESS);
-    const id = await data.createRecord(collection, { title: 'Order', country: 'DE', origin: 'fr' });
+    const id = await data.createRecord(collection, { title: 'Order', origin: 'fr' });
     await new RecordDetailPage(page).goto(collection.name, id);
-    const country = valueOf(page, 'Country');
-    await expect(country).toContainText('Germany');
-    const flag = country.locator('img[data-icon="flag:de"]');
-    await expect(flag).toBeVisible();
-    expect(new URL(String(await flag.getAttribute('src')), page.url()).origin).toBe(new URL(page.url()).origin);
     await expect(valueOf(page, 'Origin').locator('img[data-icon="flag:fr"]')).toBeVisible();
   });
 
@@ -98,13 +122,5 @@ test.describe('P8.14 icons and value display', forSlice('p8/14'), () => {
     } finally {
       await api(request, 'DELETE', `/api/list-views/${String((view.body.data as { id: string }).id)}`);
     }
-  });
-
-  test('the record header shows the collection icon', async ({ page, data }) => {
-    // R10
-    const collection = await data.defineCollection({ displayField: 'title', icon: 'briefcase', fields: FIELDS }, ACCESS);
-    const id = await data.createRecord(collection, { title: 'Order' });
-    await new RecordDetailPage(page).goto(collection.name, id);
-    await expect(page.getByTestId('record-header').locator('[data-icon="briefcase"]')).toBeVisible();
   });
 });

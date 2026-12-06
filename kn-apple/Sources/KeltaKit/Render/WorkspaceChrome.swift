@@ -144,7 +144,7 @@ public struct WorkspaceChrome<UserMenu: View>: View {
         let (tabs, more) = ChromeTabs.of(manifest, homeTitle: homeTitle)
         return TabView(selection: $tab) {
             ForEach(tabs) { item in
-                SwiftUI.Tab(item.title, systemImage: symbol(item.icon), value: item.id) {
+                SwiftUI.Tab(value: item.id) {
                     stack(item.id, runtime) {
                         if let home = item.home {
                             screen(home, runtime)
@@ -152,6 +152,8 @@ public struct WorkspaceChrome<UserMenu: View>: View {
                             MenuList(entries: menu.items, title: menu.displayName)
                         }
                     }
+                } label: {
+                    Label { Text(item.title) } icon: { IconView.image(item.icon ?? "layout-grid") }
                 }
                 .accessibilityIdentifier("nav-tab-\(item.id)")
             }
@@ -260,10 +262,6 @@ public struct WorkspaceChrome<UserMenu: View>: View {
         }
         return nil
     }
-
-    private func symbol(_ icon: String?) -> String {
-        icon.flatMap { IconView.symbols[$0] } ?? "square.grid.2x2"
-    }
 }
 
 /// A menu's links, as a list screen (a compact tab).
@@ -286,7 +284,7 @@ struct MenuRows: View {
             case .link:
                 if let route = ChromeRoute(entry) {
                     NavigationLink(value: route) {
-                        Label(entry.label, systemImage: entry.icon.flatMap { IconView.symbols[$0] } ?? "circle")
+                        Label { Text(entry.label) } icon: { IconView(name: entry.icon ?? "circle") }
                     }
                     .accessibilityIdentifier("nav-link-\(entry.id)")
                 }

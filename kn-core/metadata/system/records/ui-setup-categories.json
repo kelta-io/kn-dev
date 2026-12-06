@@ -4,7 +4,7 @@
     {"name":"dataModel","displayName":"Data model","description":"Collections, fields and records","icon":"database","group":"core","sortOrder":10},
     {"name":"administration","displayName":"Administration","description":"Users and access","icon":"shield","group":"core","sortOrder":20},
     {"name":"userInterface","displayName":"User interface","description":"Routes, menus, themes and components","icon":"layout-template","group":"core","sortOrder":30},
-    {"name":"automation","displayName":"Automation","description":"Flows, their runs and scheduled jobs","icon":"refresh","group":"core","sortOrder":40},
+    {"name":"automation","displayName":"Automation","description":"Flows, their runs and scheduled jobs","icon":"refresh-cw","group":"core","sortOrder":40},
     {"name":"environments","displayName":"Environments","description":"Sandboxes: child tenants that copy this tenant's configuration","icon":"layers","group":"core","sortOrder":45},
     {"name":"extensions","displayName":"Extensions","description":"Modules and the platform registry","icon":"puzzle","group":"core","sortOrder":50}
   ]

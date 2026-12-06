@@ -796,7 +796,7 @@ function TreeRowView({
       {row.badge !== undefined && row.badge !== null && (
         <span className="rounded bg-muted px-1 text-xs text-fg-muted">{row.badge}</span>
       )}
-      {row.loading && <Icon name="loader" className="size-3 animate-spin text-fg-muted" />}
+      {row.loading && <Icon name="loader-circle" className="size-3 animate-spin text-fg-muted" />}
     </div>
   );
 }

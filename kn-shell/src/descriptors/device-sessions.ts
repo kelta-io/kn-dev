@@ -7,7 +7,7 @@ export const deviceSessionsDescriptor: ComponentDescriptor = {
   description:
     "The signed-in user's device sessions: each app or browser with its platform, when it signed in and was last active, and This device; Sign out per device and Sign out everywhere else.",
   category: 'pages',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['route'],
   surface: 'runtime',
@@ -46,7 +46,7 @@ export const deviceApprovalDescriptor: ComponentDescriptor = {
   description:
     "Approves or denies a device's sign-in to the signed-in user's account by the code it shows, prefilled from the code query parameter, with a warning to approve only a device the user holds.",
   category: 'pages',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['route'],
   surface: 'runtime',

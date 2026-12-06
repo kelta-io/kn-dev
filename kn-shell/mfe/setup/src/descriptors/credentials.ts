@@ -41,7 +41,7 @@ export const platformCredentialsDescriptor: ComponentDescriptor = {
   description:
     "Lists, creates, edits, tests and deletes the platform's credentials (/api/admin/platform-credentials); the secret is write-only.",
   category: 'setup',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['view'],
   codeExport: null,
@@ -67,7 +67,7 @@ export const credentialEditorDescriptor: SetupDescriptor = {
   description:
     "Creates or edits one credential from its type's schemas, with a write-only secret (blank keeps it, Clear removes it), and tests or deletes it.",
   category: 'setup',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['view'],
   codeExport: null,

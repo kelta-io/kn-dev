@@ -46,6 +46,7 @@ export function createTranslate(messages: Messages, locale = 'en'): Translate {
 
 const TranslateContext = createContext<Translate | null>(null);
 const MessagesContext = createContext<Messages | null>(null);
+const LocaleContext = createContext<string | undefined>(undefined);
 
 export interface I18nProviderProps {
   readonly messages: Messages;
@@ -57,9 +58,19 @@ export function I18nProvider({ messages, locale, children }: I18nProviderProps):
   const translate = useMemo(() => createTranslate(messages, locale), [messages, locale]);
   return (
     <MessagesContext.Provider value={messages}>
-      <TranslateContext.Provider value={translate}>{children}</TranslateContext.Provider>
+      <TranslateContext.Provider value={translate}>
+        <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>
+      </TranslateContext.Provider>
     </MessagesContext.Provider>
   );
+}
+
+/**
+ * The `I18nProvider`'s BCP 47 locale, for a block that formats with `Intl` itself (a country's name
+ * in `kn.icon-picker`); undefined when none was given, so `Intl` takes the runtime's.
+ */
+export function useLocale(): string | undefined {
+  return useContext(LocaleContext);
 }
 
 /** The current `t`. Outside an `I18nProvider` it reads `uiMessages` only. */

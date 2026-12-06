@@ -704,9 +704,10 @@ pub(crate) fn references_in(controller: &Controller, node: &str, document: &Valu
         let (Some(kind), Some(id)) = (str_of(row, "type"), str_of(row, "id")) else {
             continue;
         };
+        let schema = controller.schema_of(kind);
         let label = match row["meta"]["displayLabel"].as_str() {
             Some(label) => label.to_owned(),
-            None => display_value(row, controller.schema_of(kind)),
+            None => display_value(row, schema),
         };
         labels.entry(kind.to_owned()).or_default().insert(
             id.to_owned(),
@@ -715,6 +716,7 @@ pub(crate) fn references_in(controller: &Controller, node: &str, document: &Valu
                 collection: kind.to_owned(),
                 id: id.to_owned(),
                 label_only: false,
+                icon: crate::display::collection_icon(schema),
             },
         );
     }
@@ -728,6 +730,7 @@ pub(crate) fn references_in(controller: &Controller, node: &str, document: &Valu
                     collection: target.clone(),
                     id: id.clone(),
                     label_only: false,
+                    icon: crate::display::collection_icon(schema),
                 },
             );
         }

@@ -7,7 +7,7 @@ export const menuDescriptor: ComponentDescriptor = {
   description: 'A menu button with a list of actions.',
   category: 'primitives',
   icon: 'menu',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: {
     module: '@kn/ui',
@@ -31,6 +31,7 @@ export const menuDescriptor: ComponentDescriptor = {
             },
             icon: {
               type: 'string',
+              'x-kn-icon': true,
             },
             tone: {
               enum: ['danger'],

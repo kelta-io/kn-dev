@@ -4,6 +4,8 @@
  * an inherited property or runs code from a value.
  */
 
+import { isIconName } from '../icon-names.ts';
+
 /** The subset of JSON Schema the state dialect and the props dialect both use. */
 export interface ValueSchema {
   readonly type?: string | readonly string[];
@@ -27,6 +29,8 @@ export interface ValueSchema {
   readonly 'x-kn-state'?: string;
   /** The prop names a view source the block reads whole (kn-dev spec p4/16 G2). */
   readonly 'x-kn-source'?: boolean;
+  /** The prop is an icon name of the set (kn-dev spec p8/14 R5). */
+  readonly 'x-kn-icon'?: boolean;
 }
 
 /** Names a binding, a path or a named map may never use (spec p2/29 → Typed local state). */
@@ -116,7 +120,8 @@ export function valueProblem(schema: ValueSchema, value: unknown, pointer = ''):
     if (
       (schema.maxLength !== undefined && size > schema.maxLength) ||
       (schema.minLength !== undefined && size < schema.minLength) ||
-      (schema.pattern !== undefined && !patternMatches(schema.pattern, value))
+      (schema.pattern !== undefined && !patternMatches(schema.pattern, value)) ||
+      (schema['x-kn-icon'] === true && !isIconName(value))
     ) {
       return pointer;
     }

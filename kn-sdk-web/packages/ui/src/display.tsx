@@ -20,7 +20,12 @@ export function Surface({ className, testId, ...rest }: SurfaceProps): ReactNode
 }
 
 export interface BadgeProps {
-  readonly children: ReactNode;
+  /** The label as content (code); a view gives `label` instead. */
+  readonly children?: ReactNode;
+  /** The label as text (a view's bindable prop); `children` wins when both are given. */
+  readonly label?: string | undefined;
+  /** An icon of the set, drawn before the label in place of the dot (kn-dev spec p8/14 R11). */
+  readonly icon?: string | null | undefined;
   readonly tone?: 'neutral' | 'primary' | 'success' | 'info' | 'warning' | 'danger';
   readonly testId?: string | undefined;
   readonly className?: string;
@@ -38,9 +43,11 @@ export const BADGE_TONES = {
 
 /**
  * A short status label (kn-dev spec ops/ui-ledger R14): a 22 px pill, the tone's text on its tint
- * and a 6 px dot. Its text carries the meaning; the color and the dot only repeat it.
+ * and a 6 px dot, or a decorative icon in the dot's place (kn-dev spec p8/14 R11). Its text carries
+ * the meaning; the color, the dot and the icon only repeat it.
  */
-export function Badge({ children, tone = 'neutral', testId, className }: BadgeProps): ReactNode {
+export function Badge({ children, label, icon, tone = 'neutral', testId, className }: BadgeProps): ReactNode {
+  const hasIcon = typeof icon === 'string' && icon !== '';
   return (
     <span
       data-testid={testId}
@@ -51,8 +58,12 @@ export function Badge({ children, tone = 'neutral', testId, className }: BadgePr
         className,
       )}
     >
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
-      <span className="truncate">{children}</span>
+      {hasIcon ? (
+        <Icon name={icon} size="sm" />
+      ) : (
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
+      )}
+      <span className="truncate">{children ?? label}</span>
     </span>
   );
 }

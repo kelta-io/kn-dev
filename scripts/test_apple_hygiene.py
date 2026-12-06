@@ -1,4 +1,4 @@
-"""scripts/apple_hygiene.py (kn-dev spec p8/02 R3, R4, R7, R55, R63; p8/03 R39, R41): each check fails on its own
+"""scripts/apple_hygiene.py (kn-dev spec p8/02 R3, R4, R7, R55, R63; p8/03 R39, R41; p8/14 R8): each check fails on its own
 fixture, negative on purpose, and the checkout passes."""
 from pathlib import Path
 import sys
@@ -206,6 +206,28 @@ class Hygiene(unittest.TestCase):
     def test_strings_without_the_bundled_messages_fail(self):
         self.write(ah.RENDERER_STRINGS, '"blocks.native.openWindow" = "Open in New Window";\n')
         self.assertEqual(ah.check(self.base), [f"R36: {ah.BUNDLED_MESSAGES} is missing; Renderer.strings holds only the app's own keys"])
+
+    # p8/14 R8: the Lucide asset catalog equals the icon set.
+
+    def icon_fixture(self, names, version='1.61.0'):
+        self.write('icon-set.json', '{"lucide": "%s", "icons": [{"name": "house", "tags": []}], "aliases": {"home": "house"}, "flags": ["de"]}' % version)
+        for name in names:
+            self.write(f'{ah.LUCIDE_CATALOG}/{name}.imageset/{name}.svg', '<!-- @license lucide-static v1.61.0 - ISC -->\n<svg/>\n')
+
+    def test_lucide_asset_catalog_equals_the_icon_set(self):
+        self.icon_fixture(['house', 'home'])
+        self.assertEqual(ah.check(self.base), [])
+
+    def test_a_missing_or_extra_image_set_fails(self):
+        self.icon_fixture(['house', 'stale'])
+        self.assertEqual(ah.check(self.base), [
+            f'R8: {ah.LUCIDE_CATALOG} lacks home; run python3 kn-apple/scripts/lucide-assets.py',
+            f'R8: {ah.LUCIDE_CATALOG} holds stale, which the icon set does not',
+        ])
+
+    def test_an_image_set_of_another_lucide_version_fails(self):
+        self.icon_fixture(['house', 'home'], version='1.62.0')
+        self.assertEqual(len(ah.check(self.base)), 2)
 
 
 if __name__ == '__main__':

@@ -737,6 +737,12 @@ fn build(
         out.push(Value::Object(field));
         served.push(row.clone());
     }
+    // Kn-dev spec p8/14 R10: a system collection's from its definition, else the row's.
+    let icon = definition
+        .and_then(|c| c.spec.icon.clone())
+        .map(Value::String)
+        .or_else(|| collection.get("icon").filter(|v| v.is_string()).cloned())
+        .unwrap_or(Value::Null);
     let json_schema = json_schema(registry, name, system, user)?;
     let schema_hash = schema::schema_hash(&json_schema);
     let attributes = json!({
@@ -744,6 +750,7 @@ fn build(
         "displayName": collection.get("displayName").cloned().unwrap_or(Value::Null),
         "systemCollection": system,
         "readOnly": read_only,
+        "icon": icon,
         "displayField": display_field,
         "trackHistory": collection.get("trackHistory").and_then(Value::as_bool).unwrap_or(false),
         "kind": kind,

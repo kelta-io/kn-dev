@@ -27,6 +27,15 @@ export const Badges: Story = () => (
   </div>
 );
 
+/** An icon in the dot's place (kn-dev spec p8/14 R11); the label still carries the meaning. */
+export const BadgesWithIcons: Story = () => (
+  <div className="flex gap-2 p-4">
+    <Badge tone="success" icon="check" label="Paid" />
+    <Badge tone="warning" icon="clock" label="Due soon" />
+    <Badge tone="danger" icon="circle-alert" label="Overdue" />
+  </div>
+);
+
 export const Avatars: Story = () => (
   <div className="flex gap-2 p-4">
     <Avatar name="Sam Rivera" />

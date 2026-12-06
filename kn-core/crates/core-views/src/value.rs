@@ -1,5 +1,6 @@
 //! Checks a value against a schema in the props or state dialect: `type`, `enum`, `const`,
-//! bounds, `pattern`, `items`, `properties`, `required` and `additionalProperties`.
+//! bounds, `pattern`, `items`, `properties`, `required`, `additionalProperties` and `x-kn-icon`
+//! (kn-dev spec p8/14 R5).
 
 use regex::Regex;
 use serde_json::Value;
@@ -139,6 +140,13 @@ fn string(schema: &Value, text: &str, pointer: &str, out: &mut Vec<Mismatch>) {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
             message: "The text does not match the pattern",
+        });
+    }
+    // Kn-dev spec p8/14 R5: an icon prop names an icon of the set.
+    if schema.get("x-kn-icon") == Some(&Value::Bool(true)) && !crate::icons::is_valid(text) {
+        out.push(Mismatch {
+            pointer: pointer.to_owned(),
+            message: "The text is not an icon of the set",
         });
     }
 }

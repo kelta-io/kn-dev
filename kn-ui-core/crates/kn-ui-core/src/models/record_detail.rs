@@ -1188,6 +1188,10 @@ pub(crate) fn model(
     model["collection"] = Value::from(collection);
     model["systemCollection"] = Value::Bool(schema["systemCollection"] == Value::Bool(true));
     model["trackHistory"] = Value::Bool(schema["trackHistory"] == Value::Bool(true));
+    // Kn-dev spec p8/14 R10: the collection's icon, beside the header's object-type overline.
+    if let Some(icon) = crate::display::collection_icon(Some(&schema)) {
+        model["icon"] = Value::from(icon);
+    }
     // The header's favorite: the record's own page.
     model["favorite"] = link(
         env,

@@ -32,6 +32,14 @@
       "type": "boolean",
       "description": "A system collection's readOnly; always false for a user collection. A write to a read-only collection answers 403 READ_ONLY_COLLECTION."
     },
+    "icon": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 50,
+      "description": "The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none."
+    },
     "displayField": {
       "type": [
         "string",

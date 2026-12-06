@@ -6,7 +6,7 @@ export const recordConflictDialogDescriptor: ComponentDescriptor = {
   displayName: 'Record conflict dialog',
   description: 'Says the record changed since it was loaded: keep editing or reload the latest.',
   category: 'data',
-  icon: 'refresh',
+  icon: 'refresh-cw',
   version: '1.0.0',
   placements: [],
   codeExport: {

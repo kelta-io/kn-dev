@@ -1,12 +1,13 @@
 import type { RenderModelRecordHeader } from '@kn/protocol';
 import { type CollectionSchemaField, fieldValue, type JsonApiResource } from '@kn/sdk';
-import { Avatar, Button, PageHeader, useT } from '@kn/ui';
+import { Avatar, Button, Icon, PageHeader, useT } from '@kn/ui';
 import { type ReactNode, useContext, useState } from 'react';
 import { type RecordAction, useBlocks } from './context.tsx';
 import { FieldValue } from './FieldValue.tsx';
 import { displayValue, fieldLabel } from './fields.ts';
 import { referenceOf } from './hooks.ts';
 import { ModelValue, RecordContext } from './record-page.tsx';
+import { iconOf } from './ValueParts.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RecordHeaderProps {
@@ -219,9 +220,14 @@ export function RecordHeaderNode({ model }: ViewComponentProps<RenderModelRecord
     );
   const badge = model.badge ?? null;
   const highlights = model.highlights ?? [];
+  const collectionIcon = iconOf(model);
   return (
     <div data-testid="record-header" className="flex min-w-0 items-start gap-3">
       {model.avatar === null ? null : <Avatar name={model.title} src={model.avatar} className="size-12" />}
+      {/* The collection's icon (kn-dev spec p8/14 R10), decorative: the title names the record. */}
+      {model.avatar === null && collectionIcon !== undefined ? (
+        <Icon name={collectionIcon} className="mt-1.5 size-5 text-muted-fg" />
+      ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <TitleRow
           title={model.title}

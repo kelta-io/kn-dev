@@ -54,7 +54,7 @@ const DIALOG_A11Y: SetupDescriptor['a11y'] = {
 export const setupStatsDescriptor: SetupDescriptor = {
   ...BLOCK,
   key: 'kn.setup-stats',
-  icon: 'chart',
+  icon: 'chart-column',
   displayName: 'Setup counts',
   description:
     'A count per entry: the records of a collection, optionally filtered. An entry the caller cannot read is left out.',
@@ -555,7 +555,7 @@ export const packagesDescriptor: SetupDescriptor = {
 export const userTokensDescriptor: SetupDescriptor = {
   ...BLOCK,
   key: 'kn.user-tokens',
-  icon: 'key',
+  icon: 'key-round',
   displayName: "User's API tokens",
   description:
     "Lists, creates and revokes a user's personal access tokens. A new token's value shows once and never leaves the block.",
