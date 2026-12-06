@@ -42,7 +42,10 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // Kn-dev spec p2/45 raised it to its measured 1,054,834 plus 4%: the view contracts of its ten keys in
 // `compiled.json` (+9.7 kB), their `blocks.*` messages and the web device ports the shell offers the core
 // (`webScan`, `renderInk`, `geolocationLocate`; +7.8 kB in the entry); the blocks are lazy view-runtime chunks.
-export const END_USER_JS_BUDGET = 1_097_027;
+// Kn-dev spec p8/18 raised it to its measured 1,097,844 plus 4%: `@kn/blocks`' relative-value binder (`relative.ts`:
+// `$user`, `$today`, `$now` in a list's fixed filters and list views) in the record blocks' chunk, and `kn.record-list`
+// 1.11.0's and `kn.stage-path` 1.1.0's contracts in `compiled.json`; the filter builder's relative row is view-runtime code.
+export const END_USER_JS_BUDGET = 1_141_758;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a
