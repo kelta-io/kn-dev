@@ -109,13 +109,13 @@ form, so it is an entry too.
 | `tests/shell/resource-browser.spec.ts` | `shell.resource-browser` |
 | `tests/shell/security.spec.ts` | `shell.routing` |
 | `tests/shell/errors.spec.ts` | `shell.record-pages` |
-| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing`, `shell.end-user-shell` |
+| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing`, `shell.end-user-shell`, `shell.related-list-editing` |
 | `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/end-user/related-list-grid.spec.ts` | `shell.related-list-editing` |
-| `tests/end-user/data-table-references.spec.ts` | `shell.related-list-editing`, `core.ui-meta.page-layouts` |
+| `tests/end-user/data-table-references.spec.ts` | `shell.related-list-editing` |
 | `tests/end-user/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
