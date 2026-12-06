@@ -1008,13 +1008,13 @@ export type FormulaDefinition = {
  * Source: `schemas/metadata/rollup.v1.schema.json`.
  */
 export type RollupDefinition = {
-  /** An active user collection of the tenant. Immutable after create. */
+  /** An active user collection of the tenant. Immutable after create. A config graph edge (kn-dev spec p2/08): the collection cannot be deleted while the rollup names it. */
   childCollection: string;
-  /** The child's MASTER_DETAIL field targeting this collection. Immutable after create. */
+  /** The child's MASTER_DETAIL field targeting this collection. Immutable after create. A config graph edge to that field of `childCollection`. */
   relationshipField: string;
   /** ROLLUP_SUMMARY takes all five; ROLLUP_SUMMARY_DATE and ROLLUP_SUMMARY_DATETIME take MIN and MAX. */
   function: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
-  /** The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. */
+  /** The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. A config graph edge to that field of `childCollection`. */
   field?: string;
   /** Conditions on the child, ANDed. */
   filter?: RollupDefinitionCondition[];

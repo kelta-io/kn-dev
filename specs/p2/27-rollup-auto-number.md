@@ -1,6 +1,6 @@
 # P2.27 — Rollup summary and auto-number fields
 
-> **Status:** 🟡 Built in kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web and kn-shell (§9). Every API case and the UI case passed on a local all-in-one stack. The p2/08 graph edges of a rollup are open (§9). No gate run is implied.
+> **Status:** 🟡 Built in kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web and kn-shell (§9). Every API case and the UI case passed on a local all-in-one stack. A rollup's p2/08 graph edges were added on 2026-12-06 (§9). No gate run is implied.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-sdk-rust (`DdlOp`) · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** p2/26 session of 2026-11-07; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` — trust the code at that SHA over any doc.
 
@@ -77,9 +77,11 @@ Save rules, all `400 ROLLUP_INVALID` at `/data/attributes/rollup` with a `meta.r
 - No default, `required`, `unique` or companion. The entries' fields are always
   `systemMaintained`; an API caller's value fails stage 4 (`400 systemMaintained`).
 
-The definition publishes p2/08 graph edges to the child collection, its relationship field, the
-aggregated field and the filter fields, with restrict delete. A child collection or field a rollup
-uses cannot be deleted first.
+The definition publishes p2/08 graph edges to the child collection, its relationship field and
+the aggregated field, with restrict delete: `rollup.v1` marks the three members `x-kn-ref`, the
+two fields `within: {member: "childCollection"}`. A child collection or field a rollup uses cannot
+be deleted first. The filter's field names are no edges (their sibling is the condition, not
+`childCollection`); the rollup's own delete guard keeps them (§9).
 
 **Values.** `COUNT` and `SUM` of no children are `0`, also on a new parent (a `defaults` hook).
 `AVG`, `MIN` and `MAX` of no children are null. Null child values are ignored, as SQL does. `AVG`
@@ -307,6 +309,8 @@ option (`evaluateOn: ROLLUP_CHANGE`) later, without changing this design.
 | R4 | `› a rollup follows child create, update, delete and move, with no wait` | Kelta Next suite |
 | R5, C3, C6 | `› a definition that does not fit is refused` | Kelta Next suite |
 | C3 | `› a child field a rollup uses cannot be deleted` | Kelta Next suite |
+| Graph | `› the config graph holds a rollup's child collection and fields` | Kelta Next suite |
+| Graph | `kn-core::core_metadata::graph::tests::rollup_edges_from_x_kn_ref` (edges, restrict, order), `kn-core::authz_it::config_items::a_rollup_follows_its_sources_and_holds_them` (plan order, one apply, `409 IN_USE` by plan and route) | `kn-core` tests |
 | R6 | `› a caller cannot write a rollup` | Kelta Next suite |
 | R7 | `› a rule reads the current rollup, and the body cannot bypass it`, `› a formula reads a rollup` | Kelta Next suite |
 | C1 | `› rollups filter and sort as stored fields` | Kelta Next suite |
@@ -369,7 +373,7 @@ Calls the spec left open, or changed by the build:
 - `ROLLUP_SUMMARY*` and `AUTO_NUMBER` type keys are code constants, as `FORMULA` is, in kn-core and in kn-shell's field dialog.
 - A filter refuses multi-valued fields and `containsAny`/`containsAll`; its values are validated and stored as sent. `COUNT` with a `field` is refused.
 - Sources of a rollup cannot be deleted or deactivated: direct guards on `fields` and `collections` answer `409 IN_USE`. So a child collection cannot be deleted first, and a parent is blocked by its child: the rollup field goes first.
-- **Open:** p2/08 graph edges of a rollup are not published. The guards above do the job for deletes, but the config tree's ordering does not see the dependency.
+- p2/08 graph edges (2026-12-06): `rollup.v1` marks `childCollection` (`collections` by key), `relationshipField` and `field` (`fields` by key, `within: {member: "childCollection"}`) as `x-kn-ref`, restrict delete. The config graph lists the rollup as their dependant, guard G2 answers their delete first (`409 IN_USE`, `meta.dependants[].path` `/rollup/childCollection`, `/rollup/relationshipField` or `/rollup/field`), and a plan creates them before the rollup. They are by-key references, so guard G4 also refuses renaming one while the rollup names it. The filter's field names are not edges: `within: {member}` reads the condition object, which has no `childCollection`, so the direct `fields` guard above still answers for them.
 - Auto-number field ids are read by SQL at stage 9. The `0` default of `COUNT` and `SUM` comes from definition conversion.
 - A stale pod reads a collection's rollups from the database on its `Fresh::Database` retry (`definition::rollups_reading`): the registry's copy would miss a rollup another pod just added.
 - The read-scope check is static: a reader with READ on the child and its fields sees the stored value, which counts rows an owner scope hides from that reader.
