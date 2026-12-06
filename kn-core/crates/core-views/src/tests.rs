@@ -1672,9 +1672,7 @@ fn grid_fixture() -> Fixture {
 /// A ticket's page holding one `kn.related-list` of its tasks with `props` added.
 fn grid(props: Value) -> Value {
     let mut all = json!({"collection": "tasks", "field": "ticket"});
-    all.as_object_mut()
-        .unwrap()
-        .extend(props.as_object().unwrap().clone());
+    all.as_object_mut().unwrap().extend(props.as_object().unwrap().clone());
     let mut list = node("lines", "kn.related-list", all, json!({}));
     list["componentVersion"] = json!("1.2.0");
     let mut root = node(
@@ -1718,7 +1716,11 @@ fn related_list_edit_props_are_checked() {
     let unknown = "VIEW_FIELD_UNKNOWN";
     // The order field: a stored number, not the reference or the parent field.
     for name in ["title", "total", "number", "ticket"] {
-        assert_eq!(found(json!({"orderField": name})), [at(invalid, "orderField")], "{name}");
+        assert_eq!(
+            found(json!({"orderField": name})),
+            [at(invalid, "orderField")],
+            "{name}"
+        );
     }
     assert_eq!(
         found(json!({"orderField": "position", "parentField": "position"})),
@@ -1879,7 +1881,10 @@ fn query_source_include_is_checked() {
     };
     let error = |code: &'static str, pointer: &str| (code, pointer.to_owned(), Severity::Error);
     assert_eq!(found(&included(json!(["assignee"]), json!([])), true), []);
-    assert_eq!(found(&included(json!(["assignee"]), json!(["status", "assignee"])), true), []);
+    assert_eq!(
+        found(&included(json!(["assignee"]), json!(["status", "assignee"])), true),
+        []
+    );
     // Not selected, though `select` names fields.
     assert_eq!(
         found(&included(json!(["assignee"]), json!(["status"])), true),
@@ -1966,12 +1971,18 @@ fn label_path_needs_include() {
     // The id needs no include.
     assert_eq!(found(&table(None, id)), []);
     // A reference column names a relationship, and nothing below it.
-    for wrong in [json!(["attributes", "status"]), json!(["relationships", "assignee", "meta", "label"])] {
+    for wrong in [
+        json!(["attributes", "status"]),
+        json!(["relationships", "assignee", "meta", "label"]),
+    ] {
         let columns = json!([{"label": "Assignee", "path": wrong, "format": "reference"}]);
         assert_eq!(found(&table(Some(json!(["assignee"])), columns)), [path("")], "{wrong}");
     }
     // A `$source` binding never reaches a relationship (p2/29: `relationships` is refused).
-    let mut bound = table(Some(json!(["assignee"])), json!([{"label": "Status", "path": ["attributes", "status"]}]));
+    let mut bound = table(
+        Some(json!(["assignee"])),
+        json!([{"label": "Status", "path": ["attributes", "status"]}]),
+    );
     bound["nodes"] = json!([{"kind": "text", "id": "who",
         "value": {"$source": "rows", "path": ["data", 0, "relationships", "assignee", "meta", "label"]}}]);
     assert_eq!(

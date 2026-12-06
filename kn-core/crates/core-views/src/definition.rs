@@ -358,9 +358,7 @@ fn check_include(members: &Map<String, Value>, include: &Value, at: &str, walk: 
         .and_then(|items| items.iter().map(Value::as_str).collect());
     let shaped = names.as_ref().is_some_and(|names| {
         let distinct: BTreeSet<&str> = names.iter().copied().collect();
-        (1..=5).contains(&names.len())
-            && distinct.len() == names.len()
-            && names.iter().all(|name| is_field_name(name))
+        (1..=5).contains(&names.len()) && distinct.len() == names.len() && names.iter().all(|name| is_field_name(name))
     });
     let Some(names) = names.filter(|_| shaped) else {
         walk.report
@@ -389,8 +387,7 @@ fn check_include(members: &Map<String, Value>, include: &Value, at: &str, walk: 
                 "This field is not part of the collection",
             ),
             Some(found) if found.references.is_none() => {
-                walk.report
-                    .error(CODE, pointer, "Only a reference field is included");
+                walk.report.error(CODE, pointer, "Only a reference field is included");
             }
             Some(_) => {}
         }

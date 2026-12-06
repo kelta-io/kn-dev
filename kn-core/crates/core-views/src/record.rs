@@ -268,13 +268,11 @@ fn grid(node: &Value, at: &str, collection: &str, field: &str, fields: &[Collect
         let field_at = child(&entry_at, "field");
         match (measure, named) {
             (Some("count"), Some(_)) => {
-                walk.report
-                    .error(INVALID, field_at, "A count measures no field");
+                walk.report.error(INVALID, field_at, "A count measures no field");
             }
             (Some("count") | None, None) => {}
             (Some(_), None) => {
-                walk.report
-                    .error(INVALID, entry_at, "This measure needs a field");
+                walk.report.error(INVALID, entry_at, "This measure needs a field");
             }
             (measure, Some(name)) => {
                 let Some(found) = known(name, &field_at, walk) else {
@@ -288,11 +286,8 @@ fn grid(node: &Value, at: &str, collection: &str, field: &str, fields: &[Collect
                         _ => true,
                     };
                 if !fits {
-                    walk.report.error(
-                        INVALID,
-                        field_at,
-                        "_aggregate does not take this measure of this field",
-                    );
+                    walk.report
+                        .error(INVALID, field_at, "_aggregate does not take this measure of this field");
                 }
             }
         }

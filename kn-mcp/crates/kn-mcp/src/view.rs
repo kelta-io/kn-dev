@@ -432,7 +432,8 @@ impl ViewCatalog {
             {
                 for (field, property) in properties {
                     let kind = value_type(property);
-                    let flag = |name: &str| property.get(name).and_then(Value::as_bool) == Some(true);
+                    let flag =
+                        |name: &str| property.get(name).and_then(Value::as_bool) == Some(true);
                     let formula = flag("x-kn-computed");
                     let references = collection.relationship_type(field).map(str::to_owned);
                     // Kn-dev spec p8/15 R1: `gt` takes number, date and text storage, never a
