@@ -162,7 +162,7 @@ Protocol first: `ui-slot-assignments.v1` config type and target schema; `ui-mani
 `relatedLists`; `errors.yaml` codes (`slotViewMismatch`, `slotScope`, `slotSetupCode`,
 `slotDuplicate`, `slotTargetInactive`, `VIEW_FIELD_DUPLICATE`, `VIEW_FIELD_UNKNOWN`, `VIEW_FORM_REQUIRED_FIELD_MISSING`); quota
 `quota.ui-slot-assignments`. Seeded rows: `slots: true` on four `core.app.*` routes,
-`core.slot-assignments`, and `slots: true` on the setup record routes (their views are p2/41's). A pure `defaultRecordView(schema)` in `@kn/blocks` gives 35 its starting
+`core.slot-assignments`, and `slots: true` on the setup record routes (their views are p2/41's). A pure `defaultRecordView(schema)` (in kn-ui-core since 2026-12, `record_view.rs`, exported by `@kn/ui-core`; it was `@kn/blocks`') gives 35 its starting
 definition; the runtime default stays `kn.record-detail` with empty slots, so a new field appears
 without a stored view.
 

@@ -86,6 +86,36 @@ public struct WatchViewEntry: Sendable, Equatable, Identifiable {
     }
 }
 
+/// One `ui-slot-assignments` row of the manifest (spec p2/34): what fills a slot of a collection.
+public struct SlotAssignment: Sendable, Equatable {
+    public var name: String
+    public var slot: String
+    public var area: String
+    public var collection: String?
+    /// A `ui-route-target.v1`: a `view` or a component key.
+    public var target: JSONValue
+
+    init?(_ attributes: JSONValue) {
+        guard let name = attributes["name"]?.string, let slot = attributes["slot"]?.string else { return nil }
+        self.name = name
+        self.slot = slot
+        area = attributes["area"]?.string ?? "app"
+        collection = attributes["collection"]?.string
+        target = attributes["target"] ?? .null
+    }
+}
+
+/// One target a route opens, and whether a failure (not only not-found) gives way to the next.
+public struct RouteOpen: Sendable, Equatable {
+    public var target: JSONValue
+    public var fallsBackOnFailure = false
+
+    public init(target: JSONValue, fallsBackOnFailure: Bool = false) {
+        self.target = target
+        self.fallsBackOnFailure = fallsBackOnFailure
+    }
+}
+
 /// What the app holds of one workspace's reads, in memory only (R49).
 public struct WorkspaceManifest: Sendable, Equatable {
     /// The document for the core's `manifest` input (the read, with `settings`).
@@ -103,6 +133,10 @@ public struct WorkspaceManifest: Sendable, Equatable {
     public var routeTargets: [String: JSONValue]
     /// The caller's watch views (`watchViews`, spec p8/02 W3): the watch's home lists them.
     public var watchViews: [WatchViewEntry]
+    /// Each route's `area` by its name (`app` when the row names none).
+    public var routeAreas: [String: String]
+    /// The caller's slot assignments (`slotAssignments`, spec p2/34), in the manifest's order.
+    public var slotAssignments: [SlotAssignment]
 
     /// Reads a `GET /api/ui/manifest` document; `settings` are the caller's effective client
     /// settings (`GET /api/me/settings`, by key).
@@ -136,13 +170,23 @@ public struct WorkspaceManifest: Sendable, Equatable {
         .sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
         var paths: [String: String] = [:]
         var targets: [String: JSONValue] = [:]
+        var areas: [String: String] = [:]
         for resource in document["included"]?.array ?? [] where resource["type"]?.string == "ui-routes" {
             guard let name = resource["attributes"]?["name"]?.string else { continue }
             if let path = resource["attributes"]?["path"]?.string { paths[name] = path }
             if let target = resource["attributes"]?["target"], target.object != nil { targets[name] = target }
+            areas[name] = resource["attributes"]?["area"]?.string ?? "app"
         }
         routePaths = paths
         routeTargets = targets
+        routeAreas = areas
+        // As kn-shell's boot reads them: the relationship's order, each row from `included`.
+        let included = (document["included"]?.array ?? []).filter { $0["type"]?.string == "ui-slot-assignments" }
+        slotAssignments = (data["relationships"]?["slotAssignments"]?["data"]?.array ?? []).compactMap { identifier in
+            guard let id = identifier["id"]?.string,
+                  let resource = included.first(where: { $0["id"]?.string == id }) else { return nil }
+            return SlotAssignment(resource["attributes"] ?? .null)
+        }
         watchViews = (attributes["watchViews"]?.array ?? []).compactMap { item in
             guard let name = item["name"]?.string else { return nil }
             return WatchViewEntry(name: name, title: item["title"]?.string ?? name)
@@ -179,6 +223,56 @@ public struct WorkspaceManifest: Sendable, Equatable {
             }
         }
         return nil
+    }
+
+    /// What the app opens for a route, in order: each entry gives way to the next when its view is
+    /// not found (or, where `fallsBackOnFailure`, fails), as kn-shell's record page does (spec p2/34,
+    /// ops/ui-ledger R23). A `kn.record-detail` row opens the collection's `detail.page` view when
+    /// the row asks for slots (`slots: true`) and one is assigned for the row's area, then the
+    /// collection's default record page (the core's `recordPage` target), then the generated
+    /// detail (`coreTarget`). Every other row is its `coreTarget` alone; nil opens nothing.
+    public func routeOpens(route: String, params: [String: String]) -> [RouteOpen] {
+        guard let generated = coreTarget(route: route, params: params) else { return [] }
+        let last = RouteOpen(target: generated)
+        guard let (name, target) = resolved(route), target["kind"]?.string == "component",
+              target["ref"]?.string == "kn.record-detail",
+              let props = target["params"]?.object,
+              let collection = props["collection"]?.string,
+              let id = Self.bound(props["id"], params)
+        else { return [last] }
+        var opens: [RouteOpen] = []
+        let area = routeAreas[name] ?? "app"
+        if props["slots"]?.bool == true,
+           let row = slotAssignments.first(where: { $0.slot == "detail.page" && $0.area == area && $0.collection == collection }),
+           row.target["kind"]?.string == "view", let view = row.target["ref"]?.string, !view.isEmpty {
+            opens.append(RouteOpen(target: ["view": .string(view), "params": .object(params.mapValues(JSONValue.string))]))
+        }
+        opens.append(RouteOpen(
+            target: ["recordPage": ["collection": .string(collection)],
+                     "params": ["collection": .string(collection), "id": .string(id)]],
+            fallsBackOnFailure: true
+        ))
+        opens.append(last)
+        return opens
+    }
+
+    /// The route's row after its redirects: its name and target.
+    private func resolved(_ route: String) -> (String, JSONValue)? {
+        var name = route
+        for _ in 0 ..< 4 {
+            guard let target = routeTargets[name] else { return nil }
+            guard target["kind"]?.string == "redirect" else { return (name, target) }
+            guard let next = target["ref"]?.string, !next.isEmpty else { return nil }
+            name = next
+        }
+        return nil
+    }
+
+    /// A record route's `id` prop: a literal, or the route parameter its `{"$route": name}` names.
+    private static func bound(_ value: JSONValue?, _ params: [String: String]) -> String? {
+        if let text = value?.string { return text }
+        guard let object = value?.object, object.count == 1, let name = object["$route"]?.string else { return nil }
+        return params[name]
     }
 
     /// The caller's client settings from a `GET /api/me/settings` page: `value` by `key`.

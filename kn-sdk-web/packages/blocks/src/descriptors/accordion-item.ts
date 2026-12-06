@@ -8,10 +8,10 @@ export const accordionItemDescriptor: ComponentDescriptor = {
   description: 'One item of an accordion: a title and the content it opens.',
   category: 'layout',
   icon: 'square',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'AccordionItem' },
   propsSchema: {
     type: 'object',

@@ -12,7 +12,9 @@
 >   environment's secrets, which are not set;
 > - the work §7 moved: R62's other smoke flows and the nightly live stack, R47's offline cache,
 >   the keys whose model is not in the core (approvals, files, the shell route pages), R53's mark
->   read on tap, W2's other keys, W4's lists and W6.
+>   read on tap, W2's other keys, W4's lists and W6;
+> - the record's activity on Apple: `kn.timeline` `activity` draws a notice until p2/30's activity
+>   model moves from `@kn/blocks` into the core (§7 → The record page's blocks).
 >
 > §5 answered by Craig (2026-11-28), each as recommended.
 > **Repos:** kn-dev (new `kn-apple/`, `kn-protocol/`, `kn-sdk-web/` descriptors, `kn-shell/`
@@ -591,6 +593,43 @@ are merged, so PR 1b joins them:
     field's code at its pointer (`enum`, `type`, `format`, …; kn-protocol `errors.yaml`), as core
     and the email API do; `push.yaml`, `push-device.v1` and `push-message.v1` (`inactive` for the
     recipient) and the case now say so.
+
+- **The record page's blocks** (follow-up of ops/ui-ledger R23, 2026-12-06). The app drew
+  `kn.record-header` and the tab counts but not the default record page's other blocks, and it
+  opened a record route as the generated `kn.record-detail`.
+  - **Four blocks, drawn from the core's models** (R8): `kn.tabs` and `kn.tab` (p2/44 R10–R14:
+    underline tabs, one menu past five tabs at compact, only the selected panel in the tree),
+    `kn.accordion` and `kn.accordion-item` (R15–R18: a `DisclosureGroup` the core opens with
+    `toggle`), `kn.card` (R19, R20) in `Render/LayoutViews.swift`; `kn.stage-path` (p3/12 D4,
+    p8/18: the steps in a row, at compact the step-of line and a chooser, `choose` and `move`, the
+    confirm, the errors and the announcement) and `kn.timeline` (p2/44 R30–R33: the day groups,
+    the entries, `more`, `select`) in `Render/ProgressViews.swift`. Each descriptor's `renderers`
+    adds `apple`; `catalog/renderer-apple.json` lists the seven keys.
+  - **A record route opens the record page, as kn-shell's `RecordDetailPage`.** A `kn.record-detail`
+    route row (`WorkspaceManifest.routeOpens`) tries, in order: the `detail.page` slot row of the
+    route's area and collection when the route has `slots: true` (falling back on the core's
+    `VIEW_NOT_FOUND` only), the default record page, then the generated detail (both falling back
+    on any error). The default page is built by the core (p2/46 R51: a renderer reads no
+    definition), so `defaultRecordView` moved from `@kn/blocks` into kn-ui-core
+    (`record_view.rs`) behind a new open target `{recordPage: {collection}, params}`; the web's
+    `DefaultRecordView` and the page builder's start use the same copy (`defaultRecordView` in
+    `@kn/ui-core`'s WASM). `CoreScreen` steps along the list (`CoreScreen.fallsBack`).
+  - **The record's activity waits.** `kn.timeline` `activity` reads the record's versions and
+    merges its sources in `@kn/blocks` (`activity.ts`, `RecordActivity.tsx`), web-only TS; the
+    app draws `blocks.native.activityUnavailable` there until that model moves into the core.
+  - Tests: `LayoutViewTests` (each model as the core wrote it; on macOS each view's accessibility
+    snapshot and its events), `RenderSnapshotTests` over the seven keys' render fixtures,
+    `FixtureWorkspaceTests` (`aRecordRouteOpensItsPageThenTheDefaultThenTheGenerated`,
+    `theScreenFallsBackOnTheRootsError`, `anAssignedRecordPageDrawsTabsAndAStagePath`,
+    `aRecordWithNoPageOpensTheDefaultRecordPage`) and the smoke flow
+    `SmokeTests.testOpenARecordPageWithTabsAndAStagePath` (an item's default page, its Tasks tab,
+    a task's assigned page with `kn.tabs` over a stage path, its Schedule tab's timeline). The
+    fixture workspace adds a `tasks` collection, its `/tasks/:id` route with `slots: true` and a
+    `detail.page` slot row.
+  - Run locally (2026-12-06): `swift test` 188 of 188; the `Kelta` UI tests on an iPhone 17
+    simulator (all), the smoke flows on an iPad Pro 11-inch and the new flow on macOS; KeltaKit on
+    the iPhone simulator; the watch build. A closed `kn.accordion-item` is one element on macOS,
+    its trigger, so `RenderSnapshotTests` finds it by `-trigger`.
 
 ## 8. Docs to update
 

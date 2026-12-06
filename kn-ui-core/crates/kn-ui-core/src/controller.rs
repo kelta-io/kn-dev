@@ -1918,6 +1918,28 @@ impl Controller {
         self.catalog(io, node, &key, path, Vec::new())
     }
 
+    /// A definition the session already read (a `recordPage` target's, a
+    /// `collection-definitions` resource) as the shared `collection:<name>` catalog, so no block
+    /// of the page reads it again (spec p2/46 R14).
+    pub(crate) fn prime_collection(&mut self, resource: &Value) {
+        let attributes = &resource["attributes"];
+        let Some(name) = str_of(attributes, "name").filter(|name| !name.is_empty()) else {
+            return;
+        };
+        if let Some(id) = str_of(&resource["relationships"]["collection"]["data"], "id") {
+            self.collection_ids.insert(name.to_owned(), id.to_owned());
+        }
+        let read = CatalogRead {
+            status: Catalog::Ready(attributes.clone()),
+            waiting: BTreeSet::new(),
+            rows: Vec::new(),
+            pages: 0,
+            path: format!("/api/collection-definitions/{}", encode_component(name)),
+            query: Vec::new(),
+        };
+        self.catalogs.insert(format!("collection:{name}"), read);
+    }
+
     /// The definitions of `names` that this controller has not asked for yet, in one read when
     /// there are two or more: `GET /api/collection-definitions?filter[name][in]=…` serves each
     /// one as `GET …/{name}` would. Each block then asks `collection_schema` for its name as

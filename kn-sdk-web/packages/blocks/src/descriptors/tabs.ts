@@ -8,10 +8,10 @@ export const tabsDescriptor: ComponentDescriptor = {
   description: 'Tabs over panels. Only the selected panel is mounted, so a hidden panel reads nothing.',
   category: 'layout',
   icon: 'folder',
-  version: '2.0.0',
+  version: '2.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Tabs' },
   propsSchema: {
     type: 'object',

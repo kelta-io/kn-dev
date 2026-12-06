@@ -202,7 +202,10 @@ names no route. `slotActions` join More actions, `tabs` follow the view's own (`
 toolbar, `sections` follow the form's fields. A slot's own view gets none of them, so it cannot
 nest itself.
 
-`defaultRecordView(schema)` is the default page as a view definition, for a builder to start from.
+The default page as a view definition (kn-dev spec ops/ui-ledger R23) is the shared core's, one copy
+for every renderer: a host opens it as the `recordPage` target (`{recordPage: {collection}, params:
+{collection, id}}`), and a builder starts from `CoreRuntime.defaultRecordView(definition, 'fields')`
+(`@kn/ui-core`).
 
 ## View runtime (p2/29)
 

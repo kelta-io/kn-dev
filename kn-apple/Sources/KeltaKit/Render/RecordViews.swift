@@ -628,7 +628,9 @@ struct RecordHeaderNode: View {
                 VStack(alignment: .leading, spacing: 6) {
                     // Kn-dev spec ops/ui-ledger R22: the status badge beside the title, outside the heading.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        // The record's title, as the detail's own title when it has no header slot.
                         Text(model?["title"]?.string ?? "").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("record-title")
                         if let badge = model?["badge"], badge.object != nil {
                             DisplayValue(value: badge["value"], session: session)
                                 .font(.footnote)

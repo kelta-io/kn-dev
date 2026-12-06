@@ -29,6 +29,13 @@ public struct ChromeRoute: Hashable, Sendable, Identifiable {
         guard case .link(_, let label, _, let route, let params) = entry else { return nil }
         self.init(route: route, params: params, title: label)
     }
+
+    /// What the screen opens for this route (`WorkspaceManifest.routeOpens`); the core's `route`
+    /// target when the manifest has no row for it.
+    public func opens(_ manifest: WorkspaceManifest?) -> [RouteOpen] {
+        let opens = manifest?.routeOpens(route: route, params: params) ?? []
+        return opens.isEmpty ? [RouteOpen(target: target)] : opens
+    }
 }
 
 /// The tabs of a compact window: home, then the app menus, at most four before More (R38).
@@ -133,7 +140,7 @@ public struct WorkspaceChrome<UserMenu: View>: View {
     }
 
     private func screen(_ route: ChromeRoute, _ runtime: CoreRuntime) -> some View {
-        CoreScreen(runtime: runtime, target: session.manifest?.coreTarget(route: route.route, params: route.params) ?? route.target, copy: copy)
+        CoreScreen(runtime: runtime, opens: route.opens(session.manifest), copy: copy)
             .id("\(route.id)#\(refreshes)")
             .navigationTitle(route.title)
     }

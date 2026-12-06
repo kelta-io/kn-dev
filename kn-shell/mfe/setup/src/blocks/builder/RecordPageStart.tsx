@@ -2,12 +2,12 @@
 // form" steps, by `slot` (`detail.page`, the default, or `form.page`). It opens the builder (the
 // route `editRoute`, with `{name}`) on the view assigned to that slot of the collection for every
 // profile. With none, it opens the collection's own unassigned view of that kind if an earlier start
-// made one, else it creates one, unpublished, area `app`: a page from `defaultRecordView(schema)`,
-// named `tenant.record-page.<collection>`; a form from the detail page (its assigned view, else the
+// made one, else it creates one, unpublished, area `app`: the default record page the workspace's
+// core builds of the definition (kn-dev spec ops/ui-ledger R23, `CoreRuntime.defaultRecordView`: the
+// one copy every renderer opens), named `tenant.record-page.<collection>`; a form from the detail page (its assigned view, else the
 // generated one), named `tenant.record-form.<collection>` (spec p2/34 Q1, "start from the detail
 // page"). Opening it again never makes a second view. The builder offers the assignment after publish.
-import { defaultRecordView } from '@kn/blocks';
-import { createViewRegistry, type ViewComponentProps } from '@kn/blocks/view-runtime';
+import { CoreRuntimeContext, createViewRegistry, type ViewComponentProps } from '@kn/blocks/view-runtime';
 import {
   type ApiClient,
   type CollectionSchema,
@@ -18,7 +18,7 @@ import {
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
 import { ErrorMessage, Skeleton, type Translate, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ContextType, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { COLLECTIONS, VIEWS } from '../../api.ts';
 import { routeOf, text } from '../pages/props.ts';
 import {
@@ -36,15 +36,27 @@ import {
 const REGISTRY = createViewRegistry();
 const versionOf = (key: string): string | undefined => REGISTRY.get(key)?.version;
 
+/** The default record page of a definition, each field placed for an author to arrange. */
+export type GeneratedPage = (schema: CollectionSchema) => ViewDefinition;
+
+/**
+ * The default record page as the workspace's core builds it (kn-dev spec ops/ui-ledger R23), with
+ * its `fields` body: the page builder's start, the same page a collection with no view opens.
+ */
+export function corePage(runtime: NonNullable<ContextType<typeof CoreRuntimeContext>>): GeneratedPage {
+  return (schema) => runtime.defaultRecordView(schema, 'fields') as unknown as ViewDefinition;
+}
+
 /** The starting definition of `slot`'s view of `schema`'s collection. */
 export async function startingDefinition(
   api: ApiClient,
   schema: CollectionSchema,
   slot: PageSlot,
+  generated: GeneratedPage,
 ): Promise<ViewDefinition> {
   return slot === DETAIL_PAGE
-    ? defaultRecordView(schema)
-    : formFromDetail(await detailPageOf(api, schema, defaultRecordView), schema, versionOf);
+    ? generated(schema)
+    : formFromDetail(await detailPageOf(api, schema, generated), schema, versionOf);
 }
 
 const VIEW_NAME = { 'detail.page': 'core.recordPage.viewName', 'form.page': 'core.recordPage.formViewName' } as const;
@@ -54,6 +66,7 @@ export async function recordPageView(
   api: ApiClient,
   id: string,
   t: Translate,
+  generated: GeneratedPage,
   slot: PageSlot = DETAIL_PAGE,
 ): Promise<string> {
   const collection = await records(api, COLLECTIONS).get(id);
@@ -78,7 +91,7 @@ export async function recordPageView(
           displayName: t(VIEW_NAME[slot], { collection: displayName }),
           area: 'app',
           published: false,
-          definition: await startingDefinition(api, schema, slot),
+          definition: await startingDefinition(api, schema, slot, generated),
         },
       });
       return candidate;
@@ -94,6 +107,8 @@ export function RecordPageStart({ props }: ViewComponentProps): ReactNode {
   const t = useT();
   const api = useApi();
   const navigation = useNavigation();
+  // The block is drawn inside a view, so the workspace's core is loaded; the step waits until it is.
+  const runtime = useContext(CoreRuntimeContext);
   const id = text(props.collection) ?? '';
   const editRoute = routeOf(props.editRoute);
   const slot = pageSlotOf(props.slot);
@@ -105,7 +120,7 @@ export function RecordPageStart({ props }: ViewComponentProps): ReactNode {
   deps.current = { navigation, t };
   const running = useRef<{ readonly key: string; readonly view: Promise<string> } | null>(null);
   useEffect(() => {
-    if (id === '' || editRoute === undefined || attempt < 0) {
+    if (id === '' || editRoute === undefined || runtime === null || attempt < 0) {
       return;
     }
     let live = true;
@@ -113,7 +128,7 @@ export function RecordPageStart({ props }: ViewComponentProps): ReactNode {
     // A remounted effect (React's strict mode) joins the step in flight instead of starting another.
     const key = `${id}:${slot}:${attempt}`;
     if (running.current?.key !== key) {
-      running.current = { key, view: recordPageView(api, id, deps.current.t, slot) };
+      running.current = { key, view: recordPageView(api, id, deps.current.t, corePage(runtime), slot) };
     }
     running.current.view.then(
       (name) => {
@@ -131,7 +146,7 @@ export function RecordPageStart({ props }: ViewComponentProps): ReactNode {
     return () => {
       live = false;
     };
-  }, [api, id, editRoute, slot, attempt]);
+  }, [api, id, editRoute, slot, attempt, runtime]);
   if (failed) {
     return (
       <ErrorMessage onRetry={() => setAttempt((n) => n + 1)} retryLabel={t('ui.error.retry')}>

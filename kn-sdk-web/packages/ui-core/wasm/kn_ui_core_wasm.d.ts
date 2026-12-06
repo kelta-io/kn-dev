@@ -8,6 +8,13 @@ export class UiCore {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * The default record page of a collection definition (the `attributes` of
+     * `/api/collection-definitions/{name}`, as JSON) as a `view.v1` definition, as JSON, at the
+     * served catalog's versions (ops/ui-ledger R23: the page builder's start). `body` is `fields`
+     * or `generated`. Pure: it touches no session.
+     */
+    defaultRecordView(definition: string, body: string): string;
+    /**
      * Handles one `core-input.v1` document at `now` (an RFC 3339 instant; absent, the context's)
      * and answers `{patches, effects}`.
      */
@@ -40,6 +47,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_uicore_free: (a: number, b: number) => void;
+    readonly uicore_defaultRecordView: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly uicore_handle: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly uicore_importHtml: (a: number, b: number, c: number) => [number, number];
     readonly uicore_matchRoute: (a: number, b: number, c: number) => [number, number];

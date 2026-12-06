@@ -1,5 +1,6 @@
 // Spec p2/35 R16: the collection's "Record page" step opens the assigned view, else its own
-// unassigned record page, else a new one from `defaultRecordView(schema)`, and never a second one.
+// unassigned record page, else a new one from the core's default page of the definition (kn-dev
+// spec ops/ui-ledger R23, `CoreRuntime.defaultRecordView`), and never a second one.
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { type ApiHandler, apiError, jsonApi, list } from '../../../../../src/testing/shell.tsx';

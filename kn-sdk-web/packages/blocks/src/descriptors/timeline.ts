@@ -16,10 +16,10 @@ export const timelineDescriptor: ComponentDescriptor = {
   description: "Dated entries, newest first, grouped by day: the record's activity or any source's rows.",
   category: 'data',
   icon: 'clock',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Timeline' },
   propsSchema: {
     type: 'object',

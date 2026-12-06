@@ -14,10 +14,10 @@ export const stagePathDescriptor: ComponentDescriptor = {
     "Where the record in context is in an ordered set of stages: a picklist's options or a lookup's rows. With edit, it moves the record to another stage.",
   category: 'data',
   icon: 'list-ordered',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'StagePath' },
   propsSchema: {
     type: 'object',

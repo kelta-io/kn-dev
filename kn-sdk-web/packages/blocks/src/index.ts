@@ -150,7 +150,6 @@ export {
   useRecordForm,
   useRecordPage,
 } from './record-page.tsx';
-export { type DefaultRecordViewOptions, defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';

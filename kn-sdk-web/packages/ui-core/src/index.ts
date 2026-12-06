@@ -25,7 +25,13 @@ export {
 } from './host/index.ts';
 export { drawInk, type InkContext, type InkRequest, inkAllowed, inkPixels, renderInk } from './host/ink.ts';
 export { type CoreLocale, type FormatSpec, formatSpec, intlLocale, pluralOf } from './locale.ts';
-export { CoreRuntime, type CoreRuntimeOptions, type OpenOptions, type OpenTarget } from './runtime.ts';
+export {
+  type CoreExports,
+  CoreRuntime,
+  type CoreRuntimeOptions,
+  type OpenOptions,
+  type OpenTarget,
+} from './runtime.ts';
 export { type NodeRecord, TreeStore } from './store.ts';
 export type {
   AnswerResult,
@@ -55,6 +61,8 @@ export async function loadUiCore(
     theme(): string;
     matchRoute(path: string): string;
     importHtml(html: string): string;
+    /** The default record page of a definition's attributes (JSON), as JSON (ops/ui-ledger R23). */
+    defaultRecordView(definition: string, body: 'fields' | 'generated'): string;
   }
 > {
   const module = await import('../wasm/kn_ui_core_wasm.js');

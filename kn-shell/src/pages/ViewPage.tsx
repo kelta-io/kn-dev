@@ -4,9 +4,7 @@
 // row gives it `name`; a `view` target gives it `name` and `target`. The session's key is the
 // tenant, the principal, the route, its parameters and the view: any change of those is a new
 // session with nothing in it.
-import { defaultRecordView } from '@kn/blocks';
-import { CoreView, memoryDrafts, ViewDraftContext, ViewLoading, ViewNotFound } from '@kn/blocks/view-runtime';
-import { useCollectionDefinition } from '@kn/sdk/react';
+import { CoreView, memoryDrafts, ViewDraftContext, ViewNotFound } from '@kn/blocks/view-runtime';
 import type { ViewBlocksProps } from '@kn/shell-api/setup';
 import type { TreeStore } from '@kn/ui-core';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
@@ -174,10 +172,11 @@ export function SlotView({
 
 /**
  * The default record page (kn-dev spec ops/ui-ledger R23): a collection without a `detail.page`
- * view of its own gets `defaultRecordView` of its definition, drawn by the core as a local
- * definition, so the web draws the same tree the page builder starts from. Its route's routes and
- * record actions reach it as any record page's (the core's page fallbacks). `fallback` (the
- * standalone page) shows when the definition cannot be read or the core cannot open it.
+ * view of its own opens the core's `recordPage` target, which reads the collection's definition and
+ * builds the page of it (one copy, the core's, for every renderer, and the page builder's start).
+ * Its route's routes and record actions reach it as any record page's (the core's page
+ * fallbacks). `fallback` (the standalone page) shows when the definition is not found, cannot be
+ * read or the core cannot open the page.
  */
 export function DefaultRecordView({
   collection,
@@ -188,18 +187,11 @@ export function DefaultRecordView({
   readonly id: string;
   readonly fallback: ReactNode;
 }): ReactNode {
-  const schema = useCollectionDefinition(collection);
-  const definition = useMemo(
-    () => (schema.data === undefined ? null : defaultRecordView(schema.data, { body: 'generated' })),
-    [schema.data],
-  );
   const registry = useMemo(() => withShellBlocks(), []);
-  if (schema.isError) return fallback;
-  if (definition === null) return <ViewLoading />;
   return (
     <CoreView
-      key={JSON.stringify([collection, id, definition])}
-      target={{ definition, name: `default.record.${collection}`, area: 'app', params: { collection, id } }}
+      key={JSON.stringify([collection, id])}
+      target={{ recordPage: { collection }, area: 'app', params: { collection, id } }}
       options={{ area: 'app' }}
       registry={registry}
       notFound={fallback}

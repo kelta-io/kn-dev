@@ -163,4 +163,19 @@ impl UiCore {
     pub fn import_html(&self, html: &str) -> String {
         self.core.import_html(html).to_string()
     }
+
+    /// The default record page of a collection definition (the `attributes` of
+    /// `/api/collection-definitions/{name}`, as JSON) as a `view.v1` definition, as JSON, at the
+    /// served catalog's versions (ops/ui-ledger R23: the page builder's start). `body` is `fields`
+    /// or `generated`. Pure: it touches no session.
+    #[wasm_bindgen(js_name = defaultRecordView)]
+    pub fn default_record_view(&self, definition: &str, body: &str) -> Result<String, JsError> {
+        let definition = parse(definition, "the definition")?;
+        let body = kn_ui_core::RecordViewBody::parse(body)
+            .ok_or_else(|| JsError::new("the body is `fields` or `generated`"))?;
+        self.core
+            .default_record_view(&definition, body)
+            .map(|view| view.to_string())
+            .map_err(|problem| JsError::new(&problem))
+    }
 }

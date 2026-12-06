@@ -93,9 +93,15 @@ struct Session {
     tree: Option<Value>,
     /// The session's size class (R39, p2/44 R2): `compact`, `regular` or `wide`.
     size_class: String,
-    /// A local target (R37), a component or a definition: admitted here, with no render read and
-    /// no watch.
+    /// A local target (R37), a component, a definition or a record page: admitted here, with no
+    /// render read and no watch.
     local: bool,
+    /// A `recordPage` target's collection (`record_view.rs`): its definition is read, the default
+    /// record page built from it and opened as a local definition. A failed read is retryable.
+    record_page: Option<String>,
+    /// That read's definition resource, primed into the session's controller as its shared
+    /// `collection:<name>` catalog, so the page reads it once.
+    prime: Option<Value>,
     /// Safe mode (R10, kn-dev spec p2/41): the package's render path, no watch, a re-admission
     /// every `ui.manifest.recheck-seconds`.
     safe: bool,
@@ -108,6 +114,12 @@ struct Session {
 impl Session {
     fn id(&self) -> String {
         format!("s{}", self.number)
+    }
+
+    /// Whether a root `VIEW_UNAVAILABLE` may answer next time: a read failed (a view's, or a
+    /// record page's definition read); a component's or a draft's refusal is its own.
+    fn retryable(&self) -> bool {
+        !self.local || self.record_page.is_some()
     }
 }
 
@@ -504,15 +516,27 @@ impl UiCore {
         let view = str_of(target, "view");
         let component = target.get("component").filter(|c| c.is_object()).cloned();
         let definition = target.get("definition").filter(|d| d.is_object()).cloned();
-        let local = component.is_some() || definition.is_some();
+        let record_page = target
+            .get("recordPage")
+            .and_then(|page| str_of(page, "collection"))
+            .filter(|collection| !collection.is_empty())
+            .map(str::to_owned);
+        let local = component.is_some() || definition.is_some() || record_page.is_some();
         // A definition target's area is its own, else the open's (default `app`).
         let area = str_of(target, "area").or_else(|| str_of(input, "area"));
         let session = Session {
             number: self.next_session,
+            // A record page's name is the one the web's default page had, so a section's
+            // collapse keys stay.
             view: view
                 .or_else(|| str_of(target, "name").filter(|_| definition.is_some()))
-                .unwrap_or_default()
-                .to_owned(),
+                .map(str::to_owned)
+                .or_else(|| {
+                    record_page
+                        .as_ref()
+                        .map(|collection| format!("default.record.{collection}"))
+                })
+                .unwrap_or_default(),
             params: target
                 .get("params")
                 .and_then(Value::as_object)
@@ -541,6 +565,8 @@ impl UiCore {
             tree: None,
             size_class: str_of(input, "sizeClass").unwrap_or("regular").to_owned(),
             local,
+            record_page: record_page.clone(),
+            prime: None,
             safe: self.context.get("safeMode") == Some(&Value::Bool(true)),
             readmit: Readmit {
                 delay: READMIT_BACKOFF_MS,
@@ -561,6 +587,8 @@ impl UiCore {
             self.open_definition(index, definition, messages);
         } else if let Some(component) = component {
             self.open_component(index, &component);
+        } else if record_page.is_some() {
+            self.read_record_page(index);
         } else if view.is_some() {
             self.admit(index);
         }
@@ -624,6 +652,82 @@ impl UiCore {
             return;
         }
         self.mount(index, definition, DEFAULT_LIMITS, None, messages);
+    }
+
+    /// A `recordPage` target's read (ops/ui-ledger R23): `GET /api/collection-definitions/{name}`
+    /// with its guard timer, as any read.
+    fn read_record_page(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        let Some(collection) = session.record_page.as_deref() else {
+            return;
+        };
+        session.phase = Phase::Reading;
+        let path = format!(
+            "/api/collection-definitions/{}",
+            crate::controller::encode_component(collection)
+        );
+        let request = Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS);
+        let (number, generation) = (session.number, session.generation);
+        let cont = HttpCont::RecordPage {
+            session: number,
+            generation,
+        };
+        if self.io.http(number, request, cont).is_none() {
+            self.record_page_answered(number, generation, &Reply::Failed(Failure::Network));
+        }
+    }
+
+    /// The definition answered: the default record page of it (its `generated` body: the
+    /// detail's own field list) opens as a local definition, with the definition primed as the
+    /// page's shared catalog. A `404` is the root's not-found; any other failure, a timeout or a
+    /// page the core cannot build is `VIEW_UNAVAILABLE`, which `$retry` reads again.
+    fn record_page_answered(&mut self, number: u64, generation: u64, reply: &Reply) {
+        let Some(index) = self.index_of(number) else {
+            return;
+        };
+        if self.sessions[index].generation != generation {
+            return;
+        }
+        let Some(body) = reply.ok_body() else {
+            if matches!(reply, Reply::Failed(Failure::Cancelled)) {
+                return;
+            }
+            self.sessions[index].phase = if reply.error_status() == Some(404) {
+                Phase::NotFound
+            } else {
+                Phase::Error
+            };
+            return;
+        };
+        let resource = &body["data"];
+        let built = Some(&resource["attributes"])
+            .filter(|attributes| attributes.is_object())
+            .and_then(|attributes| {
+                crate::record_view::default_record_view(
+                    attributes,
+                    crate::record_view::Body::Generated,
+                    &self.catalog,
+                )
+                .ok()
+            });
+        let Some(definition) = built else {
+            self.sessions[index].phase = Phase::Error;
+            return;
+        };
+        self.sessions[index].prime = Some(resource.clone());
+        self.open_definition(index, definition, None);
+    }
+
+    /// The default record page of a collection definition (`attributes` of
+    /// `/api/collection-definitions/{name}`) as a `view.v1` definition at the served catalog's
+    /// versions (ops/ui-ledger R23; the page builder's start, spec p2/35 R16). Pure: it touches no
+    /// session. `Err` names a key the catalog lacks.
+    pub fn default_record_view(
+        &self,
+        definition: &Value,
+        body: crate::record_view::Body,
+    ) -> Result<Value, String> {
+        crate::record_view::default_record_view(definition, body, &self.catalog)
     }
 
     /// A fresh watch; an app view reads its render after the ack, a setup one at once.
@@ -884,6 +988,10 @@ impl UiCore {
                 session,
                 generation,
             } => self.render_answered(session, generation, reply),
+            HttpCont::RecordPage {
+                session,
+                generation,
+            } => self.record_page_answered(session, generation, reply),
             HttpCont::Source { controller, serial } => {
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
                     controller.source_answered(&mut self.io, serial, reply, &*self.locale);
@@ -1055,6 +1163,9 @@ impl UiCore {
             session.preview,
             &env,
         );
+        if let Some(resource) = session.prime.take() {
+            controller.prime_collection(&resource);
+        }
         controller.set_read_only(session.read_only);
         controller.area = if session.setup { "setup" } else { "app" };
         controller.query = session.query.clone();
@@ -1150,7 +1261,11 @@ impl UiCore {
         };
         session.rewatch_delay = READMIT_BACKOFF_MS;
         session.generation += 1;
-        self.admit(index);
+        if session.record_page.is_some() {
+            self.read_record_page(index);
+        } else {
+            self.admit(index);
+        }
     }
 
     /// Unmounts a drawn view: its reads and controller end, a new generation draws `phase`.
@@ -1304,7 +1419,7 @@ impl UiCore {
             && str_of(input, "name") == Some("$retry")
             && input["payload"].get("source").is_none()
             && session.phase == Phase::Error
-            && !session.local
+            && session.retryable()
             && str_of(input, "generation") == Some(session.generation.to_string().as_str())
         {
             self.reopen(index);
@@ -1675,7 +1790,7 @@ fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
                         // A read that failed may answer next time; a local target's refusal is its own.
                         (
                             "retryable",
-                            Value::Bool(session.phase == Phase::Error && !session.local),
+                            Value::Bool(session.phase == Phase::Error && session.retryable()),
                         ),
                     ]),
                 );
@@ -1839,5 +1954,30 @@ mod manifest_tests {
         assert_eq!(flat.recheck_ms(), 20_000);
         core.handle(&json!({"kind": "messages", "messages": {"a": "A"}}), None);
         assert_eq!(core.manifest["messages"], json!({"a": "A"}));
+    }
+
+    /// A record page's read is a `GET`, so a read-only or preview session reads it too (kn-dev
+    /// spec ops/ui-ledger R23, p8/10 R14); a definition the core cannot build a page from (no
+    /// catalog) is the retryable `VIEW_UNAVAILABLE`, and the name is the web's.
+    #[test]
+    fn a_record_page_reads_in_a_read_only_preview_session() {
+        let context = json!({"now": "2026-03-31T12:00:00Z", "timeZone": "UTC", "locale": "x-fixture", "renderer": "web", "slug": "acme"});
+        let mut core = UiCore::new(&json!([]), json!({}), context);
+        let out = core.handle(
+            &json!({"kind": "open", "readOnly": true, "preview": true, "target": {"recordPage": {"collection": "a b"}, "params": {"collection": "a b", "id": "r1"}}}),
+            None,
+        );
+        assert_eq!(out.effects[0]["method"], "GET");
+        assert_eq!(out.effects[0]["path"], "/api/collection-definitions/a%20b");
+        assert_eq!(core.sessions[0].view, "default.record.a b");
+        let definition = json!({"data": {"type": "collection-definitions", "id": "a b", "attributes": {"name": "a b", "fields": []}}});
+        core.handle(
+            &json!({"kind": "answer", "id": "e1", "result": {"status": 200, "body": definition}}),
+            None,
+        );
+        assert_eq!(
+            core.tree("s1").map(|tree| tree["root"]["error"].clone()),
+            Some(json!({"code": "VIEW_UNAVAILABLE", "retryable": true}))
+        );
     }
 }

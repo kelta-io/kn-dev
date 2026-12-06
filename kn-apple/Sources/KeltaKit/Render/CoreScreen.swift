@@ -17,22 +17,31 @@ extension ContainerSizeClass {
 
 public struct CoreScreen: View {
     public let runtime: CoreRuntime
-    public let target: JSONValue
+    /// What the route opens, in order (`WorkspaceManifest.routeOpens`): a root that is not found,
+    /// or fails where its entry says so, gives way to the next entry, as kn-shell's record page
+    /// falls back from an assigned view to the default page to the generated detail.
+    public let opens: [RouteOpen]
     public let copy: RendererCopy
     @State private var view: OpenView?
+    @State private var step = 0
     @State private var failed = false
     @State private var size: ContainerSizeClass = .compact
     @Environment(\.openRouteWindow) private var openRouteWindow
 
     public init(runtime: CoreRuntime, target: JSONValue, copy: RendererCopy) {
+        self.init(runtime: runtime, opens: [RouteOpen(target: target)], copy: copy)
+    }
+
+    public init(runtime: CoreRuntime, opens: [RouteOpen], copy: RendererCopy) {
         self.runtime = runtime
-        self.target = target
+        self.opens = opens
         self.copy = copy
     }
 
     public var body: some View {
+        let fallsBack = view.map { Self.fallsBack(root: $0.store.box("$root").record, step: step, opens: opens) } ?? false
         Group {
-            if let view {
+            if let view, !fallsBack {
                 RootContent(session: RenderSession(
                     store: view.store, copy: copy, follow: runtime.follow, openHref: runtime.openHref, openWindow: openRouteWindow
                 ) { node, name, payload in
@@ -49,18 +58,33 @@ public struct CoreScreen: View {
             size = next
             try? view?.session.resize(sizeClass: next.core)
         }
+        .onChange(of: fallsBack) { _, now in
+            if now { next() }
+        }
         .onAppear { open() }
         .onDisappear { close() }
     }
 
+    /// Whether the root's error gives way to the next entry.
+    static func fallsBack(root: NodeRecord?, step: Int, opens: [RouteOpen]) -> Bool {
+        guard step + 1 < opens.count, let root, root.status == "error" else { return false }
+        return root.error?["code"]?.string == "VIEW_NOT_FOUND" || opens[step].fallsBackOnFailure
+    }
+
     private func open() {
-        guard view == nil else { return }
+        guard view == nil, opens.indices.contains(step) else { return }
         do {
-            view = try runtime.open(target: target, sizeClass: size.core)
+            view = try runtime.open(target: opens[step].target, sizeClass: size.core)
             failed = false
         } catch {
             failed = true
         }
+    }
+
+    private func next() {
+        close()
+        step += 1
+        open()
     }
 
     private func close() {

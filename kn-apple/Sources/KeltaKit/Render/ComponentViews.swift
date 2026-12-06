@@ -119,6 +119,14 @@ enum ComponentViews {
         "kn.record-list": entry { node, session in RecordListNode(node: node, session: session) },
         "kn.data-table": entry { node, session in DataTableNode(node: node, session: session) },
         "kn.stat": entry { node, session in StatNode(node: node, session: session) },
+        // Kn-dev spec p2/44's layout and progress controls (LayoutViews, ProgressViews).
+        "kn.tabs": entry { node, session in TabsNode(node: node, session: session) },
+        "kn.tab": entry { node, _ in TabNode(node: node) },
+        "kn.accordion": entry { node, _ in AccordionNode(node: node) },
+        "kn.accordion-item": entry { node, session in AccordionItemNode(node: node, session: session) },
+        "kn.card": entry { node, session in CardNode(node: node, session: session) },
+        "kn.stage-path": entry { node, session in StagePathNode(node: node, session: session) },
+        "kn.timeline": entry { node, session in TimelineNode(node: node, session: session) },
         "kn.record-detail": entry { node, session in RecordDetailNode(node: node, session: session) },
         "kn.record-header": entry { node, session in RecordHeaderNode(node: node, session: session) },
         "kn.record-section": entry { node, session in RecordSectionNode(node: node, session: session) },
@@ -182,6 +190,13 @@ enum ComponentViews {
             }
             if model?["rail"]?.bool == true { out += node.children("rail") }
             return out
+        #if !os(watchOS)
+        case "kn.tabs":
+            // Only the selected tab's panel (p2/44 R11).
+            return TabsModel.shownPanels(node)
+        #endif
+        case "kn.tab":
+            return model == nil || model?["selected"]?.bool == true ? node.children() : []
         case "kn.record-form":
             return model?["status"]?.string == "ready" ? node.children("sections") : []
         case "kn.record-section":

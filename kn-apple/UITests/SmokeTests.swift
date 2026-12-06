@@ -87,6 +87,13 @@ enum Smoke {
         }
     }
 
+    /// A stage path's current step: in a compact column its step-of line, wider the step itself.
+    static func stage(_ app: XCUIElement, _ testId: String, step: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier IN %@", ["\(testId)-step-of", "\(testId)-step-\(step)"]))
+            .firstMatch
+    }
+
     /// Opens a list row: a tap on a compact row, a double click on a table row.
     static func openRow(_ row: XCUIElement) {
         #if os(macOS)
@@ -174,6 +181,50 @@ final class SmokeTests: XCTestCase {
         Flow.tap(save)
         // Saved: the form opens the record's detail route, read again.
         XCTAssertTrue(Smoke.waitForText(Smoke.element(app, "record-title"), "Item 001 saved"), "the save never showed")
+    }
+
+    /// A record route opens the collection's record page (kn-dev spec p2/34): an item has no
+    /// assigned page, so the default one, with the stage field's path and a tab per related list;
+    /// a task's route has `detail.page` assigned, a page of `kn.tabs` over a stage path. Its
+    /// Schedule tab draws the tasks as a `kn.timeline`, mounted only once selected.
+    @MainActor
+    func testOpenARecordPageWithTabsAndAStagePath() {
+        let app = Smoke.start()
+        let first = Smoke.openList(app)
+        XCTAssertTrue(Smoke.waitForText(first, "Item 001"))
+        Smoke.openRow(first)
+        XCTAssertTrue(Smoke.waitForText(Smoke.element(app, "record-title"), "Item 001"), "the record never showed")
+        // The default page's stage path: the item's state, Closed current.
+        let stage = Smoke.stage(app, "view-node-stage", step: "closed")
+        XCTAssertTrue(stage.waitForExistence(timeout: Flow.screenTimeout), "the default page has no stage path")
+        XCTAssertTrue(Smoke.waitForText(stage, "Closed"))
+
+        // The related list's tab, then its first task.
+        let tabs = Smoke.element(app, "record-tabs")
+        XCTAssertTrue(tabs.waitForExistence(timeout: Flow.screenTimeout), "the default page has no tabs")
+        let tasksTab = tabs.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tasks'")).firstMatch
+        XCTAssertTrue(tasksTab.waitForExistence(timeout: Flow.screenTimeout), "no Tasks tab")
+        Flow.tap(tasksTab)
+        let task = Smoke.element(app, "row-task-001")
+        XCTAssertTrue(task.waitForExistence(timeout: Flow.screenTimeout), "the related list never showed its tasks")
+        Smoke.scrollTo(app, task)
+        Flow.tap(task)
+
+        // The task's assigned page: the stage path in the header, the Overview tab selected.
+        let current = Smoke.stage(app, "view-node-task-stage", step: "todo")
+        XCTAssertTrue(current.waitForExistence(timeout: Flow.screenTimeout), "the task's page never showed")
+        XCTAssertTrue(Smoke.waitForText(current, "To do"))
+        let overview = Smoke.element(app, "view-node-task-tabs-tab-overview")
+        XCTAssertTrue(overview.waitForExistence(timeout: Flow.screenTimeout), "the task's page has no tabs")
+        XCTAssertTrue(overview.isSelected, "the first tab is not selected")
+        XCTAssertFalse(Smoke.element(app, "view-node-task-schedule").exists, "an unselected tab's panel is drawn")
+
+        let schedule = Smoke.element(app, "view-node-task-tabs-tab-schedule")
+        Flow.tap(schedule)
+        let entry = Smoke.element(app, "view-node-task-schedule-entry-task-001")
+        XCTAssertTrue(entry.waitForExistence(timeout: Flow.screenTimeout), "the Schedule tab never drew its timeline")
+        XCTAssertTrue(Smoke.waitForText(entry, "Task 001"))
+        XCTAssertTrue(schedule.isSelected, "the Schedule tab is not selected")
     }
 
     /// The tree: the hierarchy's root level, and one section expanded.
