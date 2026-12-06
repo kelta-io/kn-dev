@@ -36703,6 +36703,12 @@
         },
         {
           "area": "setup",
+          "key": "core.config.leave",
+          "locale": "en",
+          "text": "Leave"
+        },
+        {
+          "area": "setup",
           "key": "core.config.noChange",
           "locale": "en",
           "text": "No difference from the current version."
@@ -36739,9 +36745,27 @@
         },
         {
           "area": "setup",
+          "key": "core.config.stay",
+          "locale": "en",
+          "text": "Stay"
+        },
+        {
+          "area": "setup",
           "key": "core.config.typeError",
           "locale": "en",
           "text": "This config type could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.unsavedDescription",
+          "locale": "en",
+          "text": "Your changes to this item are not saved. Leaving drops them."
+        },
+        {
+          "area": "setup",
+          "key": "core.config.unsavedTitle",
+          "locale": "en",
+          "text": "Leave without saving?"
         },
         {
           "area": "setup",
