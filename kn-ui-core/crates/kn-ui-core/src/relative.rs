@@ -7,8 +7,9 @@
 //! runs on both.
 
 use core_views::relative::{self, Duration, FieldKind, Token};
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use jiff::{Span, Timestamp, Zoned};
+use jiff::{Timestamp, Zoned};
 use serde_json::Value;
 
 /// What a token binds to.
@@ -42,22 +43,77 @@ pub(crate) fn kind_of(field: &Value) -> FieldKind {
     FieldKind::of(&type_key, target)
 }
 
-fn span(duration: &Duration) -> Option<Span> {
-    Span::new()
-        .try_years(duration.signed(duration.years))
-        .ok()?
-        .try_months(duration.signed(duration.months))
-        .ok()?
-        .try_weeks(duration.signed(duration.weeks))
-        .ok()?
-        .try_days(duration.signed(duration.days))
-        .ok()?
-        .try_hours(duration.signed(duration.hours))
-        .ok()?
-        .try_minutes(duration.signed(duration.minutes))
-        .ok()?
-        .try_seconds(duration.signed(duration.seconds))
-        .ok()
+/// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's `days_from_civil`).
+fn epoch_day(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The date `days` after 1970-01-01 (`civil_from_days`).
+fn civil(days: i64) -> Option<Date> {
+    let days = days + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    Date::new(
+        i16::try_from(year).ok()?,
+        i8::try_from(month).ok()?,
+        i8::try_from(day).ok()?,
+    )
+    .ok()
+}
+
+/// `date` moved by the duration's calendar part as jiff's span arithmetic moves it: years and
+/// months first, the day clamped to the month's last, then weeks and days. Plain day arithmetic
+/// rather than `Span`, which costs the view app's WASM budget (kn-dev spec p8/08 R7) for nothing.
+fn moved(date: Date, duration: &Duration) -> Option<Date> {
+    let months = i64::from(date.year()) * 12 + i64::from(date.month()) - 1
+        + duration.signed(duration.years) * 12
+        + duration.signed(duration.months);
+    let year = months.div_euclid(12);
+    let month = months.rem_euclid(12) + 1;
+    let first = Date::new(i16::try_from(year).ok()?, i8::try_from(month).ok()?, 1).ok()?;
+    let day = i64::from(date.day().min(first.days_in_month()));
+    let days = duration.signed(duration.weeks) * 7 + duration.signed(duration.days);
+    civil(epoch_day(year, month, day) + days)
+}
+
+/// Whether the duration moves the calendar at all.
+fn has_calendar_part(duration: &Duration) -> bool {
+    duration.years != 0 || duration.months != 0 || duration.weeks != 0 || duration.days != 0
+}
+
+/// The instant `at` (`here` in `zone`) moved by `duration`: the calendar part moves the wall
+/// clock in the zone (compatible on a gap or a fold), then the time part moves the instant, as
+/// jiff's `Zoned` arithmetic does.
+fn now_moved(at: Timestamp, here: &Zoned, zone: &TimeZone, duration: &Duration) -> Option<String> {
+    let start = if has_calendar_part(duration) {
+        let date = moved(here.date(), duration)?;
+        date.to_datetime(here.time())
+            .to_zoned(zone.clone())
+            .ok()?
+            .timestamp()
+    } else {
+        at
+    };
+    let seconds = duration.signed(duration.hours) * 3600
+        + duration.signed(duration.minutes) * 60
+        + duration.signed(duration.seconds);
+    instant(&Timestamp::from_second(start.as_second() + seconds).ok()?)
 }
 
 /// An instant as RFC 3339 UTC in whole seconds.
@@ -95,18 +151,14 @@ pub(crate) fn bind(
     };
     let here: Zoned = at.to_zoned(zone.clone());
     let bound = match token {
-        Token::Today(duration) => span(&duration)
-            .and_then(|step| here.date().checked_add(step).ok())
-            .and_then(|date| match kind {
-                FieldKind::Date => Some(date.to_string()),
-                _ => date
-                    .to_zoned(zone)
-                    .ok()
-                    .and_then(|start| instant(&start.timestamp())),
-            }),
-        Token::Now(duration) => span(&duration)
-            .and_then(|step| here.checked_add(step).ok())
-            .and_then(|moved| instant(&moved.timestamp())),
+        Token::Today(duration) => moved(here.date(), &duration).and_then(|date| match kind {
+            FieldKind::Date => Some(date.to_string()),
+            _ => date
+                .to_zoned(zone)
+                .ok()
+                .and_then(|start| instant(&start.timestamp())),
+        }),
+        Token::Now(duration) => now_moved(at, &here, &zone, &duration),
         Token::User => None,
     };
     bound.map_or(Bound::Invalid, Bound::Value)
@@ -184,6 +236,83 @@ mod tests {
                 _ => Bound::Invalid,
             };
             assert_eq!(found, expected, "{}", case["name"]);
+        }
+    }
+
+    /// The day arithmetic agrees with jiff's `Span` arithmetic, which it replaces to keep the
+    /// WASM small: every day of 2023 to 2028 (leap days, month ends) under calendar steps, and
+    /// `$now` across Berlin's and New York's DST changes.
+    #[test]
+    fn day_arithmetic_matches_jiffs_spans() {
+        use core_views::relative::Duration;
+        use jiff::civil::Date;
+        use jiff::{Span, Timestamp};
+
+        let step = |negative, years, months, weeks, days, hours, minutes, seconds| Duration {
+            negative,
+            years,
+            months,
+            weeks,
+            days,
+            hours,
+            minutes,
+            seconds,
+        };
+        let steps = [
+            step(false, 0, 0, 0, 0, 0, 0, 0),
+            step(false, 0, 1, 0, 0, 0, 0, 0),
+            step(true, 0, 1, 0, 0, 0, 0, 0),
+            step(false, 1, 0, 0, 0, 0, 0, 0),
+            step(true, 4, 0, 0, 0, 0, 0, 0),
+            step(false, 0, 13, 2, 3, 0, 0, 0),
+            step(true, 0, 0, 0, 400, 0, 0, 0),
+            step(false, 100, 0, 0, 0, 0, 0, 0),
+            step(true, 0, 0, 0, 1, 12, 0, 0),
+            step(false, 0, 0, 1, 0, 6, 30, 15),
+        ];
+        let span = |d: &Duration| {
+            Span::new()
+                .years(d.signed(d.years))
+                .months(d.signed(d.months))
+                .weeks(d.signed(d.weeks))
+                .days(d.signed(d.days))
+                .hours(d.signed(d.hours))
+                .minutes(d.signed(d.minutes))
+                .seconds(d.signed(d.seconds))
+        };
+        let mut date = Date::constant(2023, 1, 1);
+        while date < Date::constant(2029, 1, 1) {
+            for d in &steps {
+                let calendar = Duration {
+                    hours: 0,
+                    minutes: 0,
+                    seconds: 0,
+                    ..*d
+                };
+                assert_eq!(
+                    super::moved(date, &calendar),
+                    date.checked_add(span(&calendar)).ok(),
+                    "{date} {d:?}"
+                );
+            }
+            date = date.tomorrow().expect("a next day");
+        }
+        for zone in ["Europe/Berlin", "America/New_York", "UTC"] {
+            let mut at: Timestamp = "2026-03-07T00:00:00Z".parse().expect("an instant");
+            let end: Timestamp = "2026-11-03T00:00:00Z".parse().expect("an instant");
+            let tz = crate::daterange::time_zone(zone).expect("a zone");
+            while at < end {
+                for d in &steps {
+                    let expected = at
+                        .to_zoned(tz.clone())
+                        .checked_add(span(d))
+                        .ok()
+                        .and_then(|moved| super::instant(&moved.timestamp()));
+                    let found = super::now_moved(at, &at.to_zoned(tz.clone()), &tz, d);
+                    assert_eq!(found, expected, "{at} {zone} {d:?}");
+                }
+                at = Timestamp::from_second(at.as_second() + 1800).expect("an instant");
+            }
         }
     }
 
