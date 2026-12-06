@@ -169,7 +169,12 @@ async fn field_kinds(
                 .and_then(Option::as_ref)
                 .and_then(|user| user.field(&field))
                 .and_then(|user| user.spec().ok())
-                .map(|spec| FieldKind::of(&spec.type_key, spec.reference.as_ref().map(core_model::ReferenceSpec::target)))
+                .map(|spec| {
+                    FieldKind::of(
+                        &spec.type_key,
+                        spec.reference.as_ref().map(core_model::ReferenceSpec::target),
+                    )
+                })
         };
         if let Some(kind) = found {
             kinds.insert((collection, field), kind);

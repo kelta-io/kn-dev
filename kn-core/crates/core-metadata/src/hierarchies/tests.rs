@@ -68,9 +68,10 @@ fn level_order() {
 /// through a level's filter, each refusal `invalidToken` at the value.
 #[test]
 fn level_tokens_follow_the_conformance_file() {
-    let file: Value =
-        serde_json::from_str(include_str!("../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"))
-            .unwrap();
+    let file: Value = serde_json::from_str(include_str!(
+        "../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"
+    ))
+    .unwrap();
     for case in file["cases"].as_array().unwrap() {
         let kind = match case["field"].as_str() {
             Some("DATE") => FieldKind::Date,
@@ -87,7 +88,12 @@ fn level_tokens_follow_the_conformance_file() {
         if case["valid"] == json!(true) {
             assert_eq!(errors, Vec::new(), "{}", case["name"]);
         } else {
-            assert_eq!(pointers(&errors), vec!["/data/attributes/levels/0/filter/0/value"], "{}", case["name"]);
+            assert_eq!(
+                pointers(&errors),
+                vec!["/data/attributes/levels/0/filter/0/value"],
+                "{}",
+                case["name"]
+            );
             assert_eq!(errors[0].code(), "invalidToken", "{}", case["name"]);
         }
     }

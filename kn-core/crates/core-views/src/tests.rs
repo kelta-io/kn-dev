@@ -740,7 +740,9 @@ fn seeded_and_packaged_views_pass() {
         ),
         (
             include_str!("../../../../kn-protocol/modules/kn-notify/package/records/ui-views.json"),
-            Some(include_str!("../../../../kn-protocol/modules/kn-notify/package/records/ui-routes.json")),
+            Some(include_str!(
+                "../../../../kn-protocol/modules/kn-notify/package/records/ui-routes.json"
+            )),
         ),
         (
             include_str!("../../../../kn-protocol/modules/kn-observability/package/records/ui-views.json"),
@@ -1690,11 +1692,17 @@ fn additional_properties_are_walked() {
         .collect()
     };
     // A bindable member takes a binding.
-    assert_eq!(codes(json!({"controls": {"status": {"value": {"$route": "id"}}}})), vec![]);
+    assert_eq!(
+        codes(json!({"controls": {"status": {"value": {"$route": "id"}}}})),
+        vec![]
+    );
     // A member that is not bindable refuses one, at its pointer.
     assert_eq!(
         codes(json!({"controls": {"status": {"hidden": {"$route": "id"}}}})),
-        vec![("VIEW_BINDING_POSITION", "/nodes/0/props/controls/status/hidden".to_owned())]
+        vec![(
+            "VIEW_BINDING_POSITION",
+            "/nodes/0/props/controls/status/hidden".to_owned()
+        )]
     );
     assert_eq!(
         codes(json!({"params": {"parent": {"$route": "id"}}})),
@@ -1715,7 +1723,9 @@ fn additional_properties_are_walked() {
     );
     // Kn-dev spec p8/18 R14: a relative value is a literal the prop's schema judges.
     assert_eq!(
-        codes(json!({"fixed": [{"value": {"$today": "P14D"}}, {"value": {"$now": "-PT6H"}}, {"value": {"$user": "id"}}]})),
+        codes(
+            json!({"fixed": [{"value": {"$today": "P14D"}}, {"value": {"$now": "-PT6H"}}, {"value": {"$user": "id"}}]})
+        ),
         vec![]
     );
 }

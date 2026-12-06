@@ -869,16 +869,14 @@ fn check_list_operand(operator: &str, items: &[Value], at: &str, walk: &mut Walk
         return;
     }
     if items.is_empty() || items.len() > MAX_LIST_OPERAND {
-        walk.report
-            .error(CODE, at, "A list value holds 1 to 500 items");
+        walk.report.error(CODE, at, "A list value holds 1 to 500 items");
         return;
     }
     for (index, item) in items.iter().enumerate() {
         let item_at = format!("{at}/{index}");
         match item {
             Value::String(text) if operator == "in" && text.contains(',') => {
-                walk.report
-                    .error(CODE, item_at, "An in item holds no comma");
+                walk.report.error(CODE, item_at, "An in item holds no comma");
             }
             Value::String(_) | Value::Number(_) | Value::Bool(_) => {}
             _ => walk

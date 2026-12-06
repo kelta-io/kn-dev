@@ -191,7 +191,9 @@ fn shapes_follow_the_schemas() {
         {"field": "closesOn", "op": "gte", "value": {"$soon": 1, "$later": 2}}
     ]});
     assert_eq!(pointers(&shapes(&row(tokens))), Vec::<String>::new());
-    let other = shapes(&row(json!({"filters": [{"field": "a", "op": "eq", "value": {"plain": 1}}]})));
+    let other = shapes(&row(
+        json!({"filters": [{"field": "a", "op": "eq", "value": {"plain": 1}}]}),
+    ));
     assert_eq!(pointers(&other), vec!["/data/attributes/filters/0/value"]);
 }
 
@@ -217,9 +219,10 @@ fn dated(registry: &SystemCollectionRegistry) -> Collection {
 fn relative_values_follow_the_conformance_file() {
     let registry = registry();
     let deals = dated(&registry);
-    let file: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"))
-            .unwrap();
+    let file: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"
+    ))
+    .unwrap();
     for case in file["cases"].as_array().unwrap() {
         let field = match case["field"].as_str() {
             Some("DATE") => "closesOn",
@@ -237,7 +240,12 @@ fn relative_values_follow_the_conformance_file() {
         if case["valid"] == json!(true) {
             assert_eq!(pointers(&errors), Vec::<String>::new(), "{}", case["name"]);
         } else if !at_op {
-            assert_eq!(pointers(&errors), vec!["/data/attributes/filters/0/value"], "{}", case["name"]);
+            assert_eq!(
+                pointers(&errors),
+                vec!["/data/attributes/filters/0/value"],
+                "{}",
+                case["name"]
+            );
             assert_eq!(errors[0].code(), "invalidToken", "{}", case["name"]);
         }
     }
@@ -268,5 +276,8 @@ fn a_token_in_a_list_or_on_the_wrong_field_is_invalid_token() {
         {"field": "updated", "op": "gte", "value": {"$now": "-PT6H"}},
         {"field": "rep", "op": "eq", "value": {"$user": "id"}}
     ]);
-    assert_eq!(pointers(&problems(&deals, &row(json!({"filters": fine})), &LIMITS)), Vec::<String>::new());
+    assert_eq!(
+        pointers(&problems(&deals, &row(json!({"filters": fine})), &LIMITS)),
+        Vec::<String>::new()
+    );
 }
