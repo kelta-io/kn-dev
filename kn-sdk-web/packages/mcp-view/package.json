@@ -16,6 +16,7 @@
     "@kn/ui": "workspace:*",
     "@kn/ui-core": "workspace:*",
     "@tanstack/react-query": "5.104.5",
+    "fflate": "0.8.3",
     "lucide-static": "1.61.0",
     "react": "19.2.9",
     "react-dom": "19.2.9"

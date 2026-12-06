@@ -67,15 +67,23 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `kn-ui-core/scripts/ui-core-wasm-proof.mjs` (every render fixture on the built files, the size
   budget: 3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue), and a byte comparison with the committed
   `kn-sdk-web/packages/ui-core/wasm/` (`manifest.json` but its `sourceCommit`). The artifact
-  `ui-core-wasm-<sha>` holds the files to commit. A kn-ui-core change also runs `Apple`.
+  `ui-core-wasm-<sha>` holds the files to commit, and the job's outputs `built` and `stale` (set
+  even when it fails) tell `MCP view app` to build from it. A kn-ui-core change also runs `Apple`.
+  `kn-ui-core/scripts/write-built.sh` writes the same bytes on a Mac (Before every push, below).
 - **MCP view app** (kn-dev spec p8/08 R7, R21), when `@kn/mcp-view` is affected (so also
-  `@kn/blocks` and `@kn/ui-core`, the committed WASM included, through the pnpm graph) or a path
-  `affects.toml` maps to the job (`kn-sdk-web/packages/mcp-view/built/**`,
-  `kn-protocol/ui/mcp-view/**`, `kn-protocol/schemas/mcp/**`, which also run `kn-mcp` and `kn`):
+  `@kn/blocks` and `@kn/ui-core`, the committed WASM included, through the pnpm graph), when `UI
+  core WASM` runs (the view app inlines the WASM), or a path `affects.toml` maps to the job
+  (`kn-sdk-web/packages/mcp-view/built/**`, `kn-protocol/ui/mcp-view/**`,
+  `kn-protocol/schemas/mcp/**`, which also run `kn-mcp` and `kn`). It `needs: ui-core-wasm` and
+  runs after it, or right away when that job is skipped; when that job's build differs from the
+  committed WASM it downloads `ui-core-wasm-<sha>` over `kn-sdk-web/packages/ui-core/wasm/` first,
+  so one run yields both artifacts (and it is skipped if that job failed before its proof passed).
   `pnpm --filter @kn/mcp-view run check` rebuilds `view.html`, `catalog.json` and `manifest.json` in
   memory, fails over R7's budget (5 MiB raw, 1.6 MiB brotli at quality 11) and fails unless they
   equal the committed `built/` and `kn-protocol/ui/mcp-view/catalog.json` (`manifest.json` but its
-  `sourceCommit`). The artifact `mcp-view-<sha>` holds the files to commit. Then it builds the
+  `sourceCommit`). The DEFLATE inside `view.html` is fflate's, pure JS, so a build on any host has
+  these bytes (`node:zlib`'s differ between macOS and Linux). The artifact `mcp-view-<sha>` holds
+  the files to commit. Then it builds the
   context of `kn-mcp/Dockerfile` and `kn/Dockerfile` through each one's dockerignore and fails if
   the view app, its catalog or the result schema is missing from it.
 - **Apple** (spec p8/02 R61): on kn-dev's self-hosted Mac, label `kelta-macos` (a repo runner, not
@@ -98,7 +106,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
     computer: rerun the job while someone watches the screen (Screen Sharing) and allows it.
 
   Cargo's `target/` is a link to `~/.cache/kn-dev-apple-target`, so the Apple slices build
-  incrementally across runs. A new Xcode is installed there by hand, under the name the pin
+  incrementally across runs. The runner's temp directory also outlives a job, and `xcodebuild`
+  refuses an existing `-resultBundlePath`, so each test step deletes its `.xcresult` first: a
+  cancelled job's half-written bundle failed every later job's iOS step. A new Xcode is installed there by hand, under the name the pin
   expects, before `.xcode-version` moves. It selects
   the Xcode in `.xcode-version`, builds `KnUiCore.xcframework` and its Swift bindings
   (`scripts/build-core.sh`, every slice: iOS, macOS and the watch's, its tier-3 `arm64_32` slice on
@@ -163,6 +173,15 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   the crates you changed (`cargo nextest run -p <crate>`). A failed CI run costs about 30 minutes;
   the precheck's failures say which command regenerates the file (`KN_UPDATE_DOCS=1 …`,
   `cargo insta review`, or the owner list to extend).
+- **Before every push** of a change that reaches the UI core's WASM or the MCP view app (kn-ui-core,
+  `core-views`, `core-formula`, `kn-rich-text`, the render fixtures, the icon set, `Cargo.lock`, or
+  a package `@kn/mcp-view` bundles), run `kn-ui-core/scripts/write-built.sh` and commit what it
+  writes. It builds the WASM in a pinned `linux/amd64` Rust container (CI's bytes: Cargo hashes the
+  host into symbols, so a native macOS build differs), runs the proof, and rebuilds the view app;
+  files equal to the committed ones are left alone. It needs Docker, Node, pnpm and wasm-bindgen
+  0.2.130; the first run takes a few minutes under emulation, later ones seconds. Without it the
+  first push fails `UI core WASM` and `MCP view app` (and the TypeScript job's
+  `conformance.test.ts` and `build.test.ts`), and their two artifacts hold the files to commit.
 - **Test databases:** `eval "$(scripts/test-db.sh up)"` runs CI's PostgreSQL and PgBouncer step on
   your Docker (`postgres: true`, below, describes what it provides); `scripts/test-db.sh down`
   removes it. Each checkout or worktree has its own cluster, and `up` replaces only that one; two
