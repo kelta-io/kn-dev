@@ -39482,6 +39482,12 @@
         },
         {
           "area": "setup",
+          "key": "core.field.error.display",
+          "locale": "en",
+          "text": "Correct the display: every rule needs a condition and an icon or a tone, and each format choice must fit."
+        },
+        {
+          "area": "setup",
           "key": "core.field.error.duplicate",
           "locale": "en",
           "text": "Another field already has this name."
@@ -41612,6 +41618,12 @@
           "key": "core.picklist.globalName",
           "locale": "en",
           "text": "Shared list name"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.icon",
+          "locale": "en",
+          "text": "Icon"
         },
         {
           "area": "setup",
@@ -46862,13 +46874,17 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.2.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
                 "props": {
                   "configType": {
                     "$route": "collection"
+                  },
+                  "fieldEditors": {
+                    "display": "core.fields.display",
+                    "values": "core.global-picklists.values"
                   },
                   "id": {
                     "$route": "id"
