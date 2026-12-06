@@ -41,7 +41,7 @@ Answer short facts in text.
 Views only read. A definition is refused (`VIEW_INVALID`, one error per problem at its pointer
 under `/definition`) when it has:
 
-- an action of kind `navigate`, `submitForm` or `invoke`, or a `kn.data-table` with `rowActions`
+- an action of kind `navigate`, `submitForm` or `invoke`, or a `kn.data-table` or `kn.record-list` with `rowActions`
   (`VIEW_ACTION_INVALID`);
 - a `module-route` source;
 - a source or field you cannot read (`VIEW_SOURCE_UNRESOLVED`): only your own non-system
@@ -143,4 +143,6 @@ Stat tiles over a date range the person picks, with `kn.date-range-input`:
 
 A shown view is not saved. To keep one as a page of the app, call `plan_config` with a
 `ui-views` item whose `definition` is the one you showed (see `kn://docs/views`), show the
-person the plan, then `apply_config`.
+person the plan, then `apply_config`. The plan checks views and fields: a problem refuses it at
+its pointer, before anything is written. `describe_view_components` answers each block's props,
+slots and events; to preview a record page you write, pass it to `show_record` as `definition`.

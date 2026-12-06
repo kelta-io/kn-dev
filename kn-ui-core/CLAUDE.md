@@ -52,13 +52,23 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `fields::object_permission` report no `create`, `edit` or `delete` and `fields::is_editable`
   false, so no block draws a write control; `kn.record-detail`'s `menu` and `actions` are empty, its
   `favorite` null and its record's own `detail` link is `open` (the header's "Open in Kelta"); a
-  record action, `submitForm` and `invoke` are `inert`, `navigate` runs. The guard is in
+  record action, `submitForm` and `invoke` are `inert`, `navigate` runs. `kn.record-list` (kn-dev
+  spec p8/17 R17) draws its props' table (`columns`, `columnLayout`, `defaultSort`, `filters`,
+  `fixedFilters`) whatever `views` says (`read_only::list_views`): no `/api/list-views` or
+  `/api/me/list-views` read, no picker, mode switcher, save or `ui.list.mode-choices` write, so no
+  group totals; no New, Edit, Delete or favourite; rows link only to manifest routes. Its reads are
+  the relay's (kn-dev spec p8/08 R14): definitions one `GET …/{name}` each, never the batched list
+  (`read_only::batch_definitions`), and a reference target whose read is refused (`403`) shows the
+  ids it was asked for (`refsAsked`, `read_only::reference_refused`). The guard is in
   `Io::http` and `Io::upload` (`Io::refuses`, `Io::refuse`): any method but `GET` of a read-only
   session is never emitted and gets no guard timer; the settle loop answers it locally as `403
   VIEW_REQUEST_REFUSED` with `meta.reason` `read-only` (`read_only::refusal`), an own-preference
-  write included. Tests: `read_only::tests`, `models::tests::only_excluded_blocks_write_or_use_ports`
-  (every kept block of the view app's catalog, read-only, no admitted case) and
-  `read_only_record_detail_has_no_write_controls`.
+  write included. Tests: `read_only::tests` (the list's: `record_list_reads_no_list_view`,
+  `record_list_without_aggregate_has_no_totals`, `record_list_reference_refused_shows_id`,
+  `record_list_reads_are_listed`, which names each read the relay refuses and what the list does
+  without it), `models::tests::only_excluded_blocks_write_or_use_ports` (every kept block of the
+  view app's catalog, read-only, no admitted case), `read_only_record_detail_has_no_write_controls`
+  and `read_only_record_list_has_no_write_controls`.
 - **The manifest.** `UiCore::new` and the `manifest` input take a `GET /api/ui/manifest`
   document and flatten it (`core::runtime_manifest`: routes, settings, principal, theme,
   messages); an already flat one stays as it is, keeping the installed `messages` unless it has

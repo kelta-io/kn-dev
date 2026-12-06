@@ -113,6 +113,14 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 /// names the target service, whichever binary runs it.
 pub const AUDIENCE: &str = "kn-core";
 
+/// Kn-dev spec p4/07 C28: the distribution set's ids, the modules core serves content for; their
+/// prefixes are reserved view names (spec p2/41 R29), for the `view-name` hook and a config plan.
+pub(crate) fn distribution_module_ids() -> Vec<String> {
+    core_modules::seed::distribution()
+        .map(|set| set.iter().map(|m| m.id.clone()).collect())
+        .unwrap_or_default()
+}
+
 /// The core service. `segments` are the top-level path segments no tenant slug may take
 /// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
 /// p1/10 Q7); the segment the issuer base adds is logged once here. `field_keys` is the ring
@@ -566,7 +574,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .with_authorization(authorization.clone())
     .with_security_preparation(preparation.clone())
     .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
-    .with_records(records.clone());
+    .with_records(records.clone())
+    .with_view_modules(&distribution_module_ids());
     // Spec p3/14: the webhook receiver, its verify-only capability and its run start.
     let webhook_state = webhooks::WebhookState::new(
         auth.clone(),

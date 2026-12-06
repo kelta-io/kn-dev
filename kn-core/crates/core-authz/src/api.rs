@@ -114,6 +114,9 @@ pub struct AuthzState {
     pub(crate) config_types: crate::config_api::TypesCell,
     pub(crate) views: Option<Arc<crate::views::Views>>,
     pub(crate) records: Option<core_api::RecordsState<crate::RecordGate>>,
+    /// The distribution's module ids, whose prefixes are reserved view names (spec p2/41 R29): a
+    /// config plan checks a view's name as the apply's `view-name` hook does (kn-dev spec p8/17 R11).
+    pub(crate) view_modules: Arc<[String]>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -206,6 +209,12 @@ impl AuthzState {
         self
     }
 
+    /// The distribution's module ids, as `views::hooks` is given them (kn-dev spec p8/17 R11).
+    pub fn with_view_modules(mut self, modules: &[String]) -> Self {
+        self.view_modules = Arc::from(modules.to_vec());
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -259,6 +268,7 @@ impl AuthzState {
             config_types: crate::config_api::TypesCell::default(),
             views: None,
             records: None,
+            view_modules: Arc::from(Vec::new()),
         }
     }
 

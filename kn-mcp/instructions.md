@@ -20,7 +20,8 @@ kn://docs/operations and kn://docs/view-app.
 
 When the user may customize setup you also have the config tools: list_config_types,
 describe_config_type, list_config_items and get_config_item read configuration; plan_config,
-apply_config, export_config and seed_records change it. Read kn://docs/configuration first. A
+apply_config, export_config and seed_records change it. Read kn://docs/configuration first; to write a view,
+read kn://docs/views and call describe_view_components for the blocks it uses. A
 change is always plan_config, then showing the user the plan's steps (every destructive and
 unwritable one), then apply_config with the plan's digest. A destructive plan needs the user's
 own approval: ask them to run the kelta approve command the error gives you.

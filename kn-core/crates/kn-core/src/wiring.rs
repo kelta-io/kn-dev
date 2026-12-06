@@ -210,9 +210,7 @@ fn bind_authorization(
     let builder = references.bind_delete_guards(builder, registry);
     let builder = core_settings::hooks::bind(builder, settings);
     // Kn-dev spec p4/07 C28: the distribution set's ids, the modules core serves content for.
-    let modules: Vec<String> = core_modules::seed::distribution()
-        .map(|set| set.iter().map(|m| m.id.clone()).collect())
-        .unwrap_or_default();
+    let modules = crate::distribution_module_ids();
     // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
     let builder = core_authz::author::flow_launch_hooks(builder);
     // Kn-dev spec p4/16: a view's `module-route` source may name a platform module's route.

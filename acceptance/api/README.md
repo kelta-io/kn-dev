@@ -100,6 +100,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/config/plan-checks.spec.ts` | `mcp.admin-ui-tools` |
 | `tests/views/related-list-grid.spec.ts` | `shell.related-list-editing` |
 | `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
@@ -764,6 +765,26 @@ The describe takes `forSlice('p8/15')` (tag `@p8-15`). Not yet run against a sta
 all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the slice's branch,
 `API_TOKEN` a tenant admin's session token (the fixture's object grant refuses a PAT) and
 `MEMBER_TOKEN` a Standard User's PAT: 15 passed.
+
+## View and field checks at plan (slice p8/17)
+
+Spec: [`specs/p8/17-mcp-view-authoring.md`](../../specs/p8/17-mcp-view-authoring.md) §6. A config
+plan (`POST /api/admin/config/plans`) runs the definition-only save checks of `ui-views` and
+`fields` (beside p8/09's `metrics`) against the plan's end state; any problem refuses the plan with
+`422`, one error per problem, each with the apply's code, `meta.item` and a pointer into the
+request. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/config/plan-checks.spec.ts` | Playwright `request` spec: `› P8.17 view and field checks at plan` (its own one-collection fixture, `acc.p817-view-…` views) | K2, K3, R9, R10, R12, R13's non-delegated case, R14, C1 |
+
+The describe takes `forSlice('p8/17')` (tag `@p8-17`). Environment as for slice p2/03 above;
+`API_TOKEN` must be a session token: cases apply config deletes (a field, and the views they
+wrote), which a PAT may not without `config.apply.destructive-by-pat`.
+`› past config.plan.max-problems meta.truncated` lowers the platform setting
+`config.plan.max-problems` to 10 and puts the old value back with `ALLOW_MUTATION=1` and
+`PLATFORM_TOKEN`; without them it plans 201 problems against the default (200). The delegated
+cases of R13 (K4) are kn-core's `authz_it::delegated`.
 
 ## Icons and value display (slice p8/14)
 

@@ -102,11 +102,18 @@ pub enum CatalogPart {
     Permissions,
     /// `GET /api/admin/config/types`.
     ConfigTypes,
+    /// `GET /api/admin/config/types/components/items` (kn-dev spec p8/17 R8).
+    Components,
 }
 
 impl CatalogPart {
     /// Every part.
-    pub const ALL: [Self; 3] = [Self::Definitions, Self::Permissions, Self::ConfigTypes];
+    pub const ALL: [Self; 4] = [
+        Self::Definitions,
+        Self::Permissions,
+        Self::ConfigTypes,
+        Self::Components,
+    ];
 
     /// The label value.
     pub fn label(self) -> &'static str {
@@ -114,6 +121,7 @@ impl CatalogPart {
             Self::Definitions => "definitions",
             Self::Permissions => "permissions",
             Self::ConfigTypes => "config-types",
+            Self::Components => "components",
         }
     }
 }
@@ -176,16 +184,22 @@ pub enum SavedViewOutcome {
     DefaultPage,
     /// `show_record` drew an assigned record page.
     AssignedPage,
+    /// `show_record` drew an agent's draft record page (kn-dev spec p8/17 R23).
+    Draft,
+    /// `show_record`'s draft did not check (kn-dev spec p8/17 R23).
+    DraftInvalid,
 }
 
 impl SavedViewOutcome {
     /// Every outcome.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Shown,
         Self::NotFound,
         Self::NotShowable,
         Self::DefaultPage,
         Self::AssignedPage,
+        Self::Draft,
+        Self::DraftInvalid,
     ];
 
     /// The label value.
@@ -196,6 +210,8 @@ impl SavedViewOutcome {
             Self::NotShowable => "not-showable",
             Self::DefaultPage => "default-page",
             Self::AssignedPage => "assigned-page",
+            Self::Draft => "draft",
+            Self::DraftInvalid => "draft-invalid",
         }
     }
 }
@@ -386,6 +402,8 @@ mod tests {
                 "part=permissions/error",
                 "part=config-types/ok",
                 "part=config-types/error",
+                "part=components/ok",
+                "part=components/error",
             ]
         );
         // Spec p5/16 C19: this slice's tools label with their own names, and every module-action
@@ -406,6 +424,31 @@ mod tests {
 
     /// Kn-dev spec p8/08 R17: the relay's outcomes are a closed list, the reasons of R14 plus
     /// `sent`; no path, collection or id is a label, and the two view tools label as themselves.
+    /// Kn-dev spec p8/17 R8: a component read is the part `components`, and the tool its name;
+    /// no key is a label.
+    #[test]
+    fn component_reads_are_closed_labels() {
+        let labels: Vec<String> = [true, false]
+            .into_iter()
+            .map(|ok| {
+                catalog_labels(CatalogPart::Components, ok)
+                    .iter()
+                    .map(|kv| format!("{}={}", kv.key, kv.value))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "part=components,outcome=ok",
+                "part=components,outcome=error"
+            ]
+        );
+        let tool = tool_labels(crate::components::DESCRIBE_VIEW_COMPONENTS, ToolOutcome::Ok);
+        assert_eq!(tool[0].value.as_str(), "describe_view_components");
+    }
+
     #[test]
     fn view_request_outcomes_are_closed_labels() {
         let labels: Vec<String> = ViewRequestOutcome::ALL
@@ -454,7 +497,9 @@ mod tests {
                 "not-found",
                 "not-showable",
                 "default-page",
-                "assigned-page"
+                "assigned-page",
+                "draft",
+                "draft-invalid"
             ]
         );
         assert!(crate::view::VIEW_TOOL_NAMES.contains(&crate::view::SHOW_RECORD));

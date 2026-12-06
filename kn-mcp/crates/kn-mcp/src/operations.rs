@@ -84,6 +84,7 @@ pub const CLAIMS: &[(&str, &[&str])] = &[
     ("describe_config_type", &["getConfigType"]),
     ("list_config_items", &["listConfigItems"]),
     ("get_config_item", &["listConfigItems"]),
+    ("describe_view_components", &["listConfigItems"]),
     ("plan_config", &["planConfigTree"]),
     ("apply_config", &["applyConfigTree"]),
     ("export_config", &["exportConfigTree"]),

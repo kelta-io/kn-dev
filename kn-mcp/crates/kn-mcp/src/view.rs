@@ -39,7 +39,7 @@ pub const VIEW_REQUEST: &str = "view_request";
 /// tools).
 pub const VIEW_TOOL_NAMES: [&str; 3] = [SHOW_VIEW, SHOW_RECORD, VIEW_REQUEST];
 /// The contract version kn-mcp sends (kn-dev spec p8/10 R10).
-pub const CONTRACT_VERSION: u64 = 2;
+pub const CONTRACT_VERSION: u64 = 3;
 /// No offered view of that name for this caller (kn-dev spec p8/10 R11).
 pub const VIEW_NOT_FOUND: &str = "VIEW_NOT_FOUND";
 /// A saved view or assigned page the view app cannot show (kn-dev spec p8/10 R11).
@@ -52,6 +52,8 @@ pub const MAX_LISTED_DESCRIPTION: usize = 120;
 const ORIGIN_AGENT: &str = "agent";
 const ORIGIN_SAVED: &str = "saved";
 const ORIGIN_RECORD: &str = "record";
+/// Kn-dev spec p8/17 R21: an agent's unsaved record page.
+const ORIGIN_DRAFT: &str = "draft";
 /// The view app's UI resource (R6).
 pub const VIEW_URI: &str = "ui://kn-mcp/view";
 /// The MCP Apps media type (R6).
@@ -301,7 +303,7 @@ fn show_view_tool(saved: Option<&SavedViews>) -> Value {
         "name": SHOW_VIEW,
         "title": "Show a view",
         "description": format!(
-            "Shows the person a Kelta view in their client, which loads its data as them. Prefer a saved view (view) when one answers the question, and show_record for one record. Otherwise write a view.v1 definition (state, sources, actions, nodes): use it for a series, a breakdown, a list longer than about ten rows or a KPI, instead of a wall of text. A written view only reads: no navigate, submitForm or invoke action, no module-route source, no data-table rowActions. The blocks it draws: {}. Read kn://docs/view-app first; a definition that does not check is VIEW_INVALID with one error per problem at its pointer.{}",
+            "Shows the person a Kelta view in their client, which loads its data as them. Prefer a saved view (view) when one answers the question, and show_record for one record. Otherwise write a view.v1 definition (state, sources, actions, nodes): use it for a series, a breakdown, a list longer than about ten rows or a KPI, instead of a wall of text. A written view only reads: no navigate, submitForm or invoke action, no module-route source, no data-table rowActions. The blocks it draws: {}. Read kn://docs/view-app first, and describe_view_components for the blocks' props; a definition that does not check is VIEW_INVALID with one error per problem at its pointer. To keep one as a page, save it with plan_config: the plan checks views and fields.{}",
             block_keys(),
             saved_lines(saved)
         ),
@@ -314,6 +316,17 @@ fn show_view_tool(saved: Option<&SavedViews>) -> Value {
 /// `show_record`'s input (kn-dev spec p8/10 R12): `collection` with the caller's non-system
 /// readable collections as an enum, `id` a string of 1–200 characters.
 pub fn show_record_input(catalog: &Catalog) -> Value {
+    let mut input = record_arguments(catalog);
+    input["properties"]["definition"] = DEFINITION_SCHEMA.clone();
+    input["properties"]["definition"]["description"] = json!(
+        "A draft record page (view.v1) to draw on this record instead of the saved one; it binds $route.id. Not saved."
+    );
+    input
+}
+
+/// `show_record`'s arguments as checked before the draft's own check (kn-dev spec p8/17 R19):
+/// `definition` an object here, checked by `max-view-bytes` and R20 after.
+fn record_arguments(catalog: &Catalog) -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
@@ -321,7 +334,10 @@ pub fn show_record_input(catalog: &Catalog) -> Value {
         "properties": {
             "collection": {"type": "string", "enum": catalog.enum_of(SHOW_RECORD),
                 "description": "The record's collection."},
-            "id": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The record's id."}
+            "id": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The record's id."},
+            "definition": {"type": "object"},
+            "title": {"type": "string", "minLength": 1, "maxLength": 120,
+                "description": "The draft's title; only with definition."}
         }
     })
 }
@@ -330,7 +346,7 @@ fn show_record_tool(catalog: &Catalog) -> Value {
     json!({
         "name": SHOW_RECORD,
         "title": "Show a record",
-        "description": "Shows the person one record's page, as their Kelta app draws it: the fields, tabs and related lists the page has for them. Call it for \"show me this record\". When the person names a record by text, find its id first with search or list_records. It does not read the record: if the record does not exist or you cannot read it, the page says so.",
+        "description": "Shows the person one record's page, as their Kelta app draws it: the fields, tabs and related lists the page has for them. Call it for \"show me this record\". When the person names a record by text, find its id first with search or list_records. It does not read the record: if the record does not exist or you cannot read it, the page says so. To preview a record page you are writing, pass it as definition (it binds $route.id): it is drawn on this record, unsaved, with its buttons inert; describe_view_components lists the blocks, and the plan checks views and fields when you save it with plan_config.",
         "inputSchema": show_record_input(catalog),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI}},
@@ -540,15 +556,29 @@ fn child(at: &str, token: &str) -> String {
 }
 
 /// R3's refusals beyond the checker: a `module-route` source, a `navigate`, `submitForm` or
-/// `invoke` action, a `kn.data-table` with `rowActions`, at their pointers.
+/// `invoke` action, a `kn.data-table` or `kn.record-list` with `rowActions`, at their pointers.
 pub fn read_only_problems(definition: &Value) -> Vec<Problem> {
-    refusals(definition, false)
+    refusals(definition, Written::Agent)
 }
 
-/// R3's refusals for a model-written view, or (`saved`, kn-dev spec p8/10 R11) for an
-/// admin-written page, whose actions are admitted: `navigate` to a listed route (the checker
-/// refuses any other) and `submitForm` and `invoke`, which draw inert.
-fn refusals(definition: &Value, saved: bool) -> Vec<Problem> {
+/// Who wrote the definition a check reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Written {
+    /// A model's view for `show_view` (p8/08 R3): it only reads.
+    Agent,
+    /// An admin's saved view or record page (kn-dev spec p8/10 R11): its actions draw inert.
+    Saved,
+    /// A model's draft record page (kn-dev spec p8/17 R20): its actions draw inert, as a saved
+    /// page's, and a model-written block still has no row actions.
+    Draft,
+}
+
+/// R3's refusals for `written`: an agent's view admits no `navigate`, `submitForm` or `invoke`
+/// (a saved page or a draft admits them: `navigate` to a listed route, which the checker
+/// decides, and the other two draw inert); a module route is never read; a data table never has
+/// row actions here, and a record list has none in a model-written definition (a saved one draws
+/// them absent, kn-dev spec p8/17 R18).
+fn refusals(definition: &Value, written: Written) -> Vec<Problem> {
     let mut found = Vec::new();
     if let Some(sources) = definition.get("sources").and_then(Value::as_object) {
         for (name, source) in sources {
@@ -565,7 +595,7 @@ fn refusals(definition: &Value, saved: bool) -> Vec<Problem> {
         for (name, action) in actions {
             if let Some(kind @ ("navigate" | "submitForm" | "invoke")) =
                 action.get("kind").and_then(Value::as_str)
-                && !saved
+                && written == Written::Agent
             {
                 found.push(Problem {
                     code: VIEW_ACTION_INVALID.to_owned(),
@@ -576,29 +606,40 @@ fn refusals(definition: &Value, saved: bool) -> Vec<Problem> {
         }
     }
     if let Some(nodes) = definition.get("nodes") {
-        walk_nodes(nodes, "/nodes", &mut found);
+        walk_nodes(nodes, "/nodes", written, &mut found);
     }
     found
 }
 
-fn walk_nodes(nodes: &Value, at: &str, found: &mut Vec<Problem>) {
+fn walk_nodes(nodes: &Value, at: &str, written: Written, found: &mut Vec<Problem>) {
     let Some(list) = nodes.as_array() else {
         return;
     };
     for (index, node) in list.iter().enumerate() {
         let here = child(at, &index.to_string());
-        if node.get("type").and_then(Value::as_str) == Some("kn.data-table")
+        let kind = node.get("type").and_then(Value::as_str);
+        let refused = match kind {
+            Some("kn.data-table") => Some("a data table"),
+            Some("kn.record-list") if written != Written::Saved => Some("a record list"),
+            _ => None,
+        };
+        if let Some(block) = refused
             && node.pointer("/props/rowActions").is_some()
         {
             found.push(Problem {
                 code: VIEW_ACTION_INVALID.to_owned(),
                 pointer: child(&child(&here, "props"), "rowActions"),
-                message: "Views only read: a data table has no row actions here".to_owned(),
+                message: format!("Views only read: {block} has no row actions here"),
             });
         }
         if let Some(slots) = node.get("slots").and_then(Value::as_object) {
             for (slot, children) in slots {
-                walk_nodes(children, &child(&child(&here, "slots"), slot), found);
+                walk_nodes(
+                    children,
+                    &child(&child(&here, "slots"), slot),
+                    written,
+                    found,
+                );
             }
         }
     }
@@ -606,7 +647,7 @@ fn walk_nodes(nodes: &Value, at: &str, found: &mut Vec<Problem>) {
 
 /// Every error of `definition` for this caller (R3): the checker's, then R3's own.
 pub fn check(catalog: &Catalog, definition: &Value) -> Vec<Problem> {
-    check_with(ViewCatalog::of(catalog), definition, false)
+    check_with(ViewCatalog::of(catalog), definition, Written::Agent)
 }
 
 /// Kn-dev spec p8/10 R11: the check of an admin-written page: R3's, with `navigate` admitted to
@@ -616,10 +657,49 @@ pub fn check_saved(
     definition: &Value,
     routes: BTreeSet<String>,
 ) -> Vec<Problem> {
-    check_with(ViewCatalog::saved(catalog, routes), definition, true)
+    check_with(
+        ViewCatalog::saved(catalog, routes),
+        definition,
+        Written::Saved,
+    )
 }
 
-fn check_with(view_catalog: ViewCatalog, definition: &Value, saved: bool) -> Vec<Problem> {
+/// Kn-dev spec p8/17 R20: the check of a draft record page: R11's saved check, with a model's
+/// record list refused its row actions, and the page must bind `$route.id`.
+pub fn check_draft(
+    catalog: &Catalog,
+    definition: &Value,
+    routes: BTreeSet<String>,
+) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    if !binds_route_id(definition) {
+        problems.push(Problem {
+            code: "INVALID_ARGUMENT".to_owned(),
+            pointer: String::new(),
+            message: "a record page binds $route.id".to_owned(),
+        });
+    }
+    problems.extend(check_with(
+        ViewCatalog::saved(catalog, routes),
+        definition,
+        Written::Draft,
+    ));
+    problems
+}
+
+/// Whether `value` holds the binding `{"$route": "id"}` anywhere.
+fn binds_route_id(value: &Value) -> bool {
+    match value {
+        Value::Object(members) => {
+            members.get("$route").and_then(Value::as_str) == Some("id")
+                || members.values().any(binds_route_id)
+        }
+        Value::Array(items) => items.iter().any(binds_route_id),
+        _ => false,
+    }
+}
+
+fn check_with(view_catalog: ViewCatalog, definition: &Value, written: Written) -> Vec<Problem> {
     let renderers = ["web".to_owned()];
     let report = core_views::validate(&Input {
         definition,
@@ -654,7 +734,7 @@ fn check_with(view_catalog: ViewCatalog, definition: &Value, saved: bool) -> Vec
             }
         }
     }
-    for problem in refusals(definition, saved) {
+    for problem in refusals(definition, written) {
         if !problems.contains(&problem) {
             problems.push(problem);
         }
@@ -1038,11 +1118,12 @@ pub async fn show_record(
     catalog: &Catalog,
     api: &dyn Api,
     arguments: &Value,
-    max_result_bytes: usize,
+    limits: (usize, usize),
     workspace: &Workspace,
     metrics: &Metrics,
 ) -> ToolResult {
-    let found = problems(&show_record_input(catalog), arguments);
+    let (max_view_bytes, max_result_bytes) = limits;
+    let found = problems(&record_arguments(catalog), arguments);
     if let Some((pointer, detail)) = found.into_iter().next() {
         return invalid(&pointer, detail);
     }
@@ -1052,6 +1133,20 @@ pub async fn show_record(
     ) else {
         return invalid("", "collection and id are strings");
     };
+    let draft = arguments.get("definition");
+    if draft.is_none() && arguments.get("title").is_some() {
+        return invalid("/title", "title names a draft: pass it with definition");
+    }
+    // Kn-dev spec p8/17 R19 step 1: a draft is bounded as a written view is.
+    if let Some(draft) = draft {
+        let size = serde_json::to_vec(draft).map_or(usize::MAX, |bytes| bytes.len());
+        if size > max_view_bytes {
+            return invalid(
+                "/definition",
+                format!("The definition is over {max_view_bytes} bytes (max-view-bytes)"),
+            );
+        }
+    }
     let call = ApiCall::get(&["agent-record-pages", collection], Vec::new());
     let document = match api.send(call).await {
         Ok(document) => document,
@@ -1061,8 +1156,23 @@ pub async fn show_record(
         .pointer("/data/attributes")
         .cloned()
         .unwrap_or(Value::Null);
-    let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
     let (routes, names) = routes_of(&attributes);
+    if let Some(draft) = draft {
+        return show_draft(
+            catalog,
+            Draft {
+                collection,
+                id,
+                definition: draft,
+                title: arguments.get("title").and_then(Value::as_str),
+                routes: names,
+            },
+            max_result_bytes,
+            workspace,
+            metrics,
+        );
+    }
+    let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
     let problems = check_saved(catalog, &definition, names);
     if !problems.is_empty() {
         metrics.saved_view(SavedViewOutcome::NotShowable);
@@ -1102,6 +1212,65 @@ pub async fn show_record(
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             routes,
+            text,
+        },
+    )
+}
+
+/// A draft record page and the record it is drawn on (kn-dev spec p8/17 R19).
+struct Draft<'a> {
+    collection: &'a str,
+    id: &'a str,
+    definition: &'a Value,
+    title: Option<&'a str>,
+    /// The route names `getAgentRecordPage` answered.
+    routes: BTreeSet<String>,
+}
+
+/// Kn-dev spec p8/17 R20, R21: a draft that checks is drawn inert and unlinked, `origin` `draft`.
+fn show_draft(
+    catalog: &Catalog,
+    draft: Draft<'_>,
+    max_result_bytes: usize,
+    workspace: &Workspace,
+    metrics: &Metrics,
+) -> ToolResult {
+    let found = check_draft(catalog, draft.definition, draft.routes);
+    if !found.is_empty() {
+        metrics.saved_view(SavedViewOutcome::DraftInvalid);
+        return invalid_view(&found);
+    }
+    let title = draft.title.map_or_else(
+        || {
+            catalog
+                .collection(draft.collection)
+                .and_then(|c| c.display_name.clone())
+                .unwrap_or_else(|| draft.collection.to_owned())
+                .chars()
+                .take(120)
+                .collect()
+        },
+        str::to_owned,
+    );
+    let mut params = Map::new();
+    params.insert("collection".into(), json!(draft.collection));
+    params.insert("id".into(), json!(draft.id));
+    let text = format!(
+        "{title}\n\nA draft record page, drawn on this record: it is not saved, and its buttons do nothing until it is. It loads the record in the person's client, as them; this result holds no record data. To save it, call plan_config with a ui-views item whose definition is this one and a ui-slot-assignments item for slot detail.page that assigns it to {}, then apply_config.",
+        draft.collection
+    );
+    metrics.saved_view(SavedViewOutcome::Draft);
+    shown(
+        catalog,
+        workspace,
+        max_result_bytes,
+        Shown {
+            title,
+            definition: draft.definition,
+            params,
+            origin: ORIGIN_DRAFT,
+            view: None,
+            routes: Vec::new(),
             text,
         },
     )
@@ -1922,7 +2091,7 @@ mod tests {
         assert_eq!(result["isError"], json!(false), "{response}");
         let structured = &result["structuredContent"];
         assert_eq!(structured["kind"], "kn-view");
-        assert_eq!(structured["contractVersion"], 2);
+        assert_eq!(structured["contractVersion"], CONTRACT_VERSION);
         assert_eq!(structured["origin"], "agent");
         assert_eq!(structured["view"], Value::Null);
         assert_eq!(structured["routes"], json!([]));
@@ -2786,6 +2955,55 @@ mod tests {
         );
     }
 
+    /// Kn-dev spec p8/17 R20: a draft's check is the saved check, plus `$route.id` and a model's
+    /// record list refused its row actions; `max-view-bytes` is `show_record`'s (R19).
+    #[test]
+    fn draft_check_is_saved_check_plus_size_and_route_id() {
+        let catalog = catalog();
+        let routes: BTreeSet<String> = ["core.app.record".to_owned()].into();
+        let actions = json!({
+            "open": {"kind": "navigate", "routeId": "core.app.record", "params": {"collection": "orders", "id": {"$route": "id"}}},
+            "run": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch",
+                "input": {"flow": "quote", "collection": "orders", "id": {"$route": "id"}}}
+        });
+        let ok = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            actions.clone(),
+        );
+        assert_eq!(
+            codes(&check_draft(&catalog, &ok, routes.clone())),
+            codes(&check_saved(&catalog, &ok, routes.clone()))
+        );
+        let unbound = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            json!({}),
+        );
+        let found = check_draft(&catalog, &unbound, routes.clone());
+        assert_eq!(found[0].code, "INVALID_ARGUMENT");
+        assert_eq!(found[0].pointer, "");
+        assert_eq!(found[0].message, "a record page binds $route.id");
+        assert!(check_saved(&catalog, &unbound, routes.clone()).is_empty());
+        let elsewhere = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            json!({"go": {"kind": "navigate", "routeId": "core.app.nowhere", "params": {"id": {"$route": "id"}}}}),
+        );
+        assert!(
+            codes(&check_draft(&catalog, &elsewhere, routes.clone()))
+                .contains(&"VIEW_ACTION_UNRESOLVED /actions/go/routeId".to_owned())
+        );
+        let list = json!({"kind": "component", "id": "lines", "type": "kn.record-list", "componentVersion": "1.0.0",
+            "props": {"collection": "orders", "rowActions": ["edit"], "fixedFilters": {"id": {"$route": "id"}}},
+            "slots": {}, "events": {}});
+        let lists = view(json!([list]), json!({}), json!({}));
+        let pointer = "VIEW_ACTION_INVALID /nodes/0/props/rowActions".to_owned();
+        assert!(codes(&check_draft(&catalog, &lists, routes.clone())).contains(&pointer));
+        assert!(codes(&check(&catalog, &lists)).contains(&pointer));
+        assert!(!codes(&check_saved(&catalog, &lists, routes)).contains(&pointer));
+    }
+
     /// Kn-dev spec p8/10 R10, R11: `show_view {view}` answers contract version 2 with `origin`
     /// `saved`, the row's `displayName` and the routes; both arguments or a missing bound param
     /// is INVALID_ARGUMENT, a 404 is VIEW_NOT_FOUND, a refused block is VIEW_NOT_SHOWABLE.
@@ -2953,6 +3171,67 @@ mod tests {
                 .iter()
                 .any(|p| p.starts_with("agent-record-pages"))
         );
+    }
+
+    /// Kn-dev spec p8/17 K5, R22: a draft's View relays only what any View relays: neither the
+    /// record page nor the component catalog is a relayable read.
+    #[tokio::test]
+    async fn agent_record_page_stays_not_relayable() {
+        for path in [
+            "/api/agent-record-pages/orders",
+            "/api/admin/config/types/components/items",
+        ] {
+            let platform = Routed::new(vec![]);
+            let response = answer(
+                &rpc(VIEW_REQUEST, json!({"method": "GET", "path": path})),
+                &platform,
+                &settings(),
+                "1.12.0",
+                &Metrics::global(),
+                None,
+            )
+            .await;
+            let structured = &response["result"]["structuredContent"];
+            assert_eq!(
+                structured["errors"][0]["code"], VIEW_REQUEST_REFUSED,
+                "{path}: {response}"
+            );
+            assert!(
+                platform.paths().is_empty()
+                    || !platform
+                        .paths()
+                        .iter()
+                        .any(|p| p.contains("agent-record-pages") || p.contains("components")),
+                "{path}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p8/17 K7: `describe_view_components` reads the tenant catalog as the caller on
+    /// every call, and keeps nothing between calls.
+    #[tokio::test]
+    async fn describe_view_components_reads_as_the_caller() {
+        let catalog = crate::catalog::tests::writer_catalog();
+        let row = json!({"data": [{"type": "config-items", "id": "kn.page-header", "attributes": {
+            "content": {"key": "kn.page-header", "version": "1.1.0", "displayName": "Page header",
+                "description": "A title.", "propsSchema": {"type": "object", "properties": {}}}}}]});
+        let platform = Fake::new(vec![Ok(row.clone()), Ok(row)]);
+        for _ in 0..2 {
+            let result =
+                crate::components::call(&catalog, &platform, &json!({}), 65536, &Metrics::global())
+                    .await;
+            assert!(!result.is_error, "{:?}", result.structured);
+            assert_eq!(result.structured["catalog"], "tenant");
+            assert_eq!(result.structured["components"][0]["key"], "kn.page-header");
+        }
+        let requests = platform.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2, "one read per call, nothing kept");
+        for request in requests.iter() {
+            assert_eq!(
+                request.segments,
+                ["admin", "config", "types", "components", "items"]
+            );
+        }
     }
 
     /// Kn-dev spec p8/10 R20: the three agent-view operations are claimed by the hand-written

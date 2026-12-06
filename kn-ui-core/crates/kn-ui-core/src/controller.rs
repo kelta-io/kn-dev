@@ -1922,7 +1922,8 @@ impl Controller {
             .filter(|name| !name.is_empty())
             .filter(|name| !self.catalogs.contains_key(&format!("collection:{name}")))
             .collect();
-        if missing.len() < 2 {
+        // A read-only session's relay admits one definition per read (kn-dev spec p8/17 R17).
+        if missing.len() < 2 || !crate::read_only::batch_definitions(self.read_only) {
             return;
         }
         let missing: Vec<&str> = missing.into_iter().collect();

@@ -34357,9 +34357,10 @@
           "type": "BOOLEAN"
         },
         {
-          "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
+          "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
           "name": "definition",
           "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
           "type": "JSON"
         }
       ],
@@ -62027,6 +62028,22 @@
           "schema": {
             "maximum": 10000000,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 200,
+          "description": "Kn-dev spec p8/17 R12: the problems a refused config plan answers, one error each; past it meta.truncated is true.",
+          "exposure": "platform",
+          "key": "config.plan.max-problems",
+          "label": "Plan max problems",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 10,
             "type": "integer"
           }
         },

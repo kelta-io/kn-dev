@@ -1384,3 +1384,32 @@ fn labels_are_toolsets() {
         assert_eq!(label_of(name), format!("operation:{name}"));
     }
 }
+
+/// Kn-dev spec p8/17 R24: `describe_view_components` claims `listConfigItems` beside the config
+/// item reads, and every claim is a hand-written tool's.
+#[test]
+fn claims_cover_hand_written_tools() {
+    let claim = CLAIMS
+        .iter()
+        .find(|(tool, _)| *tool == crate::components::DESCRIBE_VIEW_COMPONENTS)
+        .expect("describe_view_components claims nothing");
+    assert_eq!(claim.1, ["listConfigItems"]);
+    let hand_written: Vec<&str> = TOOL_NAMES
+        .iter()
+        .chain(AUTOMATION_TOOL_NAMES.iter())
+        .copied()
+        .chain([
+            crate::components::DESCRIBE_VIEW_COMPONENTS,
+            crate::view::SHOW_VIEW,
+            crate::view::SHOW_RECORD,
+            crate::view::VIEW_REQUEST,
+            MODULE_ACTION,
+        ])
+        .collect();
+    for (tool, _) in CLAIMS {
+        assert!(
+            hand_written.contains(tool),
+            "{tool} is not a hand-written tool"
+        );
+    }
+}

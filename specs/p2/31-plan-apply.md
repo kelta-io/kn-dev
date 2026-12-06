@@ -90,7 +90,7 @@ names the Next authority a rule comes from.
 | R25 | A plan is not stored. The response is `200`, `config-plans`, id = digest, `Cache-Control: private, no-store`, no `Location`. The client keeps it and sends the tree back. | Next p2/20's operation-result form |
 | R26 | Each change is `{pointer, before, after}` against the item form. A sidecar-sized value shows its SHA-256, not its text. Values are disclosed only to callers R11 admitted. | PS:343-383 preview; PIS:906-923 |
 | R27 | An empty plan has `empty: true`. Drift is a non-empty `full` plan. | Reference `GET /api/environments/{id}/diff` was sandbox-only, SPS:328-370 |
-| R28 | Plan is a preview, not a proof: stage 8 validators and data checks run only at apply. A plan may succeed and its apply be refused, and every such refusal is atomic (R36). No plan text may claim otherwise. The reference did: "exactly as apply would". | Reference bug 7: "exactly as apply would", PIS:1350-1353 |
+| R28 | Plan is a preview, not a proof: stage 8 validators and data checks run only at apply. *Amended by kn-dev spec [p8/17](../p8/17-mcp-view-authoring.md) R9:* a plan runs the definition-only save checks of `metrics`, `ui-views` and `fields` (R9 of p8/17); every other stage 8 validator and every data check runs only at apply. A plan may succeed and its apply be refused, and every such refusal is atomic (R36). No plan text may claim otherwise. The reference did: "exactly as apply would". | Reference bug 7: "exactly as apply would", PIS:1350-1353 |
 
 ### Apply
 

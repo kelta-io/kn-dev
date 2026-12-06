@@ -1,48 +1,186 @@
-# Views and record pages
+# Writing views and record pages
 
-Config types: `ui-views`, `ui-slot-assignments`, `ui-routes`. Read each one's schema with
-`describe_config_type` (or `kn://config-types/{type}`) before you write it; this guide says what
-they are for, not their every member.
+Config types: `ui-views`, `ui-slot-assignments`, `ui-routes`. This guide says how a view is built
+and how to check one before you save it. It copies no schema: `describe_config_type ui-views` (or
+`kn://config-types/ui-views`) answers every member of a definition, and
+`describe_view_components` (or `kn://components`, `kn://components/{key}`) answers every block's
+props, slots and events. Read both before you write.
 
-## `ui-views`
+A view is a page of the app built from blocks: a record page, a list page, a home page. Its
+natural key is its `name` (dotted, such as `acme.order-page`) and its page is its `definition`.
 
-A view is a page of the app built from components: a record page, a list page, a home page, a
-setup screen. Its natural key is its `name` (dotted, such as `acme.order-page`). Its
-`definition` is the page:
+## 1. The shape of a definition
 
-- `schemaVersion`, then `state` (named values the page keeps), `sources` (the data it reads, such
-  as a record or a list of a collection), `actions` (what its buttons and events do);
-- `nodes`: the component tree. Each node has `kind: "component"`, an `id` unique in the view,
-  `type` (a component of the catalog, such as `kn.page-header`), `componentVersion`, `props`,
-  `slots` (child nodes by slot name) and `events` (action names by event).
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {},
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "header", "type": "kn.page-header", "componentVersion": "1.1.0",
+     "props": {"title": "Orders"}, "slots": {}, "events": {}}
+  ]
+}
+```
 
-To show a definition to the person now, without saving it, call `show_view`
-(`kn://docs/view-app`).
+- `state`: named values the page keeps, each with a JSON Schema and an initial value.
+- `sources`: the data the page reads, by name.
+- `actions`: what events do, by name.
+- `nodes`: the block tree. Each node has `kind: "component"`, an `id` unique in the view, `type` (a
+  block key), `componentVersion` (the block's version, from `describe_view_components`), `props`,
+  `slots` (child nodes by slot name) and `events` (action names by event). A text node is
+  `{"kind": "text", "id": …, "value": …}` (text or a binding).
 
-**Offering a view to agents.** `offeredToAgents: true` lets agents show the view by name
-(`show_view {view}`) to anyone who may open it in the app. Only a view of `area` `app` or `portal`
-with `formFactor` `standard` may be offered (`422 VIEW_NOT_OFFERABLE` at
-`/data/attributes/offeredToAgents`). A collection's record page (its `detail.page` assignment, or
-the default page) needs no flag: `show_record` shows it as the app does.
+## 2. Sources
 
-`published: false` keeps a view a draft that only setup sees. A view's checks (the components
-exist at that version, props match their schemas, sources name collections and fields the author
-may read) run on the plan's apply as the person, so a plan step can be `unwritable` with
-`reason: "delegated"` when a check cannot be decided for an agent.
+Five kinds: `query` (a page of a collection's records), `record` (one record), `aggregate` (counts
+and sums by group), `metric` (a metric's results) and `module-route` (a module's own route; an
+agent's `show_view` cannot read one). A `$source` path starts at the source's whole answer, the
+JSON:API document: `["data", 0, "attributes", "amount"]` for a query's first row,
+`["data", "attributes", "amount"]` for a record, `["meta", "page", "total"]` for a count. Each
+attribute a path reads must be in the source's `select`.
 
-## `ui-slot-assignments`
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {
+    "open": {"kind": "query", "collection": "orders", "select": ["name", "amount"],
+             "filter": {"status": {"eq": "open"}}, "sort": ["-amount"], "pageSize": 20}
+  },
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "biggest", "type": "kn.page-header", "componentVersion": "1.1.0",
+     "props": {"title": {"$source": "open", "path": ["data", 0, "attributes", "name"]}},
+     "slots": {}, "events": {}}
+  ]
+}
+```
 
-Which view fills a named slot of the app, such as a collection's record page. Replacing what a
-slot shows is writing its assignment, not editing the old view. `describe_config_type` names the
-members that pick the slot and the view.
+## 3. Bindings
 
-## `ui-routes`
+A prop marked bindable (`describe_view_components` lists its pointer in `bindable`), an action's
+input, and `visible` take a binding in place of a literal. The five forms:
 
-The app's routes: the paths of the app and what each renders. A menu item points at a route by
-its key (kn://docs/menus).
+- `{"$state": "<name>"}`: a state entry.
+- `{"$source": "<name>", "path": [...]}`: part of a source's answer (section 2).
+- `{"$route": "<param>"}`: a route parameter, such as a record page's `id`.
+- `{"$message": "<key>"}`: copy by key, for text props.
+- `{"$formula": "<expression>", "inputs": {...}}`: a formula over named inputs, each a plain
+  binding. Below, the header shows only for an order over 1000.
 
-## Plan and apply
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {
+    "order": {"kind": "record", "collection": "orders", "id": {"$route": "id"}, "select": ["name", "amount"],
+              "activation": "control"}
+  },
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "title", "type": "kn.page-header", "componentVersion": "1.1.0",
+     "props": {"title": {"$source": "order", "path": ["data", "attributes", "name"]}},
+     "visible": {"$formula": "amount > 1000",
+       "inputs": {"amount": {"$source": "order", "path": ["data", "attributes", "amount"]}}},
+     "slots": {}, "events": {}}
+  ]
+}
+```
 
-Write a view and its assignment in one `plan_config`, so the plan shows both, then apply the
-digest (kn://docs/configuration). Get a view with `get_config_item`, change its `content`, and
-plan that content back.
+## 4. Events and actions
+
+A node's `events` maps an event (from the block's `events`) to action names, run in order. The
+six kinds: `navigate` (`routeId`, `params`), `setState` (`name`, `value`), `openDialog`,
+`closeDialog` and `submitForm` (`nodeId`), `toast` (`message`, `severity`), and `invoke`
+(`adapter`, `operation`, `input`).
+
+**A button that runs a flow.** A `kn.button` whose `click` runs an `invoke` with adapter `flow`
+and operation `flow.launch`; `input` names the flow and, for a record page, the record. The shell
+asks the person to confirm before the flow runs. Placing one needs `MANAGE_WORKFLOWS`.
+
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {},
+  "actions": {
+    "runQuote": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch",
+                 "input": {"flow": "quote", "collection": "orders", "id": {"$route": "id"}}}
+  },
+  "nodes": [
+    {"kind": "component", "id": "quote", "type": "kn.button", "componentVersion": "1.1.0",
+     "props": {"variant": "primary"},
+     "slots": {"children": [{"kind": "text", "id": "quoteLabel", "value": "Send quote"}]},
+     "events": {"click": ["runQuote"]}}
+  ]
+}
+```
+
+## 5. Visibility
+
+`visible` on a node is `true` or a binding; the subtree shows only when it is strictly `true`.
+A source that `visible` reads must say `"activation": "control"` (it is read as the page opens,
+before the node can show), as in section 3's example. It is presentation only, never security:
+the person can still read what the sources read.
+
+## 6. Record pages
+
+A record page is a view whose blocks sit in `kn.record-detail`, which reads the record named by
+its `collection` and `id` props (`{"$route": "id"}`). `kn.record-field`, `kn.record-header` and
+`kn.related-list` need a `kn.record-detail` ancestor. A collection's record page is the view its
+`ui-slot-assignments` row for slot `detail.page` names; without one the app shows the default
+page.
+
+```json
+{
+  "schemaVersion": 1,
+  "state": {},
+  "sources": {},
+  "actions": {},
+  "nodes": [
+    {"kind": "component", "id": "detail", "type": "kn.record-detail", "componentVersion": "1.5.0",
+     "props": {"collection": "orders", "id": {"$route": "id"}, "routes": {"list": "orders.list"}},
+     "slots": {"body": [
+       {"kind": "component", "id": "name", "type": "kn.record-field", "componentVersion": "1.1.0",
+        "props": {"field": "name"}, "slots": {}, "events": {}},
+       {"kind": "component", "id": "amount", "type": "kn.record-field", "componentVersion": "1.1.0",
+        "props": {"field": "amount"}, "slots": {}, "events": {}}
+     ]},
+     "events": {}}
+  ]
+}
+```
+
+## 7. The loop
+
+1. `describe_view_components` for the index, then with `keys` for the blocks you use.
+2. Write the definition.
+3. See it: `show_record {collection, id, definition}` draws a draft record page over a real record
+   (its buttons do nothing until it is saved); `show_view {definition}` draws a read-only page.
+   Both check it first and answer every problem at its pointer.
+4. `plan_config` with the `ui-views` item (and its `ui-slot-assignments` `detail.page` row for a
+   record page). The plan checks views and fields against the plan's end state, so a view over a
+   collection the same plan creates passes, and a problem refuses the plan at its item's pointer
+   with the code the apply would give. What reads records still runs only at apply: unique
+   values, a required field on a collection that has rows, the table changes, quotas and the
+   author limits (blocks of the setup area, a flow button without `MANAGE_WORKFLOWS`).
+5. `apply_config` with the plan's digest.
+
+To change a saved view, read it with `get_config_item`, change its `content`, and plan that
+content back.
+
+## 8. Offering a view to agents
+
+`offeredToAgents: true` lets agents show the view by name (`show_view {view}`) to anyone who may
+open it in the app. Only a view of `area` `app` or `portal` with `formFactor` `standard` may be
+offered (`422 VIEW_NOT_OFFERABLE` at `/data/attributes/offeredToAgents`). A collection's record
+page needs no flag: `show_record` shows it as the app does. `published: false` keeps a view a
+draft that only setup sees.
+
+## `ui-slot-assignments` and `ui-routes`
+
+A slot assignment names which view fills a slot of the app, such as a collection's record page:
+replacing a page is writing its assignment, not editing the old view. A route is a path of the
+app and what it renders; a menu item points at a route by its key (kn://docs/menus).

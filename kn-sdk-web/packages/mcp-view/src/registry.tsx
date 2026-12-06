@@ -40,6 +40,7 @@ import { AccordionItemNode, AccordionNode } from '../../blocks/src/layout/Accord
 import { AlertNode } from '../../blocks/src/layout/Alert.tsx';
 import { CardNode } from '../../blocks/src/layout/Card.tsx';
 import { TabNode, TabsNode } from '../../blocks/src/layout/Tabs.tsx';
+import { RecordListNode } from '../../blocks/src/list/RecordListNode.tsx';
 import { ProgressNode } from '../../blocks/src/progress/Progress.tsx';
 import { PropertyListNode } from '../../blocks/src/property-list/PropertyList.tsx';
 import { RecordControlNode } from '../../blocks/src/RecordControl.tsx';
@@ -186,6 +187,8 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.record-control': RecordControlNode as never,
   'kn.record-header': RecordHeaderNode as never,
   'kn.related-list': RelatedListNode as never,
+  // Kn-dev spec p8/17 R17: the list in table mode, read-only, with no list views.
+  'kn.record-list': RecordListNode as never,
   'kn.data-table': DataTableNode as never,
   'kn.interval-tree': IntervalTreeNode as never,
   'kn.property-list': PropertyListNode as never,

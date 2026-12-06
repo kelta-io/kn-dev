@@ -1,6 +1,6 @@
 /**
- * The view app (kn-dev spec p8/08 R8, R11, R12; p8/10 R10, R14–R19): boots on the host channel,
- * waits for `show_view`'s or `show_record`'s result, compiles the UI core and draws one read-only
+ * The view app (kn-dev spec p8/08 R8, R11, R12; p8/10 R10, R14–R19; p8/17 R21): boots on the host
+ * channel, waits for `show_view`'s or `show_record`'s result, compiles the UI core and draws one read-only
  * session of the definition inside a fixed frame whose caption no definition can change or hide.
  * An admin-written page links into the workspace through the host (R18); its record blocks read
  * through `view_request` as the caller, the core's reads and `@kn/sdk`'s alike (R17). A refresh closes and re-opens the
@@ -33,8 +33,12 @@ export const COPY = {
   caption: 'Drawn by your agent from your Kelta data',
   /** Kn-dev spec p8/10 R19: an admin's saved view or a record page. */
   workspaceCaption: 'From your Kelta workspace',
+  /** Kn-dev spec p8/17 R21: a record page the model drafted, not saved. */
+  draftCaption: 'A draft drawn by your agent, not saved',
   /** Kn-dev spec p8/10 R15. */
   readOnly: 'This view only reads here. Open it in Kelta to make changes.',
+  /** Kn-dev spec p8/17 R21: a draft's inert button. */
+  draftReadOnly: 'This is a draft your agent wrote. Its buttons work once it is saved in Kelta.',
   openInKelta: 'Open in Kelta',
   denied: 'You cannot open this here',
   notFound: 'Not found',
@@ -47,16 +51,23 @@ export const COPY = {
   cancel: 'Cancel',
 } as const;
 
-/** Who wrote what the View draws (kn-dev spec p8/10 R10). */
-export type ViewOrigin = 'agent' | 'saved' | 'record';
+/**
+ * Who wrote what the View draws (kn-dev spec p8/10 R10): `draft` is a record page the model wrote
+ * and did not save (kn-dev spec p8/17 R21, contract version 3).
+ */
+export type ViewOrigin = 'agent' | 'saved' | 'record' | 'draft';
+
+/** The contract versions the View opens (kn-dev spec p8/17 R21). */
+export const CONTRACT_VERSIONS: readonly number[] = [1, 2, 3];
 
 /**
  * `show_view`'s or `show_record`'s `structuredContent` (`view-result.v1`), as the View reads it.
- * Contract version 1 is p8/08's: a model-written view with no routes.
+ * Contract version 1 is p8/08's: a model-written view with no routes. Version 3 adds the origin
+ * `draft`.
  */
 export interface ViewResult {
   readonly kind: 'kn-view';
-  readonly contractVersion: 1 | 2;
+  readonly contractVersion: 1 | 2 | 3;
   readonly title: string;
   readonly definition: Readonly<Record<string, unknown>>;
   readonly params: Readonly<Record<string, string>>;
@@ -72,30 +83,47 @@ export function viewResultOf(params: unknown): ViewResult | null {
   const structured = (params as { structuredContent?: unknown } | null)?.structuredContent;
   if (structured === null || typeof structured !== 'object') return null;
   const result = structured as Partial<Omit<ViewResult, 'routes'>> & { routes?: unknown };
-  if (result.kind !== 'kn-view' || (result.contractVersion !== 1 && result.contractVersion !== 2)) return null;
+  if (result.kind !== 'kn-view' || !CONTRACT_VERSIONS.includes(result.contractVersion as number)) return null;
   if (result.definition === null || typeof result.definition !== 'object') return null;
   if (typeof result.workspace?.slug !== 'string') return null;
-  const second = result.contractVersion === 2;
+  const second = result.contractVersion !== 1;
   const origin: ViewOrigin =
-    second && (result.origin === 'saved' || result.origin === 'record') ? result.origin : 'agent';
+    second && (result.origin === 'saved' || result.origin === 'record')
+      ? result.origin
+      : result.contractVersion === 3 && result.origin === 'draft'
+        ? 'draft'
+        : 'agent';
+  // A model-written view or draft never links into the workspace (kn-dev spec p8/10 Q4, p8/17 R21).
+  const modelWritten = origin === 'agent' || origin === 'draft';
   return {
     kind: 'kn-view',
-    contractVersion: result.contractVersion,
+    contractVersion: result.contractVersion as ViewResult['contractVersion'],
     title: typeof result.title === 'string' ? result.title : 'Kelta view',
     definition: result.definition,
     params: result.params !== null && typeof result.params === 'object' ? result.params : {},
     workspace: result.workspace,
     permissions: result.permissions,
     origin,
-    view: second && typeof result.view === 'string' ? result.view : null,
-    // A model-written view never links into the workspace (kn-dev spec p8/10 Q4).
-    routes: origin === 'agent' ? [] : viewRoutes(result.routes),
+    view: second && !modelWritten && typeof result.view === 'string' ? result.view : null,
+    routes: modelWritten ? [] : viewRoutes(result.routes),
   };
 }
 
-/** Kn-dev spec p8/10 R19: the caption by who wrote the view; no definition changes it. */
+/** Kn-dev spec p8/10 R19, p8/17 R21: the caption by who wrote the view; no definition changes it. */
 export function captionOf(origin: ViewOrigin): string {
-  return origin === 'agent' ? COPY.caption : COPY.workspaceCaption;
+  switch (origin) {
+    case 'agent':
+      return COPY.caption;
+    case 'draft':
+      return COPY.draftCaption;
+    default:
+      return COPY.workspaceCaption;
+  }
+}
+
+/** Kn-dev spec p8/10 R15, p8/17 R21: the inert toast's text by who wrote the view. */
+export function inertTextOf(origin: ViewOrigin): string {
+  return origin === 'draft' ? COPY.draftReadOnly : COPY.readOnly;
 }
 
 /** The record route an admin-written page links a reference to, if the result lists one. */
@@ -268,8 +296,9 @@ export function App(options: AppOptions): ReactNode {
         setToasts((shown) => [...shown.slice(-2), { id: Date.now() + Math.random(), severity, text, link }]);
       const ui = {
         toast: (severity: string, text: string) => show(severity, text),
-        // R15: the view's own page when the result names one, else the workspace.
-        inert: () => show('info', COPY.readOnly, inertLink(result, links)),
+        // R15: the view's own page when the result names one, else the workspace; a draft has
+        // neither (kn-dev spec p8/17 R21).
+        inert: () => show('info', inertTextOf(result.origin), inertLink(result, links)),
         confirm: (prompt: unknown, signal: AbortSignal) =>
           new Promise<boolean>((resolve) => {
             signal.addEventListener('abort', () => {
@@ -468,8 +497,12 @@ export function App(options: AppOptions): ReactNode {
   );
 }
 
-/** R15: the toast's link: the view's own page (a record's), else the workspace's app home. */
+/**
+ * R15: the toast's link: the view's own page (a record's), else the workspace's app home. A draft
+ * links nothing (kn-dev spec p8/17 R21): its page is not in the workspace.
+ */
 function inertLink(result: ViewResult, links: ViewLinks): string | undefined {
+  if (result.origin === 'draft') return undefined;
   if (!links.openLinks || result.workspace.origin === '' || result.workspace.slug === '') return undefined;
   const record = result.origin === 'record' ? workspaceUrl(links, RECORD_ROUTE, result.params) : null;
   return record ?? `${result.workspace.origin}/${encodeURIComponent(result.workspace.slug)}/app`;

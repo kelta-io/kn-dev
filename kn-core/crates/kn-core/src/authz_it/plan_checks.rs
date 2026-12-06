@@ -1,0 +1,247 @@
+//! A config plan runs the save checks of `ui-views` and `fields` against its end state (kn-dev spec
+//! p8/17 R9-R13), through the real Core router and a real PostgreSQL.
+use core_model::canonical::to_canonical_pretty;
+
+use super::*;
+
+fn plans(tenant: &T) -> String {
+    format!("/{}/api/admin/config/plans", tenant.slug)
+}
+
+fn items(entries: Vec<Value>) -> Value {
+    json!({"data": {"type": "config-plans", "attributes": {"items": entries}}})
+}
+
+fn collection() -> Value {
+    json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders"}})
+}
+
+fn field(name: &str, kind: &str, extra: Value) -> Value {
+    let mut content = json!({"collectionId": "orders", "name": name, "fieldType": kind});
+    content
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    json!({"configType": "fields", "content": content})
+}
+
+/// A page over `orders` that lists `select`, its title bound to the first row's last field.
+fn view(name: &str, select: &[&str]) -> Value {
+    let shown = select.last().copied().unwrap_or("title");
+    json!({"configType": "ui-views", "content": {
+        "name": name, "displayName": "Orders", "area": "app", "published": true,
+        "definition": {"schemaVersion": 1, "state": {}, "actions": {},
+            "sources": {"rows": {"kind": "query", "collection": "orders", "select": select, "pageSize": 10}},
+            "nodes": [{"kind": "component", "id": "title", "type": "kn.page-header", "componentVersion": "1.0.0",
+                "props": {"title": {"$source": "rows", "path": ["data", 0, "attributes", shown]}},
+                "slots": {}, "events": {}}]}}})
+}
+
+impl Harness {
+    async fn plan_of(&self, body: Value) -> (StatusCode, Value) {
+        self.call(Method::POST, &plans(&self.a), &self.a, Some(self.a.admin), Some(body))
+            .await
+    }
+}
+
+fn codes(body: &Value) -> Vec<String> {
+    body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| error["code"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// R10: a view over a collection and field the same plan creates passes, and a formula over a
+/// field the same plan adds compiles.
+#[sqlx::test(migrations = false)]
+async fn a_view_over_a_collection_the_same_plan_creates_passes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let body = items(vec![
+        collection(),
+        field("title", "STRING", json!({})),
+        field("amount", "DOUBLE", json!({})),
+        field(
+            "total",
+            "FORMULA",
+            json!({"formula": {"expression": "amount * 2", "returnType": "NUMBER"}}),
+        ),
+        view("orders.board", &["total", "title"]),
+    ]);
+    let (status, plan) = h.plan_of(body).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+}
+
+/// R9, R12: an invalid view and an invalid field refuse the plan with the apply's codes, each at
+/// its item's pointer and naming the item, all at once.
+#[sqlx::test(migrations = false)]
+async fn invalid_items_refuse_the_plan_with_the_apply_codes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut bad = view("orders.board", &["title"]);
+    bad["content"]["definition"]["nodes"][0]["props"]["title"] = json!(5);
+    let body = items(vec![
+        collection(),
+        field("title", "STRING", json!({})),
+        field(
+            "total",
+            "FORMULA",
+            json!({"formula": {"expression": "(title", "returnType": "NUMBER"}}),
+        ),
+        bad,
+    ]);
+    let (status, refused) = h.plan_of(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    let errors = refused["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 2, "{refused}");
+    let view_error = errors
+        .iter()
+        .find(|error| error["meta"]["item"] == json!({"type": "ui-views", "key": "orders.board"}))
+        .unwrap_or_else(|| panic!("no view problem: {refused}"));
+    assert_eq!(view_error["code"], "VIEW_INVALID", "{refused}");
+    assert_eq!(view_error["meta"]["diagnostic"], "VIEW_PROP_INVALID", "{refused}");
+    assert_eq!(
+        view_error["source"]["pointer"], "/data/attributes/items/3/content/definition/nodes/0/props/title",
+        "{refused}"
+    );
+    let field_error = errors
+        .iter()
+        .find(|error| error["meta"]["item"] == json!({"type": "fields", "key": "orders.total"}))
+        .unwrap_or_else(|| panic!("no field problem: {refused}"));
+    assert!(
+        field_error["source"]["pointer"]
+            .as_str()
+            .unwrap()
+            .starts_with("/data/attributes/items/2/content/"),
+        "{refused}"
+    );
+    assert!(errors.iter().all(|error| error["status"] == "422"), "{refused}");
+}
+
+/// R10: a view that reads a field the same plan deletes is refused.
+#[sqlx::test(migrations = false)]
+async fn a_view_over_a_field_the_same_plan_deletes_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let setup = items(vec![
+        collection(),
+        field("title", "STRING", json!({})),
+        field("note", "STRING", json!({})),
+    ]);
+    let (status, plan) = h.plan_of(setup.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut apply = setup;
+    apply["data"]["type"] = json!("config-applies");
+    apply["data"]["attributes"]["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    apply["data"]["attributes"]["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    let path = format!("/{}/api/admin/config/applies", h.a.slug);
+    let (status, applied) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(apply)).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+
+    let mut body = items(vec![view("orders.board", &["title", "note"])]);
+    body["data"]["attributes"]["deletes"] = json!([{"type": "fields", "key": "orders.note"}]);
+    let (status, refused) = h.plan_of(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert!(codes(&refused).iter().any(|code| code == "VIEW_INVALID"), "{refused}");
+    let (status, plan) = h.plan_of(items(vec![view("orders.board", &["title", "note"])])).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+}
+
+/// R12: in the files form a problem points at `files` and names its item.
+#[sqlx::test(migrations = false)]
+async fn files_form_points_at_files_and_names_the_item(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut bad = view("orders.board", &["title"]);
+    bad["content"]["definition"]["nodes"][0]["props"]["title"] = json!(5);
+    let files: Vec<Value> = [
+        (collection(), "orders"),
+        (field("title", "STRING", json!({})), "orders.title"),
+        (bad, "orders.board"),
+    ]
+    .iter()
+    .map(|(entry, key)| {
+        let kind = entry["configType"].as_str().unwrap();
+        json!({"path": core_config_tree::path::item(kind, key).unwrap(),
+               "content": to_canonical_pretty(&entry["content"])})
+    })
+    .collect();
+    let body = json!({"data": {"type": "config-plans", "attributes": {"files": files, "mode": "merge"}}});
+    let (status, refused) = h.plan_of(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    let error = &refused["errors"][0];
+    assert_eq!(error["code"], "VIEW_INVALID", "{refused}");
+    assert_eq!(error["source"]["pointer"], "/data/attributes/files", "{refused}");
+    assert!(
+        error["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("ui-views 'orders.board' /definition/nodes/0/props/title: "),
+        "{refused}"
+    );
+}
+
+/// K1, R15: the checks read in the plan's read-only snapshot and take no row lock: a plan of a
+/// changed view and field answers while another transaction holds the stored rows for update, as
+/// a concurrent apply would.
+#[sqlx::test(migrations = false)]
+async fn plan_checks_hold_no_write_lock(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let setup = items(vec![
+        collection(),
+        field("title", "STRING", json!({})),
+        view("orders.board", &["title"]),
+    ]);
+    let (status, plan) = h.plan_of(setup.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut apply = setup;
+    apply["data"]["type"] = json!("config-applies");
+    apply["data"]["attributes"]["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    apply["data"]["attributes"]["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    let path = format!("/{}/api/admin/config/applies", h.a.slug);
+    let (status, applied) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(apply)).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+
+    let mut holder = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    for lock in [
+        "SELECT id FROM ui_view WHERE tenant_id = $1 FOR UPDATE",
+        "SELECT id FROM field WHERE tenant_id = $1 FOR UPDATE",
+    ] {
+        sqlx::query(lock)
+            .bind(h.a.uuid())
+            .fetch_all(holder.conn())
+            .await
+            .unwrap();
+    }
+    let changed = items(vec![
+        field("title", "STRING", json!({"displayName": "Headline"})),
+        view("orders.board", &["id", "title"]),
+    ]);
+    let answered = tokio::time::timeout(Duration::from_secs(20), h.plan_of(changed)).await;
+    let (status, plan) = answered.expect("the plan waited on a row lock");
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    holder.rollback().await.unwrap();
+}
+
+/// R1: `ui-views.definition` names `view.v1`, but the field's schema is descriptive: a record
+/// write is judged by the `ui-views` hook alone, so a valid view saves and an invalid one keeps
+/// the hook's verdict (`VIEW_INVALID` with the core-views diagnostic), not a schema error.
+#[sqlx::test(migrations = false)]
+async fn a_stored_view_keeps_its_verdict(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let page = |name: &str, title: Value| {
+        json!({"name": name, "displayName": "Board", "area": "app", "published": true,
+            "definition": {"schemaVersion": 1, "state": {}, "sources": {}, "actions": {},
+                "nodes": [{"kind": "component", "id": "title", "type": "kn.page-header", "componentVersion": "1.0.0",
+                    "props": {"title": title}, "slots": {}, "events": {}}]}})
+    };
+    let (status, created) = h
+        .post(&h.a, h.a.admin, "ui-views", page("tenant.board", json!("Board")))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, refused) = h.post(&h.a, h.a.admin, "ui-views", page("tenant.bad", json!(5))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], "VIEW_INVALID", "{refused}");
+    assert_eq!(
+        refused["errors"][0]["meta"]["diagnostic"], "VIEW_PROP_INVALID",
+        "{refused}"
+    );
+}

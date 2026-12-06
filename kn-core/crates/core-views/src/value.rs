@@ -10,7 +10,7 @@ use crate::child;
 /// One mismatch.
 pub(crate) struct Mismatch {
     pub(crate) pointer: String,
-    pub(crate) message: &'static str,
+    pub(crate) message: std::borrow::Cow<'static, str>,
 }
 
 /// The JSON type names of `value`.
@@ -52,7 +52,7 @@ pub(crate) fn check(
     if !admits_type(schema, value) {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The value has the wrong type",
+            message: "The value has the wrong type".into(),
         });
         return;
     }
@@ -61,7 +61,7 @@ pub(crate) fn check(
     {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The value is not one of the allowed values",
+            message: "The value is not one of the allowed values".into(),
         });
     }
     if let Some(expected) = schema.get("const")
@@ -69,7 +69,7 @@ pub(crate) fn check(
     {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The value is not the required value",
+            message: "The value is not the required value".into(),
         });
     }
     match value {
@@ -81,7 +81,7 @@ pub(crate) fn check(
             {
                 out.push(Mismatch {
                     pointer: pointer.to_owned(),
-                    message: "The list is too long",
+                    message: "The list is too long".into(),
                 });
             }
             if let Some(item) = schema.get("items") {
@@ -97,7 +97,7 @@ pub(crate) fn check(
                     if !members.contains_key(name) {
                         out.push(Mismatch {
                             pointer: child(pointer, name),
-                            message: "A required member is missing",
+                            message: format!("The member `{name}` is required").into(),
                         });
                     }
                 }
@@ -108,7 +108,7 @@ pub(crate) fn check(
                     Some(sub) => check(sub, entry, &child(pointer, name), skip, out),
                     None if closed => out.push(Mismatch {
                         pointer: child(pointer, name),
-                        message: "The member is not declared",
+                        message: "The member is not declared".into(),
                     }),
                     None => {}
                 }
@@ -131,7 +131,7 @@ fn string(schema: &Value, text: &str, pointer: &str, out: &mut Vec<Mismatch>) {
     if short || long {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The text has the wrong length",
+            message: "The text has the wrong length".into(),
         });
     }
     if let Some(pattern) = schema.get("pattern").and_then(Value::as_str)
@@ -139,14 +139,14 @@ fn string(schema: &Value, text: &str, pointer: &str, out: &mut Vec<Mismatch>) {
     {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The text does not match the pattern",
+            message: "The text does not match the pattern".into(),
         });
     }
     // Kn-dev spec p8/14 R5: an icon prop names an icon of the set.
     if schema.get("x-kn-icon") == Some(&Value::Bool(true)) && !crate::icons::is_valid(text) {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The text is not an icon of the set",
+            message: "The text is not an icon of the set".into(),
         });
     }
 }
@@ -164,7 +164,7 @@ fn number(schema: &Value, value: &Value, pointer: &str, out: &mut Vec<Mismatch>)
     if low || high {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
-            message: "The number is out of range",
+            message: "The number is out of range".into(),
         });
     }
 }

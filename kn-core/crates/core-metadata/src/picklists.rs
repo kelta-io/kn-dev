@@ -254,16 +254,15 @@ impl ValidatorHook for Rules {
                     by_collection.entry(parent.into()).or_default().push(field);
                 }
             }
+            if context.collection.name() != GLOBAL {
+                return Ok(by_collection
+                    .values()
+                    .find_map(|fields| field_problem(fields, &globals, before, after))
+                    .into_iter()
+                    .collect());
+            }
             for fields in by_collection.values() {
                 if let Err(error) = collection_error(fields, &globals) {
-                    let attribute = if context.collection.name() != GLOBAL
-                        && error.is_default()
-                        && before.is_none_or(|old| old.get("defaultValue") != after.get("defaultValue"))
-                    {
-                        "defaultValue"
-                    } else {
-                        attribute
-                    };
                     return Ok(vec![invalid(attribute, error.message())]);
                 }
             }
@@ -418,4 +417,23 @@ mod record_tests {
             .is_empty()
         );
     }
+}
+
+/// The picklist check of one `fields` write (kn-dev spec p8/17 C3: the save's hook and the plan
+/// share it): `fields`, the written field's collection's fields with the merged row among them,
+/// against the tenant's global picklists by name.
+pub(crate) fn field_problem(
+    fields: &[Record],
+    globals: &BTreeMap<String, Record>,
+    before: Option<&Record>,
+    after: &Record,
+) -> Option<FieldError> {
+    let error = collection_error(fields, globals).err()?;
+    let attribute =
+        if error.is_default() && before.is_none_or(|old| old.get("defaultValue") != after.get("defaultValue")) {
+            "defaultValue"
+        } else {
+            "picklist"
+        };
+    Some(invalid(attribute, error.message()))
 }
