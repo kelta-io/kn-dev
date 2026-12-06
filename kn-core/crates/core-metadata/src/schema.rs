@@ -510,7 +510,8 @@ pub(crate) fn declared_references(schema: &Value) -> Vec<(String, Ref)> {
 }
 
 /// The root attributes of `schema` (a generated type schema) that hold an `x-kn-icon` value at any
-/// depth, through embedded schemas (kn-dev spec p8/14 R4): what the icon check reads.
+/// depth, through embedded schemas (kn-dev spec p8/14 R4): what the icon check reads. Sorted: a
+/// workspace build turns on serde_json's `preserve_order`, so `properties` has no fixed order.
 pub fn icon_attributes(schema: &Value) -> Vec<String> {
     fn holds<'s>(node: &'s Value, base: &'s Value, seen: &mut BTreeSet<*const Value>) -> bool {
         match node {
@@ -544,6 +545,8 @@ pub fn icon_attributes(schema: &Value) -> Vec<String> {
         .flatten()
         .filter(|(_, property)| holds(property, schema, &mut BTreeSet::new()))
         .map(|(attribute, _)| attribute.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect()
 }
 
