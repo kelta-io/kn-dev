@@ -1,4 +1,4 @@
-# P8.16 — Line grid (security): edit a record's child rows in place, nested, with totals
+# P8.15 — Line grid (security): edit a record's child rows in place, nested, with totals
 
 > **Status:** ⚪ Draft. Product questions Q1–Q4 wait for Craig (§5).
 > This is a **security slice**: the Apple renderer (`kn-apple/`, whole) and the MCP view app's
@@ -270,7 +270,7 @@ New optional props, all additive (a minor version: views on 1.1.0 keep working):
   guide (the row sheet).
 - `inventory/features.yaml`: `shell.related-list-editing` (new); a note on
   `core.ui-meta.page-layouts`.
-- This status line; `specs/p8/README.md` row 16.
+- This status line; `specs/p8/README.md` row 15.
 
 ## 9. PRs
 
