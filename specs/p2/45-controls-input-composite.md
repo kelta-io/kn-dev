@@ -385,7 +385,7 @@ typed `x-kn-state`) came in as p2/44's own commit; `kn.wizard`'s `steps`, `kn.da
   `kn.record-detail`'s Edit does today) and kn-files' and the record's own `403`s are what refuse.
   The read-only view is tested with a principal in the manifest; giving the web core the caller's
   permissions is a shared follow-up, not this control's.
-- **Not built:** the compact rotate offer (R19, web only), and `blocks/src/web/files.ts` (R4).
+- **Not built, by design:** the compact rotate offer (R19: a browser cannot rotate on request, so the web has none) and `blocks/src/web/files.ts` (R4: the core's `upload` effect and the web host's `upload` already do the job). Neither is a gap.
 
 ### `kn.image`, `kn.map` and the web `Location` (D, E, R2)
 

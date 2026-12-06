@@ -1,6 +1,6 @@
 # P6.08 — kn-campaigns: mass email to the records a filter selects (security)
 
-> **Status:** 🟡 In progress, 2026-11-23: C16 (module quotas) built in kn-dev. Drafted 2026-11-23. Craig un-parked slices 08 and 09 on
+> **Status:** ✅ Built, 2026-11-24: kn-campaigns v0.1.0 (`kelta-io/kn-campaigns`, beside the test stacks, kn-dev #821); C16 (module quotas, #816) and C14 (`statuses`, #817) in kn-dev. Not in the Phase 6 gate yet: p6/08 waits in `notGated:` until the `campaigns` group of spec p6/11 C9 is added. Drafted 2026-11-23. Craig un-parked slices 08 and 09 on
 > 2026-11-23 ("do 8 and 9", `README.md` → Status), so campaigns are built although no tenant due to
 > move sends one. **Security slice:** the module holds `VIEW_ALL_DATA` and mails what it reads
 > (C1, C4), and the slice adds module quotas to kn-core's module host (C16) and a status read to

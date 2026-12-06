@@ -1,8 +1,8 @@
 # ops — UI portability: one UI from the same metadata on every host
 
-> **Status:** 🟡 In progress (implementer, 2026-11-27). §5 answered by Craig (2026-11-27), who asked
-> for the build. Done: PR 1 (R1–R5, R13–R17), PR 2 (R6–R12), PR 3 (R18–R24, R33, R34), PR 4 (theme
-> scale, R35, R36), PR 5 (rich text, R25–R32; §9): every PR of §7.
+> **Status:** ✅ Built (implementer, 2026-11-27). §5 answered by Craig (2026-11-27), who asked
+> for the build. Done: PR 1 (R1–R5, R13–R17; #862), PR 2 (R6–R12), PR 3 (R18–R24, R33, R34), PR 4 (theme
+> scale, R35, R36; #871), PR 5 (rich text, R25–R32, §9; #870): every PR of §7.
 > **Repos:** kn-dev (`kn-protocol/`, `kn-core/`, `kn-sdk-web/`, `kn-shell/`, `scripts/`) ·
 > **Extractor session:** the session that adds this file · **Implementer session:** the session that opens the PRs of §7's order.
 > **Reference:** none for the design. Today's Kelta has no native client. It shows the jobs only:

@@ -1,6 +1,6 @@
 # P2.16 — One formula engine and computed fields
 
-> **Status:** Spec approved by Craig, 2026-11-02. Engine, WASM reader and packaged SDK facade merged; computed-field runtime, editor/check integration and deployed acceptance remain incomplete.
+> **Status:** ✅ Built (Phase 2; gated: `reports/p2-parity.md` records the gate as passed on both topologies, 2026-11-11, and the inventory row `core.formula.formula-fields` is `complete`). Spec approved by Craig, 2026-11-02. The engine, WASM reader, packaged SDK facade, computed-field runtime and editor/check integration are merged and covered by the gate's deployed acceptance.
 > **Repos:** kn-core, kn-sdk-web, kn-protocol · **Extractor session:** Phase 2 orchestration, 2026-11-02 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; spike d vectors record their original `ef881096` sources.
 

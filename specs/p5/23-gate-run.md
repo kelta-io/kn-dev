@@ -3,8 +3,10 @@
 > **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's instruction of
 > 2026-11-17 ("approve everything and continue on the plan"); Craig answered Q1–Q3 (§5) on
 > 2026-11-19 with the recommendations. §10 PR 1 (split wiring) merged as kn-dev #686, PR 2
-> (runner and list) as #687. Building: §10 PR 3 (probes). The diagnostic 1 fix for the OIDF probe
-> (D2's decision) adds one security path, `compose/oidf/` (the TLS front's test-only CA and leaf).
+> (runner and list) as #687, PR 3 (probes) as #688. The diagnostic 1 fix for the OIDF probe
+> (D2's decision, #722) adds one security path, `compose/oidf/` (the TLS front's test-only CA and
+> leaf). Open: the gate itself (§10 PR 4's diagnostics, then PR 5, the pair and exit, C14):
+> `reports/p5-gate.json` is not committed yet.
 > **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is planned to
 > change no path in [`.github/security-paths.yaml`](../../.github/security-paths.yaml). It reads
 > `kn-identity/conformance/` (pins, plan config, accepted warnings, expected skips) and

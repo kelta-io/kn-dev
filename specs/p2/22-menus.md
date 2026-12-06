@@ -1,16 +1,11 @@
 # P2.22 — Menus by route id, favorites, command palette
 
-> **Status:** 🟡 Built except the open rows below (2026-11-06). C7 and C15 pass: `› the editor keeps a nested group`
-> passed twice on p2/41's seeded `core.menus.edit` (2026-11-07, local all-in-one stack: kn-core `main` with kelta-io/kn-core#153 plus #154, kn-shell `5cb10a6`).
-> On that stack `› sources expand for the caller` (no `served` items for the source) and `› the
-> switcher changes the nav and the choice follows the user` (no `nav-item-second-home`) failed: open. R2–R4 and C4's user value:
-> the server side is built (spec p2/23's settings half); the shell does not write `ui.nav.menu` yet,
-> and their browser cases have not run. `shell.density` needs slice 23's density.
-> Gate run 42474510326 (2026-11-08, both topologies) failed the same two. `› sources expand` was the
-> test: it granted read to the admin's profile, not the member's, and the `collections` source lists
-> what the caller may read (no cap); the member cases now take the member grant. The switcher is
-> kn-shell: `AppChrome.tsx` keeps the choice in component state and never writes the user value, so a
-> second browser opens the first menu (§4 → App switcher: "A choice writes the user value"). Open.
+> **Status:** ✅ Built (2026-11-06; the open rows closed since). The Phase 2 gate passed on both topologies
+> (2026-11-11, `reports/p2-parity.md`: `core.ui-meta.menus` green, 23 cases). C7 and C15 passed on p2/41's seeded
+> `core.menus.edit` (2026-11-07). The two rows that failed on that stack and in gate run 42474510326
+> (`› sources expand for the caller` and `› the switcher changes the nav and the choice follows the user`) were test and shell
+> faults: the member cases now take the member grant, and kn-shell's `AppChrome.tsx` writes the user value `ui.nav.menu`
+> (R2–R4, C4's user value). `shell.density` came with slice 23's density (p2/23, built 2026-11-07).
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
@@ -345,7 +340,7 @@ Black-box cases are in `acceptance/ui-runtime/tests/menus.spec.ts` (`@p2-22`).
 |---|---|---|
 | R1, C6 | `› the manifest lists enabled menus in order, filtered for the caller` | black-box |
 | R2, R3, R4 | `› the switcher changes the nav and the choice follows the user` | black-box, browser |
-| R4 | kn-shell `MenuItems.test.tsx › the active menu is the one ui.nav.menu names, and a stale value falls back to the first` (removing the stale value is open: slice 23) | kn-shell unit |
+| R4 | kn-shell `MenuItems.test.tsx › the active menu is the one ui.nav.menu names, and a stale value falls back to the first` (removing the stale value is slice 23's `removeOwnSetting`, `kn-shell/src/theme/settings.test.ts`) | kn-shell unit |
 | R5, R6, R9 | `› a bad tree is refused whole, with a pointer per item` ; `› a group with nothing visible is left out` | black-box |
 | R7, R8, C1 | `› a patch replaces the tree and writing it back changes nothing` | black-box |
 | R10, C8 | `› a member cannot read or write shared menus` | black-box |

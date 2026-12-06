@@ -1,6 +1,6 @@
 # P8.10 — kn-mcp saved views and record pages: views an admin defines, shown by name in the agent's client
 
-> **Status:** 🟡 Built, in review (implementer, 2026-12-03; §5 Q1–Q4 decided by Craig,
+> **Status:** ✅ Built ([#951](https://github.com/kelta-io/kn-dev/pull/951), merged 2026-12-03; implementer, 2026-12-03; §5 Q1–Q4 decided by Craig,
 > 2026-12-03, as recommended and as built; §10 lists the departures). **Security slice:** it changes core-authz's view
 > admission for a delegated request (spec p5/01 C11, for three new read routes only), adds a
 > read-only session to `kn-ui-core` that the view app relies on to never write, and widens what

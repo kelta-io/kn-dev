@@ -1,8 +1,11 @@
 # P2.14 — Tenant Cedar compiler and record authorization
 
-> **Status:** Spec approved by Craig, 2026-11-02; independent security review clarified the
-> revision, principal-binding and follower-health rules below. Not built. Amended 2026-12-02:
-> Core's backstop refreshes in place (amendment below).
+> **Status:** ✅ Built (Phase 2; gated: `reports/p2-parity.md` records the gate as passed on
+> both topologies, 2026-11-11, and the inventory rows `core.authz.policy-sync` and
+> `core.authz.record-authz` are `complete`). Spec approved by Craig, 2026-11-02; independent
+> security review clarified the revision, principal-binding and follower-health rules below. The
+> compiler and record checks are in `kn-core/crates/core-authz`. Amended 2026-12-02: Core's
+> backstop refreshes in place (amendment below; built in #938).
 > **Security slice:** kn-core `crates/core-authz/**`, kn-edge authorization and internal clients,
 > kn-protocol authorization contracts. The Phase 2 green-CI merge exception does not waive
 > independent spec review. Craig approved the recommended design; merge only after the security

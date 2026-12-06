@@ -1,11 +1,11 @@
 # P2.25 — Owner scope, caller context, guest access
 
-> **Status:** 🟡 Built except the open rows below (2026-11-07). Owner scope, caller context, and
-> the guest code in kn-core and kn-edge are merged with their native tests. Open on spec p2/18,
-> revised with the guest budget (kelta-io/kn-dev#349) and not yet built: the `core.api` route's
-> flip to `guest`, C23's ledger cases, and every black-box guest case, which cannot pass on a real
-> stack until the flip. No stand-in ledger was built: a finite budget answers `503`. The owner and
-> portal cases ran natively only; see § 10.
+> **Status:** ✅ Built (2026-11-07; the rows that were open closed with spec p2/18). Owner scope, caller context, and
+> the guest code in kn-core and kn-edge are merged with their native tests. The `core.api` route is `guest`
+> (`kn-core/metadata/system/routes.json`, kn-core#136), kn-edge's `GuestLedger` enforces C23's two guest budgets
+> (`kn-edge-core` `guest.rs`, kn-core `admission/it.rs`), and the black-box guest cases pass: the Phase 2 gate passed on both
+> topologies (2026-11-11, `reports/p2-parity.md`: `core.authz.guest-access` 25, `core.authz.owner-scope` 17,
+> `core.authz.caller-context` 5, all green).
 > **Security slice:** kn-core `crates/core-authz/**`, kn-edge admission, kn-protocol authorization
 > contracts, kn-sdk-rust `kn-routes`. The Phase 2 merge exception does not waive spec review.
 > **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-dev · **Extractor:** spec session
@@ -831,7 +831,7 @@ before building.
 Built by kelta-io/kn-protocol#102 and #106, kelta-io/kn-sdk-rust#54, kelta-io/kn-edge#43 and
 kelta-io/kn-core#123 and #125.
 
-- **Open on spec p2/18:** `core.api` stays `required`, so guests reach nothing in production.
+- **Was open on spec p2/18, built since (see the status line):** `core.api` stayed `required`, so guests reached nothing in production.
   `guest::GuestLedger` replaces `guest::NoLedger` in kn-edge's `Edge::from_config`, with its own
   bounded call (rule 8). Open test rows: `::budget_spent_is_429_and_members_are_unaffected`,
   `::a_failed_create_spends_the_record_budget`, `::budgets_then_grant_and_grant_then_budgets_both_open`,
