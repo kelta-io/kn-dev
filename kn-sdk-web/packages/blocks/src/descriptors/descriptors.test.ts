@@ -31,6 +31,7 @@ describeDescriptors({
     },
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
+      onDirtyChange: "A function: kn-shell's config editor guards unsaved input with it (kn-dev spec p2/19 R14).",
     },
     'kn.record-page-provider': {
       slotActions: "The shell's resolved `detail.actions` rows.",

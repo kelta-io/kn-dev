@@ -9,6 +9,9 @@
 // `readOnlyFields` names fields the form never holds (a system-maintained id) shown above it.
 // `fieldEditors` (1.2.0, kn-dev spec p5/05 C14) maps a field to a component key whose code edits it
 // in place of its generic control (`FIELD_EDITORS`); a key without code keeps the generic control.
+// Unsaved input is guarded (spec p2/19 R14): while the form holds it, leaving the page for another
+// path asks first (Stay or Leave, an alert dialog), and closing or reloading the tab asks the
+// browser's question. A save, or a change of query alone, never asks.
 import {
   type FieldControlOptions,
   type FieldEditor,
@@ -22,9 +25,10 @@ import {
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { fieldValue } from '@kn/sdk';
 import { useApi, useCollectionDefinition, useRecord } from '@kn/sdk/react';
-import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
+import { AlertDialog, Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBlocker } from 'react-router';
 import { ConfigHistory } from './ConfigHistory.tsx';
 import { FIELD_EDITORS } from './fieldEditors.ts';
 
@@ -151,11 +155,75 @@ function Editor({
         {readOnly && id !== undefined ? (
           <RecordDetail collection={configType} id={id} routes={routes} actions={[]} />
         ) : (
-          <RecordForm collection={configType} id={id} routes={routes} fieldControls={fieldControls} />
+          <GuardedForm configType={configType} id={id} routes={routes} fieldControls={fieldControls} />
         )}
       </div>
       {id === undefined ? null : <ConfigHistory configType={configType} id={id} readOnly={readOnly} />}
     </>
+  );
+}
+
+/** The record form, with the unsaved-input guard mounted only while it holds unsaved input (R14). */
+function GuardedForm({
+  configType,
+  id,
+  routes,
+  fieldControls,
+}: {
+  readonly configType: string;
+  readonly id: string | undefined;
+  readonly routes: RouteNames;
+  readonly fieldControls: FieldControlOptions | undefined;
+}): ReactNode {
+  // The ref answers the blocker at navigation time: a save reports clean before it navigates.
+  const unsaved = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  const onDirtyChange = useCallback((value: boolean) => {
+    unsaved.current = value;
+    setDirty(value);
+  }, []);
+  return (
+    <>
+      <RecordForm
+        collection={configType}
+        id={id}
+        routes={routes}
+        fieldControls={fieldControls}
+        onDirtyChange={onDirtyChange}
+      />
+      {dirty ? <UnsavedGuard unsaved={unsaved} /> : null}
+    </>
+  );
+}
+
+/** Asks before leaving unsaved input: another path in the app, or the tab itself. */
+function UnsavedGuard({ unsaved }: { readonly unsaved: RefObject<boolean> }): ReactNode {
+  const t = useT();
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => unsaved.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, []);
+  return (
+    <AlertDialog
+      open={blocker.state === 'blocked'}
+      onOpenChange={(open) => {
+        if (!open) {
+          blocker.reset?.();
+        }
+      }}
+      title={t('core.config.unsavedTitle')}
+      description={t('core.config.unsavedDescription')}
+      confirmLabel={t('core.config.leave')}
+      cancelLabel={t('core.config.stay')}
+      tone="danger"
+      onConfirm={() => blocker.proceed?.()}
+      testId="config-unsaved-dialog"
+      confirmTestId="config-unsaved-leave"
+    />
   );
 }
 

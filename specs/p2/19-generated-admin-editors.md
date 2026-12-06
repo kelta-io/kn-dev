@@ -1,6 +1,6 @@
 # P2.19 — Generated administration editors
 
-> **Status:** Built 2026-11-07 (implementer session, Craig's overnight authorization of 2026-11-06), with the open parts named in §10. Spec approved 2026-11-04: history option A (VIEW_SETUP + current READ). Independent technical/security SPEC review closed at `263bef075b06e8e3ad1f7cab1d9e84ef24b87d78`.
+> **Status:** Built 2026-11-07 (implementer session, Craig's overnight authorization of 2026-11-06); the open rows of §10 closed 2026-12-06 (built, or re-scoped with the reason in §10 → Closed 2026-12-06). R6's diff presence stays an accepted risk. Spec approved 2026-11-04: history option A (VIEW_SETUP + current READ). Independent technical/security SPEC review closed at `263bef075b06e8e3ad1f7cab1d9e84ef24b87d78`.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-dev.
 > **Extractor session:** root orchestration, 2026-11-03. This session read reference Java and must not implement this slice.
 > **Implementer session:** a distinct session is required.
@@ -298,7 +298,7 @@ so the design calls below were made and merged without his review; each is open 
 | # | Call | Why |
 |---|---|---|
 | D1 | Config edits use the **generic record API** (`/api/{type}`, `_history`, `_diff`, `_revert`), not a new `config-records` projection. | It already has the Gate (Cedar), p2/24 FLS, the pipeline's validators, `If-Match`/ETag, atomic history and provenance: §5 allows reuse when source review finds an equally sound adapter, and a second write path would duplicate all of it. The published `config-records` contract (kn-protocol #85) was never implemented and is withdrawn (kn-protocol #141). |
-| D2 | One parameterized route family targets the one view `core.config-editor`: `core.config` `/config/:collection`, `core.config.new` (`{mode: "new"}`), `core.config.record` `/config/:collection/:id`. | R12's "one seeded view, literal `configType`" holds with the type bound from the path; the parameter is `collection` because the record blocks navigate with `{collection, id}`. A new type needs no route row; the data dictionary links each type to its editor. Per-type setup-hub entries are not generated (see Open). |
+| D2 | One parameterized route family targets the one view `core.config-editor`: `core.config` `/config/:collection`, `core.config.new` (`{mode: "new"}`), `core.config.record` `/config/:collection/:id`. | R12's "one seeded view, literal `configType`" holds with the type bound from the path; the parameter is `collection` because the record blocks navigate with `{collection, id}`. A new type needs no route row; the data dictionary links each type to its editor. Per-type setup-hub entries are not generated (§10 → Closed 2026-12-06). |
 | D3 | Option A is enforced in the record API: a config type's four history routes need a non-PORTAL caller with `VIEW_SETUP` besides the type's READ (`RecordGate::setup_history`), detail "Reading the config needs the VIEW_SETUP permission". | Annex §5, identically on existing and new history reads. |
 | D4 | The setup audit is `GET /api/admin/config/audit` (kn-protocol `openapi/core/config-audit.yaml`): a live keyset over `record_version` by (`created_at DESC`, `id DESC`); position in `filter[before]` (older) or `filter[after]` (newer; both at once is `400`), opaque, bound by a SHA-256 to the filters and resolved range, since kn-jsonapi admits only `page[number]`/`page[size]` and `page[number]` here is `400`. The list carries `self`, `first`, `last`, `prev` and `next` (p2/40 rule 10), and every entry `links.self` to `GET /api/admin/config/audit/{id}` (`getConfigAuditEntry`, the same authorization; an unknown, foreign or unreadable id is `404`). | R7, the pagination correction above, p2/40 rule 4. A tampered or moved position is `400`. |
 | D5 | The audit serves only types the caller may READ for every row (Cedar `is_all`), excludes personal types (`ui-menus`), filters `changedFields` by current FLS, and answers `Cache-Control: private, no-store`. Range bounds are settings `history.audit.default-range-seconds` (86400) and `history.audit.max-range-seconds` (2678400). | R8; rule 1 (bounds are data). |
@@ -322,13 +322,91 @@ so the design calls below were made and merged without his review; each is open 
   2026-11-07 (kn-core #141's seed, kn-shell `519fb97`), the UI cases twice in a row; no gate
   run is implied.
 
+### Closed 2026-12-06
+
+Each row below was open in the 2026-11-07 record. The status was checked against main at
+`1b8517f70`. Each row is now built and tested, or re-scoped because another mechanism already
+does its job.
+
+- **The `config-records` projection, `form-context`, `reference-options`, `schemaHash` /
+  `If-KN-Schema-Match` and the lock-prefix foundation (annex S05/S06): re-scoped, replaced by
+  D1.** These were the parts of a second write path that D1 chose not to build. The generic
+  record API already does each job:
+  - *Writes and locks*: `config-records` and the lock prefix. Every config write goes through
+    `core_metadata::Pipeline`, which runs the Gate, p2/24 FLS, the validators and `If-Match`, and
+    locks and versions the row in the write's own transaction. History is written in that same
+    transaction (D6). No transform runs between a lock taken elsewhere and the write, so S05/S06's
+    lock-prefix seam has nothing to guard.
+  - *Form context*: the form gets its fields from `GET /api/collection-definitions/{type}`, the
+    same p2/10 schema the record blocks use for every collection, with current FLS applied. A
+    `schemaFrom` field gets its own editor. Setting values use `kn.settings`' `JsonSchemaForm`
+    over the definition's schema (D8). Credentials use `kn.credential-editor` (p3/05). For
+    `scheduled-jobs.parameters`, the server validates against the job type's current schema.
+  - *Reference options*: a reference field is `RecordForm`'s combobox over the target
+    collection's record API, read under the caller's current READ. No option list is built apart
+    from what the caller may read.
+  - *Stale schemas*: a client holding a stale schema cannot write past the server.
+    `core_api::records` checks the definition version on every write and validates the body
+    against the current definition, so `If-KN-Schema-Match` would only repeat that check. The
+    `config.editor.*` settings of the security contract were never registered.
+- **S07 (deleted items, no resurrection): built.** `authz_it::setup_audit::deleted_config_history_stays_readable_and_never_resurrects`
+  checks the following:
+  - A deleted config item's `_history` still lists DELETED, UPDATED and CREATED, newest first.
+    `_history/{n}` and `_diff` between stored versions still answer.
+  - A diff to `current` is `404`, and `_revert` is `404` and writes nothing.
+  - The audit's newest entry is the DELETED one.
+  - A Standard User member gets `403`. Another tenant gets `404` and sees no entries.
+- **S09 (two-connection late commits, both cursor sides): built.** The tests hold a real
+  production writer: a second admin connection takes the row's `FOR UPDATE` lock, and
+  `pg_stat_activity` shows the API write waiting on it. A row's `created_at` is its
+  transaction's start.
+  - *Below the cursor*: `audit_late_commit_below_cursor_joins_live_page`. A write that started
+    before a page was read, but committed after it, appears once in the continuation, because the
+    keyset is live.
+    - The late writer is a picklist update. Picklists feed the authorization compiler, so the
+      update holds the tenant's exclusive metadata fence while it waits on the row lock.
+    - The newer entry is therefore a flow, which takes no fence; a second picklist write would
+      wait behind the first.
+    - The audit is read across types from a `filter[since]` taken from the database clock.
+    - Config writes to fenced types are serialized per tenant, so among those types alone this
+      race cannot happen.
+  - *Above the cursor*: `audit_late_commit_above_cursor_requires_refresh`. The setup is twin items
+    with equal timestamps from one config apply. A late write above the cursor is absent from the
+    continuation; the rest is exactly the first traversal minus its first page. Refresh
+    (`links.first`) shows the late write first.
+  - *Revocation*: the same test moves the reader to Standard User mid-traversal, and the next
+    page is `403`. The cursor carries no authority.
+- **The > 1 MiB proofs: built.**
+  - `config_item_over_one_mib_round_trips`: a 1.5 MiB description goes through create, `PATCH`,
+    `GET`, `_history/1`, `_diff` and the audit intact.
+  - `a_lower_body_limit_refuses_a_large_item_and_loses_nothing`: with `edge.request.max-body-bytes`
+    lowered to 1 MiB, the same create and update are `413 PAYLOAD_TOO_LARGE`, and the stored item
+    and its history are unchanged. The bound is that setting (default 10 MiB); no editor setting
+    of its own was registered.
+- **R14's unsaved-change guard: built.**
+  - *`RecordForm`*: `@kn/blocks`' `RecordForm` gained the code-only `onDirtyChange`. It reports
+    `true`/`false` as the form's dirty state changes, `false` before a successful save moves on,
+    and `false` on unmount.
+  - *`kn.config-editor`*: mounts a `useBlocker` guard while the form is dirty. Leaving for another
+    path opens an alert dialog (`core.config.unsavedTitle`, Stay / Leave). Closing or reloading
+    the tab asks the browser's question. A save, or a change of query alone, never asks.
+  - *Tests*: kn-shell `ConfigEditor.test.tsx › asks before leaving unsaved input, stays on Stay and
+    leaves on Leave` and `› leaves without asking once the input is saved`.
+  - *Title marker*: the view builder's `*` in the tab title is not copied here. The shell sets the
+    document title per page, so the marker could not be kept reliably.
+- **Generated per-type setup-hub entries (R12's category metadata): re-scoped.** D2 serves every
+  config type through one route family. The setup hub's entries are `ui-routes` rows with a
+  `setupCategory` (p2/41 C6):
+  - `core.config-dictionary` (category `dataModel`) lists every type the caller may read and links
+    each one to `core.config`.
+  - The types admins use daily already have curated rows: profiles, OIDC providers, sign-in
+    methods, credentials, scheduled jobs and the others in `core-model`'s `hub-entries.golden`.
+  - Generating one row per type would repeat those rows and the dictionary. A tenant that wants a
+    type on the hub adds an ordinary `ui-routes` row (p2/33), which needs no code.
+- **Deployed proof on both topologies and the Phase 2 gate: done.** Phase 2's gate has passed.
+
 ### Open (not built, or not proven)
 
-- The `config-records` projection, `form-context`, `reference-options`, `schemaHash` /
-  `If-KN-Schema-Match` and the lock-prefix foundation (annex S05/S06): not built under D1.
-  Stale-schema writes rely on the record pipeline's own definition check.
-- Annex S09 two-connection late-commit race proofs, S07 deleted/resurrection proofs and the
-  > 1 MiB proofs: not written.
 - Diff presence (R6): the existing diff collapses "absent" into `null`; accepted risk.
 - Personal-type history (`ui-menus`) keeps the p2/41 R20 behavior; the audit leaves it out.
 - A draft on an authorization type (`profiles`, `profile-*-permissions`) does not survive a
@@ -336,10 +414,6 @@ so the design calls below were made and merged without his review; each is open 
   (spec p2/29 annex §5), so the editor remounts before its own save could meet the `409`. R5's
   browser case therefore edits `global-picklists`. Keeping such a draft needs the setup drafts
   store to hold block-internal form state; not built.
-- R14's unsaved-change navigation guard: `RecordForm` has none; the keyboard/unsaved case was
-  dropped from the browser suite.
-- Generated per-type setup-hub entries (R12's category metadata): one dictionary entry links to
-  every type instead.
 - `Cache-Control`: kn-protocol `config-audit.yaml` states core's `private, no-store`, like its
   sibling contracts; through the edge's API header profile a client sees `no-store`, which is
   what the acceptance case checks. Aligning the contracts with the edge is one protocol change
@@ -347,4 +421,3 @@ so the design calls below were made and merged without his review; each is open 
 - R13's platform-admin confirm flow in the browser: the UI suite's fixture admin is not a
   platform admin, so the browser case proves the refusal; the status move and its confirm
   dialog are covered by `model.test.ts` and core's own tests only.
-- Deployed proof on both topologies and the Phase 2 gate.

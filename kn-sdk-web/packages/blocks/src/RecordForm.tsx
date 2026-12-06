@@ -108,6 +108,12 @@ export interface RecordFormProps {
    * to `routes.detail`; the saved toast still shows.
    */
   readonly onSaved?: ((payload: { readonly id: string; readonly created: boolean }) => void) | undefined;
+  /**
+   * Kn-dev spec p2/19 R14: told whether the form holds unsaved changes, on every change, `false`
+   * just before a successful save moves on and when the form unmounts, so a host can guard
+   * navigation away from unsaved input. Code only.
+   */
+  readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }
 
 /**
@@ -133,6 +139,7 @@ export function RecordForm({
   controls,
   sections,
   onSaved,
+  onDirtyChange,
 }: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
@@ -173,6 +180,7 @@ export function RecordForm({
       controls={controls}
       sections={sections}
       onSaved={onSaved}
+      onDirtyChange={onDirtyChange}
       schema={schema.data}
       conditions={conditions}
       include={include}
@@ -227,6 +235,7 @@ interface BodyProps {
   readonly controls: RecordFormControls | undefined;
   readonly sections: ReactNode;
   readonly onSaved: RecordFormProps['onSaved'];
+  readonly onDirtyChange: RecordFormProps['onDirtyChange'];
   readonly schema: CollectionSchema;
   /** The engine that evaluates the fields' conditions; null when every field applies. */
   readonly conditions: FormulaEngine | null;
@@ -252,6 +261,7 @@ function RecordFormBody({
   controls,
   sections,
   onSaved,
+  onDirtyChange,
   schema,
   conditions,
   loaded,
@@ -429,7 +439,10 @@ function RecordFormBody({
     setFailure(error);
   }
 
-  function afterSave(id: string, created: boolean): void {
+  function afterSave(id: string, created: boolean, values: FormValues): void {
+    // Saved: nothing is unsaved now, before any navigation a host's guard would weigh (R14).
+    form.reset(values);
+    dirtyReport.current?.(false);
     if (onSaved !== undefined) {
       toast(t('blocks.form.saved'), 'success');
       onSaved({ id, created });
@@ -520,6 +533,15 @@ function RecordFormBody({
     }
   }, [focusTarget, submitting]);
 
+  // Kn-dev spec p2/19 R14: the host hears whether input is unsaved; an unmounted form holds none.
+  const formDirty = form.formState.isDirty;
+  const dirtyReport = useRef(onDirtyChange);
+  dirtyReport.current = onDirtyChange;
+  useEffect(() => {
+    dirtyReport.current?.(formDirty);
+  }, [formDirty]);
+  useEffect(() => () => dirtyReport.current?.(false), []);
+
   const saved = useRef(false);
   const onSubmit = form.handleSubmit(async (values) => {
     setSummary([]);
@@ -534,7 +556,7 @@ function RecordFormBody({
         const created = await create.mutateAsync(writeOf(values));
         saved.current = true;
         showWarnings(validationWarnings(created.data), shown);
-        afterSave(created.data.data.id, true);
+        afterSave(created.data.data.id, true, values);
         return;
       }
       const write = writeOf(values);
@@ -543,7 +565,7 @@ function RecordFormBody({
         showWarnings(updated.warnings ?? [], shown);
       }
       saved.current = true;
-      afterSave(loaded.record.id, false);
+      afterSave(loaded.record.id, false, values);
     } catch (error) {
       showErrors(error);
       focusFirstInvalid();

@@ -300,3 +300,424 @@ async fn record_versions_are_append_only(pool: PgPoolOptions, connect: PgConnect
         .unwrap_err();
     assert!(refused.to_string().contains("append-only"), "{refused}");
 }
+
+// --- Annex S07, S09 and the large-item proof (spec p2/19 §10) ---
+
+const PICKLISTS: &str = "global-picklists";
+
+fn picklist(name: &str, description: &str) -> Value {
+    json!({"name": name, "description": description, "restricted": false, "values": [{"value": "a"}]})
+}
+
+/// The picklist audit of one tenant, newest first, `size` a page.
+fn picklist_audit(tenant: &T, size: usize) -> String {
+    audit_path(
+        tenant,
+        &format!("?filter[configType][eq]={PICKLISTS}&page[size]={size}"),
+    )
+}
+
+impl Harness {
+    /// A created picklist's id.
+    async fn picklist(&self, tenant: &T, name: &str, description: &str) -> String {
+        let (status, body) = self
+            .post(tenant, tenant.admin, PICKLISTS, picklist(name, description))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Every entry from `path` on, following `links.next` to the end, with no entry twice.
+    async fn traverse(&self, tenant: &T, user: Uuid, path: String) -> Vec<String> {
+        let mut seen = Vec::new();
+        let mut next = Some(path);
+        while let Some(path) = next.take() {
+            let (status, page) = self.get(&path, tenant, user).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {page}");
+            for id in ids(&page) {
+                assert!(!seen.contains(&id), "{id} twice in one traversal");
+                seen.push(id);
+            }
+            next = page["links"]["next"].as_str().map(str::to_owned);
+        }
+        seen
+    }
+
+    /// The audit entry ids of one record, newest first.
+    async fn entries_of(&self, tenant: &T, record: &str) -> Vec<String> {
+        let path = audit_path(tenant, &format!("?filter[recordUUID][eq]={record}"));
+        let (status, body) = self.get(&path, tenant, tenant.admin).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        ids(&body)
+    }
+}
+
+/// A connection that holds one picklist row `FOR UPDATE`, so a write to it waits inside its own
+/// transaction: that transaction began, and stamped its history `created_at`, before the wait.
+struct RowHold(sqlx::PgConnection);
+
+impl RowHold {
+    async fn take(h: &Harness, id: &str) -> Self {
+        let mut connection = h.tdb.admin().await;
+        sqlx::query("BEGIN").execute(&mut connection).await.unwrap();
+        sqlx::query("SELECT 1 FROM global_picklist WHERE id = $1 FOR UPDATE")
+            .bind(Uuid::parse_str(id).unwrap())
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        Self(connection)
+    }
+
+    /// Waits until another session waits on a lock, then returns.
+    async fn waited_on(h: &Harness) {
+        let mut watcher = h.tdb.admin().await;
+        for _ in 0..500 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&mut watcher)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no write waited on the held row");
+    }
+
+    async fn release(mut self) {
+        sqlx::query("COMMIT").execute(&mut self.0).await.unwrap();
+    }
+}
+
+/// Annex S07, option A on a deleted config item: its history and diff stay readable to a
+/// `VIEW_SETUP` reader of the type, the trail keeps the delete, `toVersion=current` has no row to
+/// read, and a revert does not bring the item back; a caller without the grant and another
+/// tenant see nothing.
+#[sqlx::test(migrations = false)]
+async fn deleted_config_history_stays_readable_and_never_resurrects(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let id = h.picklist(&h.b, "doomed", "first").await;
+    let (status, body) = h
+        .patch(&h.b, admin, PICKLISTS, &id, json!({"description": "second"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.delete(&h.b, admin, PICKLISTS, &id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let history = api_path(&h.b, &format!("{PICKLISTS}/{id}/_history"));
+    let (status, body) = h.get(&history, &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let types: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["attributes"]["changeType"].as_str().unwrap())
+        .collect();
+    assert_eq!(types, ["DELETED", "UPDATED", "CREATED"], "{body}");
+    let (status, body) = h
+        .get(&api_path(&h.b, &format!("{PICKLISTS}/{id}/_history/2")), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["snapshot"]["description"], "second");
+    let diff = api_path(&h.b, &format!("{PICKLISTS}/{id}/_diff?fromVersion=1&toVersion=2"));
+    let (status, body) = h.get(&diff, &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["attributes"]["changes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"field": "description", "from": "first", "to": "second"})),
+        "{body}"
+    );
+    let current = api_path(&h.b, &format!("{PICKLISTS}/{id}/_diff?fromVersion=1&toVersion=current"));
+    let (status, body) = h.get(&current, &h.b, admin).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+
+    // No resurrection: a revert of a deleted item is not found and writes nothing.
+    let revert = json!({"data": {"type": "metadata-reverts", "attributes": {"version": 2}}});
+    let path = api_path(&h.b, &format!("{PICKLISTS}/{id}/_revert"));
+    let (status, body) = h.call(Method::POST, &path, &h.b, Some(admin), Some(revert)).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+    let (status, _) = h.get(&api_path(&h.b, &format!("{PICKLISTS}/{id}")), &h.b, admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, body) = h.get(&history, &h.b, admin).await;
+    assert_eq!(
+        body["data"].as_array().unwrap().len(),
+        3,
+        "the revert wrote no version: {body}"
+    );
+
+    // The trail keeps the delete, newest first.
+    let entries = h.entries_of(&h.b, &id).await;
+    assert_eq!(entries.len(), 3, "{entries:?}");
+    let (status, body) = h
+        .get(&audit_path(&h.b, &format!("?filter[recordUUID][eq]={id}")), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["attributes"]["operation"], json!("DELETED"), "{body}");
+
+    // Option A holds on a deleted item: no `VIEW_SETUP`, no history, no trail.
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    for path in [history.clone(), diff.clone()] {
+        let (status, body) = h.get(&path, &h.b, member).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+    }
+    // Another tenant's admin: no such record, no entry.
+    let foreign = api_path(&h.a, &format!("{PICKLISTS}/{id}/_history"));
+    let (status, body) = h.get(&foreign, &h.a, h.a.admin).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+    assert!(h.entries_of(&h.a, &id).await.is_empty());
+}
+
+/// Annex S09 (`audit_late_commit_below_cursor_joins_live_page`): a writer whose transaction began
+/// before a newer committed entry, and commits after the first page was read, has a tuple below
+/// that page's position: the continuation shows it once, and no entry repeats. The late writer is
+/// a picklist update, which holds the tenant's metadata fence while it waits (picklists feed the
+/// authorization compiler), so the newer entry is a flow, which takes no fence; the audit is read
+/// across types from the database's clock just before the test's first write.
+#[sqlx::test(migrations = false)]
+async fn audit_late_commit_below_cursor_joins_live_page(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let since: String =
+        sqlx::query_scalar("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")
+            .fetch_one(&mut h.tdb.admin().await)
+            .await
+            .unwrap();
+    let audit = |size: usize| audit_path(&h.b, &format!("?filter[since]={since}&page[size]={size}"));
+    let base = h.picklist(&h.b, "base", "base").await;
+    let late = h.picklist(&h.b, "late", "before").await;
+
+    let hold = RowHold::take(&h, &late).await;
+    let writer = h.patch(&h.b, admin, PICKLISTS, &late, json!({"description": "after"}));
+    let reader = async {
+        RowHold::waited_on(&h).await;
+        // Committed after the writer's transaction began: newer than the writer's tuple.
+        let flow = json!({
+            "name": "newer", "displayName": "newer", "active": false,
+            "trigger": {"type": "manual", "config": {}},
+            "definition": {"startAt": "Done", "states": {"Done": {"type": "succeed"}}},
+        });
+        let (status, body) = h.post(&h.b, admin, "flows", flow).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let newer = body["data"]["id"].as_str().unwrap().to_owned();
+        let (status, page1) = h.get(&audit(1), &h.b, admin).await;
+        assert_eq!(status, StatusCode::OK, "{page1}");
+        assert_eq!(ids(&page1), h.entries_of(&h.b, &newer).await, "{page1}");
+        hold.release().await;
+        page1
+    };
+    let ((status, body), page1) = tokio::join!(writer, reader);
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let late_entries = h.entries_of(&h.b, &late).await;
+    assert_eq!(late_entries.len(), 2, "{late_entries:?}");
+    let updated = late_entries[0].clone();
+    let rest = h
+        .traverse(&h.b, admin, page1["links"]["next"].as_str().unwrap().to_owned())
+        .await;
+    assert_eq!(
+        rest.iter().filter(|id| **id == updated).count(),
+        1,
+        "the late update joins the continuation once: {rest:?}"
+    );
+    assert!(rest.contains(&late_entries[1]) && rest.ends_with(&h.entries_of(&h.b, &base).await));
+    assert!(!rest.contains(&ids(&page1)[0]), "page 1's entry never repeats");
+    // Refresh: a new traversal from the top holds every entry once, the newer flow first.
+    let full = h.traverse(&h.b, admin, audit(1)).await;
+    assert_eq!(full[1..], rest[..], "{full:?}");
+}
+
+/// Annex S09 (`audit_late_commit_above_cursor_requires_refresh`): a writer that began before the
+/// first page and commits after it, with nothing newer committed meanwhile, lands above the
+/// page's position: the continuation never shows it, and Refresh (`links.first`, a new
+/// traversal) does, first. Equal timestamps (one apply, one transaction) are ordered by id with
+/// no entry lost or repeated; a caller whose grant is revoked mid-traversal is refused.
+#[sqlx::test(migrations = false)]
+async fn audit_late_commit_above_cursor_requires_refresh(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    // Two items in one config apply: one transaction, one `created_at`.
+    let items = json!({"items": [
+        {"configType": PICKLISTS, "content": {"name": "twin-one", "values": [{"value": "a"}]}},
+        {"configType": PICKLISTS, "content": {"name": "twin-two", "values": [{"value": "a"}]}},
+    ]});
+    let plans = format!("/{}/api/admin/config/plans", h.b.slug);
+    let (status, plan) = h
+        .call(
+            Method::POST,
+            &plans,
+            &h.b,
+            Some(admin),
+            Some(json!({"data": {"type": "config-plans", "attributes": items}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut apply = items.clone();
+    apply["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    apply["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    let applies = format!("/{}/api/admin/config/applies", h.b.slug);
+    let (status, applied) = h
+        .call(
+            Method::POST,
+            &applies,
+            &h.b,
+            Some(admin),
+            Some(json!({"data": {"type": "config-applies", "attributes": apply}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    let late = h.picklist(&h.b, "late", "before").await;
+
+    let (_, all) = h.get(&picklist_audit(&h.b, 100), &h.b, admin).await;
+    let (status, listed) = h
+        .get(
+            &api_path(&h.b, &format!("{PICKLISTS}?filter[name][in]=twin-one,twin-two")),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let twin_ids = ids(&listed);
+    let twins: Vec<&Value> = all["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| {
+            twin_ids
+                .iter()
+                .any(|id| entry["id"].as_str().unwrap().contains(id.as_str()))
+        })
+        .collect();
+    assert_eq!(twins.len(), 2, "{all}");
+    assert_eq!(
+        twins[0]["attributes"]["changedAt"], twins[1]["attributes"]["changedAt"],
+        "one transaction, one timestamp: {all}"
+    );
+    let full = ids(&all);
+
+    let hold = RowHold::take(&h, &late).await;
+    let writer = h.patch(&h.b, admin, PICKLISTS, &late, json!({"description": "after"}));
+    let reader = async {
+        RowHold::waited_on(&h).await;
+        let (status, page1) = h.get(&picklist_audit(&h.b, 1), &h.b, admin).await;
+        assert_eq!(status, StatusCode::OK, "{page1}");
+        hold.release().await;
+        page1
+    };
+    let ((status, body), page1) = tokio::join!(writer, reader);
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ids(&page1), full[..1], "page 1 is the newest committed entry");
+
+    let updated = h.entries_of(&h.b, &late).await[0].clone();
+    assert!(!full.contains(&updated));
+    let rest = h
+        .traverse(&h.b, admin, page1["links"]["next"].as_str().unwrap().to_owned())
+        .await;
+    assert!(
+        !rest.contains(&updated),
+        "above the position: not in this traversal: {rest:?}"
+    );
+    assert_eq!(rest, full[1..], "every older entry once, ties by id: {rest:?}");
+
+    // Refresh starts a new traversal at the newest: the late update first.
+    let refreshed = h
+        .traverse(&h.b, admin, page1["links"]["first"].as_str().unwrap().to_owned())
+        .await;
+    assert_eq!(refreshed[0], updated, "{refreshed:?}");
+    assert_eq!(refreshed[1..], full[..], "{refreshed:?}");
+
+    // Authority is checked on every page: a revoked reader's next page is refused.
+    let reader = h
+        .user(&h.b, "reader@tenant-b.example.com", "System Administrator")
+        .await;
+    let (status, page1) = h.get(&picklist_audit(&h.b, 1), &h.b, reader).await;
+    assert_eq!(status, StatusCode::OK, "{page1}");
+    let standard = h.profile(&h.b, "Standard User").await;
+    let (status, body) = h
+        .patch(
+            &h.b,
+            admin,
+            "users",
+            &reader.to_string(),
+            json!({"profileId": standard}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.get(page1["links"]["next"].as_str().unwrap(), &h.b, reader).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+}
+
+/// The annex's large-item proof: a legal config item over 1 MiB is written, read, versioned,
+/// diffed and audited through the real API under the default body limit, with nothing cut.
+#[sqlx::test(migrations = false)]
+async fn config_item_over_one_mib_round_trips(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let first = "a".repeat(1_536 * 1024);
+    let second = "b".repeat(1_536 * 1024);
+    let id = h.picklist(&h.b, "large", &first).await;
+    let (status, body) = h
+        .patch(&h.b, admin, PICKLISTS, &id, json!({"description": second}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = h.get(&api_path(&h.b, &format!("{PICKLISTS}/{id}")), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["description"], json!(second));
+    let (status, body) = h
+        .get(&api_path(&h.b, &format!("{PICKLISTS}/{id}/_history/1")), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["attributes"]["snapshot"]["description"], json!(first));
+    let diff = api_path(&h.b, &format!("{PICKLISTS}/{id}/_diff?fromVersion=1&toVersion=current"));
+    let (status, body) = h.get(&diff, &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["data"]["attributes"]["changes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"field": "description", "from": first, "to": second})),
+        "the diff of two large versions is whole"
+    );
+    let (status, body) = h
+        .get(&audit_path(&h.b, &format!("?filter[recordUUID][eq]={id}")), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["attributes"]["changedFields"], json!(["description"]));
+}
+
+/// The large-item proof's lower bound: under a lower body limit a large write is the explicit
+/// `413 PAYLOAD_TOO_LARGE`, and the item and its history are what they were.
+#[sqlx::test(migrations = false)]
+async fn a_lower_body_limit_refuses_a_large_item_and_loses_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[(crate::settings::MAX_BODY_BYTES, "1048576")]).await;
+    let admin = h.b.admin;
+    let id = h.picklist(&h.b, "kept", "small").await;
+    let large = "c".repeat(1_536 * 1024);
+    let (status, body) = h.post(&h.b, admin, PICKLISTS, picklist("large", &large)).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE"),
+        "{body}"
+    );
+    let (status, body) = h
+        .patch(&h.b, admin, PICKLISTS, &id, json!({"description": large}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE"),
+        "{body}"
+    );
+    let (status, body) = h.get(&api_path(&h.b, &format!("{PICKLISTS}/{id}")), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["description"], "small");
+    assert_eq!(
+        h.entries_of(&h.b, &id).await.len(),
+        1,
+        "the refused write left no version"
+    );
+}
