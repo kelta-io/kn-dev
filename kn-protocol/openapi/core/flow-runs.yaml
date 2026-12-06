@@ -183,9 +183,10 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createFlowRun
-      x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}}
-      x-kn-caller: admin
-      summary: Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`).
+      x-kn-agent: {expose: tool, tier: write, gate: none}
+      x-kn-caller: member
+      summary: Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`); a member launches a flow that names their profile
+        (kn-dev spec p8/19).
       description: 'A launch names `flow` and carries `input` (default `{}`), checked against the flow''s `inputSchema` when
         it has one: `400` with the constraint''s code at `/data/attributes/input/…` (C2). An inactive flow is `409 FLOW_INACTIVE`
         unless `test: true` (R2, C18). The run pins the flow''s current version (`flowVersion`, C3) and answers `201` with
@@ -204,7 +205,24 @@ paths:
         reference` at `/data/relationships/record` for a record of another collection, an unknown collection''s name
         included. The run''s `$.record` is that record as the caller reads it at the launch, `$.trigger` stays `{"type":
         "launch"}`, and a retry keeps both. `record` in a launch of any other flow, or in a retry, is `400 recordNotAllowed`
-        at `/data/relationships/record`. A launch without `record` stays allowed (`$.record` absent).'
+        at `/data/relationships/record`. A launch without `record` stays allowed (`$.record` absent).
+
+
+        **A member launch** (kn-dev spec p8/19 R5–R13). A caller without `MANAGE_WORKFLOWS` launches a flow whose `manual`
+        trigger config holds `launchers` naming their profile; the checks run in this order and the first that fails
+        answers. A guest is `401`. `retryOf`, `mode` or `test: true` is `403 FORBIDDEN`. The flow must exist, be active,
+        have a `manual` trigger with `launchers` and name the caller''s profile in `launchers.profiles`, read in the
+        launch''s transaction: otherwise `403 FORBIDDEN` with no `meta`, one answer for every case. A delegated request
+        launches only when the caller passes and the delegation side holds `MANAGE_WORKFLOWS`. The input is checked
+        against the flow''s `inputSchema`; a flow with none admits only `{}` (`400 inputNotAllowed` at
+        `/data/attributes/input`). `record` is required (`400 required` at `/data/relationships/record`), of the flow''s
+        collection (`400 reference`) and readable (`404`); with `recordAccess: edit` (the default) the caller must also
+        be allowed to update it (`403 FORBIDDEN`, `meta.reason` `recordAccess`). A launcher''s runs that have not ended
+        are at most `flows.launch.max-active-per-user` (default 10): past it `429 FLOW_LAUNCH_LIMIT` with `meta.limit`
+        and no run. The run acts as the caller (`actorSource` `CALLER`); the flow''s `runAs` never applies. The `201`
+        answers the run as a record''s reader reads it (kn-dev spec p3/12 C6): `status`, `flowName`, `flowDisplayName`,
+        `trigger` as `{"type"}`, `queuedAt`, `startedAt`, `finishedAt`, the relationships `actor` and `record`; no
+        `input`, no `meta`. `Location` is the run''s URL.'
       requestBody:
         required: true
         content:
@@ -239,6 +257,8 @@ paths:
         '409':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '429':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         '406':
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
@@ -300,9 +320,15 @@ paths:
   /api/flow-runs/{id}:
     get:
       operationId: getFlowRun
-      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}}
-      x-kn-caller: admin
+      x-kn-agent: {expose: tool, tier: read, gate: none}
+      x-kn-caller: member
       summary: One run.
+      description: 'With `MANAGE_WORKFLOWS`, the run. Without it (kn-dev spec p8/19 R19), the caller''s own run: its `actor`
+        is the caller, `actorSource` `CALLER`, not `test`, no `parentRun`, served as a record''s reader reads it (kn-dev
+        spec p3/12 C6: `status`, `flowName`, `flowDisplayName`, `trigger` as `{"type"}`, `queuedAt`, `startedAt`,
+        `finishedAt`, `actor`, `record`). Any other run is `404 NOT_FOUND`, the answer of an unknown id. A delegated
+        request reads it when its delegation side holds `MANAGE_WORKFLOWS`. Steps, signals and every list but a record''s
+        stay `MANAGE_WORKFLOWS`-only.'
       parameters:
       - name: id
         in: path

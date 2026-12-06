@@ -47,6 +47,7 @@ pub mod config_reset;
 pub mod delegated;
 pub mod error;
 pub mod field_access;
+pub mod flow_launch;
 pub mod grant;
 pub mod hooks;
 pub mod identity_copy;

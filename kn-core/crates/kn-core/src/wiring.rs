@@ -192,7 +192,10 @@ fn bind_authorization(
     let builder = builder.access_every(
         core_authz::records::COLLECTION_PERMISSION,
         match authorization {
-            Some(authorization) => Arc::new(core_authz::records::CedarPermission(authorization.clone())),
+            Some(authorization) => Arc::new(core_authz::records::CedarPermission(
+                authorization.clone(),
+                settings.clone(),
+            )),
             None => Arc::new(core_authz::CollectionPermission),
         },
     );

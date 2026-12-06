@@ -317,6 +317,30 @@ async fn referenced(
     Ok(errors)
 }
 
+/// The normalize hook that sorts a `manual` trigger's `launchers.profiles` (kn-dev spec p8/19 R3).
+pub const LAUNCHERS_SORTED: &str = "launchers-sorted";
+
+/// Kn-dev spec p8/19 R3: `launchers.profiles` is a set, stored sorted.
+#[derive(Debug)]
+struct LaunchersSorted;
+
+impl crate::hooks::NormalizeHook for LaunchersSorted {
+    fn normalize<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        crate::record_triggers::sort_launchers(body);
+        Ok(())
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // It rewrites the value sent and reads nothing stored.
+        Vec::new()
+    }
+}
+
 /// The rules of `flows`, bound before the reference guards.
 pub struct Rules(Settings);
 
@@ -331,6 +355,7 @@ impl Rules {
     pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
         let tools = Arc::new(ToolRules);
         builder
+            .normalize(FLOWS, LAUNCHERS_SORTED, Arc::new(LaunchersSorted))
             .validator(FLOWS, NAME, Arc::new(Self(settings.clone())))
             .validator(FLOW_TOOLS, TOOL_NAME, tools.clone())
             .delete_guard(FLOW_TOOLS, TOOL_NAME, tools)

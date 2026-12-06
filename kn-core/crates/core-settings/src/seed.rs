@@ -648,6 +648,8 @@ mod tests {
         ("flows.wait.max-seconds", r#"31536000"#, "P T", "admin", false),
         ("flows.signal.max-payload-bytes", r#"65536"#, "P T", "admin", false),
         ("flows.signal.max-pending-per-run", r#"100"#, "P T", "admin", false),
+        // Kn-dev spec p8/19 R12.
+        ("flows.launch.max-active-per-user", r#"10"#, "P T N", "admin", false),
         // Spec p3/14: the webhook receiver's bounds; a tenant may only lower them.
         ("flows.webhook.max-body-bytes", r#"131072"#, "P T N", "admin", false),
         ("flows.webhook.tolerance-seconds", r#"300"#, "P T N", "admin", false),

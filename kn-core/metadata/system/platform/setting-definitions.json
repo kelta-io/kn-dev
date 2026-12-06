@@ -5369,6 +5369,24 @@
       "exposure": "admin"
     },
     {
+      "key": "flows.launch.max-active-per-user",
+      "label": "Active launches per member",
+      "description": "The most runs one member may have launched without MANAGE_WORKFLOWS that have not ended (QUEUED, RUNNING, WAITING) (kn-dev spec p8/19 R12): another launch is 429 FLOW_LAUNCH_LIMIT. MANAGE_WORKFLOWS launches are not counted.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "vault.secret.max-bytes",
       "label": "Credential secret size",
       "description": "The largest secret a credential holds, in bytes of its RFC 8785 form; a larger one is refused at /data/attributes/secret (spec p3/05 C22).",

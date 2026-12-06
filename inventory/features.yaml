@@ -2181,18 +2181,22 @@
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
   area: core.flows
-  decision: later
-  decisionSource: draft
-  why: "no usage signal for screen or member-launched flows"
-  target: { repo: kn-core, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "`memberLaunchable` (any member, any flow effect, no record check) → a `manual` trigger's `launchers` naming profiles, about one record the launcher may edit (or read), with no `runAs`, a per-user active-run cap and a projected run (spec p8/19)"
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "flow-trigger:SCREEN"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
-  docs: []
-  tests: []
+  docs:
+    - "kn-dev:kn-core/docs/flows.md"
+    - "kn-dev:kn-core/docs/authorization.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts"
   notes: |
     SCREEN flows (or `trigger_config.memberLaunchable`) may be started by members without MANAGE_WORKFLOWS.
+    built: slice p8/19 (spec specs/p8/19-member-flow-launch.md; Q1–Q6 with Craig, 2026-12-05; a security slice for core-authz): `trigger.config.launchers` `{profiles, recordAccess}` on `manual` flows, the member launch (core-authz `flow_launch::decide`, R5–R12: `403 FORBIDDEN`, `inputNotAllowed`, `meta.reason` `recordAccess`, `429 FLOW_LAUNCH_LIMIT`), `GET /api/launchable-flows`, the launcher's own run read projected, kn-ui-core's flow adapter and kn-mcp's flow tools for members.
 
 - id: core.flows.wait-resume
   name: "Wait states and durable resume"
@@ -3133,6 +3137,7 @@
     planned: slice p2/34
     Phase 2 plan (specs/p2/README.md → Cut or merged): a record page is a view of record blocks, edited in the view builder (slice p2/34).
     Built by spec specs/p2/34-record-pages-slots.md: core, blocks and shell, except R25 (waits for p2/33's manifest.changed) and the round trip of R26 (waits for slice 31). The black-box file has not run on a stack; no gate run yet.
+    Slice p8/15 (specs/p8/15-line-grid.md): a record page's related list edits its child rows in place (`shell.related-list-editing`), as today's page layout's related list did with RelatedList's inline CRUD.
 
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"
@@ -5379,12 +5384,15 @@
   docs: []
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts"
+    - "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts"
   notes: |
     built: slice p5/16 (kn-mcp: describe_flow, run_flow, get_flow_run, list_flow_runs,
     submit_for_approval, list_approvals, and one tool per direct module action over core's new
     `GET /api/module-actions` and `POST /api/module-action-calls`; manifest 1.2.0 delegates
     MANAGE_WORKFLOWS and directActions). Notifications wait for `notify.in-app-notifications`
     (`later`); no tool decides an approval (spec Q1).
+    built: slice p8/19 R21–R23 (a member's agent sees `describe_flow` and `run_flow` for the flows
+    `GET /api/launchable-flows` lists, and `run_flow` answers the projected run).
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"
@@ -7646,6 +7654,26 @@
     complete: slice p8/14 (§9 PR 1)
     Spec specs/p8/14-icons-value-display.md R1–R13, C1, C2. `kn-protocol/ui/icons/icon-set.json` (lucide-static 1.61.0, flag-icons 7.6.0) and `icon-names.json`; kn-core `iconUnknown` on writes, config plans and view props, and the `clear-unknown-icons` migrate step; collection and picklist value icons; `@kn/ui` `Icon` (static chrome, lazy per-icon modules, flags at `/ui/shell/flags/`); kn-apple `LucideIcons.xcassets`; `@kn/mcp-view`'s compressed inline sheet; `kn.icon`, `kn.badge` placeable; `kn.icon-picker`.
     Black-box cases: `forSlice('p8/14')`. The format and display cases (PR 2) wait for `forSlice('p8/14b')`.
+
+- id: shell.related-list-editing
+  name: "Line grid: a record's child rows edited in place, nested, reordered and totalled in its related list"
+  area: shell
+  decision: port
+  decisionSource: reviewed
+  why: "today's RelatedList inline CRUD, as a mode of `kn.related-list`"
+  target: { repo: kn-ui-core, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/api/tests/views/related-list-grid.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/related-list-grid.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/data-table-references.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/a11y.spec.ts"
+  notes: |
+    complete: slice p8/15 (spec specs/p8/15-line-grid.md R1–R32)
+    `kn.related-list` 1.2.0 (`edit`, `create`, `delete`, `orderField`, `parentField`, `maxDepth`, `totals`, `totalsOf`), checked on save by kn-core `core-views`; a `query` source's `include` and `kn.data-table` 1.3.0's `format: "reference"`. kn-ui-core `models/line_grid.rs` (the draft row, one write per row with `If-Match`, positions and renumbering, levels by `parentField`, totals by `_aggregate`); web `@kn/blocks` `related-list/LineGrid.tsx` (ARIA grid and treegrid); kn-apple `LineGridViews.swift` (a row editor sheet, swipe delete, edit-mode moves); read-only in `@kn/mcp-view`. Black-box cases: `forSlice('p8/15')`, written, not yet run against a stack.
 
 - id: shell.ui-portability
   name: "UI portability contract (one UI on web, desktop and native from the same metadata)"

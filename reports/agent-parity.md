@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-259 operations, 62 system collections.
+261 operations, 62 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 80 |
+| tool read | 82 |
 | never (platform) | 41 |
 | tool plan | 25 |
 | never (caller-credential) | 24 |
@@ -169,6 +169,13 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | POST | `/api/formula-checks` | createFormulaCheck | tool read | checks | Compiles and checks the formula; stores nothing. |
+
+### core/launchable-flows
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/launchable-flows` | listLaunchableFlows | tool read |  |  |
+| GET | `/api/launchable-flows/{id}` | getLaunchableFlow | tool read |  |  |
 
 ### core/me
 

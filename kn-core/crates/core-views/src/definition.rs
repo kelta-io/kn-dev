@@ -47,6 +47,9 @@ pub(crate) struct SourceFacts<'a> {
     /// The source's `kind`, which fixes the shape of its result (kn-dev spec p8/11 R1).
     pub(crate) kind: &'a str,
     pub(crate) collection: &'a str,
+    /// A query source's `include` (kn-dev spec p8/15 R28): the relationships whose
+    /// `meta.label` its result carries (R32). Empty for every other source.
+    pub(crate) include: &'a [Value],
 }
 
 /// The walk's state.
@@ -216,6 +219,13 @@ fn declare_sources<'a>(sources: &'a Map<String, Value>, walk: &mut Walk<'a>) {
                 control: source.get("activation").and_then(Value::as_str) == Some("control"),
                 kind: source.get("kind").and_then(Value::as_str).unwrap_or_default(),
                 collection: source.get("collection").and_then(Value::as_str).unwrap_or_default(),
+                include: match source.get("kind").and_then(Value::as_str) {
+                    Some("query") => source
+                        .get("include")
+                        .and_then(Value::as_array)
+                        .map_or(&[], Vec::as_slice),
+                    _ => &[],
+                },
             },
         );
     }
@@ -258,6 +268,7 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
             "sort",
             "pageSize",
             "activation",
+            "include",
         ]
     } else {
         &["kind", "collection", "id", "select", "activation"]
@@ -318,6 +329,9 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
     if let Some(filter) = members.get("filter") {
         check_filter(name, filter, &child(&at, "filter"), walk);
     }
+    if let Some(include) = members.get("include") {
+        check_include(members, include, &child(&at, "include"), walk);
+    }
     if let Some(sort) = members.get("sort")
         && !sort.as_array().is_some_and(|list| {
             list.len() <= 8
@@ -331,6 +345,62 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         walk.report
             .error(CODE, child(&at, "sort"), "Sort is a short list of field names");
     }
+}
+
+/// Kn-dev spec p8/15 R28: a query source's `include` is 1 to 5 distinct field names, each in a
+/// non-empty `select` (`VIEW_SOURCE_INVALID`) and, when the walk loaded the collection, a field
+/// of it (`VIEW_SOURCE_UNRESOLVED`) that is a reference (`VIEW_SOURCE_INVALID`), at
+/// `/…/include/<i>`. One level: a dotted path is not a field name.
+fn check_include(members: &Map<String, Value>, include: &Value, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    let names: Option<Vec<&str>> = include
+        .as_array()
+        .and_then(|items| items.iter().map(Value::as_str).collect());
+    let shaped = names.as_ref().is_some_and(|names| {
+        let distinct: BTreeSet<&str> = names.iter().copied().collect();
+        (1..=5).contains(&names.len()) && distinct.len() == names.len() && names.iter().all(|name| is_field_name(name))
+    });
+    let Some(names) = names.filter(|_| shaped) else {
+        walk.report
+            .error(CODE, at, "include is one to five distinct field names");
+        return;
+    };
+    let selected: Vec<&str> = members
+        .get("select")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let collection = members.get("collection").and_then(Value::as_str).unwrap_or_default();
+    let known = walk.input.catalog.collection_fields(collection);
+    for (index, name) in names.into_iter().enumerate() {
+        let pointer = child(at, &index.to_string());
+        if !selected.is_empty() && !selected.contains(&name) {
+            walk.report
+                .error(CODE, pointer, "An included reference is one of the selected fields");
+            continue;
+        }
+        let Some(fields) = known else { continue };
+        match fields.iter().find(|item| item.name == name) {
+            None => walk.reference(
+                "VIEW_SOURCE_UNRESOLVED",
+                &pointer,
+                "This field is not part of the collection",
+            ),
+            Some(found) if found.references.is_none() => {
+                walk.report.error(CODE, pointer, "Only a reference field is included");
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// A field name as `view.v1` `$defs/fieldName` spells it.
+fn is_field_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.len() <= 100
+        && !forbidden(name)
 }
 
 /// `timeBucket`'s values (kn-dev spec p2/43 R1, R6).
@@ -1174,6 +1244,59 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
         );
     }
     media_rules(&descriptor.key, props, at, walk);
+    if descriptor.key == "kn.data-table" {
+        table_columns(props, at, walk);
+    }
+}
+
+/// Why a relationship's label is refused (kn-dev spec p8/15 R32).
+const LABEL: &str = "A relationship's label is set only for a field in the source's include";
+
+/// Whether `field` is in the source's `include` (kn-dev spec p8/15 R28).
+fn included(source: SourceFacts<'_>, field: &str) -> bool {
+    source.include.iter().any(|item| item.as_str() == Some(field))
+}
+
+/// Kn-dev spec p8/15 R31, R32: a `kn.data-table` column's path is a path into one row of its
+/// source. A `reference` column names a relationship, `["relationships", <f>]`, and a column may
+/// read `["relationships", <f>, "meta", "label"]`; the runtime sets that label only for a field
+/// of a query source's `include`, so either needs `<f>` there (`VIEW_SOURCE_PATH_INVALID` at
+/// `<f>`; a reference column with another path, at the path). A `$source` binding never reaches
+/// a relationship (`relationships` is a refused path segment, p2/29), so this is R32's whole
+/// reach. A `module-route` source's rows are the module's and stay unchecked; an undeclared
+/// source is the `source` prop's own finding.
+fn table_columns(props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_PATH_INVALID";
+    let Some(source) = props
+        .get("source")
+        .and_then(Value::as_str)
+        .and_then(|name| walk.sources.get(name).copied())
+        .filter(|source| matches!(source.kind, "record" | "query"))
+    else {
+        return;
+    };
+    let columns = props.get("columns").and_then(Value::as_array);
+    for (index, column) in columns.into_iter().flatten().enumerate() {
+        let Some(path) = column.get("path").and_then(Value::as_array) else {
+            continue;
+        };
+        let path_at = format!("{}/{index}/path", child(at, "columns"));
+        let segment = |index: usize| path.get(index).and_then(Value::as_str);
+        let relationship = segment(0) == Some("relationships");
+        let reference = column.get("format").and_then(Value::as_str) == Some("reference");
+        if reference && !(relationship && path.len() == 2 && segment(1).is_some()) {
+            walk.report.error(
+                CODE,
+                path_at,
+                "A reference column's path is [\"relationships\", <field>]",
+            );
+            continue;
+        }
+        let label = reference || (relationship && segment(2) == Some("meta") && segment(3) == Some("label"));
+        if label && segment(1).is_some_and(|name| !included(source, name)) {
+            walk.report.error(CODE, format!("{path_at}/1"), LABEL);
+        }
+    }
 }
 
 /// Kn-dev spec p2/45 R20, R23 (the client's `mediaRuleProblems` reports the same codes at the

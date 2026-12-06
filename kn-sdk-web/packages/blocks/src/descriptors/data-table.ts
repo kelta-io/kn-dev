@@ -18,7 +18,7 @@ export const dataTableDescriptor: ComponentDescriptor = {
     "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
   category: 'data',
   icon: 'table',
-  version: '1.2.0',
+  version: '1.3.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -52,9 +52,10 @@ export const dataTableDescriptor: ComponentDescriptor = {
             format: {
               type: 'string',
               title: 'Format',
-              enum: ['text', 'number', 'duration', 'datetime', 'bytes', 'status'],
+              enum: ['text', 'number', 'duration', 'datetime', 'bytes', 'status', 'reference'],
               default: 'text',
-              description: 'duration reads milliseconds; bytes shows decimal units; status shows a badge.',
+              description:
+                "duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
             },
           },
         },

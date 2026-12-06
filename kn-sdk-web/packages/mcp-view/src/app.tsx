@@ -314,7 +314,7 @@ export function App(options: AppOptions): ReactNode {
       try {
         core = await loadCore(
           coreCatalog(),
-          viewManifest(result.permissions, settings, result.routes),
+          { ...(viewManifest(result.permissions, settings, result.routes) as object), messages: MESSAGES },
           {
             now: (now ?? (() => new Date().toISOString()))(),
             timeZone: context.timeZone,

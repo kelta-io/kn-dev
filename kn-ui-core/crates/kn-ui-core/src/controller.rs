@@ -961,6 +961,7 @@ impl Controller {
                     "pageSize",
                     source.get("pageSize").cloned().unwrap_or(Value::Null),
                 ),
+                ("include", include_spec(source, env)),
             ]),
         };
         Input::Ready {
@@ -1203,8 +1204,62 @@ impl Controller {
             return;
         }
         let spec = read.spec.clone();
-        let outcome = read_outcome(&spec, reply, locale);
+        // Kn-dev spec p8/15 R29: a read that refused its `include` is sent once more without it.
+        if included(&spec).is_some() && include_refused(reply) {
+            let mut plain = spec.clone();
+            plain["plain"] = Value::Bool(true);
+            let cont = HttpCont::Source {
+                controller: self.id,
+                serial,
+            };
+            if let Some(request) = list_request(&plain, self.limits.source_timeout_ms)
+                && let Some(http) = io.http(self.session, request, cont)
+                && let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial)
+            {
+                read.spec = plain;
+                read.http = Some(http);
+                return;
+            }
+        }
+        let mut outcome = read_outcome(&spec, reply, locale);
+        if let ReadOutcome::Ready { value, .. } = &mut outcome {
+            self.label_rows(&spec, reply, value);
+        }
         self.settle_read(io, serial, outcome);
+    }
+
+    /// Kn-dev spec p8/15 R30: each row's included relationship gains `meta.label`, the included
+    /// resource's `meta.displayLabel`, else its display value; a target not served gets none.
+    fn label_rows(&self, spec: &Value, reply: &Reply, value: &mut Value) {
+        let (Some(fields), Some(body)) = (included(spec), reply.ok_body()) else {
+            return;
+        };
+        let served = body["included"].as_array().map_or(&[][..], Vec::as_slice);
+        for row in value["data"].as_array_mut().into_iter().flatten() {
+            for field in &fields {
+                let linkage = &row["relationships"][field.as_str()]["data"];
+                let (Some(kind), Some(id)) = (str_of(linkage, "type"), str_of(linkage, "id"))
+                else {
+                    continue;
+                };
+                let Some(resource) = served.iter().find(|each| {
+                    str_of(each, "type") == Some(kind) && str_of(each, "id") == Some(id)
+                }) else {
+                    continue;
+                };
+                let label = resource["meta"]["displayLabel"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        crate::fields::display_value(resource, self.schema_of(kind))
+                    });
+                let relationship = &mut row["relationships"][field.as_str()];
+                if !relationship["meta"].is_object() {
+                    relationship["meta"] = Value::Object(Map::new());
+                }
+                relationship["meta"]["label"] = Value::from(label);
+            }
+        }
     }
 
     /// A read that failed before any request (an unusable query, an unknown module route).
@@ -1327,6 +1382,12 @@ impl Controller {
     }
 
     pub(crate) fn page_answered(&mut self, io: &mut Io, serial: u64, module: bool, reply: &Reply) {
+        let spec = self
+            .reads
+            .iter()
+            .find(|read| read.serial == serial)
+            .map(|read| read.spec.clone())
+            .unwrap_or(Value::Null);
         let page = if module {
             match module_page(reply) {
                 Ok((data, meta, next)) => Some((data, meta, next)),
@@ -1346,6 +1407,12 @@ impl Controller {
         };
         match page {
             Some((Some(Value::Array(rows)), meta, next)) => {
+                let mut labelled = object([("data", Value::Array(rows))]);
+                self.label_rows(&spec, reply, &mut labelled);
+                let rows = labelled["data"].as_array().cloned().unwrap_or_default();
+                let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else {
+                    return;
+                };
                 let mut value = read
                     .value
                     .clone()
@@ -2670,7 +2737,8 @@ impl Controller {
         }
     }
 
-    /// `flow.launch` (kn-dev spec p3/12 C13): read the flow by name, confirm, launch.
+    /// `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16): read the flow by name from the caller's
+    /// launchable flows, confirm, launch. An empty page (not launchable) fails before the dialog.
     fn flow_read(
         &mut self,
         io: &mut Io,
@@ -2712,7 +2780,10 @@ impl Controller {
         }
         let query = vec![
             ("filter[name][eq]".to_owned(), flow.clone()),
-            ("fields[flows]".to_owned(), "displayName".to_owned()),
+            (
+                "fields[launchable-flows]".to_owned(),
+                "displayName".to_owned(),
+            ),
         ];
         let cont = HttpCont::Adapter {
             controller: self.id,
@@ -2725,7 +2796,7 @@ impl Controller {
         };
         self.adapter_http(
             io,
-            Request::get("/api/flows", query, REQUEST_TIMEOUT_MS),
+            Request::get("/api/launchable-flows", query, REQUEST_TIMEOUT_MS),
             cont,
         )
     }
@@ -2745,7 +2816,9 @@ impl Controller {
                 record,
                 input,
             } => self.flow_found(io, run, flow, record, input, reply),
+            // Kn-dev spec p8/19 R17: launched, the page's sources read again (as `module` output).
             AdapterStep::FlowRun => Some(if reply.ok_body().is_some() {
+                self.reread(io);
                 StepOutcome::Done
             } else {
                 StepOutcome::Failed(failure("VIEW_ACTION_FAILED", true))
@@ -3542,7 +3615,66 @@ fn list_request(spec: &Value, timeout: u64) -> Option<Request> {
     if let Some(pair) = fields_pair(collection, spec.get("select"))? {
         query.push(pair);
     }
+    if spec.get("plain") != Some(&Value::Bool(true))
+        && let Some(include) = included(spec)
+    {
+        query.push(("include".to_owned(), include.join(",")));
+    }
     Some(Request::get(format!("/api/{collection}"), query, timeout))
+}
+
+/// Kn-dev spec p8/15 R29: a query source's `include`, leaving out each field the caller may not
+/// read, so field security never fails the read; null when none is left.
+fn include_spec(source: &Value, env: &Env<'_>) -> Value {
+    let collection = str_of(source, "collection").unwrap_or_default();
+    let names: Vec<Value> = source
+        .get("include")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| field_ok(name))
+        .filter(|name| crate::fields::field_visibility(env, collection, name) != "HIDDEN")
+        .map(Value::from)
+        .collect();
+    if names.is_empty() {
+        Value::Null
+    } else {
+        Value::Array(names)
+    }
+}
+
+/// The fields a query read includes (with `plain`, none).
+fn included(spec: &Value) -> Option<Vec<String>> {
+    if str_of(spec, "kind") != Some("query") || spec.get("plain") == Some(&Value::Bool(true)) {
+        return None;
+    }
+    let names: Vec<String> = spec
+        .get("include")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// The record blocks' rule for a refused `include` (R29): a `400` or `403` whose error names the
+/// parameter `include`, or a `413`.
+fn include_refused(reply: &Reply) -> bool {
+    match reply {
+        Reply::Answer { status: 413, .. } => true,
+        Reply::Answer {
+            status: 400 | 403,
+            body: Some(body),
+            ..
+        } => body["errors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|error| error["source"]["parameter"] == "include"),
+        _ => false,
+    }
 }
 
 fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
@@ -3558,3 +3690,6 @@ fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

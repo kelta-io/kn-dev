@@ -1354,7 +1354,7 @@ impl<'a> TenantCatalog<'a> {
         for name in record_collections(definition) {
             if let Some(end) = end {
                 if let Some(user) = end.state.collection(&name, end.stored) {
-                    collections.insert(name, end_fields(&user));
+                    collections.insert(name, end_fields(&user, registry));
                     continue;
                 }
                 if end.state.removed("collections", &name) {
@@ -1593,39 +1593,86 @@ fn laid_over(end: Option<&PlanEnd<'_>>, kind: &'static str, mut stored: BTreeSet
 }
 
 /// The facts of an end-state user collection's active fields, as [`collection_fields`] gives a
-/// stored one's.
-fn end_fields(user: &core_storage::definition::UserCollection) -> Vec<CollectionField> {
+/// stored one's: the storage facts come from the field type the served definition resolves
+/// against, `registry`'s catalog with the collection's own tenant types (kn-dev spec p8/15 R1).
+fn end_fields(
+    user: &core_storage::definition::UserCollection,
+    registry: &SystemCollectionRegistry,
+) -> Vec<CollectionField> {
+    use core_catalogs::StorageType;
+    let catalog = user.catalog(registry.catalog());
     user.fields
         .iter()
         .filter(|field| field.active)
-        .map(|field| CollectionField {
-            name: field.name.clone(),
-            must_supply: field.required
-                && !field.attributes.system_maintained
-                && field.attributes.default.is_none()
-                && field.attributes.formula.is_none()
-                && field.attributes.rollup.is_none()
-                && field.attributes.auto_number.is_none(),
-            references: field.reference_target.clone(),
+        .map(|field| {
+            let attributes = &field.attributes;
+            let entry = catalog.get(&field.type_key);
+            let formula = entry.is_some_and(|entry| entry.computed) || attributes.formula.is_some();
+            let storage = entry.and_then(|entry| entry.storage_type);
+            let many = entry.is_some_and(|entry| entry.storage_config.as_ref().is_some_and(|config| config.many));
+            let codec = entry.and_then(|entry| entry.codec);
+            let derived =
+                attributes.system_maintained || attributes.rollup.is_some() || attributes.auto_number.is_some();
+            CollectionField {
+                name: field.name.clone(),
+                must_supply: field.required && !derived && attributes.default.is_none() && !formula,
+                references: field.reference_target.clone(),
+                numeric: !formula
+                    && !many
+                    && matches!(
+                        storage,
+                        Some(StorageType::Integer | StorageType::Float | StorageType::Decimal)
+                    ),
+                ordered: !formula
+                    && !attributes.encrypted
+                    && storage.is_some_and(|storage| {
+                        core_catalogs::filter::Operator::Gt.applies_to_field(storage, many, codec)
+                    }),
+                stored: !formula && !derived,
+                formula,
+            }
         })
         .collect()
 }
 
 /// The facts of `schema`'s fields (spec p2/34 R6, R11). A system-maintained or defaulted field
-/// needs no control for a form to save.
+/// needs no control for a form to save. Kn-dev spec p8/15 R1: the storage facts come from the
+/// served definition too: its JSON Schema property's `type` (`integer` or `number` for integer,
+/// float and decimal storage, a catalog entry over them included; a formula's is an `anyOf`) and
+/// `readOnly` (a rollup's and an auto-number's, which resolve as system-maintained), and the
+/// field's `operators` (`gt`: what `_aggregate`'s `minOf` and `maxOf` take) and `computed` (a
+/// formula, which no filter or measure takes).
 fn collection_fields(schema: &Value) -> Vec<CollectionField> {
     let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
     fields
         .iter()
         .filter_map(|field| {
             let flag = |name: &str| field[name].as_bool().unwrap_or(false);
+            let name = field["name"].as_str()?;
+            let property = &schema["schema"]["properties"][name];
+            let types: Vec<&str> = match &property["type"] {
+                Value::String(one) => vec![one.as_str()],
+                Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            let formula = flag("computed");
             Some(CollectionField {
-                name: field["name"].as_str()?.to_owned(),
+                name: name.to_owned(),
                 must_supply: flag("required")
                     && !flag("systemMaintained")
                     && !flag("readOnly")
                     && field.get("default").is_none(),
                 references: field["reference"]["target"].as_str().map(str::to_owned),
+                numeric: !formula && types.iter().any(|kind| matches!(*kind, "integer" | "number")),
+                ordered: !formula
+                    && field["operators"]
+                        .as_array()
+                        .is_some_and(|operators| operators.iter().any(|op| op["name"] == "gt")),
+                stored: !formula
+                    && !flag("systemMaintained")
+                    && !flag("readOnly")
+                    && property["readOnly"] != Value::Bool(true),
+                formula,
             })
         })
         .collect()
@@ -2384,5 +2431,40 @@ mod tests {
         let fields = collection_fields(&schema);
         assert!(fields[0].must_supply);
         assert!(!fields[1].must_supply);
+    }
+
+    /// Kn-dev spec p8/15 R1: a field's storage facts from the served definition. A decimal is
+    /// numeric, ordered and stored; a rollup is read-only in the JSON Schema; a formula is none
+    /// of them; text admits `gt` without being numeric.
+    #[test]
+    fn grid_facts_come_from_the_served_definition() {
+        let gt = json!([{"name": "eq"}, {"name": "gt"}]);
+        let schema = json!({
+            "fields": [
+                {"name": "hours", "operators": gt},
+                {"name": "rolled", "operators": gt},
+                {"name": "total", "computed": true, "readOnly": true},
+                {"name": "title", "operators": gt},
+            ],
+            "schema": {"properties": {
+                "hours": {"type": ["number", "null"]},
+                "rolled": {"type": "number", "readOnly": true},
+                "total": {"anyOf": [{"type": "number"}, {"type": "null"}], "readOnly": true},
+                "title": {"type": "string"},
+            }},
+        });
+        let facts: Vec<(bool, bool, bool, bool)> = collection_fields(&schema)
+            .iter()
+            .map(|field| (field.numeric, field.ordered, field.stored, field.formula))
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                (true, true, true, false),
+                (true, true, false, false),
+                (false, false, false, true),
+                (false, true, true, false),
+            ]
+        );
     }
 }

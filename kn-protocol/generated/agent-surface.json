@@ -687,9 +687,7 @@
       "operationId": "createFlowRun",
       "expose": "tool",
       "tier": "write",
-      "gate": {
-        "system": "MANAGE_WORKFLOWS"
-      }
+      "gate": "none"
     },
     {
       "area": "core/flow-runs",
@@ -710,9 +708,7 @@
       "operationId": "getFlowRun",
       "expose": "tool",
       "tier": "read",
-      "gate": {
-        "system": "MANAGE_WORKFLOWS"
-      }
+      "gate": "none"
     },
     {
       "area": "core/flow-runs",
@@ -804,6 +800,26 @@
         "system": "CUSTOMIZE_APPLICATION"
       },
       "toolset": "checks"
+    },
+    {
+      "area": "core/launchable-flows",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows",
+      "operationId": "listLaunchableFlows",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none"
+    },
+    {
+      "area": "core/launchable-flows",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows/{id}",
+      "operationId": "getLaunchableFlow",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/me",

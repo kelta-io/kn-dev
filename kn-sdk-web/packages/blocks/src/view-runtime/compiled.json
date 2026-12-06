@@ -793,7 +793,8 @@
                   "duration",
                   "datetime",
                   "bytes",
-                  "status"
+                  "status",
+                  "reference"
                 ],
                 "type": "string"
               },
@@ -990,7 +991,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "a11y": {
@@ -2589,7 +2590,7 @@
   },
   {
     "a11y": {
-      "pattern": "none"
+      "pattern": "grid"
     },
     "bundle": null,
     "events": [],
@@ -2606,6 +2607,18 @@
           },
           "type": "array"
         },
+        "create": {
+          "default": false,
+          "type": "boolean"
+        },
+        "delete": {
+          "default": false,
+          "type": "boolean"
+        },
+        "edit": {
+          "default": false,
+          "type": "boolean"
+        },
         "field": {
           "type": "string"
         },
@@ -2614,6 +2627,18 @@
           "maximum": 200,
           "minimum": 1,
           "type": "integer"
+        },
+        "maxDepth": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "orderField": {
+          "type": "string"
+        },
+        "parentField": {
+          "type": "string"
         },
         "sortDirection": {
           "default": "asc",
@@ -2629,6 +2654,40 @@
         "title": {
           "maxLength": 200,
           "type": "string"
+        },
+        "totals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "measure": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "measure"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "totalsOf": {
+          "default": "all",
+          "enum": [
+            "all",
+            "roots"
+          ],
+          "type": "string"
         }
       },
       "required": [
@@ -2643,7 +2702,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

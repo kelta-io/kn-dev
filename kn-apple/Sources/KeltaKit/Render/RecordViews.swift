@@ -491,6 +491,9 @@ struct RelatedListView: View {
     let session: RenderSession
     let page: (Int) -> Void
     let retry: () -> Void
+    /// A `kn.related-list` node's id: its line grid's events go to it (kn-dev spec p8/15 R25).
+    /// A definition's default lists have none and stay plain lists.
+    var node: String? = nil
 
     var body: some View {
         switch model["status"]?.string {
@@ -501,6 +504,12 @@ struct RelatedListView: View {
                 if let title = model["title"]?.string { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
                 ModelErrorNotice(error: model["error"], session: session, retry: retry)
             }
+        case "ready" where node != nil && LineGridIntents.isGrid(model):
+            LineGridView(model: model, session: session, node: node ?? "")
+                .padding(12)
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("related-list-\(model["list"]?.number.map { String(Int($0)) } ?? "")")
         case "ready":
             VStack(alignment: .leading, spacing: 8) {
                 HStack {

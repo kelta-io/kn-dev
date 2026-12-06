@@ -12,6 +12,7 @@ pub(crate) mod html_document;
 pub(crate) mod image;
 pub(crate) mod interval_tree;
 pub(crate) mod layout;
+pub(crate) mod line_grid;
 pub(crate) mod map;
 pub(crate) mod menu_tree;
 pub(crate) mod module_call;
@@ -640,6 +641,95 @@ pub(crate) mod tests {
         for node in &nodes {
             assert!(!editable_anywhere(&node["model"]), "{node}");
         }
+        read_only_line_grid_has_no_write_controls();
+    }
+
+    /// Kn-dev spec p8/15 R23: an editable, creatable, deletable, ordered line grid draws no add,
+    /// no editable column, no row action and no reorder in a read-only session; a nested,
+    /// totalled one still reads its levels and its totals (all `GET`s).
+    fn read_only_line_grid_has_no_write_controls() {
+        let fixture = |file: &str| -> Value {
+            let path = format!(
+                "{}/../../../kn-protocol/ui/conformance/render/models/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json")
+        };
+        let drive = |fixture: &Value, steps: usize| {
+            let now = fixture["context"]["now"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let mut core = crate::UiCore::new(
+                &fixture["catalog"],
+                fixture["manifest"].clone(),
+                fixture["context"].clone(),
+            );
+            let mut effects = Vec::new();
+            for step in fixture["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(steps)
+            {
+                let mut input = step["input"].clone();
+                if input["kind"] == "open" {
+                    input["readOnly"] = Value::Bool(true);
+                }
+                let output = core.handle(&input, Some(&now)).to_json();
+                effects.extend(output["effects"].as_array().cloned().unwrap_or_default());
+            }
+            (core, effects)
+        };
+        let model_of = |core: &crate::UiCore, key: &str| {
+            let mut nodes = Vec::new();
+            components(&core.tree("s1").expect("the session")["root"], &mut nodes);
+            nodes
+                .into_iter()
+                .find(|node| node["key"] == key)
+                .map(|node| node["model"].clone())
+                .expect("the list")
+        };
+
+        let (core, _) = drive(&fixture("kn.related-list.edit.json"), 8);
+        let model = model_of(&core, "kn.related-list");
+        assert_eq!(model["status"], "ready", "{model}");
+        assert!(model.get("add").is_none(), "no add: {model}");
+        assert!(model.get("reorder").is_none(), "no reorder: {model}");
+        assert!(!editable_anywhere(&model), "no editable column: {model}");
+        for row in model["rows"].as_array().into_iter().flatten() {
+            assert!(row.get("actions").is_none(), "no row action: {row}");
+        }
+
+        let (core, effects) = drive(&fixture("kn.related-list.totals.json"), 10);
+        let reads: Vec<&Value> = effects
+            .iter()
+            .filter(|effect| effect["kind"] == "http")
+            .collect();
+        assert!(
+            reads.iter().all(|effect| effect["method"] == "GET"),
+            "{reads:?}"
+        );
+        assert!(
+            reads
+                .iter()
+                .any(|effect| effect["path"] == "/api/order-items/_aggregate"),
+            "{reads:?}"
+        );
+        assert!(
+            reads
+                .iter()
+                .any(|effect| effect["query"].to_string().contains("[in]")),
+            "{reads:?}"
+        );
+        let model = model_of(&core, "kn.related-list");
+        assert!(model["totals"].is_object(), "{model}");
+        assert!(
+            model["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["depth"] == 1)),
+            "{model}"
+        );
     }
 
     /// kn-dev spec p8/17 R18: `kn.record-list` with a full page (every route, every permission,
