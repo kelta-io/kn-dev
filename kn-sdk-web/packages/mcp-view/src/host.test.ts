@@ -6,6 +6,7 @@ import { type CoreEffect, execute, type HttpEffect } from '@kn/ui-core';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { viewNavigation } from './app.tsx';
 import { type Bridge, BridgeError } from './bridge.ts';
 import {
   createViewHost,
@@ -73,6 +74,23 @@ describe('workspace links', () => {
     expect(workspaceUrl(LINKS, 'core.app.record', { collection: 'orders', id: 'a/b c%' })).toBe(
       'https://kelta.example/acme/app/o/orders/a%2Fb%20c%25',
     );
+  });
+
+  it("a link's query joins the URL: a related list's show all keeps its filter (kn-dev spec p2/34 R9)", () => {
+    const filter = '[{"field":"account","op":"eq","value":"a1"}]';
+    expect(workspaceUrl(LINKS, 'core.app.records', { collection: 'contacts' }, { filter })).toBe(
+      `https://kelta.example/acme/app/o/contacts?filter=${encodeURIComponent(filter)}`,
+    );
+    expect(workspaceUrl(LINKS, 'core.app.records', { collection: 'contacts' }, {})).toBe(
+      'https://kelta.example/acme/app/o/contacts',
+    );
+    const opened: string[] = [];
+    viewNavigation(LINKS, (url) => opened.push(url)).navigate(
+      'core.app.records',
+      { collection: 'contacts' },
+      { query: { filter } },
+    );
+    expect(opened).toEqual([`https://kelta.example/acme/app/o/contacts?filter=${encodeURIComponent(filter)}`]);
   });
 
   it('an unfilled param opens nothing', () => {

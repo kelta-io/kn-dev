@@ -2364,13 +2364,14 @@ pub(crate) fn model(
                 ),
                 (
                     "link",
-                    record_list::link(
+                    record_list::link_with_query(
                         env,
                         ctx.list_route.as_deref(),
                         Map::from_iter([(
                             "collection".to_owned(),
                             Value::from(related.collection.as_str()),
                         )]),
+                        crate::query::reference_query(&related.field, &ctx.record),
                     ),
                 ),
             ]);

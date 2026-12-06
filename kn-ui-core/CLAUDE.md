@@ -187,6 +187,11 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   row_checks_run_before_write, add_follows_permissions, positions,
   renumbering_keeps_order_at_every_step, reorder_unavailable_past_one_page}` and the fixtures
   `render/models/kn.related-list.{edit,nested,totals,reorder}.json`.
+- **A related list's "show all"** (kn-dev spec p2/34 R9, `record_page::children_link`): the list
+  route with `{collection}` and a link `query` `{filter}` of `<field> eq <record id>`
+  (`query::reference_query`, the URL state a views-mode list reads); the line grid's truncated
+  children link carries the same. A `tabs` slot section is a tab, and a group's section a group
+  tab, only when one of its children shows (R5, `record_page::section_shows`).
 - **Includes and reference columns** (kn-dev spec p8/15 R29–R31, `controller.rs`). A `query`
   source's `include` is sent without the fields the caller may not see (`field_visibility`
   HIDDEN); a refused include (`413`, or `400`/`403` naming the `include` parameter) is read again

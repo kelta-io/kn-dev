@@ -25,7 +25,7 @@ use crate::models::record_detail::{
     self, KEY as DETAIL_KEY, record_of, record_ref, references_of, schema_ref, schema_types,
     shown_field,
 };
-use crate::models::record_list::{error_of, link, pagination_model};
+use crate::models::record_list::{error_of, pagination_model};
 use crate::models::{record_form, record_write};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
@@ -158,6 +158,14 @@ fn shows(child: &Child, served: Option<&Served>, off: &[String], env: &Env<'_>) 
         Child::Section(children) => children.iter().any(|child| shows(child, served, off, env)),
         Child::Block => true,
     }
+}
+
+/// Whether a section node shows (R5): one of its children shows. A tab is offered only for a
+/// section that shows, so an empty one is no tab at all, not an empty panel once chosen.
+pub(crate) fn section_shows(controller: &Controller, env: &Env<'_>, section: &Value) -> bool {
+    section["slots"]["children"]
+        .as_array()
+        .is_some_and(|children| any_shows(controller, env, children))
 }
 
 /// Whether one of `nodes` shows (a section's children, the detail's rail).
@@ -498,7 +506,7 @@ fn group_tabs(controller: &Controller, env: &Env<'_>, node: &str) -> Vec<Value> 
             matches!(
                 controller.visibility(child, env),
                 crate::controller::Resolved::Value(Value::Bool(true))
-            )
+            ) && section_shows(controller, env, child)
         })
         .map(|child| {
             let id = str_of(child, "id").unwrap_or_default();
@@ -1188,14 +1196,7 @@ fn related_model(
         if let Some(pagination) = pagination_model(&document) {
             model["pagination"] = pagination;
         }
-        let target = link(
-            env,
-            list_route,
-            Map::from_iter([(
-                "collection".to_owned(),
-                Value::from(related.collection.as_str()),
-            )]),
-        );
+        let target = children_link(controller, env, node, related, list_route);
         if !target.is_null() {
             model["more"] = object([
                 ("link", target),
@@ -1211,6 +1212,32 @@ fn related_model(
         }
     }
     model
+}
+
+/// The child collection's list filtered on the reference to this record (spec p2/34 R9): the list
+/// route with `collection`, and the query `filter` of `<field> eq <record id>`. `node` is a
+/// `kn.related-list` node or, for its default lists, the detail itself. Null when the manifest
+/// does not list the route or the record is not read.
+pub(crate) fn children_link(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    related: &Related,
+    list_route: Option<&str>,
+) -> Value {
+    let detail = detail_of(controller, node).unwrap_or_else(|| node.to_owned());
+    let Some(record) = parent_id(controller, &detail) else {
+        return Value::Null;
+    };
+    crate::models::record_list::link_with_query(
+        env,
+        list_route,
+        Map::from_iter([(
+            "collection".to_owned(),
+            Value::from(related.collection.as_str()),
+        )]),
+        crate::query::reference_query(&related.field, &record),
+    )
 }
 
 /// The detail's default related lists' models.

@@ -268,7 +268,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-detail with its slots filled (kn-dev spec p2/34 R4–R9, p2/46 R25, R27): each block in the slots reads the detail's record, never its own. kn.record-header shows the title fields joined and the meta fields' display text; kn.record-section shows its fields, two columns, and collapses (written to ui.layout.collapsed under <view>/<node> by read-modify-write); kn.record-field takes the view's label, edits inline through the detail (PATCH with If-Match) and shows an unknown field as an error; kn.related-list reads its children by filter[item][eq] with its own sort and limit once the record is known. A section in the tabs slot is a tab; the rail shows because a field in it shows. The definition's own related lists stay out while the body slot is filled. A `tabs` section whose children are all sections is a group: the detail lists it in `relatedGroups` (not a tab), the group's model offers its sections as `groupTabs` (`groupTab {name}`), each a tab panel.",
+  "description": "kn.record-detail with its slots filled (kn-dev spec p2/34 R4–R9, p2/46 R25, R27): each block in the slots reads the detail's record, never its own. kn.record-header shows the title fields joined and the meta fields' display text; kn.record-section shows its fields, two columns, and collapses (written to ui.layout.collapsed under <view>/<node> by read-modify-write); kn.record-field takes the view's label, edits inline through the detail (PATCH with If-Match) and shows an unknown field as an error; kn.related-list reads its children by filter[item][eq] with its own sort and limit once the record is known. A section in the tabs slot is a tab; the rail shows because a field in it shows. The definition's own related lists stay out while the body slot is filled. A `tabs` section whose children are all sections is a group: the detail lists it in `relatedGroups` (not a tab), the group's model offers its sections as `groupTabs` (`groupTab {name}`), each a tab panel. A section that shows none of its children is no tab (R5): neither the detail's empty `empty` tab nor the group's empty `g-three` is offered.",
   "manifest": {
     "messages": {
       "blocks.conflict.description": "Someone saved this record after you opened it.",
@@ -780,6 +780,33 @@
                             },
                             {
                               "a11y": {
+                                "label": "Empty",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "empty",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "empty",
+                                "title": "Empty"
+                              },
+                              "props": {
+                                "title": "Empty"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-empty",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
                                 "label": "Related",
                                 "role": "none",
                                 "traits": []
@@ -803,7 +830,7 @@
                                     "name": "g-two"
                                   }
                                 ],
-                                "shows": false,
+                                "shows": true,
                                 "title": "Related",
                                 "toggleLabel": "Collapse Related"
                               },
@@ -825,7 +852,7 @@
                                     "kind": "component",
                                     "model": {
                                       "columns": 2,
-                                      "shows": false,
+                                      "shows": true,
                                       "tab": "g-one",
                                       "title": "One"
                                     },
@@ -833,7 +860,29 @@
                                       "title": "One"
                                     },
                                     "slots": {
-                                      "children": []
+                                      "children": [
+                                        {
+                                          "a11y": {
+                                            "role": "none",
+                                            "traits": []
+                                          },
+                                          "busy": false,
+                                          "events": [],
+                                          "id": "f-code",
+                                          "key": "kn.record-field",
+                                          "kind": "component",
+                                          "model": {
+                                            "status": "loading"
+                                          },
+                                          "props": {
+                                            "field": "code"
+                                          },
+                                          "slots": {},
+                                          "status": "ready",
+                                          "testId": "view-node-f-code",
+                                          "version": "1.0.0"
+                                        }
+                                      ]
                                     },
                                     "status": "ready",
                                     "testId": "view-node-g-one",
@@ -852,7 +901,7 @@
                                     "kind": "component",
                                     "model": {
                                       "columns": 2,
-                                      "shows": false,
+                                      "shows": true,
                                       "tab": "g-two",
                                       "title": "Two"
                                     },
@@ -860,10 +909,59 @@
                                       "title": "Two"
                                     },
                                     "slots": {
-                                      "children": []
+                                      "children": [
+                                        {
+                                          "a11y": {
+                                            "role": "none",
+                                            "traits": []
+                                          },
+                                          "busy": false,
+                                          "events": [],
+                                          "id": "f-created",
+                                          "key": "kn.record-field",
+                                          "kind": "component",
+                                          "model": {
+                                            "status": "loading"
+                                          },
+                                          "props": {
+                                            "field": "createdAt"
+                                          },
+                                          "slots": {},
+                                          "status": "ready",
+                                          "testId": "view-node-f-created",
+                                          "version": "1.0.0"
+                                        }
+                                      ]
                                     },
                                     "status": "ready",
                                     "testId": "view-node-g-two",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "label": "Three",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "g-three",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "columns": 2,
+                                      "shows": false,
+                                      "tab": "g-three",
+                                      "title": "Three"
+                                    },
+                                    "props": {
+                                      "title": "Three"
+                                    },
+                                    "slots": {
+                                      "children": []
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-g-three",
                                     "version": "1.0.0"
                                   }
                                 ]
@@ -1137,6 +1235,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -1160,7 +1285,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -1182,7 +1307,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -1190,7 +1315,29 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -1209,7 +1356,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -1217,10 +1364,59 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -1395,6 +1591,19 @@
                           {
                             "componentVersion": "1.0.0",
                             "events": {},
+                            "id": "empty",
+                            "kind": "component",
+                            "props": {
+                              "title": "Empty"
+                            },
+                            "slots": {
+                              "children": []
+                            },
+                            "type": "kn.record-section"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
                             "id": "related",
                             "kind": "component",
                             "props": {
@@ -1411,7 +1620,19 @@
                                     "title": "One"
                                   },
                                   "slots": {
-                                    "children": []
+                                    "children": [
+                                      {
+                                        "componentVersion": "1.0.0",
+                                        "events": {},
+                                        "id": "f-code",
+                                        "kind": "component",
+                                        "props": {
+                                          "field": "code"
+                                        },
+                                        "slots": {},
+                                        "type": "kn.record-field"
+                                      }
+                                    ]
                                   },
                                   "type": "kn.record-section"
                                 },
@@ -1422,6 +1643,31 @@
                                   "kind": "component",
                                   "props": {
                                     "title": "Two"
+                                  },
+                                  "slots": {
+                                    "children": [
+                                      {
+                                        "componentVersion": "1.0.0",
+                                        "events": {},
+                                        "id": "f-created",
+                                        "kind": "component",
+                                        "props": {
+                                          "field": "createdAt"
+                                        },
+                                        "slots": {},
+                                        "type": "kn.record-field"
+                                      }
+                                    ]
+                                  },
+                                  "type": "kn.record-section"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "g-three",
+                                  "kind": "component",
+                                  "props": {
+                                    "title": "Three"
                                   },
                                   "slots": {
                                     "children": []
@@ -1728,6 +1974,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -1751,7 +2024,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -1773,7 +2046,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -1781,7 +2054,29 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -1800,7 +2095,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -1808,10 +2103,59 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -2161,6 +2505,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -2184,7 +2555,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -2206,7 +2577,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -2214,7 +2585,29 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -2233,7 +2626,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -2241,10 +2634,59 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -2732,6 +3174,100 @@
                   "numeric": true,
                   "text": "⟦number:1234.5|digits=3⟧"
                 }
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/editLabel",
+                "value": "Edit code"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/editable",
+                "value": true
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/field",
+                "value": "code"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/label",
+                "value": "code"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "f-code",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "A-1"
+                }
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/editable",
+                "value": false
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/field",
+                "value": "createdAt"
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/label",
+                "value": "createdAt"
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "f-created",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                }
               }
             ],
             "session": "s1"
@@ -3101,6 +3637,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -3124,7 +3687,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -3146,7 +3709,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -3154,7 +3717,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -3173,7 +3767,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -3181,10 +3775,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -3643,6 +4294,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -3666,7 +4344,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -3688,7 +4366,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -3696,7 +4374,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -3715,7 +4424,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -3723,10 +4432,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -4200,6 +4966,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -4223,7 +5016,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -4245,7 +5038,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -4253,7 +5046,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -4272,7 +5096,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -4280,10 +5104,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -4788,6 +5669,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -4811,7 +5719,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -4833,7 +5741,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -4841,7 +5749,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -4860,7 +5799,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -4868,10 +5807,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -5337,6 +6333,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -5360,7 +6383,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -5382,7 +6405,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -5390,7 +6413,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -5409,7 +6463,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -5417,10 +6471,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -5877,6 +6988,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -5900,7 +7038,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -5922,7 +7060,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -5930,7 +7068,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -5949,7 +7118,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -5957,10 +7126,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -6408,6 +7634,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -6431,7 +7684,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -6453,7 +7706,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -6461,7 +7714,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -6480,7 +7764,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -6488,10 +7772,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -6968,6 +8309,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -6991,7 +8359,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -7013,7 +8381,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -7021,7 +8389,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -7040,7 +8439,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -7048,10 +8447,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -7511,6 +8967,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -7534,7 +9017,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -7556,7 +9039,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -7564,7 +9047,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -7583,7 +9097,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -7591,10 +9105,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -8117,6 +9688,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -8140,7 +9738,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -8162,7 +9760,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -8170,7 +9768,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -8189,7 +9818,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -8197,10 +9826,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -8664,6 +10350,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -8687,7 +10400,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -8709,7 +10422,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -8717,7 +10430,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -8736,7 +10480,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -8744,10 +10488,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -9239,6 +11040,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -9262,7 +11090,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -9284,7 +11112,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -9292,7 +11120,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -9311,7 +11170,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -9319,10 +11178,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -9777,6 +11693,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -9800,7 +11743,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -9822,7 +11765,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -9830,7 +11773,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -9849,7 +11823,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -9857,10 +11831,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]
@@ -10308,6 +12339,33 @@
                       },
                       {
                         "a11y": {
+                          "label": "Empty",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "empty",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "columns": 2,
+                          "shows": false,
+                          "tab": "empty",
+                          "title": "Empty"
+                        },
+                        "props": {
+                          "title": "Empty"
+                        },
+                        "slots": {
+                          "children": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-empty",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
                           "label": "Related",
                           "role": "none",
                           "traits": []
@@ -10331,7 +12389,7 @@
                               "name": "g-two"
                             }
                           ],
-                          "shows": false,
+                          "shows": true,
                           "title": "Related",
                           "toggleLabel": "Collapse Related"
                         },
@@ -10353,7 +12411,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-one",
                                 "title": "One"
                               },
@@ -10361,7 +12419,38 @@
                                 "title": "One"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-code",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editLabel": "Edit code",
+                                      "editable": true,
+                                      "field": "code",
+                                      "help": null,
+                                      "label": "code",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "A-1"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "code"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-code",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-one",
@@ -10380,7 +12469,7 @@
                               "kind": "component",
                               "model": {
                                 "columns": 2,
-                                "shows": false,
+                                "shows": true,
                                 "tab": "g-two",
                                 "title": "Two"
                               },
@@ -10388,10 +12477,67 @@
                                 "title": "Two"
                               },
                               "slots": {
-                                "children": []
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-created",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "editable": false,
+                                      "field": "createdAt",
+                                      "help": null,
+                                      "label": "createdAt",
+                                      "span": 1,
+                                      "status": "ready",
+                                      "value": {
+                                        "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                                      }
+                                    },
+                                    "props": {
+                                      "field": "createdAt"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-created",
+                                    "version": "1.0.0"
+                                  }
+                                ]
                               },
                               "status": "ready",
                               "testId": "view-node-g-two",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Three",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "g-three",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "g-three",
+                                "title": "Three"
+                              },
+                              "props": {
+                                "title": "Three"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-g-three",
                               "version": "1.0.0"
                             }
                           ]

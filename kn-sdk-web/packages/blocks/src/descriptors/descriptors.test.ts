@@ -37,6 +37,9 @@ describeDescriptors({
       slotActions: "The shell's resolved `detail.actions` rows.",
       tabs: "The shell's `detail.tab` rows, each with its rendered content.",
     },
+    'kn.route-link': {
+      query: "The list filter a core link carries, such as a related list's show all (spec p2/34 R9).",
+    },
     'kn.record-section': {
       name: "The view node's id, from the runtime.",
     },

@@ -131,14 +131,18 @@ const RECORD_ROUTE = 'core.app.record';
 
 /** `@kn/blocks`' navigation in the View (R18): every route opens the workspace through the host. */
 export function viewNavigation(links: ViewLinks, open: (url: string) => void): BlocksNavigation {
-  const go = (route: string, params: Readonly<Record<string, string>> = {}) => {
+  const go = (
+    route: string,
+    params: Readonly<Record<string, string>> = {},
+    query?: Readonly<Record<string, string>>,
+  ) => {
     if (!links.openLinks) return;
-    const url = workspaceUrl(links, route, params);
+    const url = workspaceUrl(links, route, params, query);
     if (url !== null) open(url);
   };
   return {
     href: (route, params = {}) => workspaceUrl(links, route, params) ?? '#',
-    navigate: (route, params) => go(route, params),
+    navigate: (route, params, options) => go(route, params, options?.query),
     recordRoute: (collection, id) =>
       links.routes.some(({ name }) => name === RECORD_ROUTE)
         ? { route: RECORD_ROUTE, params: { collection, id } }

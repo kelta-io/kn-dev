@@ -975,7 +975,8 @@ pub(crate) fn changed(
     read(controller, io, env, node, &props);
 }
 
-/// The tabs: Details, the `tabs` slot's sections (each named by its node id), then History.
+/// The tabs: Details, the `tabs` slot's sections that show (each named by its node id; spec p2/34
+/// R5), then History.
 fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) -> Vec<Value> {
     let mut tabs = Vec::new();
     for child in slot_nodes(controller, node, "tabs").unwrap_or_default() {
@@ -985,6 +986,7 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
                 controller.visibility(&child, env),
                 Resolved::Value(Value::Bool(true))
             )
+            || !record_page::section_shows(controller, env, &child)
         {
             continue;
         }
@@ -1249,6 +1251,7 @@ pub(crate) fn model(
                     controller.visibility(child, env),
                     Resolved::Value(Value::Bool(true))
                 )
+                && record_page::section_shows(controller, env, child)
         })
         .filter_map(|child| str_of(child, "id").map(Value::from))
         .collect();

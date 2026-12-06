@@ -77,12 +77,14 @@ export interface ViewLinks {
 /**
  * R18: the workspace URL of `route` with `params`, or null: a route `routes` does not list, an
  * unknown workspace, an unfilled `:param` or a param that is not a string. Each value is
- * percent-encoded once.
+ * percent-encoded once. `query`, a link's page query (kn-dev spec p2/34 R9: a related list's
+ * "show all" filter), is added as the URL's search, each value encoded by `URLSearchParams`.
  */
 export function workspaceUrl(
   links: Pick<ViewLinks, 'workspace' | 'routes'>,
   route: string,
   params: Readonly<Record<string, unknown>>,
+  query?: Readonly<Record<string, string>>,
 ): string | null {
   const { origin, slug } = links.workspace;
   const found = links.routes.find((candidate) => candidate.name === route);
@@ -100,7 +102,9 @@ export function workspaceUrl(
       return encodeURIComponent(value);
     })
     .join('/');
-  return unfilled ? null : `${origin}/${encodeURIComponent(slug)}${path}`;
+  if (unfilled) return null;
+  const search = new URLSearchParams(query ?? {}).toString();
+  return `${origin}/${encodeURIComponent(slug)}${path}${search === '' ? '' : `?${search}`}`;
 }
 
 interface ToolError {
