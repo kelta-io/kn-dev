@@ -1,6 +1,8 @@
 # P8.18 — View rough edges: four places where the view language disagrees with itself
 
-> **Status:** ⚪ Draft (extractor, 2026-12-05). Not a security slice by itself. Its implementation
+> **Status:** 🟡 Built, in review (implementer, 2026-12-05; spec by the extractor, 2026-12-05). Q1
+> (author tokens in `kn.filter-builder`) and Q2 (ISO durations) are taken as recommended: Craig said
+> "start the implementations" on 2026-12-05, and may overrule either in review. Not a security slice by itself. Its implementation
 > PR still waits for Craig's review: rule R12 changes core-authz's `list_views.rs`, and the kn-ui-core
 > changes rebuild the MCP view app (`kn-sdk-web/packages/mcp-view/`), which bundles the core. Both
 > are security paths.

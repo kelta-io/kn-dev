@@ -16,6 +16,19 @@ setup screen. Its natural key is its `name` (dotted, such as `acme.order-page`).
   `type` (a component of the catalog, such as `kn.page-header`), `componentVersion`, `props`,
   `slots` (child nodes by slot name) and `events` (action names by event).
 
+A source's `filter` writes `in`, `containsAny` and `containsAll` with an array
+(`{"stage": {"in": ["open", "won"]}}`, 1 to 500 strings, numbers or booleans; an `in` item holds
+no comma); any other operator takes one value or a binding. Inside a map-typed prop (such as
+`kn.record-form`'s `fieldControls`) a binding stands only where the component's schema marks the
+member bindable. `kn.record-form`'s `fieldControls.<field>.value` is bindable from 1.4.0: a create
+form opened from a parent record can start its lookup at the parent, as
+`{"fieldControls": {"account": {"value": {"$route": "id"}}}}`. The value is a starting value only:
+the person may change it, and an edit form ignores it.
+
+A tree's levels (`ui-hierarchies`) and a list's `fixedFilters` take the same relative values as a
+list view's filters (kn://docs/list-views): `{"$user": "id"}`, `{"$today": "P0D"}`,
+`{"$now": "-PT1H"}`. A plain string such as `"$today"` is a literal.
+
 To show a definition to the person now, without saving it, call `show_view`
 (`kn://docs/view-app`).
 

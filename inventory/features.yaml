@@ -3225,6 +3225,7 @@
     - "kn-dev:acceptance/ui/tests/list-view.spec.ts"
   notes: |
     built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): shared `list-views` rows, read through their collection.
+    built: slice p8/18: a filter's value may be a relative value, `{"$user": "id"}`, `{"$today": "<duration>"}` or `{"$now": "<duration>"}` (kn-protocol `relative-value.v1`), checked by core-authz `list_views` (`invalidToken`) and bound per reader by kn-ui-core at the list's first page read; `in` takes an array; the core filter builder's relative mode (`filterRelative`). Test `kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts › a shared view with $today and $user shows each reader their own rows`.
 
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
@@ -7604,6 +7605,7 @@
     Kelta Next only (spec p2/42 C1, C2, C5).
     built: slice p2/42 part 1: the `ui-hierarchies` config type (kn-protocol `ui/ui-hierarchy-levels.v1`, hook `ui-hierarchy-rules`).
     built: slice p2/42 part 2: `@kn/blocks`' `kn.tree` 1.0.0 (one level of one parent per read, child counts by `_aggregate`, server search with `ancestorsOf` paths, presets, single/multi/checkbox selection, drag and "Move to…" reparenting, virtualized rows, the user setting `ui.tree.state`), its pure row model against kn-protocol `ui/conformance/tree/`, and kn-shell's hierarchy frame and scoped lists on it (`kn.record-list` `hierarchy` deprecated in 1.8.0, spec C5).
+    built: slice p8/18: a level's filter takes the relative-value tokens as objects (`{"$today": "P0D"}`); the strings `"$today"`, `"$now"`, `"$user"` are literals. `$today` is the reader's date in their zone, and on a date-time field the instant it starts; core-metadata `hierarchies` refuses a token on the wrong field (`invalidToken`). Test `kn-dev:acceptance/config/tests/ui-hierarchies.spec.ts › a level filter takes a relative token, and a $ string is a literal`.
 
 - id: shell.tree-select
   name: "Tree picker for hierarchical reference fields (kn.tree-select)"
@@ -7870,6 +7872,7 @@
     Spec specs/p2/44-controls-layout-display.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; apple and android renderer notes in the spec.
     Today: no stage path; a stage is a picklist badge (`RecordHeader.tsx`) or a kanban column.
     built: slice p2/44: `kn.stage-path` over a `PICKLIST` or a `LOOKUP` to a stages collection under its `kn.record-detail`: the path model, one `PATCH` with `If-Match` per move, optional confirm, server errors under the path, a step list at compact.
+    built: slice p8/18: `kn.stage-path` 1.1.0 takes view.v1's field-name pattern (`^[a-zA-Z][a-zA-Z0-9_]*$`) on `field`, `stageSort` and `guidance`, so a snake_case field works.
 
 
 - id: shell.timeline

@@ -198,7 +198,9 @@ None for Craig. Design calls open to review:
   submit that no process applies to says so in the dialog.
 - **D4. A generic count and a generic `$user`.** The inbox badge is the first count, but "my open
   cases" is the same mechanism. `$user` is a closed token (`{"$user": "id"}`), not a new binding
-  kind of spec p2/29, so no other position accepts it.
+  kind of spec p2/29, so no other position accepts it. Kn-dev spec p8/18 makes it one of three
+  relative values (`$user`, `$today`, `$now`) in one grammar, `relative-value.v1`; see that spec
+  for where each may stand and how the client binds it.
 - **D5. Run timeline entries for every reader, with no data.** Spec p3/03 C15 keeps a run's data
   admin-only; the projection (C6) serves the facts a timeline shows, and the flow's display name,
   which today's timeline shows to every reader too. A run whose record trigger names a field the
