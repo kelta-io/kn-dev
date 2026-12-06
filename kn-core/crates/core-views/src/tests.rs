@@ -1607,3 +1607,91 @@ fn time_bucket_needs_both_bounds() {
         Vec::<String>::new()
     );
 }
+
+/// The member a "missing" diagnostic names (kn-dev spec p8/17 R3), if it is one.
+fn named_missing(message: &str) -> Option<&str> {
+    let named = |prefix: &str, suffix: &str| {
+        message
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
+    };
+    named("The action needs `", "`")
+        .or_else(|| named("The prop `", "` is required"))
+        .or_else(|| named("The member `", "` is required"))
+}
+
+/// Kn-dev spec p8/17 R3: each action kind with its required members left out reports one
+/// `VIEW_ACTION_INVALID` per member, at the member's own pointer, naming it, and nothing else.
+#[test]
+fn a_missing_member_is_named_at_its_pointer() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let kinds: [(&str, &[&str]); 7] = [
+        ("navigate", &["routeId"]),
+        ("setState", &["name", "value"]),
+        ("openDialog", &["nodeId"]),
+        ("closeDialog", &["nodeId"]),
+        ("submitForm", &["nodeId"]),
+        ("toast", &["message", "severity"]),
+        ("invoke", &["adapter", "operation"]),
+    ];
+    for (kind, members) in kinds {
+        let mut view = definition(json!([]));
+        view["actions"] = json!({"go": {"kind": kind}});
+        let report = run(&view, &catalog, true, Area::App, Limits::default());
+        let found: Vec<(&str, &str, &str)> = report
+            .diagnostics
+            .iter()
+            .map(|item| (item.code, item.pointer.as_str(), item.message.as_str()))
+            .collect();
+        let wanted: Vec<(String, String)> = members
+            .iter()
+            .map(|member| (format!("/actions/go/{member}"), format!("The action needs `{member}`")))
+            .collect();
+        let wanted: Vec<(&str, &str, &str)> = wanted
+            .iter()
+            .map(|(pointer, message)| ("VIEW_ACTION_INVALID", pointer.as_str(), message.as_str()))
+            .collect();
+        assert_eq!(found, wanted, "{kind}");
+    }
+}
+
+/// Kn-dev spec p8/17 R3: every corpus diagnostic about a missing member points at the member
+/// and names it; the corpus holds one such case per action kind.
+#[test]
+fn corpus_missing_members_point_at_the_member() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let mut kinds = std::collections::BTreeSet::new();
+    for case in corpus["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let report = run(&case["definition"], &catalog, true, Area::App, Limits::default());
+        for item in &report.diagnostics {
+            let Some(member) = named_missing(&item.message) else {
+                assert!(
+                    !item.message.contains("missing"),
+                    "{name}: {} at {} names no member: {}",
+                    item.code,
+                    item.pointer,
+                    item.message
+                );
+                continue;
+            };
+            assert_eq!(
+                item.pointer.rsplit('/').next(),
+                Some(member),
+                "{name}: {} at {}",
+                item.code,
+                item.pointer
+            );
+            if item.code == "VIEW_ACTION_INVALID" {
+                let action = item.pointer.split('/').nth(2).unwrap();
+                if let Some(kind) = case["definition"]["actions"][action]["kind"].as_str() {
+                    kinds.insert(kind.to_owned());
+                }
+            }
+        }
+    }
+    let every = ["closeDialog", "invoke", "navigate", "openDialog", "setState", "submitForm", "toast"];
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), every);
+}

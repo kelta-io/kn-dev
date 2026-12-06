@@ -739,6 +739,17 @@ function flowLaunchProblems(action: Readonly<Record<string, unknown>>, pointer: 
     : [{ code: 'VIEW_ACTION_INVALID', pointer: `${pointer}/input/flow` }];
 }
 
+/** Each action kind's required members (kn-core `core-views` `check_action`). */
+const REQUIRED_MEMBERS: Readonly<Record<string, readonly string[]>> = {
+  navigate: ['routeId'],
+  setState: ['name', 'value'],
+  openDialog: ['nodeId'],
+  closeDialog: ['nodeId'],
+  submitForm: ['nodeId'],
+  toast: ['message', 'severity'],
+  invoke: ['adapter', 'operation'],
+};
+
 function actionProblems(
   actions: Readonly<Record<string, unknown>>,
   scope: Scope,
@@ -752,6 +763,12 @@ function actionProblems(
     };
     if (!isName(name) || !isRecord(action)) {
       invalid();
+      continue;
+    }
+    // Kn-dev spec p8/17 R3, as kn-core's: each missing required member at its own pointer.
+    const missing = (REQUIRED_MEMBERS[String(action.kind)] ?? []).filter((member) => !Object.hasOwn(action, member));
+    if (missing.length > 0) {
+      problems.push(...missing.map((member) => ({ code: 'VIEW_ACTION_INVALID', pointer: `${pointer}/${member}` })));
       continue;
     }
     switch (action.kind) {

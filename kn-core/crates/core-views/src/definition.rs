@@ -190,7 +190,7 @@ fn declare_state<'a>(entries: &'a Map<String, Value>, walk: &mut Walk<'a>) {
         if walk.report.diagnostics.len() == before {
             for mismatch in state::mismatches(&members["schema"], &members["default"], &child(&at, "default")) {
                 walk.report
-                    .error("VIEW_STATE_DEFAULT", mismatch.pointer, mismatch.message);
+                    .error("VIEW_STATE_DEFAULT", mismatch.pointer, &mismatch.message);
             }
         }
     }
@@ -1043,7 +1043,7 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
         for name in required.iter().filter_map(Value::as_str) {
             if !props.contains_key(name) {
                 walk.report
-                    .error("VIEW_PROP_REQUIRED", child(at, name), "A required prop is missing");
+                    .error("VIEW_PROP_REQUIRED", child(at, name), &format!("The prop `{name}` is required"));
             }
         }
     }
@@ -1083,7 +1083,7 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
         );
         for mismatch in mismatches {
             walk.report
-                .error("VIEW_PROP_INVALID", mismatch.pointer, mismatch.message);
+                .error("VIEW_PROP_INVALID", mismatch.pointer, &mismatch.message);
         }
         for (schema, value, pointer) in bindings {
             if schema.get("x-kn-bindable") != Some(&Value::Bool(true)) {
@@ -1483,8 +1483,20 @@ fn check_action(name: &str, action: &Value, walk: &mut Walk<'_>) {
                 .error(CODE, child(&at, member), "This member is not part of the action");
         }
     }
-    if required.iter().any(|member| !members.contains_key(*member)) {
-        walk.report.error(CODE, at, "The action is missing a required member");
+    // Kn-dev spec p8/17 R3: each missing member at its own pointer, named.
+    let missing: Vec<&str> = required
+        .iter()
+        .copied()
+        .filter(|member| !members.contains_key(*member))
+        .collect();
+    if !missing.is_empty() {
+        for member in missing {
+            walk.report.error(
+                CODE,
+                child(&at, member),
+                &format!("The action needs `{member}`"),
+            );
+        }
         return;
     }
     match kind {
@@ -1551,7 +1563,7 @@ fn set_state(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
     }
     for mismatch in state::mismatches(schema, value, &value_at) {
         walk.report
-            .error("VIEW_STATE_ASSIGNMENT", mismatch.pointer, mismatch.message);
+            .error("VIEW_STATE_ASSIGNMENT", mismatch.pointer, &mismatch.message);
     }
 }
 

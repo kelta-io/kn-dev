@@ -1801,7 +1801,11 @@
       "errors": [
         {
           "code": "VIEW_ACTION_INVALID",
-          "pointer": "/actions/run"
+          "pointer": "/actions/run/adapter"
+        },
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/run/operation"
         }
       ],
       "schemaValid": false
@@ -5467,6 +5471,180 @@
       "valid": true,
       "errors": [],
       "schemaValid": true
+    },
+    {
+      "name": "navigate without routeId",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "navigate"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/routeId"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "setState without name and value",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "setState"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/name"
+        },
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/value"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "openDialog without nodeId",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "openDialog"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/nodeId"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "closeDialog without nodeId",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "closeDialog"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/nodeId"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "submitForm without nodeId",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "submitForm"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/nodeId"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "toast without severity",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "toast",
+            "message": "Saved"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/severity"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
+    },
+    {
+      "name": "invoke without adapter",
+      "description": "Kn-dev spec p8/17 R3: a missing member is reported at its own pointer and named.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "invoke",
+            "operation": "flow.launch"
+          }
+        },
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_ACTION_INVALID",
+          "pointer": "/actions/go/adapter"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": false
     }
   ]
 }
