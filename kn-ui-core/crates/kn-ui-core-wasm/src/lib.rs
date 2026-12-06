@@ -75,7 +75,7 @@ fn keep(locale: JsLocale) -> usize {
 }
 
 fn parse(json: &str, what: &str) -> Result<Value, JsError> {
-    serde_json::from_str(json).map_err(|_| JsError::new(&format!("{what} is not JSON")))
+    serde_json::from_str(json).map_err(|_| JsError::new(&format!("{what} is not valid JSON")))
 }
 
 /// One workspace's core (R36).
