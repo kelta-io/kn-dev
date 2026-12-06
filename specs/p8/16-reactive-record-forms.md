@@ -1,7 +1,7 @@
 # P8.16 — Reactive record forms (security): derived values and the form's `saved` event
 
-> **Status:** 🔵 Building (implementer, 2026-12-05). §5 taken as recommended when implementation
-> started; Craig may overrule in review. This is a **security slice**: the field gate's new
+> **Status:** ✅ Built ([kelta-io/kn-dev#981](https://github.com/kelta-io/kn-dev/pull/981), 2026-12-05). §5 taken as recommended when
+> implementation started; Craig may overrule in review. This is a **security slice**: the field gate's new
 > refusal (R14) is decided in the write pipeline on the caller's read decision, which core-api's
 > record entry (a listed security path) supplies, and core-authz's definition view serves the
 > reduced `derive`; the implementing PR waits for Craig's review. The reviewer bot reads this spec

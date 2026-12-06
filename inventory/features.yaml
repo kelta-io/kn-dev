@@ -356,7 +356,7 @@
     - "kn-dev:acceptance/ui/tests/end-user/derived-values.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/record-form-saved.spec.ts"
   notes: |
-    built: slice p8/16 (spec specs/p8/16-reactive-record-forms.md; a security slice): `fields.derive` (derive.v1), the save checks and write stage 6c (core-metadata `derive`), the lookup reads with the writer's read decision (core-api `records`), `derive` served and reduced in collection definitions, `kn.record-form`'s live derivation, `saved` event and bindable `fieldControls.<field>.value` (kn-ui-core).
+    built: slice p8/16 (spec specs/p8/16-reactive-record-forms.md, kelta-io/kn-dev#981; a security slice): `fields.derive` (derive.v1), the save checks and write stage 6c (core-metadata `derive`), the lookup reads with the writer's read decision (core-api `records`), `derive` served and reduced in collection definitions, `kn.record-form`'s live derivation, `saved` event and bindable `fieldControls.<field>.value` (kn-ui-core).
 
 - id: core.metadata.value-display
   name: "Field value display: formats (money, compact numbers, units, dates), value icons and flags, display rules"
