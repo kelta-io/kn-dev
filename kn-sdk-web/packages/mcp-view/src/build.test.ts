@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -48,9 +49,9 @@ describe('the built view app', () => {
     expect(script).not.toMatch(/\bimportScripts\s*\(/);
     // No browser storage.
     expect(script).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/);
-    // The WASM is the committed one, inline.
+    // The WASM is the committed one, inline, deflated (raw).
     const inline = /<script type="application\/octet-stream" id="kn-ui-core-wasm">([^<]*)<\/script>/.exec(html)?.[1];
-    expect(Buffer.from(inline ?? '', 'base64').equals(wasm)).toBe(true);
+    expect(inflateRawSync(Buffer.from(inline ?? '', 'base64')).equals(wasm)).toBe(true);
   });
 
   it('the manifest names the files, the WASM and sizes within the budget', () => {
