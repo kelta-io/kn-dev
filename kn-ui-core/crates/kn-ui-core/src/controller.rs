@@ -3581,7 +3581,10 @@ mod source_operand_tests {
 
     use super::{aggregate_pairs, list_request, metric_pairs};
 
-    /// kn-protocol `ui/conformance/query/source-in-array.json` (kn-dev spec p8/18 R1–R4).
+    /// kn-protocol `ui/conformance/query/source-in-array.json` (kn-dev spec p8/18 R1–R4). The
+    /// pairs are compared sorted: a source's `filter` members come in the map's order, which is
+    /// the written order where the workspace unifies serde_json's `preserve_order` and the sorted
+    /// order where it does not.
     #[test]
     fn source_list_operands() {
         let text =
@@ -3605,7 +3608,13 @@ mod source_operand_tests {
                     })
                     .collect()
             });
-            assert_eq!(pairs, expected, "{}", case["name"]);
+            let sorted = |pairs: Option<Vec<(String, String)>>| {
+                pairs.map(|mut pairs| {
+                    pairs.sort();
+                    pairs
+                })
+            };
+            assert_eq!(sorted(pairs), sorted(expected), "{}", case["name"]);
         }
     }
 }
