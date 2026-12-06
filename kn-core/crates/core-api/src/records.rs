@@ -265,6 +265,13 @@ pub trait Gate: Send + Sync + 'static {
         Box::pin(async move { Err(ApiError::forbidden(Operation::Read.action(), collection.name())) })
     }
 
+    /// The scope of the caller's own rows of `collection` (kn-dev spec p8/19 R18, R19): asked only
+    /// after [`Self::access`] refused the read of one record by id, or of a create's answer.
+    /// `None`, the default: the refusal stands. Never a list's scope.
+    fn own_scope(&self, _caller: &Self::Caller, _collection: &Collection) -> Result<Option<ReadScope>, ApiError> {
+        Ok(None)
+    }
+
     /// The caller's write admissions for `collection` (spec p2/24 → Where admission runs), from
     /// the bundle of the access stage. Required: a write has no default allow.
     fn admissions(
@@ -931,6 +938,7 @@ async fn admit<G: Gate>(
     operation: Operation,
     origin: Origin<'_>,
     listing: Option<Listing<'_>>,
+    by_id: bool,
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
@@ -944,7 +952,18 @@ async fn admit<G: Gate>(
         Origin::Bulk(_) => Borrow::Bulk,
         Origin::Http | Origin::Tool(_) | Origin::Documents => Borrow::None,
     };
-    let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await;
+    let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
+        // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
+        // own rows.
+        Err(Failure::Api(refused)) if by_id && refused.status() == StatusCode::FORBIDDEN => {
+            let resolved = engine.resolve(tx, name, fresh).await?;
+            match gate.own_scope(&caller, &resolved.collection)? {
+                Some(scope) => Ok((resolved, scope)),
+                None => Err(Failure::Api(refused)),
+            }
+        }
+        admitted => admitted,
+    };
     let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
     let (resolved, scope) = match (admitted, pair) {
         (Ok(admitted), Some((listing, pair))) => {
@@ -1452,6 +1471,7 @@ async fn within<G: Gate>(
         operation,
         call.origin,
         listing,
+        matches!((op, call.origin), (Op::Get(_), Origin::Http)),
     )
     .await;
     let Admitted {
@@ -1561,7 +1581,15 @@ async fn within<G: Gate>(
     let read_scope = if matches!(op, Op::Delete(_)) {
         None
     } else {
-        match state.gate.access(&caller, tx, collection, Operation::Read).await {
+        let access = match state.gate.access(&caller, tx, collection, Operation::Read).await {
+            Ok(read_scope) => Ok(read_scope),
+            // Kn-dev spec p8/19 R18: a create's answer may be of the caller's own row.
+            Err(error) if error.is_denial() && matches!(op, Op::Create(_)) => {
+                state.gate.own_scope(&caller, collection)?.ok_or(error)
+            }
+            Err(error) => Err(error),
+        };
+        match access {
             Ok(read_scope) => {
                 let id = written
                     .record

@@ -5,7 +5,8 @@
 //! cannot read, or one of another tenant, is JSON-RPC `-32002` exactly as an unknown name is, and
 //! a hidden field is absent.
 //! Kn-dev spec p5/16 C11 adds the template `kn://flows/{name}` (`describe_flow`'s answer, read as
-//! the caller: a flow the caller cannot read is `-32002`) and C18 the doc `automation`.
+//! the caller: a flow the caller may not launch is `-32002`, kn-dev spec p8/19 R22) and C18 the
+//! doc `automation`.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -167,7 +168,7 @@ pub fn templates() -> Vec<Value> {
             "uriTemplate": FLOW_TEMPLATE,
             "name": "flow",
             "title": "A flow",
-            "description": "A flow's launch description: its trigger type and the JSON Schema of its input (the describe_flow answer).",
+            "description": "The launch description of a flow you may run: its label, description, collection and the JSON Schema of its input (the describe_flow answer).",
             "mimeType": JSON,
         }),
     ]
@@ -487,8 +488,9 @@ mod tests {
         assert_eq!(sent.len(), 3);
     }
 
-    /// Spec p5/16 C11: a flow the caller cannot read (the platform's `403`, or no row) is `-32002`,
-    /// as an unknown name is; a readable one is `describe_flow`'s answer.
+    /// Spec p5/16 C11, kn-dev spec p8/19 R22: a flow the caller may not launch (the platform's
+    /// `403`, or no row of `launchable-flows`) is `-32002`, as an unknown name is; a launchable one
+    /// is `describe_flow`'s answer.
     #[tokio::test]
     async fn an_unreadable_flow_is_32002() {
         let fake = Fake::new(vec![
@@ -498,8 +500,8 @@ mod tests {
             }),
             Ok(json!({"data": []})),
             Ok(
-                json!({"data": [{"type": "flows", "id": "f-1", "attributes": {
-                "name": "alpha", "trigger": {"type": "manual"}, "inputSchema": {"type": "object"}}}]}),
+                json!({"data": [{"type": "launchable-flows", "id": "f-1", "attributes": {
+                "name": "alpha", "inputSchema": {"type": "object"}}}]}),
             ),
         ]);
         assert_eq!(
@@ -514,5 +516,11 @@ mod tests {
         let text = read["contents"][0]["text"].as_str().unwrap();
         assert!(text.contains("\"inputSchema\""), "{text}");
         assert!(!text.contains("definition"), "{text}");
+        let sent = fake.requests.lock().unwrap().clone();
+        assert!(
+            sent.iter()
+                .all(|call| call.segments == ["launchable-flows"]),
+            "{sent:?}"
+        );
     }
 }

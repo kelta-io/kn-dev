@@ -9,8 +9,8 @@ use http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
 
 use crate::automation::{
-    Automation, DESCRIBE_FLOW, FINAL_RUN_STATUSES, GET_FLOW_RUN, LIST_APPROVALS, LIST_FLOW_RUNS,
-    MODULE_ACTION, RUN_FLOW, SEARCH, SUBMIT_FOR_APPROVAL,
+    Automation, DESCRIBE_FLOW, FINAL_RUN_STATUSES, Flow, GET_FLOW_RUN, LIST_APPROVALS,
+    LIST_FLOW_RUNS, MANAGE_WORKFLOWS, MODULE_ACTION, RUN_FLOW, SEARCH, SUBMIT_FOR_APPROVAL,
 };
 use crate::metrics::Metrics;
 use crate::platform::{Api, ApiCall, ApiError};
@@ -91,10 +91,14 @@ async fn run(
         Err(error) => platform_error(error, max, HINT),
     };
     match name {
-        DESCRIBE_FLOW => match describe_flow(api, string(arguments, "flow")).await {
-            Ok(Some(described)) => sized(ToolResult::ok(described), max, HINT),
-            Ok(None) => not_found("/flow", "No such flow."),
-            Err(error) => platform_error(error, max, HINT),
+        // Kn-dev spec p8/19 R22: from the catalog's launchable-flows read.
+        DESCRIBE_FLOW => match automation.flow(string(arguments, "flow")) {
+            Some(flow) => sized(
+                ToolResult::ok(describe(api, flow, automation.workflows()).await),
+                max,
+                HINT,
+            ),
+            None => not_found("/flow", "No such flow."),
         },
         RUN_FLOW => run_flow(automation, api, arguments, context).await,
         GET_FLOW_RUN => get_flow_run(api, arguments, max).await,
@@ -140,75 +144,88 @@ fn page_pairs(arguments: &Value) -> Vec<(String, String)> {
     pairs
 }
 
-/// C11: the launch description of flow `name` as the caller reads it, `None` when the caller
-/// reads no such flow. A flow without an `inputSchema` answers its trigger type's run input. It
-/// is also the resource `kn://flows/{name}`.
+/// C11 (amended by kn-dev spec p8/19 R22): the launch description of flow `name`, `None` when the
+/// caller may not launch it: one `GET /api/launchable-flows?filter[name][eq]=<name>`. It is the
+/// resource `kn://flows/{name}`.
 ///
 /// # Errors
 /// The platform's [`ApiError`] of the flow's read.
 pub async fn describe_flow(api: &dyn Api, name: &str) -> Result<Option<Value>, ApiError> {
     let document = api
         .send(ApiCall::get(
+            &["launchable-flows"],
+            vec![("filter[name][eq]".to_owned(), name.to_owned())],
+        ))
+        .await?;
+    let Some(flow) = document.pointer("/data/0").and_then(Flow::of) else {
+        return Ok(None);
+    };
+    // Only a flow without an `inputSchema` needs to know whose launch it is.
+    let workflows = flow.input_schema.is_none()
+        && api
+            .send(ApiCall::get(&["me", "permissions"], Vec::new()))
+            .await
+            .ok()
+            .and_then(|permissions| {
+                permissions
+                    .pointer(&format!(
+                        "/data/attributes/systemPermissions/{MANAGE_WORKFLOWS}"
+                    ))
+                    .and_then(Value::as_bool)
+            })
+            .unwrap_or(false);
+    Ok(Some(describe(api, &flow, workflows).await))
+}
+
+/// R22: `name`, `displayName`, `description`, `collection` and `inputSchema`. A flow without an
+/// `inputSchema` answers, for a `MANAGE_WORKFLOWS` caller, its trigger type's run input (spec
+/// p3/13; a failed read leaves it unknown), and for any other caller the empty object, the only
+/// input a launcher may send (R9).
+pub async fn describe(api: &dyn Api, flow: &Flow, workflows: bool) -> Value {
+    let input_schema = match &flow.input_schema {
+        Some(schema) => schema.clone(),
+        None if workflows => trigger_input(api, &flow.name).await.unwrap_or(Value::Null),
+        None => json!({
+            "type": "object",
+            "maxProperties": 0,
+            "description": "The flow declares no input: launch it with {} or no input."
+        }),
+    };
+    json!({
+        "name": flow.name,
+        "displayName": flow.display_name,
+        "description": flow.description,
+        "collection": flow.collection,
+        "inputSchema": input_schema,
+    })
+}
+
+/// The run input of flow `name`'s trigger type (spec p3/13), read as a `MANAGE_WORKFLOWS` caller.
+async fn trigger_input(api: &dyn Api, name: &str) -> Option<Value> {
+    let flows = api
+        .send(ApiCall::get(
             &["flows"],
             vec![
                 ("filter[name][eq]".to_owned(), name.to_owned()),
-                (
-                    "fields[flows]".to_owned(),
-                    "name,displayName,description,active,trigger,inputSchema".to_owned(),
-                ),
+                ("fields[flows]".to_owned(), "trigger".to_owned()),
             ],
         ))
-        .await?;
-    let Some(resource) = document.pointer("/data/0") else {
-        return Ok(None);
-    };
-    let attribute = |key: &str| {
-        resource
-            .pointer(&format!("/attributes/{key}"))
-            .cloned()
-            .unwrap_or(Value::Null)
-    };
-    let trigger_type = resource
-        .pointer("/attributes/trigger/type")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let mut input_schema = attribute("inputSchema");
-    if input_schema.is_null()
-        && let Some(kind) = trigger_type.as_deref()
-    {
-        // The trigger type's run input (spec p3/13); a failed read leaves it unknown.
-        input_schema = api
-            .send(ApiCall::get(
-                &["trigger-types"],
-                vec![
-                    ("filter[key][eq]".to_owned(), kind.to_owned()),
-                    ("fields[trigger-types]".to_owned(), "runState".to_owned()),
-                ],
-            ))
-            .await
-            .ok()
-            .and_then(|types| {
-                types
-                    .pointer("/data/0/attributes/runState/properties/input")
-                    .cloned()
-            })
-            .unwrap_or(Value::Null);
-    }
-    let version = resource
-        .pointer("/meta/version")
-        .or_else(|| resource.pointer("/attributes/version"))
-        .cloned()
-        .unwrap_or(Value::Null);
-    Ok(Some(json!({
-        "id": resource.get("id").cloned().unwrap_or(Value::Null),
-        "name": attribute("name"),
-        "displayName": attribute("displayName"),
-        "description": attribute("description"),
-        "active": attribute("active"),
-        "trigger": {"type": trigger_type},
-        "inputSchema": input_schema,
-        "version": version,
-    })))
+        .await
+        .ok()?;
+    let kind = flows
+        .pointer("/data/0/attributes/trigger/type")
+        .and_then(Value::as_str)?;
+    api.send(ApiCall::get(
+        &["trigger-types"],
+        vec![
+            ("filter[key][eq]".to_owned(), kind.to_owned()),
+            ("fields[trigger-types]".to_owned(), "runState".to_owned()),
+        ],
+    ))
+    .await
+    .ok()?
+    .pointer("/data/0/attributes/runState/properties/input")
+    .cloned()
 }
 
 /// C12: the launch request of `run_flow`.
@@ -279,6 +296,8 @@ async fn run_flow(
     if let Some(deadline) = context.deadline {
         limit = limit.min(deadline.checked_sub(WAIT_MARGIN).unwrap_or(now));
     }
+    // Kn-dev spec p8/19 R23: a member polls the projected read of their own run.
+    let workflows = automation.workflows();
     let mut last = created;
     let mut delay = None;
     while !run_status(&last).is_some_and(|status| FINAL_RUN_STATUSES.contains(&status)) {
@@ -289,7 +308,12 @@ async fn run_flow(
             break;
         }
         tokio::time::sleep_until((now + pause).min(limit)).await;
-        match api.send(poll(&id)).await {
+        let read = if workflows {
+            poll(&id)
+        } else {
+            poll_projected(&id)
+        };
+        match api.send(read).await {
             Ok(read) => last = read,
             // A read that fails mid-wait answers the run as last read: the launch worked.
             Err(_) => break,
@@ -310,6 +334,12 @@ pub fn poll(id: &str) -> ApiCall {
             "status,output,error,waiting,finishedAt".to_owned(),
         )],
     )
+}
+
+/// Kn-dev spec p8/19 R19, R23: one poll of a member's own run, the projected read (`status`, no
+/// output or error); it takes no fieldset.
+pub fn poll_projected(id: &str) -> ApiCall {
+    ApiCall::get(&["flow-runs", id], Vec::new())
 }
 
 /// C13: the run, with `steps: true` also every page of its steps, at most `max` bytes in all.
@@ -528,7 +558,7 @@ pub fn action_call(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::automation::tests::{action, automation};
+    use crate::automation::tests::{action, automation, flow, record_catalog, record_flow};
     use crate::automation::{Limits, MANAGE_WORKFLOWS};
     use crate::tools::INVALID_ARGUMENT;
     use crate::tools::tests::Fake;
@@ -1036,15 +1066,47 @@ mod tests {
         );
     }
 
-    /// C11: the launch description, the trigger type's run input for a flow without a schema,
-    /// and never the definition.
+    /// A member (no `MANAGE_WORKFLOWS`) who may launch `quote` (on `quotes`) and `ping`.
+    fn member() -> Automation {
+        let mut quote = record_flow("f-1", "quote", "quotes");
+        quote["attributes"]["inputSchema"] =
+            json!({"type": "object", "properties": {"note": {"type": "string"}}});
+        Automation::of(
+            false,
+            &[quote, flow("f-2", "ping")],
+            Some("u-1".to_owned()),
+            &record_catalog(&[]),
+            &[],
+            Limits::default(),
+        )
+    }
+
+    async fn call_as(
+        automation: &Automation,
+        fake: &Fake,
+        name: &str,
+        arguments: Value,
+    ) -> Option<ToolResult> {
+        call(
+            automation,
+            fake,
+            name,
+            &arguments,
+            context(None),
+            &Metrics::global(),
+        )
+        .await
+    }
+
+    /// Kn-dev spec p8/19 R22 (amends C11): the launch description from the launchable read:
+    /// `name`, `displayName`, `description`, `collection`, `inputSchema`, and nothing else (no
+    /// `active`, trigger or version). An admin's flow without a schema answers its trigger type's
+    /// run input; a member's answers the empty object (R9); a flow with a schema reads nothing.
     #[tokio::test]
     async fn describe_flow_answers_the_launch_description() {
         let fake = Fake::new(vec![
             Ok(
-                json!({"data": [{"type": "flows", "id": "f-1", "attributes": {
-                "name": "alpha", "displayName": "Alpha", "description": "d", "active": true,
-                "trigger": {"type": "manual", "config": {}}, "inputSchema": null}}]}),
+                json!({"data": [{"type": "flows", "id": "f-1", "attributes": {"trigger": {"type": "manual"}}}]}),
             ),
             Ok(
                 json!({"data": [{"type": "trigger-types", "id": "t", "attributes": {
@@ -1059,47 +1121,181 @@ mod tests {
         )
         .await;
         assert!(!result.is_error, "{:?}", result.structured);
-        assert_eq!(result.structured["trigger"], json!({"type": "manual"}));
-        assert_eq!(result.structured["inputSchema"], json!({"type": "object"}));
-        assert!(result.structured.get("definition").is_none());
-        let sent = fake.requests.lock().unwrap().clone();
-        assert!(
-            sent[0]
-                .query
-                .contains(&("filter[name][eq]".to_owned(), "alpha".to_owned()))
+        assert_eq!(
+            result.structured,
+            json!({"name": "alpha", "displayName": "alpha", "description": null,
+                "collection": null, "inputSchema": {"type": "object"}})
         );
-        assert!(!sent[0].query.iter().any(|(_, v)| v.contains("definition")));
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[0].segments, ["flows"]);
+        assert_eq!(
+            sent[0].query,
+            [
+                ("filter[name][eq]".to_owned(), "alpha".to_owned()),
+                ("fields[flows]".to_owned(), "trigger".to_owned())
+            ]
+        );
         assert_eq!(sent[1].segments, ["trigger-types"]);
+
+        let member = member();
+        let fake = Fake::new(Vec::new());
+        let quote = call_as(&member, &fake, DESCRIBE_FLOW, json!({"flow": "quote"}))
+            .await
+            .unwrap();
+        assert_eq!(quote.structured["collection"], "quotes");
+        assert_eq!(
+            quote.structured["inputSchema"]["properties"]["note"]["type"],
+            "string"
+        );
+        let ping = call_as(&member, &fake, DESCRIBE_FLOW, json!({"flow": "ping"}))
+            .await
+            .unwrap();
+        assert_eq!(ping.structured["inputSchema"]["maxProperties"], 0);
+        assert!(fake.requests.lock().unwrap().is_empty());
     }
 
-    /// C10: a tool the caller does not have is no tool (`-32602`).
+    /// Kn-dev spec p8/19 R10, R23: a member's `run_flow` of a flow with a collection is refused
+    /// without a record of it, before any request; with one, the launch names it. A flow without a
+    /// collection, and an admin's launch, need none.
+    #[tokio::test]
+    async fn run_flow_needs_record_for_a_member() {
+        let member = member();
+        let fake = Fake::new(Vec::new());
+        let missing = call_as(&member, &fake, RUN_FLOW, json!({"flow": "quote"}))
+            .await
+            .unwrap();
+        assert!(missing.is_error);
+        assert_eq!(missing.structured["errors"][0]["code"], INVALID_ARGUMENT);
+        let other = call_as(
+            &member,
+            &fake,
+            RUN_FLOW,
+            json!({"flow": "quote", "record": {"collection": "orders", "id": ID}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(other.structured["errors"][0]["code"], INVALID_ARGUMENT);
+        assert!(fake.requests.lock().unwrap().is_empty());
+
+        let fake = Fake::new(vec![Ok(run("QUEUED")), Ok(run("QUEUED"))]);
+        let launched = call_as(
+            &member,
+            &fake,
+            RUN_FLOW,
+            json!({"flow": "quote", "record": {"collection": "quotes", "id": ID}}),
+        )
+        .await
+        .unwrap();
+        assert!(!launched.is_error, "{:?}", launched.structured);
+        let ping = call_as(&member, &fake, RUN_FLOW, json!({"flow": "ping"}))
+            .await
+            .unwrap();
+        assert!(!ping.is_error, "{:?}", ping.structured);
+        let sent = fake.requests.lock().unwrap().clone();
+        let body = sent[0].body.clone().unwrap();
+        assert_eq!(
+            body["data"]["relationships"]["flow"],
+            json!({"data": {"type": "flows", "id": "f-1"}})
+        );
+        assert_eq!(
+            body["data"]["relationships"]["record"],
+            json!({"data": {"type": "quotes", "id": ID}})
+        );
+
+        // An admin's launch of the same flow is unchanged: no record needed.
+        let catalog = record_catalog(&[MANAGE_WORKFLOWS]);
+        let admin = Automation::of(
+            true,
+            &[record_flow("f-1", "quote", "quotes")],
+            None,
+            &catalog,
+            &[],
+            Limits::default(),
+        );
+        let fake = Fake::new(vec![Ok(run("QUEUED"))]);
+        let result = call_as(&admin, &fake, RUN_FLOW, json!({"flow": "quote"}))
+            .await
+            .unwrap();
+        assert!(!result.is_error, "{:?}", result.structured);
+    }
+
+    /// Kn-dev spec p8/19 R19, R23: a member's wait polls `GET /api/flow-runs/{id}` with no
+    /// fieldset (the projected read) and answers the projection: the status, never an output.
+    #[tokio::test(start_paused = true)]
+    async fn wait_polls_the_projected_read() {
+        let projected = |status: &str| {
+            json!({"data": {"type": "flow-runs", "id": ID, "attributes": {
+                "status": status, "flowName": "ping", "flowDisplayName": "Ping",
+                "trigger": {"type": "manual"}, "queuedAt": "2026-12-05T10:00:00Z"}}})
+        };
+        let fake = Fake::new(vec![
+            Ok(projected("QUEUED")),
+            Ok(projected("RUNNING")),
+            Ok(projected("SUCCEEDED")),
+        ]);
+        let result = call_as(
+            &member(),
+            &fake,
+            RUN_FLOW,
+            json!({"flow": "ping", "waitSeconds": 30}),
+        )
+        .await
+        .unwrap();
+        assert!(!result.is_error, "{:?}", result.structured);
+        assert_eq!(
+            result.structured["data"]["attributes"]["status"],
+            "SUCCEEDED"
+        );
+        assert!(
+            result.structured["data"]["attributes"]
+                .get("output")
+                .is_none()
+        );
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent.len(), 3);
+        for poll in &sent[1..] {
+            assert_eq!(*poll, poll_projected(ID));
+            assert_eq!(poll.segments, ["flow-runs", ID]);
+            assert!(poll.query.is_empty(), "{poll:?}");
+        }
+        // An admin's wait keeps its fieldset (C12, unchanged).
+        assert_ne!(poll(ID), poll_projected(ID));
+    }
+
+    /// C10, p8/19 R21: a tool the caller does not have is no tool (`-32602`): a member never has
+    /// the run tools, and with nothing launchable no launch tool.
     #[tokio::test]
     async fn a_member_has_no_flow_tool() {
-        let member = automation(&[], &[], Limits::default());
+        let member = member();
         let fake = Fake::new(Vec::new());
         assert!(
-            call(
-                &member,
-                &fake,
-                RUN_FLOW,
-                &json!({"flow": "alpha"}),
-                context(None),
-                &Metrics::global()
-            )
-            .await
-            .is_none()
+            call_as(&member, &fake, GET_FLOW_RUN, json!({"id": ID}))
+                .await
+                .is_none()
         );
         assert!(
-            call(
-                &member,
-                &fake,
-                "acme.refund",
-                &json!({"parameters": {}}),
-                context(None),
-                &Metrics::global()
-            )
-            .await
-            .is_none()
+            call_as(&member, &fake, LIST_FLOW_RUNS, json!({}))
+                .await
+                .is_none()
         );
+        let nothing = Automation::of(
+            false,
+            &[],
+            None,
+            &record_catalog(&[]),
+            &[],
+            Limits::default(),
+        );
+        assert!(
+            call_as(&nothing, &fake, RUN_FLOW, json!({"flow": "alpha"}))
+                .await
+                .is_none()
+        );
+        assert!(
+            call_as(&nothing, &fake, "acme.refund", json!({"parameters": {}}))
+                .await
+                .is_none()
+        );
+        assert!(fake.requests.lock().unwrap().is_empty());
     }
 }

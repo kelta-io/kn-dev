@@ -52521,11 +52521,47 @@
                   "scope": "tenant",
                   "type": "collections"
                 }
+              },
+              "launchers": {
+                "additionalProperties": false,
+                "description": "Who may launch the flow without MANAGE_WORKFLOWS (kn-dev spec p8/19 R1): the named profiles, on a record of collection, which the flow then needs. Optional: without it only MANAGE_WORKFLOWS holders launch.",
+                "properties": {
+                  "profiles": {
+                    "description": "Profile names, sorted on write.",
+                    "items": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-kn-ref": {
+                        "by": "key",
+                        "onDelete": "restrict",
+                        "scope": "tenant",
+                        "type": "profiles"
+                      }
+                    },
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "recordAccess": {
+                    "description": "The record access a launcher needs: edit (the default), or read for a flow that only produces something from the record.",
+                    "enum": [
+                      "edit",
+                      "read"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "profiles"
+                ],
+                "type": "object"
               }
             },
             "type": "object"
           },
-          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs. A flow that declares its collection may be launched against a record of it; $.record then holds the record as the caller reads it.",
+          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs. A flow that declares its collection may be launched against a record of it; $.record then holds the record as the caller reads it. launchers opens the flow to members of the named profiles (kn-dev spec p8/19): each launches it on a record of its collection they may edit (or read, with recordAccess read), as themself.",
           "displayName": "Manual",
           "inputSchemaAllowed": true,
           "key": "manual",
@@ -63452,6 +63488,24 @@
           "label": "Pending signals per run",
           "schema": {
             "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 10,
+          "description": "The most runs one member may have launched without MANAGE_WORKFLOWS that have not ended (QUEUED, RUNNING, WAITING) (kn-dev spec p8/19 R12): another launch is 429 FLOW_LAUNCH_LIMIT. MANAGE_WORKFLOWS launches are not counted.",
+          "exposure": "admin",
+          "key": "flows.launch.max-active-per-user",
+          "label": "Active launches per member",
+          "schema": {
+            "maximum": 1000,
             "minimum": 1,
             "type": "integer"
           }

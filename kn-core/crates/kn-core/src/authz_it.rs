@@ -3298,6 +3298,7 @@ mod request_evidence;
 
 mod event_triggers;
 mod field_security;
+mod flow_launch;
 mod flow_runs;
 mod flows;
 #[cfg(test)]
@@ -3330,6 +3331,7 @@ mod read_only;
 mod admin_views;
 mod agent_views;
 mod federated_users;
+mod launchable_flows;
 mod list_views;
 mod menus;
 mod messages;

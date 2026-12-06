@@ -130,6 +130,7 @@ flow-tools validator reference-guard
 flow-tools delete-guard reference-guard
 flow-tools delete-guard flow-tool-rules
 flow-tools ownership api-rules
+flows normalize launchers-sorted
 flows validator flow-rules
 flows validator record-tool-literals
 flows validator webhook-flow-secret

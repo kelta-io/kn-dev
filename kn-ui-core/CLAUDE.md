@@ -81,6 +81,15 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `action {key}` of a record action its model lists: the host runs its own dialog with the
   record as read; it has no answer (a write reaches the page through realtime). In a preview it
   is `inert` instead.
+- **Adapters** (`invoke`). `module` is one `POST /api/module-action-calls` (spec p6/06 C15);
+  `outcome: output` has the page's sources read again (`Controller::reread`). `flow.launch`
+  (spec p3/12 C13, kn-dev spec p8/19 R16, R17) reads `GET /api/launchable-flows` with
+  `filter[name][eq]=<flow>` and `fields[launchable-flows]=displayName` (the flows the caller may
+  launch, a member's included), confirms with that `displayName` (`flow-launch`), then
+  `POST /api/flow-runs` with the read's id. An empty page or a refused read fails the action
+  `VIEW_ACTION_FAILED` (retryable) before any dialog; the launch's `201` rereads the page's
+  sources, as `module` output does. Tests: `controller::tests`, fixtures
+  `render/actions/invoke-flow.json` and `retry-at-index.json`.
 - **Device effects** (kn-dev spec p2/45 R2): a block asks a device port through
   `Controller::block_device` (`io::PendingKind::Device`), offered only when `Env::capable`
   finds the port in the context's `capabilities`; the answer is `{value}`, back to the block's

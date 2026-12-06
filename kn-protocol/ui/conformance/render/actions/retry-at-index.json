@@ -369,14 +369,14 @@
             "kind": "http",
             "id": "e4",
             "method": "GET",
-            "path": "/api/flows",
+            "path": "/api/launchable-flows",
             "query": [
               [
                 "filter[name][eq]",
                 "onboard"
               ],
               [
-                "fields[flows]",
+                "fields[launchable-flows]",
                 "displayName"
               ]
             ],
@@ -475,14 +475,14 @@
             "kind": "http",
             "id": "e6",
             "method": "GET",
-            "path": "/api/flows",
+            "path": "/api/launchable-flows",
             "query": [
               [
                 "filter[name][eq]",
                 "onboard"
               ],
               [
-                "fields[flows]",
+                "fields[launchable-flows]",
                 "displayName"
               ]
             ],
@@ -512,7 +512,7 @@
             },
             "data": [
               {
-                "type": "flows",
+                "type": "launchable-flows",
                 "id": "f1",
                 "attributes": {
                   "displayName": "Onboard"
