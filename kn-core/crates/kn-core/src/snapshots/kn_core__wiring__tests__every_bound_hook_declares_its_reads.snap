@@ -649,7 +649,16 @@ ui-themes on Delete: ui-themes.name
 ui-hierarchies on write levels: collections.name
 ui-hierarchies on write levels: ui-hierarchies.levels
 ui-hierarchies on write name: ui-hierarchies.name
+ui-hierarchies on AnyCreate: collections.name
+ui-hierarchies on AnyCreate: fields.active
+ui-hierarchies on AnyCreate: fields.fieldType
+ui-hierarchies on AnyCreate: fields.name
+ui-hierarchies on AnyCreate: fields.referenceTarget
 ui-hierarchies on AnyUpdate: collections.name
+ui-hierarchies on AnyUpdate: fields.active
+ui-hierarchies on AnyUpdate: fields.fieldType
+ui-hierarchies on AnyUpdate: fields.name
+ui-hierarchies on AnyUpdate: fields.referenceTarget
 ui-hierarchies on AnyUpdate: ui-hierarchies.levels
 ui-hierarchies on Delete: ui-hierarchies.name
 ui-messages on write key: ui-messages.key
