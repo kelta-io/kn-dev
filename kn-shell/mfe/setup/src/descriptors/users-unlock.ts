@@ -6,7 +6,7 @@ export const usersUnlockDescriptor: SetupDescriptor = {
   description:
     "Clears the failed sign-in count and ends a lockout after confirmation; never changes the user's password.",
   category: 'actions',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['record-action'],
   codeExport: null,

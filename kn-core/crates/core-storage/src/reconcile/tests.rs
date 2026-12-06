@@ -55,6 +55,7 @@ fn projects() -> UserCollection {
         extensions: Vec::new(),
         track_history: false,
         flow_access: core_model::FlowAccess::Write,
+        icon: None,
     }
 }
 

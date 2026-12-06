@@ -760,6 +760,7 @@ impl SystemCollectionRegistry {
                 read_through: None,
                 flow_access: crate::FlowAccess::None,
                 agent: None,
+                icon: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(

@@ -216,7 +216,7 @@ export function AppConsents(): ReactNode {
           testId="app-consents-error"
         />
       ) : consents.data.length === 0 ? (
-        <EmptyState title={t('shell.appConsents.empty')} icon="key" testId="app-consents-empty" />
+        <EmptyState title={t('shell.appConsents.empty')} icon="key-round" testId="app-consents-empty" />
       ) : (
         <Table testId="app-consents-table">
           <TableHead>

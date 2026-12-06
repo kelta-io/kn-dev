@@ -416,6 +416,11 @@ pub(crate) mod tests {
     /// The slots fixture's page with `kn.record-header` 1.2.0's props on its header and a count on
     /// its first tab, driven to its first answers; answers the core and the session's tree.
     fn ledger_page() -> (crate::UiCore, Value, String) {
+        ledger_page_with(|_| {})
+    }
+
+    /// [`ledger_page`] with `edit` applied to the fixture first.
+    fn ledger_page_with(edit: impl FnOnce(&mut Value)) -> (crate::UiCore, Value, String) {
         let path = format!(
             "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-detail.slots.json",
             env!("CARGO_MANIFEST_DIR")
@@ -449,6 +454,7 @@ pub(crate) mod tests {
             "actions": ["gone", "items.approve"],
         });
         definition["slots"]["tabs"][0]["props"]["count"] = Value::from(0);
+        edit(&mut fixture);
         let now = fixture["context"]["now"]
             .as_str()
             .unwrap_or_default()
@@ -498,6 +504,24 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(actions, ["items.approve"], "{model}");
         assert_eq!(model["meta"], serde_json::json!([]));
+    }
+
+    /// Kn-dev spec p8/14 R10: the header and the detail carry their collection's icon; a
+    /// collection without one leaves the member out.
+    #[test]
+    fn header_carries_collection_icon() {
+        let (_, tree, _) = ledger_page_with(|fixture| {
+            fixture["steps"][4]["input"]["result"]["body"]["data"]["attributes"]["icon"] =
+                Value::from("briefcase");
+        });
+        let header = model_of(&tree, "kn.record-header");
+        assert_eq!(header["status"], "ready", "{header}");
+        assert_eq!(header["icon"], "briefcase", "{header}");
+        let detail = model_of(&tree, "kn.record-detail");
+        assert_eq!(detail["icon"], "briefcase", "{detail}");
+        let (_, tree, _) = ledger_page();
+        assert!(model_of(&tree, "kn.record-header").get("icon").is_none());
+        assert!(model_of(&tree, "kn.record-detail").get("icon").is_none());
     }
 
     /// Kn-dev spec ops/ui-ledger R13, R23: a section tab's resolved `count` reaches the detail's

@@ -138,6 +138,13 @@
             "neutral"
           ],
           "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
         }
       }
     },

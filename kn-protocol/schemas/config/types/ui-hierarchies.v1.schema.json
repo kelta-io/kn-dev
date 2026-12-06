@@ -71,10 +71,11 @@
               "type": "array"
             },
             "icon": {
-              "description": "A name of the catalog's icon set.",
+              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
               "maxLength": 50,
               "minLength": 1,
-              "type": "string"
+              "type": "string",
+              "x-kn-icon": true
             },
             "key": {
               "description": "The level's key, unique in the tree: what a `select` event's `level` and a `parent.level` name.",

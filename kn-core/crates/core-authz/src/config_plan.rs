@@ -947,6 +947,8 @@ async fn compute_plan(
     }
     // Kn-dev spec p8/09 R5: a metric's write check runs in the plan too, so a plan shows it.
     metric_problems(state, tx, &request.source, &desired, &snapshot).await?;
+    // Kn-dev spec p8/14 R4: so does the icon check.
+    icon_problems(state.pipeline.registry(), types, &request.source, &desired, &snapshot)?;
     let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
     let installed = match &request.bundle {
@@ -1032,6 +1034,68 @@ async fn metric_problems(
         problems,
     }
     .into())
+}
+
+/// `422 ICON_UNKNOWN` (kn-dev spec p8/14 R4).
+pub const ICON_UNKNOWN: &str = "ICON_UNKNOWN";
+
+/// Kn-dev spec p8/14 R4: the icon check of each item the plan writes (one that differs from the
+/// tenant's): an icon member that names no icon of the set refuses the plan with
+/// `422 ICON_UNKNOWN`, one entry of `meta.problems` per member: in the items form at the member's
+/// pointer under the item's `content`, in the files form at `files`, naming the item and member.
+/// A name the stored item already holds at the same pointer is not judged again.
+fn icon_problems(
+    registry: &SystemCollectionRegistry,
+    types: &ConfigTypes,
+    source: &Source,
+    desired: &Desired,
+    snapshot: &Snapshot,
+) -> Result<(), PlanError> {
+    let mut problems = Vec::new();
+    for (node, item) in &desired.items {
+        let stored = snapshot.items.get(node).map(|stored| &stored.content);
+        if stored == Some(item) {
+            continue;
+        }
+        let found = core_metadata::icons::item_problems(types, &node.kind, item, stored);
+        if found.is_empty() {
+            continue;
+        }
+        let content = match source {
+            Source::Items { items, .. } => items
+                .iter()
+                .position(|entry| {
+                    entry.config_type == node.kind
+                        && registry.get(&node.kind).is_some_and(|collection| {
+                            entry.content.as_object().is_some_and(|content| {
+                                natural_key(collection, content, &mut |_, value| value.as_str().map(str::to_owned))
+                                    .as_deref()
+                                    == Some(node.key.as_str())
+                            })
+                        })
+                })
+                .map(|index| format!("/data/attributes/items/{index}/content")),
+            Source::Files(_) => None,
+        };
+        for error in found {
+            let field = error.field.clone().unwrap_or_default();
+            problems.push(match &content {
+                Some(content) => (format!("{content}/{field}"), error.message.clone()),
+                None => (
+                    "/data/attributes/files".to_owned(),
+                    format!("{} '{}' /{field}: {}", node.kind, node.key, error.message),
+                ),
+            });
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(PlanError::Items {
+            code: ICON_UNKNOWN,
+            problems,
+        })
+    }
 }
 
 /// The record counts of a plan's drops, for information only (R18).
@@ -2860,6 +2924,99 @@ mod tests {
             );
         }
         snapshot
+    }
+
+    /// Kn-dev spec p8/14 R4: a plan refuses an icon member that names no icon of the set, at the
+    /// member's pointer under the item's content; a stored name it keeps is not judged again.
+    #[test]
+    fn plan_refuses_unknown_icon() {
+        use core_model::package::{CORE_FILES, CORE_VERSION};
+        let files: Vec<_> = CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+        let registry = Arc::new(
+            SystemCollectionRegistry::build(
+                package,
+                Vec::new(),
+                &[],
+                core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+            )
+            .unwrap(),
+        );
+        let types = ConfigTypes::new(registry.clone());
+        let menu = json!({"name": "ops", "label": "Ops", "icon": "flag:de", "items": [
+            {"key": "a", "label": "A", "icon": "house"},
+            {"key": "b", "label": "B", "icon": "not-an-icon"}
+        ]});
+        let route = json!({"name": "ops.home", "icon": "Briefcase"});
+        let entries = vec![
+            items::ItemEntry {
+                config_type: "ui-routes".into(),
+                content: route.clone(),
+            },
+            items::ItemEntry {
+                config_type: "ui-menus".into(),
+                content: menu.clone(),
+            },
+        ];
+        let mut wanted = desired(Mode::Merge, &[], &[]);
+        wanted
+            .items
+            .insert(node("ui-menus", "ops"), menu.as_object().unwrap().clone());
+        wanted
+            .items
+            .insert(node("ui-routes", "ops.home"), route.as_object().unwrap().clone());
+        let source = Source::Items {
+            items: entries,
+            deletes: Vec::new(),
+        };
+        let Err(PlanError::Items { code, problems }) =
+            icon_problems(&registry, &types, &source, &wanted, &Snapshot::default())
+        else {
+            panic!("an unknown icon passes the plan");
+        };
+        assert_eq!(code, ICON_UNKNOWN);
+        let pointers: Vec<&str> = problems.iter().map(|(at, _)| at.as_str()).collect();
+        assert_eq!(
+            pointers,
+            [
+                "/data/attributes/items/1/content/items/1/icon",
+                "/data/attributes/items/0/content/icon"
+            ]
+        );
+        // The files form names the item; a stored name the plan keeps is not judged again.
+        let mut stored = snapshot(&[(node("ui-menus", "ops"), true)]);
+        if let Some(item) = stored.items.get_mut(&node("ui-menus", "ops")) {
+            item.content = json!({"name": "ops", "items": [{"key": "b", "label": "B", "icon": "not-an-icon"}]})
+                .as_object()
+                .unwrap()
+                .clone();
+        }
+        wanted.items.remove(&node("ui-routes", "ops.home"));
+        assert!(icon_problems(&registry, &types, &source, &wanted, &stored).is_err());
+        let mut kept = menu.clone();
+        kept["items"] = json!([{"key": "b", "label": "B", "icon": "not-an-icon"}]);
+        wanted
+            .items
+            .insert(node("ui-menus", "ops"), kept.as_object().unwrap().clone());
+        assert!(icon_problems(&registry, &types, &source, &wanted, &stored).is_ok());
+        let files = Source::Files(tree::receive(Vec::new()).unwrap());
+        wanted
+            .items
+            .insert(node("ui-routes", "ops.home"), route.as_object().unwrap().clone());
+        let Err(PlanError::Items { problems, .. }) = icon_problems(&registry, &types, &files, &wanted, &stored) else {
+            panic!("an unknown icon passes the files form");
+        };
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].0, "/data/attributes/files");
+        assert!(
+            problems[0].1.starts_with("ui-routes 'ops.home' /icon: "),
+            "{}",
+            problems[0].1
+        );
     }
 
     /// Kn-dev spec p5/15 C11: a merge plan compares the types it names, its steps' and their

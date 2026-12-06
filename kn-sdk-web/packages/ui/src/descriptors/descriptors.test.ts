@@ -1,6 +1,8 @@
 /** Spec p2/09 K1–K4, K6 for this package (the suite: `scripts/descriptor-suite.tsx`). */
 import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
 import { describeDescriptors } from '../../../../scripts/descriptor-suite.tsx';
+import iconSet from '../icon-set.json' with { type: 'json' };
 import * as runtime from '../index.ts';
 import { DESCRIPTORS } from './index.ts';
 
@@ -19,4 +21,16 @@ describeDescriptors({
     },
     'kn.tab-list': { wrap: "The shell's layout choice for a host with many tabs, never metadata." },
   },
+});
+
+// Kn-dev spec p8/14 C2: a descriptor's catalog icon is a name of the icon set.
+describe('icons', () => {
+  it('every descriptor icon is a set name', () => {
+    const names = new Set([...iconSet.icons.map((icon) => icon.name), ...Object.keys(iconSet.aliases)]);
+    expect(
+      DESCRIPTORS.filter((entry) => typeof entry.icon !== 'string' || !names.has(entry.icon)).map(
+        (entry) => `${entry.key}: ${entry.icon}`,
+      ),
+    ).toEqual([]);
+  });
 });

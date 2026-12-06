@@ -50,6 +50,13 @@
         "active": {
           "type": "boolean"
         },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "x-kn-icon": true,
+          "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
+        },
         "displayField": {
           "type": "string",
           "description": "The name of one of its fields, or an audit field."

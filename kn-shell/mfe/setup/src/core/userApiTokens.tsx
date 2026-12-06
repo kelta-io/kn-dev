@@ -219,7 +219,7 @@ export function UserTokens({ user, expiryChoices, defaultExpiry }: UserTokensPro
           requestId={isApiError(tokens.error) ? tokens.error.requestId : null}
         />
       ) : tokens.data.length === 0 ? (
-        <EmptyState title={t('core.apiTokens.empty')} icon="key" testId="user-api-tokens-empty" />
+        <EmptyState title={t('core.apiTokens.empty')} icon="key-round" testId="user-api-tokens-empty" />
       ) : (
         <Table testId="user-api-tokens-table">
           <TableHead>

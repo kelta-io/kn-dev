@@ -283,7 +283,7 @@ export function DeviceSessions(): ReactNode {
           testId="device-sessions-error"
         />
       ) : sessions.data.length === 0 ? (
-        <EmptyState title={t('shell.account.devices.empty')} icon="key" testId="device-sessions-empty" />
+        <EmptyState title={t('shell.account.devices.empty')} icon="key-round" testId="device-sessions-empty" />
       ) : (
         <Table testId="device-sessions-table">
           <TableHead>

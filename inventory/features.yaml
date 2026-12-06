@@ -7629,7 +7629,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig 2026-12-05: an icon library, icons beside items; all of Lucide, an SVG flag set with emoji on Apple): kn-protocol `ui/icons/icon-set.json` is the one list; kn-core refuses an unknown name; collections and picklist values take icons; `kn.icon-picker` in every editor of an icon member"
   target: { repo: kn-sdk-web, phase: 8 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -7637,9 +7637,9 @@
     - "kn-dev:acceptance/api/tests/value-display.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/value-display.spec.ts"
   notes: |
-    planned: slice p8/14
-    Spec specs/p8/14-icons-value-display.md (§9 PR 1). Today's set is `@kn/ui` `Icon.tsx`'s 57 names and kn-apple's 14 SF Symbols.
-    Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/14')`).
+    complete: slice p8/14 (§9 PR 1)
+    Spec specs/p8/14-icons-value-display.md R1–R13, C1, C2. `kn-protocol/ui/icons/icon-set.json` (lucide-static 1.61.0, flag-icons 7.6.0) and `icon-names.json`; kn-core `iconUnknown` on writes, config plans and view props, and the `clear-unknown-icons` migrate step; collection and picklist value icons; `@kn/ui` `Icon` (static chrome, lazy per-icon modules, flags at `/ui/shell/flags/`); kn-apple `LucideIcons.xcassets`; `@kn/mcp-view`'s compressed inline sheet; `kn.icon`, `kn.badge` placeable; `kn.icon-picker`.
+    Black-box cases: `forSlice('p8/14')`. The format and display cases (PR 2) wait for `forSlice('p8/14b')`.
 
 - id: shell.ui-portability
   name: "UI portability contract (one UI on web, desktop and native from the same metadata)"

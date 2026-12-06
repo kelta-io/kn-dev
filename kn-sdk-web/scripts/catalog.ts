@@ -83,6 +83,8 @@ const VALIDATION_KEYWORDS = new Set([
   'x-kn-state',
   // ...and holds the source a source-reading prop names (kn-dev spec p4/16 G2).
   'x-kn-source',
+  // ...and refuses a name outside the icon set (kn-dev spec p8/14 R5).
+  'x-kn-icon',
 ]);
 
 function compiledSchema(schema: unknown): unknown {

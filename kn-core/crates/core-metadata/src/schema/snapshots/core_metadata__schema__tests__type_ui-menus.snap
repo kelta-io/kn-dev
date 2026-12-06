@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -276,9 +276,10 @@ expression: to_canonical_pretty(schema)
               "$ref": "#/$defs/count"
             },
             "icon": {
-              "description": "A name of the catalog's icon set. Absent on a source.",
+              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source.",
               "maxLength": 50,
-              "type": "string"
+              "type": "string",
+              "x-kn-icon": true
             },
             "key": {
               "$ref": "#/$defs/key",
@@ -380,11 +381,12 @@ expression: to_canonical_pretty(schema)
       "x-kn-order": 6
     },
     "icon": {
-      "description": "A name of the catalog's icon set.",
+      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
       "maxLength": 50,
       "title": "icon",
       "type": "string",
       "x-kn-field-type": "STRING",
+      "x-kn-icon": true,
       "x-kn-order": 3
     },
     "items": {

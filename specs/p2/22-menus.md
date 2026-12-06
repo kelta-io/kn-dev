@@ -50,7 +50,7 @@ no tree API (C1).
 | `name` | `STRING`, natural key | required, ≤ 100, `^[a-z][a-z0-9-]*$`; unique among shared rows |
 | `displayName` | `STRING` | required, ≤ 100: the app switcher's label |
 | `description` | `STRING` | ≤ 500 |
-| `icon` | `STRING` | ≤ 50, a name of the catalog's icon set |
+| `icon` | `STRING` | ≤ 50, a name of kn-protocol's icon set; kn-core refuses any other with `400` `iconUnknown` (kn-dev spec p8/14 R3, R4) |
 | `region` | `STRING` | `app` (default), `setup`, `user`: the chrome region it drives; null on a personal row, and never in a request for one |
 | `items` | `JSON`, schema `ui-menu-items.v1` | required, default `[]` |
 | `enabled` | `BOOLEAN` | default `true` |
