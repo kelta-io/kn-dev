@@ -115,7 +115,9 @@ profile_object_permission
 profile_system_permission
 quota_usage
 rate_authority
+rate_capacity
 rate_context
+rate_credential_generation
 rate_install_marker
 rate_ip_head
 rate_ip_realm

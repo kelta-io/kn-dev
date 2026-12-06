@@ -2940,6 +2940,38 @@
       "protected": true
     },
     {
+      "key": "rate.ledger.max-heads",
+      "label": "Rate ledger heads",
+      "description": "The most ledger heads the rate admission ledger holds, IP and tenant together (kn-dev spec p2/18 → Ledger capacity). Taken in 16 equal stripes, so the cap in force is this rounded down to a multiple of 16. A finite path that needs a new head past it answers 503; nothing is evicted, and a lower value only stops new heads.",
+      "category": "rate",
+      "schema": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 1073741824
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "rate.ledger.max-receipt-slots",
+      "label": "Rate ledger receipt slots",
+      "description": "The most receipt slots the rate admission ledger holds: each realm (an edge context's IP realm or one tenant of it) takes its whole 4096-sequence window when it starts (kn-dev spec p2/18 → Ledger capacity). Taken in 16 equal stripes. A finite path that needs a new realm past it answers 503; nothing is evicted.",
+      "category": "rate",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "quotas.member.max-per-collection",
       "label": "Member quotas per collection",
       "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",

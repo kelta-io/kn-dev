@@ -1,6 +1,6 @@
 # P2.18 — Rate limits (security)
 
-> **Status:** 🟡 Built except the open rows in §6 → Build record (2026-11-07). Approved by Craig's merge of kelta-io/kn-dev#349. kn-sdk-rust (`kn-rate`, v0.22.0), kn-protocol, kn-core (v0.29.1, `core.api` a guest route), kn-edge (v0.6.3), kn-identity (v0.6.1) and kn-dev (`clock-provider/`, the provider stack, the `kn` cohort pin) are merged. `rate-limits.spec.ts` (10 cases) and `guest-access.spec.ts` (25 cases) passed on a local all-in-one provider stack. Fleet accuracy, real faults and the gate have not run.
+> **Status:** 🟢 Built; the fleet, capacity and benchmark rows closed 2026-12-06, the split topology and gate soak re-scoped (§6 → Build record). Approved by Craig's merge of kelta-io/kn-dev#349. kn-sdk-rust (`kn-rate`, v0.22.0), kn-protocol, kn-core (v0.29.1, `core.api` a guest route), kn-edge (v0.6.3), kn-identity (v0.6.1) and kn-dev (`clock-provider/`, the provider stack, the `kn` cohort pin) are merged. `rate-limits.spec.ts` (10 cases) and `guest-access.spec.ts` (25 cases) passed on a local all-in-one provider stack. Three-replica fleet accuracy, a partition and a crash pass (`kn/tests/rate_fleet.rs`); the split topology, HA PostgreSQL and the gate have not run.
 > The extractor must not implement this slice in Rust.
 > **Repos:** kn-edge, kn-core (synchronous durable admission, vendored definitions, the seed change, the guest definitions and counter, the `core.api` row), kn-identity (owned definition), kn-sdk-rust
 > (shared mechanism if needed), kn-protocol, kn-dev · **Extractor:** authz_implementation,
@@ -936,7 +936,7 @@ existing/passing claims. Full proposed black-box cases are in `acceptance/platfo
 | Rules/changes | Test | Where |
 |---|---|---|
 | C9 (seed) | `core_metadata::loader::tests::api_calls_seed_has_a_null_default_and_no_tier_values`; `kn_core::quota::it::migrate_removes_only_unchanged_api_call_tier_values`; `::second_migrate_keeps_a_kept_row_set_back_to_a_seed_literal`; `::removal_broadcasts_and_reruns_clean`; slice 06's seed cases, updated in that PR | kn-core |
-| C9,C10,C11 | `rate-limits.spec.ts › every budget defaults to unlimited and an unset budget neither limits nor reports`; `› definitions reject invalid policy/CIDR/share inputs atomically`; `it::unlimited_path_makes_no_admission_call_or_context`; `it::migrate_and_serve_need_no_clock_provider`; `it::finite_limit_on_one_tenant_leaves_another_and_readiness_open`; `it::unknown_limit_value_is_503_not_unlimited`; `it::installed_authority_creates_one_context_at_startup`; `it::install_on_a_live_deployment_needs_no_edge_restart`; `it::no_context_is_503_and_never_a_third_call`; `it::lost_context_recovers_without_restart`; `it::lost_create_reply_returns_the_same_context`; `it::install_is_idempotent_and_needs_the_provider`; `it::install_refuses_lost_history`; `it::install_ignores_the_setting_as_history`; `it::lost_ledger_tables_leave_the_marker_and_refuse_install`; `it::install_reasserts_a_false_setting`; `it::false_setting_stops_new_contexts_only`; `it::check_writes_nothing`; `it::check_lists_finite_values_as_closing_with_no_authority`; `it::check_lists_stored_nulls_and_warns_on_an_inert_share`; `it::clear_needs_only_the_database_and_broadcasts`; `it::clear_exits_1_after_committing_when_a_narrower_value_wins`; `it::clear_tier_covers_a_tier_in_one_run`; `it::clear_refuses_a_scope_the_key_lacks`; `it::stale_null_ends_within_the_reload_bound` | Next HTTP; Edge integration |
+| C9,C10,C11 | `rate-limits.spec.ts › every budget defaults to unlimited and an unset budget neither limits nor reports`; `› definitions reject invalid policy/CIDR/share inputs atomically`; `it::unlimited_path_makes_no_admission_call_or_context`; `it::migrate_and_serve_need_no_clock_provider`; `it::finite_limit_on_one_tenant_leaves_another_and_readiness_open`; `it::unknown_limit_value_is_503_not_unlimited`; `it::installed_authority_creates_one_context_at_startup`; `it::install_on_a_live_deployment_needs_no_edge_restart`; `it::no_context_is_503_and_never_a_third_call`; `it::lost_context_recovers_without_restart`; `it::lost_create_reply_returns_the_same_context`; `it::install_is_idempotent_and_needs_the_provider`; `it::install_refuses_lost_history`; `it::install_ignores_the_setting_as_history`; `it::lost_ledger_tables_leave_the_marker_and_refuse_install`; `it::install_reasserts_a_false_setting`; `it::false_setting_stops_new_contexts_only`; `it::check_writes_nothing`; `it::check_lists_finite_values_as_closing_with_no_authority`; `it::check_lists_stored_nulls_and_warns_on_an_inert_share`; `it::clear_needs_only_the_database_and_broadcasts`; `it::clear_exits_1_after_committing_when_a_narrower_value_wins`; `it::clear_tier_covers_a_tier_in_one_run`; `it::clear_tier_names_only_tenants_on_that_tier`; `it::clear_at_tenant_scope_writes_its_record_version`; `it::clear_refuses_a_scope_the_key_lacks`; `it::stale_null_ends_within_the_reload_bound` | Next HTTP; Edge integration |
 | R1,R7,C1,C8 | `rate-limits.spec.ts › finite tenant rate returns429 with coherent headers and another tenant remains usable`; `› zero blocks while null is unlimited and target settings can recover it` | Next platform HTTP |
 | R1,C2 | `it::anonymous_tenant_view_spends_no_tenant_budget_even_at_zero`; `it::tenant_null_overrides_finite_platform`; `it::edge_and_core_resolve_one_effective_limit` | Edge integration |
 | R2,C2 | `› one verified user cannot consume the tenant by rejected hammering`; `it::jwt_pat_same_uuid_and_atomic_two_budget_commit` | Next HTTP; Edge unit with fake monotonic clock |
@@ -952,8 +952,8 @@ existing/passing claims. Full proposed black-box cases are in `acceptance/platfo
 | C16 | p2/25's `guest::guests_do_not_count_toward_api_calls`; `it::a_credential_on_a_guest_route_still_counts` | kn-edge |
 | R7,C3 | `› definitions are runtime settings with protected quota and burst controls`; existing06 target override cases; `it::all_replicas_apply_new_policy_epoch_without_fresh_burst`; `it::finite_null_finite_keeps_debt`; `it::first_limit_on_a_cold_key_starts_full`; `it::epoch_change_is_detected_with_no_finite_traffic`; `it::tenant_admin_cannot_write_share_or_burst` | Next HTTP; Edge integration |
 | R8,C8 | `it::only_forwarded_api_work_counts_once_even_upstream_error`; existing `usage::tests` UTC rollover/batches/drop tests; `› zero blocks while null is unlimited and target settings can recover it` | Edge unit; Next HTTP |
-| R9,C5 | `it::three_edges_match_central_gcra_within_ten_percent`; `it::random_ingress_cold_one_shot_b1`; `it::complementary_hot_pairs_do_not_strand_capacity`; `it::partition_and_restart_preserve_committed_debt`; `it::quota_result_never_reopens_authz14` | real Core/PostgreSQL + three production Edge processes, both topologies |
-| C5,C7 | `it::same_id_ambiguous_commit_debits_once`; `it::expired_context_gc_replay_cannot_debit`; `it::late_reply_pause_never_forwards`; `it::clock_epoch_unknown_history_closes`; `it::policy_revision_race_preserves_debt`; `it::ledger_capacity_never_evicts_debt`; `it::maximum_rate_and_full_cardinality` | real durable-ledger integration + exact deterministic model |
+| R9,C5 | `kn/tests/rate_fleet.rs`: `three_edges_match_central_gcra_within_ten_percent`; `random_ingress_cold_one_shot_b1`; `complementary_hot_pairs_do_not_strand_capacity`; `partition_and_restart_preserve_committed_debt`; `it::quota_result_never_reopens_authz14` (slice 14) | real Core/PostgreSQL + three `kn serve` processes, all-in-one (split: the gate, §6 → Build record) |
+| C5,C7 | `it::same_id_ambiguous_commit_debits_once`; `it::expired_context_gc_replay_cannot_debit`; `it::late_reply_pause_never_forwards`; `it::clock_epoch_unknown_history_closes`; `it::policy_revision_race_preserves_debt`; `it::ledger_capacity_never_evicts_debt`; `it::a_full_head_cap_is_503_and_evicts_nothing`; `it::a_full_receipt_slot_cap_is_503_for_a_new_realm_only`; `it::tombstones_of_a_retired_credential_are_reclaimed`; `it::maximum_rate_and_full_cardinality` | real durable-ledger integration + exact deterministic model |
 | C6,C7 | `it::rate_headers_override_upstream_and_remain_cors_exposed`; existing framing/tenant/body/auth route tests unchanged; `it::probes_internal_preflight_do_not_spend_api_budget` | Edge integration |
 
 Fleet accuracy is **not** asserted by a few successful HTTP calls. Implementer must retain the
@@ -991,19 +991,87 @@ The whole `acceptance/authz/` suite on that stack: 122 passed and 2 failed, neit
 cases: an owner field's delete answers `400` where `owner-scope` expects `409`, and the profile list
 now holds Guest and Portal User beside the profiles a case expects. The split topology has not run.
 
-**Open rows.** Each has no passing test yet:
+**Open rows closed (2026-12-06).** The rows this record left open, closed in one kn-dev PR:
 
-- R9, C5: `it::three_edges_match_central_gcra_within_ten_percent`,
-  `it::random_ingress_cold_one_shot_b1`, `it::complementary_hot_pairs_do_not_strand_capacity`,
-  `it::partition_and_restart_preserve_committed_debt`. They need several real edge processes, HA
-  PostgreSQL and real partitions; no such harness exists yet.
-- C5, C7: `it::maximum_rate_and_full_cardinality`: a benchmark at full key cardinality, not a unit or
-  database test.
-- The global head and receipt caps, tombstone reclaim and its 80 % `check` warning (Ledger
-  capacity) are not built: a realm at its cap answers `503`.
-- Known defects, not fixed: `clear --tier`'s report of narrower values lists tenants of other tiers,
-  so it can exit `1` with nothing wrong; a PAT request that joins a denied lookup may make one Core
-  lookup of its own, at most one per window. `clear` at tenant scope writes no `record_version` row.
+- R9, C5, the fleet: `kn/tests/rate_fleet.rs` runs three real `kn serve` processes (each its own
+  edge, Core and pool) on one PostgreSQL ledger and holds their answers to a central GCRA oracle
+  written in the test, apart from `kn-rate`. The ledger's clock is the test provider over
+  `kn_infra.test_clock`, which only the test moves, so every window is exact.
+  `three_edges_match_central_gcra_within_ten_percent` (70/20/10 skew; the burst, then refill
+  windows at 0.8×, 1.2× and 2×, each window checked alone: within ±10 % and in fact exact),
+  `random_ingress_cold_one_shot_b1` (40 one-shot addresses at B1, each first sent to a
+  pseudo-random replica: every first call passes, every second call from another replica is
+  `429`), `complementary_hot_pairs_do_not_strand_capacity` (two hot addresses offered from all
+  three replicas in opposite proportions: each spends exactly its burst),
+  `partition_and_restart_preserve_committed_debt` (a TCP proxy cuts one replica's Core from the
+  ledger: it answers `503`, never a pass, while the others keep refusing; healed, it refuses from
+  the ledger's debt; a killed and restarted replica refuses too; one more period passes exactly one
+  call in the fleet). Three processes per test: `#[ignore]`d, run nightly, alone
+  (`.config/nextest.toml`).
+- C5, C7: `admission::it::maximum_rate_and_full_cardinality` (`#[ignore]`, run by hand; numbers
+  below).
+- Ledger capacity. The context cap (4096 live), the tombstone cap (2^20) and the 80 % tombstone line
+  in `check` were already built in kn-core #132; this record wrongly listed them open. Now built:
+  the global head cap and the receipt-slot cap, as settings with seeded defaults (rule 1):
+  `rate.ledger.max-heads` (2^25) and `rate.ledger.max-receipt-slots` (2^26), platform scope.
+  Migration `0125_rate_capacity.sql`: `rate_capacity` counts both in 16 stripes, each holding a
+  sixteenth of the cap, so the sum never passes it and unrelated cold keys do not queue on one row.
+  A new head takes one unit, a new realm its whole 4096-slot sequence window (so a realm can never
+  hold more receipts than it took), through the SECURITY DEFINER `rate_capacity_take`, after every
+  head lock and in stripe order; a refusal is `503 capacity` and rolls the admission back, evicting
+  nothing. The recovery pass gives the units back when it collects a head or a realm. The retained
+  realm-head cap 2^24 follows by construction: 2^26 slots / 4096 per realm is 2^14 realms. `check`
+  prints each of the three bounds at 80 % or more. Tombstone reclaim: each context records the
+  generation of the internal credential it was created under (a SHA-256, never the credential);
+  the first create under a new credential retires the previous generation for good
+  (`rate_credential_generation`), and a create under a retired one is refused (reason
+  `credential`, kn-protocol `rate-admission.v1`), so no old create can be replayed. The pass then
+  deletes fenced contexts of a retired generation holding no realm and no receipt. A context from
+  before 0125 has no generation and is never reclaimed. Tests: `admission::it::a_full_head_cap_is_503_and_evicts_nothing`,
+  `::a_full_receipt_slot_cap_is_503_for_a_new_realm_only`,
+  `::tombstones_of_a_retired_credential_are_reclaimed`, `ledger::tests::window_slots_are_the_window`.
+- `clear --tier` defect, fixed: its report names only tenants whose effective tier is that tier
+  (`tenant.edition` matched case-insensitively, else `tenancy.default-tier`), and a stored `null`
+  never counts. Test: `admission::it::clear_tier_names_only_tenants_on_that_tier`.
+- `clear` at tenant scope, fixed: it writes through the metadata store and records the
+  `record_version` row (`CREATED` or `UPDATED`, `change_source` `SYSTEM`, no actor), nothing on a
+  rerun, and its `ConfigChanged` carries the version. Test:
+  `admission::it::clear_at_tenant_scope_writes_its_record_version`.
+
+**Re-scoped, with the reason.** Still not proved here, each for a stated reason:
+
+- The split topology and HA PostgreSQL: the fleet runs the all-in-one `kn serve` against one
+  database. The ledger is the same code in both topologies; a split or HA run needs the gate's
+  stacks, so it stays with the gate (`.claude/docs/gate.md`), not this slice's tests.
+- The wall-clock fleet workload (60 s post-warmup windows, joins and leaves, 15 s broker loss):
+  the virtual clock makes every window exact and keeps the test minutes long; a real-time run of
+  hours belongs to the gate's soak, not to CI.
+- `it::quota_result_never_reopens_authz14`: slice 14's closure, which this PR does not touch.
+- A PAT request that joins a denied lookup may make one Core lookup of its own, at most one per
+  window: bounded, and left as recorded.
+- The maximum-rate throughput on deployment hardware: the benchmark (below) proves cardinality,
+  correctness and the cap accounting; its rate is a laptop's debug build. A release build on
+  deployment-class storage is the gate's capacity run.
+
+**Benchmark (2026-12-06).** `admission::it::maximum_rate_and_full_cardinality`, one run on a laptop
+(Apple silicon, the debug test build, `scripts/test-db.sh`'s PostgreSQL in Docker, durable commits),
+16 contexts at once, 2500 calls each per phase (`KN_RATE_BENCH_CALLS`):
+
+| Phase | Calls | Allowed | Rate | p50 | p99 | max |
+|---|---:|---:|---:|---:|---:|---:|
+| cold one-shot IP keys, B1 | 40000 | 40000 | 906/s | 17.0 ms | 30.4 ms | 66.1 ms |
+| cold IP + PAT pairs, B1 (2 keys) | 20000 | 20000 | 768/s | 19.9 ms | 39.0 ms | 87.0 ms |
+| one hot IP key from 16 contexts | 8000 | 1 | 661/s | 23.9 ms | 40.5 ms | 56.9 ms |
+| hot tenant + cold member pairs | 20000 | 20000 | 269/s | 59.0 ms | 135.9 ms | 238.9 ms |
+
+Heads: 80001 IP in 35.1 MB (439 B each), 20001 tenant in 14.0 MB (699 B each); 64 receipts left
+under the watermark (5.6 MB with the index). At the head cap 2^25 that is about 13 GiB of heads, inside
+the security review's 32 GiB ledger-payload ceiling. Every assertion held: each cold key passed once,
+the hot key once on a frozen clock, and the capacity counter equalled the heads. What this run does
+**not** show is the production rate: a debug build on one laptop disk serves under 1000 cold
+admissions a second, far below a 1,000,000-a-minute policy. The throughput bound needs the release
+build on deployment-class storage, so it stays with the gate's capacity run (Re-scoped, above);
+nothing here was lowered to pass.
 
 **Implementation calls.** `kn-rate` is a new kn-sdk-rust crate. It was pinned by exact rev until
 kn-sdk-rust v0.22.0; Core, Edge, Identity, Notify and `kn` now take every SDK crate from that one tag,
@@ -1037,7 +1105,7 @@ Protocol-first follow-up after approval (this spec does not change runtime contr
   when the ledger schema, clock provider, installed authority and a true `authority-installed` would
   serve a finite path, and exits `1` on any of them failing. It also lists stored finite budget values,
   stored tier and tenant `null`s, a finite share with no finite `D`, a tenant with one guest budget set
-  and the other `null`, and tombstone use at 80 %. None of
+  and the other `null`, and ledger heads, receipt slots and tombstones at 80 %. None of
   these listings changes the exit code. `install` is the step in Installing the rate authority.
   `clear <key> [--tenant <id> | --tier <code>]` writes `null` (`[]` for the rule list) at that scope,
   platform by default. It refuses any key that is not a budget, and a scope the key does not have

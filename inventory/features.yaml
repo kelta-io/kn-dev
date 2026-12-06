@@ -3894,7 +3894,8 @@
     planned: platform/ — 429 past the per-tenant budget; daily API quota
     planned: slice p2/18
     Slice p2/18: GCRA on Core's durable ledger, edge admission and the clock provider are built; `rate-limits.spec.ts` passed live (10 cases).
-    deferred: three-edge fleet accuracy, real partitions and full-cardinality runs — Phase 2 (spec p2/18 §6 Build record)
+    Slice p2/18, 2026-12-06: three-replica fleet accuracy against a central GCRA oracle, a real partition and a crash (`kn/tests/rate_fleet.rs`, nightly), the full-cardinality benchmark, the ledger's head and receipt-slot caps (settings) and tombstone reclaim are built; `clear --tier` and tenant `clear` fixed.
+    deferred: the split topology, HA PostgreSQL and the wall-clock fleet soak — the gate (spec p2/18 §6 Build record)
 
 - id: edge.ip-allowlist
   name: "Tenant IP allowlist"

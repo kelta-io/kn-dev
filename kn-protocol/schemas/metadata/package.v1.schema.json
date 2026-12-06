@@ -30522,6 +30522,7 @@
         "query",
         "quota",
         "quotas",
+        "rate",
         "realtime",
         "records",
         "retention",
@@ -61205,6 +61206,38 @@
           "schema": {
             "maximum": 1024,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "rate",
+          "default": 33554432,
+          "description": "The most ledger heads the rate admission ledger holds, IP and tenant together (kn-dev spec p2/18 → Ledger capacity). Taken in 16 equal stripes, so the cap in force is this rounded down to a multiple of 16. A finite path that needs a new head past it answers 503; nothing is evicted, and a lower value only stops new heads.",
+          "exposure": "platform",
+          "key": "rate.ledger.max-heads",
+          "label": "Rate ledger heads",
+          "schema": {
+            "maximum": 1073741824,
+            "minimum": 16,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "rate",
+          "default": 67108864,
+          "description": "The most receipt slots the rate admission ledger holds: each realm (an edge context's IP realm or one tenant of it) takes its whole 4096-sequence window when it starts (kn-dev spec p2/18 → Ledger capacity). Taken in 16 equal stripes. A finite path that needs a new realm past it answers 503; nothing is evicted.",
+          "exposure": "platform",
+          "key": "rate.ledger.max-receipt-slots",
+          "label": "Rate ledger receipt slots",
+          "schema": {
+            "maximum": 4294967296,
+            "minimum": 65536,
             "type": "integer"
           }
         },
