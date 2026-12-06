@@ -3,12 +3,12 @@
  * its Lucide path data (`lucide-static`'s `icon-nodes.json`, the version `icon-set.json` names) and
  * every alias, as JSON, deflated (raw) and base64-encoded. The document carries it as the data
  * element `#kn-icon-sheet`, as it carries the UI core's WASM. Node only: `scripts/build.ts` and the
- * tests import it.
+ * tests import it. fflate's DEFLATE, not `node:zlib`'s, whose bytes depend on the host.
  */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { constants, deflateRawSync } from 'node:zlib';
+import { deflateSync } from 'fflate';
 import type { SheetData } from './icon-sheet.ts';
 
 const here = dirname(import.meta.filename);
@@ -39,5 +39,5 @@ export function sheetData(): SheetData {
 /** The base64 text of `#kn-icon-sheet`. */
 export function encodeSheet(data: SheetData = sheetData()): string {
   const json = Buffer.from(JSON.stringify(data));
-  return deflateRawSync(json, { level: constants.Z_BEST_COMPRESSION }).toString('base64');
+  return Buffer.from(deflateSync(json, { level: 9 })).toString('base64');
 }

@@ -1,11 +1,12 @@
-// P2/17 explicit user-delivery commands. No mount effect, automatic retry or credential URL.
+// P2/17 explicit user-delivery commands, and the admin's email verification (kn-dev spec p5/03 →
+// The account page). No mount effect, automatic retry or credential URL.
 import type { RecordActionProps } from '@kn/blocks';
 import { type IssuerAnswer, useIssuer, useMessages } from '@kn/shell-api/setup';
 import { Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { SETUP_MESSAGES } from '../i18n.ts';
 
-type Command = 'user-invitations' | 'admin-password-resets';
+type Command = 'user-invitations' | 'admin-password-resets' | 'email-verifications';
 type Outcome = 'confirm' | 'pending' | 'queued' | 'failed';
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -73,15 +74,54 @@ function failureMessage(answer: IssuerAnswer): string {
   const first = object(errors[0]) ? errors[0] : {};
   if (answer.status === 409 && first.code === 'CREDENTIAL_EXISTS') return 'core.userDelivery.hasPassword';
   if (answer.status === 409 && first.code === 'CREDENTIAL_MISSING') return 'core.userDelivery.noPassword';
+  if (answer.status === 409 && first.code === 'EMAIL_ALREADY_VERIFIED') return 'core.userDelivery.alreadyVerified';
+  if (answer.status === 429) return 'core.userDelivery.tooManyVerifications';
+  if (answer.status === 400 && first.code === 'INVALID_PAYLOAD') return 'core.userDelivery.notVerifiable';
   if (answer.status === 403) return 'core.userDelivery.denied';
   return 'core.userDelivery.unconfirmed';
+}
+
+/** Each command's copy, test id and issuer call. */
+const COMMANDS = {
+  'user-invitations': {
+    title: 'core.userDelivery.inviteTitle',
+    effect: 'core.userDelivery.inviteEffect',
+    confirm: 'core.userDelivery.inviteConfirm',
+    testId: 'user-invite-dialog',
+    danger: false,
+  },
+  'admin-password-resets': {
+    title: 'core.userDelivery.resetTitle',
+    effect: 'core.userDelivery.resetEffect',
+    confirm: 'core.userDelivery.resetConfirm',
+    testId: 'user-reset-dialog',
+    danger: true,
+  },
+  'email-verifications': {
+    title: 'core.userDelivery.verifyTitle',
+    effect: 'core.userDelivery.verifyEffect',
+    confirm: 'core.userDelivery.verifyConfirm',
+    testId: 'user-verify-email-dialog',
+    danger: false,
+  },
+} as const satisfies Record<Command, unknown>;
+
+function send(issuer: ReturnType<typeof useIssuer>, command: Command, userId: string): Promise<IssuerAnswer> {
+  switch (command) {
+    case 'user-invitations':
+      return issuer.inviteUser(userId);
+    case 'admin-password-resets':
+      return issuer.resetUserPassword(userId);
+    case 'email-verifications':
+      return issuer.requestEmailVerification(userId);
+  }
 }
 
 function UserDeliveryDialog({ record, close, command }: RecordActionProps & { readonly command: Command }): ReactNode {
   useMessages(SETUP_MESSAGES);
   const t = useT();
   const issuer = useIssuer();
-  const reset = command === 'admin-password-resets';
+  const copy = COMMANDS[command];
   const [outcome, setOutcome] = useState<Outcome>('confirm');
   const [requestId, setRequestId] = useState<string | null>(null);
   const [failure, setFailure] = useState('core.userDelivery.unconfirmed');
@@ -92,7 +132,7 @@ function UserDeliveryDialog({ record, close, command }: RecordActionProps & { re
     started.current = true;
     setOutcome('pending');
     try {
-      const answer = await (reset ? issuer.resetUserPassword(record.id) : issuer.inviteUser(record.id));
+      const answer = await send(issuer, command, record.id);
       setRequestId(answer.requestId);
       setFailure(failureMessage(answer));
       setOutcome(queuedDelivery(answer, command) ? 'queued' : 'failed');
@@ -106,9 +146,9 @@ function UserDeliveryDialog({ record, close, command }: RecordActionProps & { re
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={t(reset ? 'core.userDelivery.resetTitle' : 'core.userDelivery.inviteTitle')}
-      description={t(reset ? 'core.userDelivery.resetEffect' : 'core.userDelivery.inviteEffect')}
-      testId={reset ? 'user-reset-dialog' : 'user-invite-dialog'}
+      title={t(copy.title)}
+      description={t(copy.effect)}
+      testId={copy.testId}
       footer={
         <>
           <Button variant="secondary" onClick={close} testId="user-delivery-close">
@@ -116,20 +156,14 @@ function UserDeliveryDialog({ record, close, command }: RecordActionProps & { re
           </Button>
           {outcome === 'confirm' || outcome === 'pending' ? (
             <Button
-              variant={reset ? 'danger' : 'primary'}
+              variant={copy.danger ? 'danger' : 'primary'}
               disabled={outcome === 'pending'}
               onClick={() => {
                 void submit();
               }}
               testId="user-delivery-confirm"
             >
-              {t(
-                outcome === 'pending'
-                  ? 'core.userDelivery.pending'
-                  : reset
-                    ? 'core.userDelivery.resetConfirm'
-                    : 'core.userDelivery.inviteConfirm',
-              )}
+              {t(outcome === 'pending' ? 'core.userDelivery.pending' : copy.confirm)}
             </Button>
           ) : null}
         </>
@@ -155,4 +189,8 @@ export function UserInvitationDialog(props: RecordActionProps): ReactNode {
 }
 export function UserPasswordResetDialog(props: RecordActionProps): ReactNode {
   return <UserDeliveryDialog {...props} command="admin-password-resets" />;
+}
+/** `core.users.verify-email` (kn-dev spec p5/03): mails the user a verification link, after a confirm. */
+export function UserEmailVerificationDialog(props: RecordActionProps): ReactNode {
+  return <UserDeliveryDialog {...props} command="email-verifications" />;
 }

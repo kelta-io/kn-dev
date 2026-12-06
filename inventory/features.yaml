@@ -4350,8 +4350,9 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth session pages › POST /auth/email/send-verification"
     - "kn-acc:identity/tests/email-verification.spec.ts › Email verification › *"
     - "kn-dev:acceptance/auth/tests/password-recovery.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/user-delivery-actions.spec.ts"
   notes: |
-    built: slice p5/03 (kn-core `users.email_verified_at`, migration 0101, `POST /internal/users/{userId}/email-verifications`; kn-identity `POST I/email-verifications`, `I/verify-email`, the stamp on every mailed link's redemption, userinfo and ID token `email_verified`; tests `kn-identity it::recovery`, `kn-core authz_it::internal`). The admin "Send verification email" record action is a follow-up (spec p5/03 §10).
+    built: slice p5/03 (kn-core `users.email_verified_at`, migration 0101, `POST /internal/users/{userId}/email-verifications`; kn-identity `POST I/email-verifications`, `I/verify-email`, the stamp on every mailed link's redemption, userinfo and ID token `email_verified`; tests `kn-identity it::recovery`, `kn-core authz_it::internal`). The admin record action `core.users.verify-email` ("Send verification email" on the user page, kn-shell's setup bundle) followed on 2026-12-06 (spec p5/03 §10; tests `kn-shell userDelivery.test.tsx`, `acceptance/ui/tests/admin/user-delivery-actions.spec.ts › P5.03 setup verification action`).
     Spec p5/03 (specs/p5/03-password-recovery.md, reviewed 2026-11-18): core's `users.emailVerifiedAt`, cleared on an email change; `POST I/email-verifications` (the user or a manager) mails an `EMAIL_VERIFICATION` link; every mailed link's redemption verifies; userinfo's `email_verified` is real. The anonymous `send-verification` is not ported.
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 

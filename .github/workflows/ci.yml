@@ -940,6 +940,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo automationmodetool enable-automationmode-without-authentication
+          # The Mac keeps the runner's temp directory between jobs, and xcodebuild refuses a
+          # result bundle path that exists: a cancelled job's bundle would fail every later job.
+          rm -rf "$RUNNER_TEMP/ui-macos.xcresult"
           xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-macos.xcresult" \
             KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
@@ -968,6 +971,7 @@ jobs:
           for family in iPhone iPad; do
             udid="$(pick "$family")"
             if [ -z "$udid" ]; then echo "::error::no $family simulator on this image"; exit 1; fi
+            rm -rf "$RUNNER_TEMP/ui-ios-$family.xcresult"   # a cancelled job's; see "UI tests on macOS"
             xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination "id=$udid" \
               -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-ios-$family.xcresult" \
               KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
@@ -977,6 +981,7 @@ jobs:
           mkdir -p .swiftpm/xcode/package.xcworkspace
           printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0">\n<FileRef location = "self:"></FileRef>\n</Workspace>\n' \
             > .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+          rm -rf "$RUNNER_TEMP/ui-ios-package.xcresult"
           xcodebuild -workspace .swiftpm/xcode/package.xcworkspace -scheme KeltaKit-Package \
             -destination "id=$(pick iPhone)" -derivedDataPath "$RUNNER_TEMP/dd-package" \
             -resultBundlePath "$RUNNER_TEMP/ui-ios-package.xcresult" test -quiet
@@ -1003,6 +1008,7 @@ jobs:
           if [ -z "${devtype:-}" ]; then echo "::error::no Apple Watch simulator on this image"; exit 1; fi
           udid="$(xcrun simctl create kn-watch-ui "$devtype" "$runtime")"
           trap 'xcrun simctl delete "$udid" || true' EXIT
+          rm -rf "$RUNNER_TEMP/ui-watch.xcresult"   # a cancelled job's; see "UI tests on macOS"
           xcodebuild -project Kelta.xcodeproj -scheme KeltaWatch -destination "id=$udid" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-watch.xcresult" \
             KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
@@ -1095,14 +1101,22 @@ jobs:
     # kn-ui-core-wasm in the same commit with kn-ui-core/scripts/build-wasm.sh, checks the core's
     # dependency graph (R2), replays every render fixture on the built files and checks the size
     # budget (kn-ui-core/scripts/ui-core-wasm-proof.mjs), and fails unless they equal the committed
-    # kn-sdk-web/packages/ui-core/wasm/. The rebuilt files are kept as an artifact to commit: only
-    # this host's (Linux x86_64) build has these bytes, since Cargo hashes the host into symbols.
+    # kn-sdk-web/packages/ui-core/wasm/. Only a Linux x86_64 build has these bytes, since Cargo
+    # hashes the host into symbols: on another host, kn-ui-core/scripts/write-built.sh builds them
+    # in Docker and writes both committed builds. The rebuilt files are also kept as an artifact,
+    # and when they differ the `MCP view app` job below rebuilds the view app from them, so one
+    # run yields both artifacts to commit.
     if: >-
       needs.changes.outputs.ui_core_wasm == 'true'
       || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-ui-core-wasm ')
       || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/ui-core ')
     runs-on: kelta-medium
     timeout-minutes: 40
+    outputs:
+      # `true` once the build passed its proof, `stale` once it differs from the committed files:
+      # set even when the job then fails, for the `MCP view app` job.
+      built: ${{ steps.compare.outputs.built }}
+      stale: ${{ steps.compare.outputs.stale }}
     env:
       OUT: ${{ github.workspace }}/target/ui-core-wasm
     steps:
@@ -1131,9 +1145,11 @@ jobs:
         timeout-minutes: 5
         run: node kn-ui-core/scripts/ui-core-wasm-proof.mjs "$OUT" "$(git rev-parse HEAD)"
       - name: They are the committed asset
+        id: compare
         timeout-minutes: 2
         run: |
           set -euo pipefail
+          echo "built=true" >> "$GITHUB_OUTPUT"
           committed=kn-sdk-web/packages/ui-core/wasm
           bad=0
           for f in kn_ui_core_wasm.d.ts kn_ui_core_wasm.js kn_ui_core_wasm_bg.wasm kn_ui_core_wasm_bg.wasm.d.ts; do
@@ -1144,7 +1160,8 @@ jobs:
             echo "::error::$committed/manifest.json differs from the build."; bad=1
           fi
           if [ "$bad" = 1 ]; then
-            echo "::error::Commit the rebuilt files: download the artifact ui-core-wasm-${GITHUB_SHA} into $committed/."
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Run kn-ui-core/scripts/write-built.sh and commit, or download the artifact ui-core-wasm-${GITHUB_SHA} into $committed/ (and mcp-view-${GITHUB_SHA}, kn-sdk-web/CLAUDE.md)."
           fi
           exit $bad
       - uses: actions/upload-artifact@v7
@@ -1157,16 +1174,25 @@ jobs:
 
   mcp-view:
     name: MCP view app
-    needs: changes
+    needs: [changes, ui-core-wasm]
     # kn-mcp's view app (kn-dev spec p8/08 R7, R21): rebuilds @kn/mcp-view's one HTML file from
-    # @kn/blocks, @kn/ui-core and the committed WASM, checks R7's budget (5 MiB raw, 1.6 MiB
+    # @kn/blocks, @kn/ui-core and the UI core's WASM, checks R7's budget (5 MiB raw, 1.6 MiB
     # brotli) and fails unless the rebuilt built/ and kn-protocol/ui/mcp-view/catalog.json equal the
-    # committed ones, with the rebuilt files as an artifact to commit. Then it builds the build
-    # context of each image that compiles kn-mcp through its own dockerignore, so a dockerignore
-    # that drops built/ fails here and not in main's image build.
+    # committed ones, with the rebuilt files as an artifact to commit. The WASM is the committed
+    # one, or the `UI core WASM` job's build of this commit when that differs: the view app embeds
+    # it, so it runs whenever that job does, after it. Then it builds the build context of each
+    # image that compiles kn-mcp through its own dockerignore, so a dockerignore that drops built/
+    # fails here and not in main's image build.
     if: >-
-      needs.changes.outputs.mcp_view == 'true'
-      || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/mcp-view ')
+      !cancelled() && needs.changes.result == 'success'
+      && (needs.ui-core-wasm.result != 'failure' || needs.ui-core-wasm.outputs.built == 'true')
+      && (
+        needs.changes.outputs.mcp_view == 'true'
+        || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/mcp-view ')
+        || needs.changes.outputs.ui_core_wasm == 'true'
+        || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-ui-core-wasm ')
+        || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/ui-core ')
+      )
     runs-on: kelta-medium
     timeout-minutes: 30
     env:
@@ -1185,14 +1211,25 @@ jobs:
       - name: Install
         timeout-minutes: 10
         run: pnpm install --frozen-lockfile
+      - name: The UI core WASM job's build
+        if: needs.ui-core-wasm.outputs.stale == 'true'
+        uses: actions/download-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: ui-core-wasm-${{ github.sha }}
+          path: kn-sdk-web/packages/ui-core/wasm/
       - name: Rebuild, check the budget, compare with the committed files
         timeout-minutes: 10
         env:
           KN_MCP_VIEW_OUT: ${{ env.OUT }}
+          WASM_STALE: ${{ needs.ui-core-wasm.outputs.stale }}
         run: |
           set -euo pipefail
+          if [ "$WASM_STALE" = true ]; then
+            echo "::warning::Built from the UI core WASM job's build of this commit, not the committed WASM."
+          fi
           if ! pnpm --filter @kn/mcp-view run check; then
-            echo "::error::Commit the rebuilt files: download the artifact mcp-view-${GITHUB_SHA} into kn-sdk-web/packages/mcp-view/built/ (catalog.json also into kn-protocol/ui/mcp-view/), or fix the budget overrun."
+            echo "::error::Run kn-ui-core/scripts/write-built.sh (or pnpm --filter @kn/mcp-view build) and commit, or download the artifact mcp-view-${GITHUB_SHA} into kn-sdk-web/packages/mcp-view/built/ (catalog.json also into kn-protocol/ui/mcp-view/), or fix the budget overrun."
             exit 1
           fi
       - name: The image contexts hold the view app
