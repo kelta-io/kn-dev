@@ -24,6 +24,11 @@
     "entry": "src/core/actions.ts",
     "export": "userPasswordResetAction"
   },
+  "core.users.verify-email": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userEmailVerificationAction"
+  },
   "core.users.unlock": {
     "kind": "action",
     "entry": "src/core/actions.ts",

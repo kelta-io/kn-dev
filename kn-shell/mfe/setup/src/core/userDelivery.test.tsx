@@ -3,8 +3,13 @@ import { screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { answer, renderWithShell } from '../../../../src/testing/shell.tsx';
-import { userInvitationAction, userPasswordResetAction } from './actions.ts';
-import { queuedDelivery, UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
+import { userEmailVerificationAction, userInvitationAction, userPasswordResetAction } from './actions.ts';
+import {
+  queuedDelivery,
+  UserEmailVerificationDialog,
+  UserInvitationDialog,
+  UserPasswordResetDialog,
+} from './userDelivery.tsx';
 
 const ID = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
 const USER: JsonApiResource = { type: 'users', id: ID, attributes: {}, links: { self: `/acme-co/api/users/${ID}` } };
@@ -69,7 +74,7 @@ describe('user delivery actions', () => {
     expect(document.body).not.toHaveTextContent('private');
   });
   it('requires MANAGE_USERS instead of view-all or modify-all data grants', () => {
-    for (const action of [userInvitationAction, userPasswordResetAction]) {
+    for (const action of [userInvitationAction, userPasswordResetAction, userEmailVerificationAction]) {
       for (const held of [true, false])
         expect(
           action.visible?.({
@@ -84,11 +89,68 @@ describe('user delivery actions', () => {
         ).toBe(held);
     }
   });
+  it('sends one verification after the confirm and shows it as queued (kn-dev spec p5/03)', async () => {
+    const requestEmailVerification = vi.fn(async () => pending('email-verifications'));
+    const close = vi.fn();
+    const { user } = renderWithShell(
+      <StrictMode>
+        <UserEmailVerificationDialog collection="users" record={USER} close={close} />
+      </StrictMode>,
+      { issuer: { requestEmailVerification } },
+    );
+    expect(screen.getByTestId('user-verify-email-dialog')).toHaveTextContent('verifies this user');
+    expect(requestEmailVerification).not.toHaveBeenCalled();
+    await user.dblClick(screen.getByRole('button', { name: 'Send verification email' }));
+    expect(requestEmailVerification).toHaveBeenCalledExactlyOnceWith(ID);
+    expect(await screen.findByRole('status')).toHaveTextContent('Request queued. Email delivery is not yet confirmed.');
+    expect(screen.queryByTestId('user-delivery-confirm')).not.toBeInTheDocument();
+  });
+  it('cancelling a verification sends nothing', async () => {
+    const requestEmailVerification = vi.fn(async () => pending('email-verifications'));
+    const close = vi.fn();
+    const { user } = renderWithShell(<UserEmailVerificationDialog collection="users" record={USER} close={close} />, {
+      issuer: { requestEmailVerification },
+    });
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(requestEmailVerification).not.toHaveBeenCalled();
+  });
+  it.each([
+    [409, 'EMAIL_ALREADY_VERIFIED', 'already verified'],
+    [429, 'TOO_MANY_ATTEMPTS', 'Too many verification emails'],
+    [400, 'INVALID_PAYLOAD', 'cannot be sent a verification email'],
+  ])('a verification refused with %i %s says why without echoing the service', async (status, code, text) => {
+    const { user } = renderWithShell(<UserEmailVerificationDialog collection="users" record={USER} close={vi.fn()} />, {
+      issuer: {
+        requestEmailVerification: vi.fn(async () => answer(status, { errors: [{ code, detail: 'private' }] })),
+      },
+    });
+    await user.click(screen.getByTestId('user-delivery-confirm'));
+    expect(await screen.findByTestId('error-message')).toHaveTextContent(text);
+    expect(document.body).not.toHaveTextContent('private');
+  });
+  it('offers the verification only while the email is not verified', () => {
+    const permissions = {
+      systemPermissions: { MANAGE_USERS: true },
+      objectPermissions: {},
+      fieldPermissions: {},
+    };
+    for (const [emailVerifiedAt, shown] of [
+      [undefined, true],
+      [null, true],
+      ['', true],
+      ['2026-12-01T10:00:00Z', false],
+    ] as const) {
+      const record = { ...USER, attributes: emailVerifiedAt === undefined ? {} : { emailVerifiedAt } };
+      expect(userEmailVerificationAction.visible?.({ collection: 'users', record, permissions })).toBe(shown);
+    }
+  });
   it('only accepts the exactpending receipt with a valid identity and expiry', () => {
     expect(queuedDelivery(pending(), 'user-invitations')).toBe(true);
     for (const invalid of [
       answer(200, pending().body),
       pending('admin-password-resets'),
+      pending('email-verifications'),
       answer(202, {
         data: { type: 'user-invitations', id: ID, attributes: { state: 'SENT', expiresAt: '2030-01-01T00:00:00Z' } },
       }),

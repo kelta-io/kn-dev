@@ -76,6 +76,7 @@ export function createShellApi(shell: ShellValue): ShellApi {
       inviteUser: (userId) => issuer.inviteUser(userId),
       resetUserPassword: (userId) => issuer.resetUserPassword(userId),
       unlockUser: (userId) => issuer.unlockUser(userId),
+      requestEmailVerification: (userId) => issuer.requestEmailVerification(userId),
       listConnectedAppSecrets: (appId) => issuer.listConnectedAppSecrets(appId),
       mintConnectedAppSecret: (appId, expiresAt) => issuer.mintConnectedAppSecret(appId, expiresAt),
       deleteConnectedAppSecret: (secretId) => issuer.deleteConnectedAppSecret(secretId),

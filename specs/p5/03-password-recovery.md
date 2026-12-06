@@ -1,6 +1,7 @@
 # P5.03 — Password recovery and email verification (security)
 
-> **Status:** ✅ Built (2026-11-19, [#666](https://github.com/kelta-io/kn-dev/pull/666); spec reviewed by Craig, 2026-11-17: "approve
+> **Status:** ✅ Built (2026-11-19, [#666](https://github.com/kelta-io/kn-dev/pull/666); the admin record action
+> `core.users.verify-email`, 2026-12-06; spec reviewed by Craig, 2026-11-17: "approve
 > everything and continue on the plan"). Q1 is taken as recommended under that instruction (§5).
 > What the build changed in this spec is in §10. **Security slice**: the reviewer bot reviews this spec on its PR, and
 > §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
@@ -292,9 +293,16 @@ own id and then shows "Check your inbox" (or the error's detail: `429`, `409`). 
 `ui-messages` (`shell.account.email.*`).
 
 An admin sends a verification mail for a user from the seeded user detail view: the record action
-`Send verification email` (a `ui-views` action calling the command, shown while `emailVerifiedAt`
-is empty and the caller holds `MANAGE_USERS`, spec p2/41), next to p2/17's Invite and Reset.
-This action is not built yet (§10): a manager calls `POST I/email-verifications` directly.
+`core.users.verify-email`, "Send verification email" (kn-shell's setup bundle, placed by the
+seeded view `core.users.detail`'s `actions` after p2/17's Invite and Reset, spec p2/41), shown
+while the record's `emailVerifiedAt` is empty and the caller holds `MANAGE_USERS`. It is p2/17's
+delivery dialog with a third command: a confirm, then one `POST I/email-verifications` for the
+record's id through `@kn/shell-api`'s `issuer.requestEmailVerification`, and "Request queued"
+only for the exact `202` pending receipt. A refusal shows its own copy, never the service's
+`detail`: `409 EMAIL_ALREADY_VERIFIED`, `429` and `400 INVALID_PAYLOAD` (inactive, a service user
+or no email). Copy is `core.userDelivery.verify*` and its three refusals in kn-shell's
+`mfe/setup/messages/en.json`, seeded as kn-core `ui-messages`. The issuer stays the authority
+(`MANAGE_USERS`, the target's eligibility, the rate limit).
 
 ### Sign-in links (the claim link machinery, extends p2/17 and p5/10)
 
@@ -480,6 +488,7 @@ against a stack.
 | C11 | `recovery › verify › only the user or a manager may ask`; `recovery › verify › an already verified email is refused`; `recovery › verify › a PAT cannot ask`; `kn_identity::it::recovery::a_tenant_manager_may_ask_for_a_member` (a manager who is not a platform admin) | black-box; kn-identity |
 | C6 | `kn_identity::it::recovery::a_verification_link_never_supersedes_a_reset_link` | kn-identity |
 | C9 (shell) | `kn-shell src/account/verifyEmail.test.tsx › shows the status and sends a verification` | kn-shell unit |
+| C11 (admin action) | `kn-shell mfe/setup/src/core/userDelivery.test.tsx › sends one verification after the confirm and shows it as queued`, `› a verification refused with …`, `› offers the verification only while the email is not verified`, `› requires MANAGE_USERS …`; `acceptance/ui › P5.03 setup verification action › an admin sends one verification email for an unverified user, only after the confirm` | kn-shell unit; black-box |
 
 kn-identity's `docs/asvs.json`: V6.3.1 (enumeration) gains `request_answers_after_the_floor_whatever_the_outcome`;
 V6.4.x (credential recovery) gains the black-box reset cases and
@@ -585,6 +594,8 @@ What the build changed in this spec, and why:
   reset) never revokes an open `EMAIL_VERIFICATION` link; only a `204` stamp, an email change or
   a newer verification link does.
 - **Shell copy keys** are `shell.account.email.*` (kn-shell's namespace), not `account.email.*`.
-- **Not built:** the admin record action "Send verification email" on the user detail view
-  (needs a kn-shell view component and its copy); follow-up.
+- **The admin record action** "Send verification email" (`core.users.verify-email`) was left out
+  of #666 and built on 2026-12-06 (The account page, above): `@kn/shell-api`'s `Issuer` gained
+  `requestEmailVerification`, the setup bundle's delivery dialog a third command, and the seeded
+  `core.users.detail` view the action after Reset password.
 

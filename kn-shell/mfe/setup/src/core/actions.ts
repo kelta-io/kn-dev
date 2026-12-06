@@ -14,7 +14,7 @@ import { UserMfaDialog } from './mfa.tsx';
 import { SignInLinkDialog } from './signInLink.tsx';
 import { UserUnlockDialog } from './unlock.tsx';
 import { UserApiTokensDialog } from './userApiTokens.tsx';
-import { UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
+import { UserEmailVerificationDialog, UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
 
 export const signInLinkAction: RecordAction & { readonly messages: Messages } = {
   key: 'core.users.sign-in-link',
@@ -45,6 +45,21 @@ export const userPasswordResetAction: RecordAction & { readonly messages: Messag
   labelKey: 'core.userDelivery.resetAction',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
   Dialog: UserPasswordResetDialog,
+  messages: SETUP_MESSAGES,
+};
+/**
+ * `core.users.verify-email` (kn-dev spec p5/03 → The account page): mails the user a verification
+ * link. Shown while the user's email is not verified; the issuer decides who is eligible.
+ */
+export const userEmailVerificationAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.verify-email',
+  labelKey: 'core.userDelivery.verifyAction',
+  visible: ({ permissions, record }) =>
+    permissions.systemPermissions.MANAGE_USERS === true &&
+    (record.attributes.emailVerifiedAt === null ||
+      record.attributes.emailVerifiedAt === undefined ||
+      record.attributes.emailVerifiedAt === ''),
+  Dialog: UserEmailVerificationDialog,
   messages: SETUP_MESSAGES,
 };
 /** `core.users.unlock` (kn-dev spec p5/04 C12): ends a sign-in lockout; the issuer decides. */
