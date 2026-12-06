@@ -3298,6 +3298,7 @@ mod request_evidence;
 
 mod event_triggers;
 mod field_security;
+mod flow_launch;
 mod flow_runs;
 mod flows;
 #[cfg(test)]
@@ -3353,6 +3354,7 @@ mod request_cpu;
 mod routes;
 mod run_as;
 mod run_identity;
+mod launchable_flows;
 mod run_record_scope;
 mod sandboxes;
 mod setup_audit;

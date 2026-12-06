@@ -228,25 +228,40 @@ pub(crate) async fn principal_record_access(
     ids: &[String],
     access: RecordAccess,
 ) -> Result<Vec<bool>, ApiError> {
+    let Some(identity) = records.gate().run_identity(tenant, principal, None) else {
+        return Err(ApiError::unauthorized());
+    };
+    identity_record_access(records, &identity, collection, ids, access).await
+}
+
+/// [`principal_record_access`] for a verified request's own `identity` (kn-dev spec p8/19 R11: a
+/// launch's record, as its caller, delegation included).
+///
+/// # Errors
+/// As [`principal_record_access`].
+pub(crate) async fn identity_record_access(
+    records: &RecordsState<RecordGate>,
+    identity: &core_authz::records::Identity,
+    collection: &str,
+    ids: &[String],
+    access: RecordAccess,
+) -> Result<Vec<bool>, ApiError> {
     use core_api::records::Gate as _;
     use core_api::records::Operation;
     use core_query::Fresh;
 
     let gate = records.gate();
-    let Some(identity) = gate.run_identity(tenant, principal, None) else {
-        return Err(ApiError::unauthorized());
-    };
-    gate.ready(&identity).await?;
-    let scope = gate.scope(&identity);
+    gate.ready(identity).await?;
+    let scope = gate.scope(identity);
     let mut tx = records
         .db()
         .begin_tenant(&scope)
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    let caller = gate.caller(&identity, &mut tx).await?;
+    let caller = gate.caller(identity, &mut tx).await?;
     let engine = records
         .engine()
-        .with_user_authorization(gate.authorization(&identity, &caller));
+        .with_user_authorization(gate.authorization(identity, &caller));
     let mut answers = vec![false; ids.len()];
     let Ok(resolved) = engine.resolve(&mut tx, collection, Fresh::Registry).await else {
         tx.rollback().await.map_err(|e| ApiError::internal(&e))?;

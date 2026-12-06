@@ -115,6 +115,23 @@ fn hides(trigger: &Value, target: &Collection, scope: &ReadScope) -> bool {
         .any(|name| !scope.admits_field(name) || target.field(name).is_none_or(|field| field.spec.server_only))
 }
 
+/// The row predicate of `user`'s own launches (kn-dev spec p8/19 R19): `actor` the user,
+/// `actorSource` `CALLER`, not `test`, no `parentRun`. `None` when the run collection does not
+/// serve a field it needs, which refuses.
+pub(crate) fn own_rows(runs: &Collection, user: Uuid) -> Option<Vec<Condition>> {
+    let field = |name: &str| query_field(runs, name);
+    let compare = |field: QueryField, op: Operator, value: Typed| Condition::Compare { field, op, value };
+    Some(vec![
+        compare(field("actor")?, Operator::Eq, Typed::Uuid(user)),
+        compare(field("actorSource")?, Operator::Eq, Typed::Text("CALLER".to_owned())),
+        compare(field("test")?, Operator::Eq, Typed::Boolean(false)),
+        Condition::IsNull {
+            field: field("parentRun")?,
+            null: true,
+        },
+    ])
+}
+
 /// The row predicate of the record `id` of `collection`'s runs, less the runs of `excluded`.
 /// `None` when the run collection does not serve a field it needs, which denies.
 pub(crate) fn rows(runs: &Collection, collection: &str, id: Uuid, excluded: &[Pinned]) -> Option<Vec<Condition>> {

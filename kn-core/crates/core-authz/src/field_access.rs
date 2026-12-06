@@ -49,6 +49,18 @@ impl FieldAccess {
         &self.restricted
     }
 
+    /// A member launch's access (kn-dev spec p8/19 R5): creates left open. The launch hooks'
+    /// declared reads (the flow, its event type, a retried run, the users' profiles) would close
+    /// a create for a caller who cannot read `flows`; `flow_launch::decide` refuses every launch
+    /// the caller may not make with one `403` at stage 1a, before any of those reads, and a
+    /// launchable flow's read names are what `launchable-flows` serves the caller anyway.
+    pub(crate) fn launch_open(&self) -> Self {
+        Self {
+            create_closed: false,
+            ..self.clone()
+        }
+    }
+
     /// Whether no field and no write is restricted.
     pub fn is_open(&self) -> bool {
         self.restricted.is_empty() && !self.create_closed && !self.update_closed && !self.delete_closed

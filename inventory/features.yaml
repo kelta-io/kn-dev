@@ -2181,18 +2181,22 @@
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
   area: core.flows
-  decision: later
-  decisionSource: draft
-  why: "no usage signal for screen or member-launched flows"
-  target: { repo: kn-core, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "`memberLaunchable` (any member, any flow effect, no record check) → a `manual` trigger's `launchers` naming profiles, about one record the launcher may edit (or read), with no `runAs`, a per-user active-run cap and a projected run (spec p8/19)"
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "flow-trigger:SCREEN"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
-  docs: []
-  tests: []
+  docs:
+    - "kn-dev:kn-core/docs/flows.md"
+    - "kn-dev:kn-core/docs/authorization.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts"
   notes: |
     SCREEN flows (or `trigger_config.memberLaunchable`) may be started by members without MANAGE_WORKFLOWS.
+    built: slice p8/19 (spec specs/p8/19-member-flow-launch.md; Q1–Q6 with Craig, 2026-12-05; a security slice for core-authz): `trigger.config.launchers` `{profiles, recordAccess}` on `manual` flows, the member launch (core-authz `flow_launch::decide`, R5–R12: `403 FORBIDDEN`, `inputNotAllowed`, `meta.reason` `recordAccess`, `429 FLOW_LAUNCH_LIMIT`), `GET /api/launchable-flows`, the launcher's own run read projected, kn-ui-core's flow adapter and kn-mcp's flow tools for members.
 
 - id: core.flows.wait-resume
   name: "Wait states and durable resume"
@@ -5377,12 +5381,15 @@
   docs: []
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts"
+    - "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts"
   notes: |
     built: slice p5/16 (kn-mcp: describe_flow, run_flow, get_flow_run, list_flow_runs,
     submit_for_approval, list_approvals, and one tool per direct module action over core's new
     `GET /api/module-actions` and `POST /api/module-action-calls`; manifest 1.2.0 delegates
     MANAGE_WORKFLOWS and directActions). Notifications wait for `notify.in-app-notifications`
     (`later`); no tool decides an approval (spec Q1).
+    built: slice p8/19 R21–R23 (a member's agent sees `describe_flow` and `run_flow` for the flows
+    `GET /api/launchable-flows` lists, and `run_flow` answers the projected run).
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"

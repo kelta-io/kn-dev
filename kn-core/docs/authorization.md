@@ -411,6 +411,27 @@ write on the collection; the plan counts them in `destructive` as `{type: "user-
 - **Acting as another user** (C17). `MANAGE_WORKFLOWS` is admin-grade ("a flow acts as other
   users"); kn-core's package grants it to the System Administrator only.
 
+## Member flow launches (kn-dev spec p8/19)
+
+The one place a collection's write permission is not the whole answer: a user without
+`MANAGE_WORKFLOWS` may create a `flow-runs` row when the flow's `launchers` name their profile.
+The access stage (`read_scope::cedar_access`) lets that one create through for a signed-in user
+(never a guest, never another operation or collection); `records::CedarPermission`'s deny branch
+then asks `flow_launch::decide` in the write's transaction, which refuses everything R5–R12 do not
+admit (`docs/flows.md` → Member launches). A delegated request needs both sides: R7 for the
+user's own profile and `MANAGE_WORKFLOWS` on the delegation profile (`flow_launch::reach`). Under
+an apply the branch never runs. The member's `flow-runs` write admission keeps creates open
+(`FieldAccess::launch_open` in `TenantAuthorization::subject_admissions`): the launch hooks'
+declared reads of `flows`, `event-types` and `users` would otherwise close a create for a caller
+who cannot read those (spec p2/24 §1). Nothing leaks: `decide` refuses at stage 1a, with one
+`403`, before any of those hooks read, and a launchable flow's read names are what
+`launchable-flows` serves the caller. A launcher reads their own runs only through
+`read_scope::own_run_scope`, by id or as the create's answer, never as a list. Tests:
+`core_authz::flow_launch::tests`, DB tests `authz_it::flow_launch`, `authz_it::launchable_flows`,
+`authz_it::run_record_scope::{a_member_launch_answer_is_projected, own_run_by_id_is_projected,
+another_actors_run_is_404, steps_and_signals_stay_admin}`, `authz_it::delegated::{a_delegated_member_launch_needs_both_sides,
+a_delegated_member_run_records_actor_via}`.
+
 ## Delegated requests (kn-dev spec p5/01 C11, C12, C17, C21)
 
 A request whose assertion has `amr` `delegated` is a module acting for its `sub` through the

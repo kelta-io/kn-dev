@@ -70,7 +70,8 @@ const HINT: &str = "Ask for fewer fields or a smaller page.size.";
 /// operation tool: the hand-written one adds an enum from the catalog read, a wait, a pairing
 /// check, the plan digest or one tool per action. The module-action tools (`<module>.<key>`,
 /// spec p5/16 C17) claim the three module-action operations, so no generic action call can bypass
-/// `max-action-tools`. `seed_records` and `describe_flow` claim nothing: they compose record calls.
+/// `max-action-tools`. `describe_flow` claims the launchable-flows reads (kn-dev spec p8/19 R24;
+/// with `run_flow` they serve them). `seed_records` claims nothing: it composes record calls.
 pub const CLAIMS: &[(&str, &[&str])] = &[
     ("list_collections", &["listCollectionDefinitions"]),
     ("describe_collection", &["getCollectionDefinition"]),
@@ -86,6 +87,10 @@ pub const CLAIMS: &[(&str, &[&str])] = &[
     ("plan_config", &["planConfigTree"]),
     ("apply_config", &["applyConfigTree"]),
     ("export_config", &["exportConfigTree"]),
+    (
+        "describe_flow",
+        &["listLaunchableFlows", "getLaunchableFlow"],
+    ),
     ("run_flow", &["createFlowRun"]),
     ("get_flow_run", &["getFlowRun", "listFlowRunSteps"]),
     ("list_flow_runs", &["listFlowRuns"]),

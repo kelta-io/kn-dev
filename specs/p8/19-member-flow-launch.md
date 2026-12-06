@@ -1,7 +1,7 @@
 # P8.19 — Member flow launches (security): a flow its admin opens to named profiles, run from a record page
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-12-05: "i approve them all": Q1–Q6 as recommended,
-> §5). Drafted 2026-12-05.
+> **Status:** 🔵 Building (2026-12-05). Spec reviewed (Craig, 2026-12-05: "i approve them all": Q1–Q6
+> as recommended, §5). Drafted 2026-12-05.
 > This is a **security slice**: a caller without `MANAGE_WORKFLOWS` starts a run, which spec p3/03
 > R3 refuses today. The launch decision lives in `kn-core/crates/core-authz/` and the run read
 > scopes in `core-authz` and `core-api`, listed security paths, and kn-mcp's crates are listed
@@ -145,7 +145,7 @@ checks run in this order; the first that fails answers.
 | # | Rule | Reference |
 |---|---|---|
 | R18 | **The launch's answer is projected.** To a caller without `MANAGE_WORKFLOWS`, the `201` body is the run as spec p3/12 C6 projects it: `status`, `flowName`, `flowDisplayName`, `trigger` as `{"type"}`, `queuedAt`, `startedAt`, `finishedAt`, the relationships `actor` and `record` with `data` only, `links.self`, no `meta`. `input` is not echoed. `Location` is the run's URL. | finding 4 |
-| R19 | **The launcher reads their own run, projected.** `GET /api/flow-runs/{id}` by a caller without `MANAGE_WORKFLOWS` answers that projection when the run's `actor` is the caller, `actorSource` is `CALLER`, it is not `test` and has no `parentRun`; otherwise `404 NOT_FOUND`, the same answer as an unknown id. A delegated read takes R8's two sides. The projection is a third case of the one maker (`core_authz::read_scope`, after p3/12 C6's record scope), not a filter in a handler. `…/{id}/steps`, `…/{id}/signals`, `PATCH` and every list but p3/12 C6's record scope stay `MANAGE_WORKFLOWS`-only. | finding 4 |
+| R19 | **The launcher reads their own run, projected.** `GET /api/flow-runs/{id}` by a caller without `MANAGE_WORKFLOWS` answers that projection when the run's `actor` is the caller, `actorSource` is `CALLER`, it is not `test` and has no `parentRun`; otherwise `404 NOT_FOUND`, the same answer as an unknown id. A delegated read takes R8's two sides. The projection is a third case of the one maker (`core_authz::read_scope`, after p3/12 C6's record scope), not a filter in a handler. `…/{id}/steps`, `…/{id}/signals`, `PATCH` and every list but p3/12 C6's record scope stay `MANAGE_WORKFLOWS`-only; the two related links answer the run's read first (spec p3/03 C15), so another actor's run's steps are its `404`. | finding 4 |
 | R20 | The record's readers keep seeing the run on its timeline through p3/12 C6, unchanged: a member's launch on a record is one more run of that record. | p3/12 C6 |
 
 ### Agents (kn-mcp)
@@ -153,7 +153,7 @@ checks run in this order; the first that fails answers.
 | # | Rule | Reference |
 |---|---|---|
 | R21 | kn-mcp's catalog (amends spec p5/16 C10) reads `GET /api/launchable-flows?sort=name&page[size]=200` up to `max-flows` for every caller, instead of `GET /api/flows` for `MANAGE_WORKFLOWS` holders only. `describe_flow` and `run_flow` are listed when that read has at least one flow, their `flow` `enum` its names. `get_flow_run` and `list_flow_runs` stay listed with `MANAGE_WORKFLOWS` only. | p5/16 C10 |
-| R22 | `describe_flow` (amends p5/16 C11) answers from the read: `name`, `displayName`, `description`, `collection`, `inputSchema` (the flow's, or the trigger type's run input when it has none, as today). `active`, `trigger.type` and `version` go: a launchable flow is active and manual, and the version is the run's (`flowVersion`). The resource `kn://flows/{name}` follows. | p5/16 C11 |
+| R22 | `describe_flow` (amends p5/16 C11) answers from the read: `name`, `displayName`, `description`, `collection`, `inputSchema` (the flow's; for a flow without one, a `MANAGE_WORKFLOWS` caller gets the trigger type's run input as today, read from `/api/flows`, and any other caller `{"type": "object", "maxProperties": 0}`, since R9 admits only `{}`). `active`, `trigger.type` and `version` go: a launchable flow is active (and, for a member, manual), and the version is the run's (`flowVersion`). The resource `kn://flows/{name}` follows. | p5/16 C11 |
 | R23 | `run_flow` (amends p5/16 C12) is unchanged for a `MANAGE_WORKFLOWS` caller. For any other caller, `record` is required when the flow has a `collection` (R10), and `waitSeconds` polls R19's read; the answer is R18's projection, so an agent learns whether the run succeeded, never its output. | p5/16 C12 |
 | R24 | The agent tags (spec p8/04, p8/05 C4): `createFlowRun`'s `gate` becomes `"none"` (the server decides who launches; its description names R5–R12), `getFlowRun`'s becomes `"none"` (R19), and `listLaunchableFlows` and `getLaunchableFlow` are `{expose: tool, tier: read, gate: "none"}`, served by kn-mcp's hand-written flow tools (no toolset). `listFlowRuns` and the rest keep `{system: MANAGE_WORKFLOWS}`. | p8/05 C4 |
 
@@ -226,6 +226,12 @@ Design calls (open to review):
   per run, as p3/12 D5 already accepts for record readers.
 - **D4. One refusal for "not yours".** R7 folds inactive and unknown into `403 FORBIDDEN`, and
   R15 into `404`, so a launcher cannot probe flow names or ids.
+- **D5. A member's launch is not closed by the launch hooks' reads** (implementer's call). Spec
+  p2/24 §1 closes a create whose hooks read a collection the caller cannot read; the launch
+  hooks read `flows`, `event-types` and `users`, so every member's create would be closed. The
+  member's `flow-runs` admission keeps creates open: R5–R12 refuse at the access hook, with one
+  `403`, before any of those hooks read, and what they read of a launchable flow is what R14
+  serves the caller already.
 
 ## 6. Test map
 
@@ -271,7 +277,7 @@ only `Sales Rep` edits, a manual flow `send-quote` on `quotes` with `launchers.p
 | R16 | `controller::tests::flow_launch_reads_launchable_flows`, `…::an_empty_launchable_read_fails_before_the_dialog`; fixture `kn-protocol/ui/conformance/render/actions/invoke-flow.json` updated | kn-ui-core |
 | R17 | `controller::tests::flow_launch_rereads_sources_after_201` | kn-ui-core |
 | R18, R19 | `kn_core::authz_it::run_record_scope::{a_member_launch_answer_is_projected, own_run_by_id_is_projected, another_actors_run_is_404, steps_and_signals_stay_admin}` | kn-core |
-| R21–R23 | `kn_mcp::catalog::tests::{flow_tools_follow_launchable_flows, run_flow_needs_record_for_a_member, wait_polls_the_projected_read}` | kn-mcp |
+| R21–R23 | `kn_mcp::automation::tests::{flow_tools_follow_launchable_flows, member_run_flow_schema_names_the_record}`, `kn_mcp::automation_tools::tests::{run_flow_needs_record_for_a_member, wait_polls_the_projected_read}` | kn-mcp |
 | R24 | the agent-parity lint and `routes::tests::agent_tier_matches_the_contract` | kn-protocol, kn-core |
 
 ## 7. Contracts touched

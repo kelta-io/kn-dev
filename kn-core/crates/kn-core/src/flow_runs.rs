@@ -14,7 +14,10 @@
 //!   record tools' shape (`null` when the read is refused) as the input-only value
 //!   `core_flow_runs::hooks::LAUNCH_RECORD`, on this write's state only: `flow-runs` has no record
 //!   extension, so no body carries it. The launch hook decides after its own checks (`400
-//!   recordNotAllowed`, `400 reference`, `404`).
+//!   recordNotAllowed`, `400 reference`, `404`). Beside it the route sets
+//!   `core_authz::flow_launch::LAUNCH_RECORD_EDITABLE`: whether the caller may update that record
+//!   (the decision of an empty `PATCH`, as the caller, delegation included), which a member's
+//!   launch of a `recordAccess: edit` flow needs (kn-dev spec p8/19 R11).
 //!
 //! A run's own row, `PATCH` (cancel), `_aggregate` and `_history` stay the generic routes.
 
@@ -27,6 +30,7 @@ use axum::http::{StatusCode, header};
 use axum::response::Response;
 use core_api::RecordsState;
 use core_authz::RecordGate;
+use core_authz::flow_launch::LAUNCH_RECORD_EDITABLE;
 use core_flow_runs::hooks::LAUNCH_RECORD;
 use core_metadata::InputOnly;
 use core_settings::api::RequestHead;
@@ -127,7 +131,8 @@ async fn launch_record(
         read.headers.remove(precondition);
     }
     let answer =
-        core_api::records::get_with(State(state.clone()), request_id.clone(), read, &collection, id, &[]).await;
+        core_api::records::get_with(State(state.clone()), request_id.clone(), read, &collection, id.clone(), &[])
+            .await;
     let record = match answer.status() {
         StatusCode::OK => {
             let body = axum::body::to_bytes(answer.into_body(), RECORD_READ_LIMIT)
@@ -141,7 +146,38 @@ async fn launch_record(
         status if status.is_client_error() => Value::Null,
         _ => return Err(Box::new(answer)),
     };
-    let values = BTreeMap::from([(LAUNCH_RECORD.to_owned(), Secret::new(record))]);
+    let mut values = BTreeMap::new();
+    // Kn-dev spec p8/19 R11: whether the caller may update the record, the decision an empty
+    // `PATCH` of it would get, for a member launch's `recordAccess: edit`.
+    if !record.is_null() {
+        use core_api::records::Gate as _;
+        let editable = match state.gate().identify(head).await {
+            Ok(identity) => {
+                match crate::record_tools::identity_record_access(
+                    state,
+                    &identity,
+                    &collection,
+                    std::slice::from_ref(&id),
+                    crate::record_tools::RecordAccess::Update,
+                )
+                .await
+                {
+                    Ok(answers) => answers.first().copied().unwrap_or(false),
+                    Err(error) if error.status().is_client_error() => false,
+                    Err(error) => {
+                        let ctx = core_api::records::context(request_id.clone(), head, state.settings());
+                        return Err(Box::new(ctx.error(error)));
+                    }
+                }
+            }
+            Err(_) => false,
+        };
+        values.insert(
+            LAUNCH_RECORD_EDITABLE.to_owned(),
+            Secret::new(serde_json::json!({"id": id, "editable": editable})),
+        );
+    }
+    values.insert(LAUNCH_RECORD.to_owned(), Secret::new(record));
     Ok(Some(InputOnly::new(core_flow_runs::FLOW_RUNS, values)))
 }
 

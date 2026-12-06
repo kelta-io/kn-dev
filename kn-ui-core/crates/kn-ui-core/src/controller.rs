@@ -2669,7 +2669,8 @@ impl Controller {
         }
     }
 
-    /// `flow.launch` (kn-dev spec p3/12 C13): read the flow by name, confirm, launch.
+    /// `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16): read the flow by name from the caller's
+    /// launchable flows, confirm, launch. An empty page (not launchable) fails before the dialog.
     fn flow_read(
         &mut self,
         io: &mut Io,
@@ -2711,7 +2712,10 @@ impl Controller {
         }
         let query = vec![
             ("filter[name][eq]".to_owned(), flow.clone()),
-            ("fields[flows]".to_owned(), "displayName".to_owned()),
+            (
+                "fields[launchable-flows]".to_owned(),
+                "displayName".to_owned(),
+            ),
         ];
         let cont = HttpCont::Adapter {
             controller: self.id,
@@ -2724,7 +2728,7 @@ impl Controller {
         };
         self.adapter_http(
             io,
-            Request::get("/api/flows", query, REQUEST_TIMEOUT_MS),
+            Request::get("/api/launchable-flows", query, REQUEST_TIMEOUT_MS),
             cont,
         )
     }
@@ -2744,7 +2748,9 @@ impl Controller {
                 record,
                 input,
             } => self.flow_found(io, run, flow, record, input, reply),
+            // Kn-dev spec p8/19 R17: launched, the page's sources read again (as `module` output).
             AdapterStep::FlowRun => Some(if reply.ok_body().is_some() {
+                self.reread(io);
                 StepOutcome::Done
             } else {
                 StepOutcome::Failed(failure("VIEW_ACTION_FAILED", true))
@@ -3557,3 +3563,6 @@ fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

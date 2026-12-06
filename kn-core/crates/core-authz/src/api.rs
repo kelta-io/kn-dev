@@ -365,6 +365,16 @@ where
             enveloped(crate::views::render),
         )
         .get_api(
+            "/{slug}/api/launchable-flows",
+            &crate::flow_launch::LIST,
+            enveloped(crate::flow_launch::list),
+        )
+        .get_api(
+            "/{slug}/api/launchable-flows/{id}",
+            &crate::flow_launch::ONE,
+            enveloped(crate::flow_launch::one),
+        )
+        .get_api(
             "/{slug}/api/agent-views",
             &crate::agent_views::LIST,
             enveloped(crate::agent_views::list),

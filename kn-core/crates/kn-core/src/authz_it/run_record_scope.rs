@@ -587,9 +587,9 @@ async fn run_aggregate_takes_the_record_scope(pool: PgPoolOptions, connect: PgCo
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 }
 
-/// C6, spec p3/03 C15: a list without both filters, a run by id and its steps stay
-/// `MANAGE_WORKFLOWS`-only; a member naming one filter is refused as the list is, never told the
-/// other is missing.
+/// C6, spec p3/03 C15: a list without both filters stays `MANAGE_WORKFLOWS`-only; a member naming
+/// one filter is refused as the list is, never told the other is missing. Another actor's run by
+/// id, and so its steps, is `404` (amended by kn-dev spec p8/19 R19).
 #[sqlx::test(migrations = false)]
 async fn runs_without_both_filters_stay_admin_only(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect, true).await;
@@ -599,12 +599,16 @@ async fn runs_without_both_filters_stay_admin_only(pool: PgPoolOptions, connect:
         format!("flow-runs?filter[collection]={INVOICES}"),
         format!("flow-runs?filter[record]={}", w.record),
         format!("flow-runs?filter[status]=SUCCEEDED&filter[record][neq]={}", w.record),
-        format!("flow-runs/{run}"),
-        format!("flow-runs/{run}/steps"),
     ] {
         let (status, body) = w.get(w.reader, &rest).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{rest}: {body}");
         assert_eq!(code(&body), "FORBIDDEN", "{rest}: {body}");
+    }
+    // The steps answer the run's read first (spec p3/03 C15), so both are an unknown id's `404`.
+    for rest in [format!("flow-runs/{run}"), format!("flow-runs/{run}/steps")] {
+        let (status, body) = w.get(w.reader, &rest).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{rest}: {body}");
+        assert_eq!(code(&body), "NOT_FOUND", "{rest}: {body}");
     }
     // The admin's list still names both or neither (spec p3/07 C8).
     let (status, body) = w
@@ -835,4 +839,98 @@ async fn manual_collection_is_a_graph_edge(pool: PgPoolOptions, connect: PgConne
     let (status, body) = w.h.call(Method::DELETE, &path, &w.h.b, Some(w.h.b.admin), None).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(code(&body), "IN_USE", "{body}");
+}
+
+// Kn-dev spec p8/19 R18, R19: a launcher's own runs, the scope's third case.
+
+/// The run's facts only, as C6 projects them: the served attributes, `actor` and `record` with
+/// `data` only, `links.self`, no `meta`, no `input`.
+fn assert_projected(run: &Value) {
+    let attributes = run["attributes"].as_object().unwrap();
+    let mut names: Vec<&str> = attributes.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    let mut served = SERVED.to_vec();
+    served.sort_unstable();
+    assert_eq!(names, served, "{run}");
+    let relationships = run["relationships"].as_object().unwrap();
+    let mut names: Vec<&str> = relationships.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["actor", "record"], "{run}");
+    for relationship in relationships.values() {
+        assert_eq!(relationship.as_object().unwrap().keys().collect::<Vec<_>>(), ["data"], "{run}");
+    }
+    assert!(run.get("meta").is_none(), "{run}");
+    assert!(run["links"]["self"].is_string(), "{run}");
+}
+
+/// R18: a launcher's `201` is the projected run: no `input`, no `meta`, `actor` the launcher.
+#[sqlx::test(migrations = false)]
+async fn a_member_launch_answer_is_projected(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = super::flow_launch::World::new(pool, connect).await;
+    let (status, body) = w.launch(w.rep, &w.send).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_projected(&body["data"]);
+    assert!(body.get("meta").is_none(), "{body}");
+    assert_eq!(body["data"]["relationships"]["actor"]["data"]["id"], json!(w.rep.to_string()));
+    assert_eq!(body["data"]["attributes"]["trigger"], json!({"type": "launch"}), "{body}");
+}
+
+/// R19: `GET /flow-runs/{id}` of the launcher's own run is the same projection.
+#[sqlx::test(migrations = false)]
+async fn own_run_by_id_is_projected(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = super::flow_launch::World::new(pool, connect).await;
+    let (status, body) = w.launch(w.rep, &w.send).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let run = resource_id(&body);
+    let (status, body) = w.get(w.rep, &format!("flow-runs/{run}")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_projected(&body["data"]);
+    let (status, body) = w.get(w.rep, &format!("flow-runs/{run}?fields[flow-runs]=input")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"].get("attributes").is_none_or(|a| a.get("input").is_none()), "input stays hidden: {body}");
+}
+
+/// R19: another user's run, the admin's included, is `404`, the answer of an unknown id.
+#[sqlx::test(migrations = false)]
+async fn another_actors_run_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = super::flow_launch::World::new(pool, connect).await;
+    let (status, body) = w.launch(w.viewer, &w.look).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let viewers = resource_id(&body);
+    let (status, body) = w.launch(w.h.b.admin, &w.send).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let admins = resource_id(&body);
+    let (status, baseline) = w.get(w.rep, &format!("flow-runs/{}", Uuid::now_v7())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{baseline}");
+    for run in [viewers, admins] {
+        let (status, body) = w.get(w.rep, &format!("flow-runs/{run}")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        assert_eq!(body["errors"][0]["code"], baseline["errors"][0]["code"], "{body}");
+    }
+}
+
+/// R19: steps, signals, the run list and a cancel stay `MANAGE_WORKFLOWS`-only, own run or not.
+#[sqlx::test(migrations = false)]
+async fn steps_and_signals_stay_admin(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = super::flow_launch::World::new(pool, connect).await;
+    let (status, body) = w.launch(w.rep, &w.send).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let run = resource_id(&body);
+    for rest in [
+        format!("flow-runs/{run}/steps"),
+        format!("flow-runs/{run}/signals"),
+        "flow-runs".to_owned(),
+        format!("flow-runs?filter[flow]={}", w.send),
+    ] {
+        let (status, body) = w.get(w.rep, &rest).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{rest}: {body}");
+    }
+    let (status, body) = w
+        .h
+        .patch(&w.h.b, w.rep, "flow-runs", &run, json!({"status": "CANCELLED"}))
+        .await;
+    assert!(
+        [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND].contains(&status),
+        "a launcher does not cancel: {body}"
+    );
 }

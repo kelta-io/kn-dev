@@ -1,5 +1,5 @@
 {
-  "description": "flow.launch reads the flow, asks (the confirm effect names it as data), then launches; a cancelled confirm ends the list quietly.",
+  "description": "flow.launch reads the caller's launchable flow (kn-dev spec p8/19 R16), asks (the confirm effect names it as data), then launches; the 201 rereads every source (R17); a cancelled confirm ends the list quietly.",
   "catalog": [
     {
       "bundle": null,
@@ -184,7 +184,16 @@
                 "definition": {
                   "schemaVersion": 1,
                   "state": {},
-                  "sources": {},
+                  "sources": {
+                    "items": {
+                      "kind": "query",
+                      "collection": "items",
+                      "select": [
+                        "name"
+                      ],
+                      "pageSize": 20
+                    }
+                  },
                   "actions": {
                     "launch": {
                       "kind": "invoke",
@@ -221,6 +230,18 @@
                         "click": [
                           "launch",
                           "after"
+                        ]
+                      }
+                    },
+                    {
+                      "kind": "text",
+                      "id": "count",
+                      "value": {
+                        "$source": "items",
+                        "path": [
+                          "meta",
+                          "page",
+                          "total"
                         ]
                       }
                     }
@@ -299,6 +320,13 @@
                           "traits": []
                         },
                         "testId": "view-node-run"
+                      },
+                      {
+                        "id": "count",
+                        "kind": "text",
+                        "status": "pending",
+                        "text": "",
+                        "testId": "view-node-count"
                       }
                     ]
                   },
@@ -307,6 +335,89 @@
                   },
                   "testId": "view-runtime"
                 }
+              }
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "kind": "http",
+            "id": "e4",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e5",
+            "afterMs": 5000
+          }
+        ]
+      }
+    },
+    {
+      "note": "the source",
+      "input": {
+        "kind": "answer",
+        "id": "e4",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "One"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 1
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": "1"
               }
             ]
           }
@@ -341,16 +452,16 @@
         "effects": [
           {
             "kind": "http",
-            "id": "e4",
+            "id": "e6",
             "method": "GET",
-            "path": "/api/flows",
+            "path": "/api/launchable-flows",
             "query": [
               [
                 "filter[name][eq]",
                 "onboard"
               ],
               [
-                "fields[flows]",
+                "fields[launchable-flows]",
                 "displayName"
               ]
             ],
@@ -359,7 +470,7 @@
           },
           {
             "kind": "timer",
-            "id": "e5",
+            "id": "e7",
             "afterMs": 30000
           }
         ]
@@ -369,7 +480,7 @@
       "note": "then the question",
       "input": {
         "kind": "answer",
-        "id": "e4",
+        "id": "e6",
         "result": {
           "status": 200,
           "headers": {
@@ -381,7 +492,7 @@
             },
             "data": [
               {
-                "type": "flows",
+                "type": "launchable-flows",
                 "id": "f1",
                 "attributes": {
                   "displayName": "Onboard"
@@ -396,7 +507,7 @@
         "effects": [
           {
             "kind": "confirm",
-            "id": "e6",
+            "id": "e8",
             "prompt": {
               "testId": "flow-launch",
               "title": "core.flows.launch.title",
@@ -412,7 +523,7 @@
       "note": "yes",
       "input": {
         "kind": "answer",
-        "id": "e6",
+        "id": "e8",
         "result": {
           "confirmed": true
         }
@@ -422,7 +533,7 @@
         "effects": [
           {
             "kind": "http",
-            "id": "e7",
+            "id": "e9",
             "method": "POST",
             "path": "/api/flow-runs",
             "query": [],
@@ -447,17 +558,17 @@
           },
           {
             "kind": "timer",
-            "id": "e8",
+            "id": "e10",
             "afterMs": 30000
           }
         ]
       }
     },
     {
-      "note": "launched: the list goes on",
+      "note": "launched: every source reads again, and the list goes on",
       "input": {
         "kind": "answer",
-        "id": "e7",
+        "id": "e9",
         "result": {
           "status": 201,
           "headers": {
@@ -486,17 +597,118 @@
                 "id": "run",
                 "path": "/busy",
                 "value": false
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "pending"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": ""
               }
             ]
           }
         ],
         "effects": [
           {
+            "kind": "http",
+            "id": "e11",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "20"
+              ],
+              [
+                "fields[items]",
+                "name"
+              ]
+            ],
+            "headers": {},
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "timer",
+            "id": "e12",
+            "afterMs": 5000
+          },
+          {
             "kind": "toast",
             "severity": "success",
             "text": "Started"
           }
         ]
+      }
+    },
+    {
+      "note": "the source again: the page shows the run without a reload",
+      "input": {
+        "kind": "answer",
+        "id": "e11",
+        "result": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "body": {
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "data": [
+              {
+                "type": "items",
+                "id": "i1",
+                "attributes": {
+                  "name": "One"
+                }
+              },
+              {
+                "type": "items",
+                "id": "i2",
+                "attributes": {
+                  "name": "Two"
+                }
+              }
+            ],
+            "meta": {
+              "page": {
+                "total": 2
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "patches": [
+          {
+            "session": "s1",
+            "generation": "2",
+            "ops": [
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "op": "replace",
+                "id": "count",
+                "path": "/text",
+                "value": "2"
+              }
+            ]
+          }
+        ],
+        "effects": []
       }
     },
     {
@@ -526,16 +738,16 @@
         "effects": [
           {
             "kind": "http",
-            "id": "e9",
+            "id": "e13",
             "method": "GET",
-            "path": "/api/flows",
+            "path": "/api/launchable-flows",
             "query": [
               [
                 "filter[name][eq]",
                 "onboard"
               ],
               [
-                "fields[flows]",
+                "fields[launchable-flows]",
                 "displayName"
               ]
             ],
@@ -544,7 +756,7 @@
           },
           {
             "kind": "timer",
-            "id": "e10",
+            "id": "e14",
             "afterMs": 30000
           }
         ]
@@ -553,7 +765,7 @@
     {
       "input": {
         "kind": "answer",
-        "id": "e9",
+        "id": "e13",
         "result": {
           "status": 200,
           "headers": {
@@ -565,7 +777,7 @@
             },
             "data": [
               {
-                "type": "flows",
+                "type": "launchable-flows",
                 "id": "f1",
                 "attributes": {
                   "displayName": "Onboard"
@@ -580,7 +792,7 @@
         "effects": [
           {
             "kind": "confirm",
-            "id": "e11",
+            "id": "e15",
             "prompt": {
               "testId": "flow-launch",
               "title": "core.flows.launch.title",
@@ -596,7 +808,7 @@
       "note": "no: the list ends with no failure",
       "input": {
         "kind": "answer",
-        "id": "e11",
+        "id": "e15",
         "result": {
           "confirmed": false
         }
@@ -658,6 +870,13 @@
                     "traits": []
                   },
                   "testId": "view-node-run"
+                },
+                {
+                  "id": "count",
+                  "kind": "text",
+                  "status": "ready",
+                  "text": "2",
+                  "testId": "view-node-count"
                 }
               ]
             },

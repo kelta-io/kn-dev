@@ -105,6 +105,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/git.ts` | the git tenant, the GitHub stand-in's admin API, the connection, pushes, the export as a save commits it | — |
 | `support/mail.ts` | message templates, the email log, Mailpit, the one-step email flow | — |
+| `support/mcp.ts` | kn-mcp's endpoint as a user's agent: whether it is installed, `tools/list`, `tools/call` (spec p8/19) | — |
 | `support/retention.ts` | retention types, their seeded rows, effective and tenant setting values | — |
 | `support/run-secrets.ts` | `registerSecret`: the gate run's secret inventory (spec p3/16 C2) | — |
 | `support/slices.ts` | `forSlice` (../gate/README.md → Later-phase cases) | — |
@@ -126,6 +127,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/flow-designer.spec.ts` | Playwright browser spec (with `request` fixtures) | spec p3/13 §6 |
 | `tests/webhooks.spec.ts` | Playwright `request` spec | spec p3/14 §6 |
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
+| `tests/member-flow-launch.spec.ts` | Playwright `request` spec | spec p8/19 §6; makes its own profiles, users and PATs, so needs no `MEMBER_TOKEN`; its two kn-mcp cases skip unless kn-mcp is installed in tenant A (`../gate/fixtures.sh` from Phase 5) |
 | `tests/documents.spec.ts` | Playwright `request` spec | spec p6/12 §6; relies on `acceptance/gate/fixtures.sh` and `scripts/stack-origin.sh` writing high platform values of `documents.generate.max-per-user-per-hour`, `…-per-tenant-per-hour` and `…-flow-per-tenant-per-hour` (spec p6/12 §7) |
 
 ## Inventory rows
@@ -153,4 +155,5 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/git-connector.spec.ts` | — |
 | `tests/api-operations.spec.ts` | `external-data.call-api` |
 | `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import` |
+| `tests/member-flow-launch.spec.ts` | `core.flows.member-launchable`, `mcp.user-automation-tools` |
 | `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` |
