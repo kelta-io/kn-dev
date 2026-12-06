@@ -262,9 +262,74 @@ fn reset_values(
     node: &str,
     props: &Map<String, Value>,
 ) {
-    let Some((schema, types)) = schema_types(controller, props) else {
+    let Some(values) = starting_values(controller, env, node, props) else {
         return;
     };
+    controller.set_local(io, node, "values", Value::Object(values));
+    controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
+    controller.set_local(io, node, "errors", Value::Null);
+    refresh_applicability(controller, io, env, node, props);
+}
+
+/// Whether `before` and `after` differ only in `fieldControls.<field>.value` (kn-dev spec p8/18
+/// R7): a bound starting value that changed, which never restarts the form.
+pub(crate) fn only_starting_values(
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> bool {
+    let strip = |props: &Map<String, Value>| {
+        let mut props = props.clone();
+        if let Some(controls) = props
+            .get_mut("fieldControls")
+            .and_then(Value::as_object_mut)
+        {
+            for control in controls.values_mut() {
+                if let Some(control) = control.as_object_mut() {
+                    control.remove("value");
+                }
+            }
+        }
+        props
+    };
+    strip(before) == strip(after)
+}
+
+/// A create form's bound starting value changed (R7): each field the user has not changed takes
+/// the new value; a value the user typed stays. An edit ignores `value`.
+pub(crate) fn starting_values_changed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    if record_of(controller, node).is_some() || controller.local(node, "values").is_none() {
+        return;
+    }
+    let Some(fresh) = starting_values(controller, env, node, props) else {
+        return;
+    };
+    let dirty = local_strings(controller, node, "dirty");
+    let mut values = local_object(controller, node, "values");
+    for (name, value) in fresh {
+        if !dirty.contains(&name) {
+            values.insert(name, value);
+        }
+    }
+    controller.set_local(io, node, "values", Value::Object(values));
+    refresh_applicability(controller, io, env, node, props);
+}
+
+/// The form's starting values: the record's on an edit; on a create each field's
+/// `fieldControls.<field>.value` (a literal, or a binding the view resolved, kn-dev spec p8/18
+/// R6, R7), else its default. A binding that resolved to nothing leaves the default.
+fn starting_values(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> Option<Map<String, Value>> {
+    let (schema, types) = schema_types(controller, props)?;
     let record = record_of(controller, node);
     let mut values = Map::new();
     for field in editable_fields(controller, env, node, &schema, props) {
@@ -292,10 +357,7 @@ fn reset_values(
             to_control_value(renderer, &value, &companions, env.time_zone),
         );
     }
-    controller.set_local(io, node, "values", Value::Object(values));
-    controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
-    controller.set_local(io, node, "errors", Value::Null);
-    refresh_applicability(controller, io, env, node, props);
+    Some(values)
 }
 
 pub(crate) fn answered(

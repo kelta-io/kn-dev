@@ -1496,12 +1496,22 @@ impl Controller {
             return moved;
         }
         for (node, (key, props)) in shown {
-            let before = self.block_props.insert(node.clone(), props.clone());
-            if before.is_some_and(|before| &before != props) && crate::models::blocks::restarts(key)
-            {
-                self.restart_block(io, env, node, key);
-                moved = true;
+            let Some(before) = self.block_props.insert(node.clone(), props.clone()) else {
+                continue;
+            };
+            if &before == props || !crate::models::blocks::restarts(key) {
+                continue;
             }
+            // Kn-dev spec p8/18 R7: a form's bound starting value that changed keeps what the
+            // user typed.
+            if key == "kn.record-form"
+                && crate::models::record_form::only_starting_values(&before, props)
+            {
+                crate::models::record_form::starting_values_changed(self, io, env, node, props);
+            } else {
+                self.restart_block(io, env, node, key);
+            }
+            moved = true;
         }
         for (node, (key, props)) in shown {
             if self.blocks.contains_key(node) {
@@ -3497,8 +3507,15 @@ fn list_request(spec: &Value, timeout: u64) -> Option<Request> {
             }
             let name = format!("filter[{field}][{operator}]");
             let array_op = operator == "containsAny" || operator == "containsAll";
-            if operator == "in" {
+            let scalar = |item: &Value| item.is_string() || item.is_number() || item.is_boolean();
+            if operator == "in" && value.is_string() {
+                // Kn-dev spec p8/18 R3: the comma-separated string is the wire form.
+                query.push((name, text_of(Some(value))));
+            } else if operator == "in" {
                 let items = value.as_array().filter(|items| !items.is_empty())?;
+                if !items.iter().all(scalar) {
+                    return None;
+                }
                 let texts: Vec<String> = items.iter().map(|item| text_of(Some(item))).collect();
                 if texts.iter().any(|text| text.contains(',')) {
                     return None;
@@ -3506,7 +3523,7 @@ fn list_request(spec: &Value, timeout: u64) -> Option<Request> {
                 query.push((name, texts.join(",")));
             } else if array_op || ((operator == "eq" || operator == "neq") && value.is_array()) {
                 let items = value.as_array()?;
-                if !items.iter().all(Value::is_string) {
+                if !items.iter().all(scalar) {
                     return None;
                 }
                 query.push((name, value.to_string()));
@@ -3556,4 +3573,39 @@ fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod source_operand_tests {
+    use serde_json::Value;
+
+    use super::{aggregate_pairs, list_request, metric_pairs};
+
+    /// kn-protocol `ui/conformance/query/source-in-array.json` (kn-dev spec p8/18 R1–R4).
+    #[test]
+    fn source_list_operands() {
+        let text =
+            include_str!("../../../../kn-protocol/ui/conformance/query/source-in-array.json");
+        let file: Value = serde_json::from_str(text).expect("source-in-array.json parses");
+        for case in file["cases"].as_array().expect("cases") {
+            let source = &case["source"];
+            let pairs = match source["kind"].as_str() {
+                Some("aggregate") => Some(aggregate_pairs(source)),
+                Some("metric") => Some(metric_pairs(source)),
+                _ => list_request(source, 1000).map(|request| request.query),
+            };
+            let expected: Option<Vec<(String, String)>> = case["expect"].as_array().map(|pairs| {
+                pairs
+                    .iter()
+                    .map(|pair| {
+                        (
+                            pair[0].as_str().unwrap_or_default().to_owned(),
+                            pair[1].as_str().unwrap_or_default().to_owned(),
+                        )
+                    })
+                    .collect()
+            });
+            assert_eq!(pairs, expected, "{}", case["name"]);
+        }
+    }
 }

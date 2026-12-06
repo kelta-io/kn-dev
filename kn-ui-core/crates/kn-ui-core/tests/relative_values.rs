@@ -211,3 +211,43 @@ fn a_dollar_string_in_a_tree_level_is_a_literal() {
         "{roots}"
     );
 }
+
+/// Kn-dev spec p8/18 R7: with `id` set (an edit), `fieldControls.<field>.value` is ignored and
+/// the control shows the record's value.
+#[test]
+fn an_edit_ignores_a_starting_value() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../kn-protocol/ui/conformance/render/models/kn.record-form.edit.json");
+    let mut file: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("the fixture")).expect("JSON");
+    let steps = file["steps"].as_array_mut().expect("steps");
+    steps[2]["input"]["result"]["body"]["data"]["attributes"]["definition"]["nodes"][0]["props"]
+        ["fieldControls"] = json!({"name": {"value": "Ignored"}});
+    let steps = steps.clone();
+    let mut core = UiCore::new(
+        &file["catalog"],
+        file["manifest"].clone(),
+        file["context"].clone(),
+    );
+    for step in &steps[..=5] {
+        core.handle(&step["input"], step.get("now").and_then(Value::as_str));
+    }
+    fn name_value(node: &Value) -> Option<Value> {
+        match node {
+            Value::Object(map) => {
+                if map.get("field") == Some(&json!("name")) && map.contains_key("renderer") {
+                    return map.get("value").cloned();
+                }
+                map.values().find_map(name_value)
+            }
+            Value::Array(items) => items.iter().find_map(name_value),
+            _ => None,
+        }
+    }
+    let tree = core.tree("s1").expect("the tree");
+    assert_eq!(
+        name_value(tree),
+        Some(json!("Alpha")),
+        "the record's value, not the starting one"
+    );
+}

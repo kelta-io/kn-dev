@@ -1,0 +1,289 @@
+{
+  "description": "How the runtime sends a view source's list operand (kn-dev spec p8/18 R1-R4): an `in` array is joined with commas (an item holding a comma is refused: the read is not sent), a comma-separated `in` string is sent as written, and a `containsAny` / `containsAll` array is the JSON array the list grammar reads. `source` is the source's resolved request spec (`query`, `aggregate`, `metric`); `expect` is the request's query pairs in the order sent, or `{\"refused\": true}`. `aggregate` and `metric` pairs are sorted by name. Run by kn-ui-core's controller.",
+  "cases": [
+    {
+      "name": "query: an in array is joined with commas",
+      "source": {
+        "kind": "query",
+        "collection": "deals",
+        "filter": {
+          "stage": {
+            "in": [
+              "open",
+              "won"
+            ]
+          }
+        },
+        "pageSize": 10
+      },
+      "expect": [
+        [
+          "filter[stage][in]",
+          "open,won"
+        ],
+        [
+          "page[number]",
+          "1"
+        ],
+        [
+          "page[size]",
+          "10"
+        ]
+      ]
+    },
+    {
+      "name": "query: numbers and booleans in an in array",
+      "source": {
+        "kind": "query",
+        "collection": "deals",
+        "filter": {
+          "rank": {
+            "in": [
+              1,
+              2.5
+            ]
+          },
+          "flag": {
+            "in": [
+              true
+            ]
+          }
+        },
+        "pageSize": 10
+      },
+      "expect": [
+        [
+          "filter[flag][in]",
+          "true"
+        ],
+        [
+          "filter[rank][in]",
+          "1,2.5"
+        ],
+        [
+          "page[number]",
+          "1"
+        ],
+        [
+          "page[size]",
+          "10"
+        ]
+      ]
+    },
+    {
+      "name": "query: the comma string stays the wire form",
+      "source": {
+        "kind": "query",
+        "collection": "deals",
+        "filter": {
+          "stage": {
+            "in": "open,won"
+          }
+        },
+        "pageSize": 10
+      },
+      "expect": [
+        [
+          "filter[stage][in]",
+          "open,won"
+        ],
+        [
+          "page[number]",
+          "1"
+        ],
+        [
+          "page[size]",
+          "10"
+        ]
+      ]
+    },
+    {
+      "name": "query: an in item with a comma is refused",
+      "source": {
+        "kind": "query",
+        "collection": "deals",
+        "filter": {
+          "stage": {
+            "in": [
+              "open",
+              "a,b"
+            ]
+          }
+        },
+        "pageSize": 10
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "query: containsAny sends the JSON array",
+      "source": {
+        "kind": "query",
+        "collection": "deals",
+        "filter": {
+          "tags": {
+            "containsAny": [
+              "red",
+              "blue"
+            ]
+          }
+        },
+        "pageSize": 10
+      },
+      "expect": [
+        [
+          "filter[tags][containsAny]",
+          "[\"red\",\"blue\"]"
+        ],
+        [
+          "page[number]",
+          "1"
+        ],
+        [
+          "page[size]",
+          "10"
+        ]
+      ]
+    },
+    {
+      "name": "query: containsAll sends the JSON array",
+      "source": {
+        "kind": "query",
+        "collection": "deals",
+        "filter": {
+          "tags": {
+            "containsAll": [
+              "red"
+            ]
+          }
+        },
+        "pageSize": 10
+      },
+      "expect": [
+        [
+          "filter[tags][containsAll]",
+          "[\"red\"]"
+        ],
+        [
+          "page[number]",
+          "1"
+        ],
+        [
+          "page[size]",
+          "10"
+        ]
+      ]
+    },
+    {
+      "name": "aggregate: an in array is joined with commas",
+      "source": {
+        "kind": "aggregate",
+        "collection": "deals",
+        "groupBy": [
+          "stage"
+        ],
+        "measures": {
+          "count": true
+        },
+        "filter": {
+          "stage": {
+            "in": [
+              "open",
+              "won"
+            ]
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[stage][in]",
+          "open,won"
+        ],
+        [
+          "groupBy",
+          "stage"
+        ]
+      ]
+    },
+    {
+      "name": "aggregate: containsAny sends the JSON array",
+      "source": {
+        "kind": "aggregate",
+        "collection": "deals",
+        "groupBy": [
+          "stage"
+        ],
+        "filter": {
+          "tags": {
+            "containsAny": [
+              "red",
+              "blue"
+            ]
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[tags][containsAny]",
+          "[\"red\",\"blue\"]"
+        ],
+        [
+          "groupBy",
+          "stage"
+        ]
+      ]
+    },
+    {
+      "name": "metric: an in array is joined with commas",
+      "source": {
+        "kind": "metric",
+        "metric": "revenue",
+        "timeZone": "UTC",
+        "filter": {
+          "stage": {
+            "in": [
+              "open",
+              "won"
+            ]
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[stage][in]",
+          "open,won"
+        ],
+        [
+          "timeZone",
+          "UTC"
+        ]
+      ]
+    },
+    {
+      "name": "metric: containsAny sends the JSON array",
+      "source": {
+        "kind": "metric",
+        "metric": "revenue",
+        "timeZone": "UTC",
+        "filter": {
+          "tags": {
+            "containsAny": [
+              "red"
+            ]
+          }
+        }
+      },
+      "expect": [
+        [
+          "filter[tags][containsAny]",
+          "[\"red\"]"
+        ],
+        [
+          "timeZone",
+          "UTC"
+        ]
+      ]
+    }
+  ]
+}
