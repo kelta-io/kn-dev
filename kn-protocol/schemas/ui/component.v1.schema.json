@@ -476,6 +476,10 @@
           ],
           "description": "The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself."
         },
+        "x-kn-icon": {
+          "const": true,
+          "description": "The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`."
+        },
         "x-kn-source": {
           "const": true,
           "description": "The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself."

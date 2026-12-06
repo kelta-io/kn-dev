@@ -7,7 +7,7 @@ export const appConsentsDescriptor: ComponentDescriptor = {
   description:
     'The apps the signed-in user allowed to act for them: each app, its access and when it was approved, and Withdraw.',
   category: 'pages',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['route'],
   surface: 'runtime',

@@ -6,7 +6,7 @@ export const apiTokensDescriptor: ComponentDescriptor = {
   displayName: 'API tokens',
   description: "The signed-in user's personal access tokens: create one, copy it once, revoke it.",
   category: 'pages',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.1.0',
   placements: ['route'],
   surface: 'runtime',

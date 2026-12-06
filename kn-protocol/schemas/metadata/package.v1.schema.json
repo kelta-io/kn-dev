@@ -260,6 +260,15 @@
           "description": "Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).",
           "type": "boolean"
         },
+        "icon": {
+          "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its\nrecords' header, reference chips, related lists and menu links without an icon of their own.",
+          "maxLength": 50,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "immutableFields": {
           "description": "Collection-level immutable fields (R7).",
           "items": {
@@ -503,6 +512,10 @@
         },
         "hierarchical": {
           "description": "A `LOOKUP` on its own collection that is a tree (kn-dev spec p2/42 C4): the list grammar's\n`ancestorsOf` and `descendantOf`, and the cycle check on writes.",
+          "type": "boolean"
+        },
+        "icon": {
+          "description": "The value is an icon name of the set (`x-kn-icon`, kn-dev spec p8/14 R3, R4): a write of\nany other name is refused `iconUnknown`, and the generated editor draws the icon picker.",
           "type": "boolean"
         },
         "immutable": {
@@ -1703,7 +1716,7 @@
           "description": "Edits a sign-in method's mfa rule: never, always or only for chosen profiles, and on an oidc method the identity provider's second factors to accept. Placed in a record form or named by a config editor's fieldEditors.",
           "displayName": "MFA rule",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.auth-methods.mfa-rule",
           "placements": [
             "view"
@@ -1918,7 +1931,7 @@
           "description": "A record action on a connected app: lists, creates and deletes its client secrets; a new secret is shown once.",
           "displayName": "Connected app's secrets",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.connected-apps.secrets",
           "placements": [
             "record-action"
@@ -2082,7 +2095,7 @@
           "description": "A record action on a module’s dead letter: confirms with the event type and event id, then delivers the event again and returns to the module.",
           "displayName": "Replay dead letter",
           "events": [],
-          "icon": "refresh",
+          "icon": "refresh-cw",
           "key": "core.modules.dead-letter-replay",
           "placements": [
             "record-action"
@@ -2208,7 +2221,7 @@
           "description": "A record action on a user: lists, creates and revokes that user's personal access tokens.",
           "displayName": "User's API tokens",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.users.api-tokens",
           "placements": [
             "record-action"
@@ -2316,7 +2329,7 @@
           "description": "Shows a user's second factor (set up on, last used, recovery codes left, a lockout) and resets it after confirmation; the issuer may ask for a fresh sign-in first.",
           "displayName": "Two-factor authentication",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.users.mfa",
           "placements": [
             "record-action"
@@ -2400,7 +2413,7 @@
           "description": "Confirms session revocation and queues a single-use password reset; never displays a secret URL.",
           "displayName": "Reset password",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.users.reset-password",
           "placements": [
             "record-action"
@@ -2452,7 +2465,7 @@
           "description": "Lists a user's device sessions (the app, its user agent, when it signed in and was last active) and signs one out after confirmation (kn-dev spec p8/03 R50).",
           "displayName": "Sessions",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.users.sessions",
           "placements": [
             "record-action"
@@ -2572,7 +2585,7 @@
           "description": "Signs a user out of every app, browser and device after confirmation, and shows how many sessions ended (kn-dev spec p8/03 R50).",
           "displayName": "Sign out everywhere",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.users.sign-out-everywhere",
           "placements": [
             "record-action"
@@ -2624,7 +2637,7 @@
           "description": "Clears the failed sign-in count and ends a lockout after confirmation; never changes the user's password.",
           "displayName": "Unlock",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "core.users.unlock",
           "placements": [
             "record-action"
@@ -2861,6 +2874,7 @@
               "icon": {
                 "title": "Icon",
                 "type": "string",
+                "x-kn-icon": true,
                 "x-kn-order": 1
               },
               "label": {
@@ -2907,7 +2921,7 @@
             "parts": [],
             "root": "action-button"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -3378,7 +3392,7 @@
         {
           "a11y": {
             "keyboard": [],
-            "notes": "Plain text; the tone is never the only signal.",
+            "notes": "Plain text; the tone is never the only signal. The icon is decorative.",
             "pattern": "none"
           },
           "category": "primitives",
@@ -3386,15 +3400,33 @@
             "module": "@kn/ui",
             "name": "Badge"
           },
-          "description": "A short status label with a tone.",
+          "description": "A short status label with a tone, and an optional icon before it.",
           "displayName": "Badge",
           "events": [],
           "icon": "star",
           "key": "kn.badge",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "icon": {
+                "description": "A name of the icon set, drawn before the label in place of the dot.",
+                "maxLength": 50,
+                "title": "Icon",
+                "type": "string",
+                "x-kn-icon": true,
+                "x-kn-order": 2
+              },
+              "label": {
+                "description": "The text; the tone and the icon only repeat it.",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
               "tone": {
                 "default": "neutral",
                 "enum": [
@@ -3411,18 +3443,23 @@
             },
             "type": "object"
           },
+          "renderers": [
+            "web",
+            "apple"
+          ],
           "slots": [
             {
-              "description": "The label.",
+              "description": "The label as content, from code; a view gives the label prop.",
               "multiple": true,
               "name": "children"
             }
           ],
+          "surface": "runtime",
           "testIds": {
             "parts": [],
             "root": null
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -5779,7 +5816,7 @@
           "description": "Creates or edits one credential from its type's schemas, with a write-only secret (blank keeps it, Clear removes it), and tests or deletes it.",
           "displayName": "Credential editor",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "kn.credential-editor",
           "placements": [
             "view"
@@ -7089,6 +7126,7 @@
                 "description": "A name of the icon set.",
                 "title": "Icon",
                 "type": "string",
+                "x-kn-icon": true,
                 "x-kn-order": 2
               },
               "title": {
@@ -7119,7 +7157,7 @@
             "parts": [],
             "root": "empty-state"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -8809,7 +8847,9 @@
           "events": [],
           "icon": "star",
           "key": "kn.icon",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -8817,15 +8857,41 @@
                 "description": "An accessible name; without one the icon is decorative.",
                 "title": "Label",
                 "type": "string",
+                "x-kn-bindable": true,
                 "x-kn-order": 1
               },
               "name": {
+                "description": "A name of the icon set: a Lucide name, an alias or flag:<code>.",
+                "maxLength": 50,
                 "title": "Name",
                 "type": [
                   "string",
                   "null"
                 ],
+                "x-kn-icon": true,
                 "x-kn-order": 0
+              },
+              "size": {
+                "default": "md",
+                "enum": [
+                  "lg",
+                  "md",
+                  "sm"
+                ],
+                "title": "Size",
+                "x-kn-order": 3
+              },
+              "tone": {
+                "description": "The icon's color; without one it takes the text's.",
+                "enum": [
+                  "danger",
+                  "info",
+                  "neutral",
+                  "success",
+                  "warning"
+                ],
+                "title": "Tone",
+                "x-kn-order": 2
               }
             },
             "required": [
@@ -8833,10 +8899,126 @@
             ],
             "type": "object"
           },
+          "renderers": [
+            "web",
+            "apple"
+          ],
           "slots": [],
+          "surface": "runtime",
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "On the trigger, opens the picker with its search focused; on a cell, picks it.",
+                "keys": "Enter, Space"
+              },
+              {
+                "action": "Move focus between the cells of a grid.",
+                "keys": "Arrow keys"
+              },
+              {
+                "action": "Move to the row's first or last cell; with Ctrl, the grid's.",
+                "keys": "Home, End"
+              },
+              {
+                "action": "Closes the picker and returns focus to the trigger.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA grid with one tab stop (roving focus); each cell is named by its icon, or by its country and code. The chosen cell is aria-selected.",
+            "pattern": "grid"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "IconPicker"
+          },
+          "description": "An icon name's control: search the icon set by name, alias or tag, or choose a country's flag. Shows the chosen icon and a Clear button, and keeps the user's recent picks.",
+          "displayName": "Icon picker",
+          "events": [
+            {
+              "description": "A pick or Clear: the new name, or null.",
+              "name": "change",
+              "payloadSchema": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          ],
+          "icon": "smile",
+          "key": "kn.icon-picker",
+          "placements": [],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "disabled": {
+                "default": false,
+                "title": "Disabled",
+                "type": "boolean",
+                "x-kn-order": 1
+              },
+              "value": {
+                "description": "The chosen icon name, or null for none.",
+                "maxLength": 50,
+                "title": "Value",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-icon": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Clears the value.",
+                "id": "kn-icon-picker-clear"
+              },
+              {
+                "description": "The grid of matches.",
+                "id": "kn-icon-picker-grid"
+              },
+              {
+                "description": "The open picker.",
+                "id": "kn-icon-picker-panel"
+              },
+              {
+                "description": "The grid of the user's recent picks.",
+                "id": "kn-icon-picker-recent"
+              },
+              {
+                "description": "The search of names, aliases, tags and countries.",
+                "id": "kn-icon-picker-search"
+              },
+              {
+                "description": "The Flags tab.",
+                "id": "kn-icon-picker-tab-flags"
+              },
+              {
+                "description": "The Icons tab.",
+                "id": "kn-icon-picker-tab-icons"
+              },
+              {
+                "description": "The button that shows the chosen icon and opens the picker.",
+                "id": "kn-icon-picker-trigger"
+              }
+            ],
+            "root": "kn-icon-picker"
           },
           "version": "1.0.0"
         },
@@ -9858,7 +10040,8 @@
                       "type": "boolean"
                     },
                     "icon": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kn-icon": true
                     },
                     "key": {
                       "type": "string"
@@ -9907,7 +10090,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -11322,7 +11505,7 @@
           "description": "Lists, creates, edits, tests and deletes the platform's credentials (/api/admin/platform-credentials); the secret is write-only.",
           "displayName": "Platform credentials",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "kn.platform-credentials",
           "placements": [
             "view"
@@ -11949,7 +12132,7 @@
               "payloadSchema": null
             }
           ],
-          "icon": "refresh",
+          "icon": "refresh-cw",
           "key": "kn.record-conflict-dialog",
           "placements": [],
           "propsSchema": {
@@ -14868,7 +15051,7 @@
           "description": "A count per entry: the records of a collection, optionally filtered. An entry the caller cannot read is left out.",
           "displayName": "Setup counts",
           "events": [],
-          "icon": "chart",
+          "icon": "chart-column",
           "key": "kn.setup-stats",
           "placements": [
             "view"
@@ -15228,7 +15411,7 @@
           "description": "A placeholder shape while content loads.",
           "displayName": "Skeleton",
           "events": [],
-          "icon": "loader",
+          "icon": "loader-circle",
           "key": "kn.skeleton",
           "placements": [],
           "propsSchema": {
@@ -16210,6 +16393,7 @@
                 "maxLength": 64,
                 "title": "Icon",
                 "type": "string",
+                "x-kn-icon": true,
                 "x-kn-order": 3
               },
               "key": {
@@ -16248,7 +16432,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -18521,7 +18705,7 @@
           "description": "Lists, creates and revokes a user's personal access tokens. A new token's value shows once and never leaves the block.",
           "displayName": "User's API tokens",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "kn.user-tokens",
           "placements": [
             "view"
@@ -18971,7 +19155,7 @@
           "description": "The signed-in user's personal access tokens: create one, copy it once, revoke it.",
           "displayName": "API tokens",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "shell.api-tokens",
           "placements": [
             "route"
@@ -19041,7 +19225,7 @@
           "description": "The apps the signed-in user allowed to act for them: each app, its access and when it was approved, and Withdraw.",
           "displayName": "Connected apps",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "shell.app-consents",
           "placements": [
             "route"
@@ -19173,7 +19357,7 @@
           "description": "Approves or denies a device's sign-in to the signed-in user's account by the code it shows, prefilled from the code query parameter, with a warning to approve only a device the user holds.",
           "displayName": "Approve a device",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "shell.device-approval",
           "placements": [
             "route"
@@ -19235,7 +19419,7 @@
           "description": "The signed-in user's device sessions: each app or browser with its platform, when it signed in and was last active, and This device; Sign out per device and Sign out everywhere else.",
           "displayName": "Devices",
           "events": [],
-          "icon": "key",
+          "icon": "key-round",
           "key": "shell.device-sessions",
           "placements": [
             "route"
@@ -31681,7 +31865,8 @@
           }
         },
         {
-          "description": "A name of the catalog's icon set.",
+          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+          "icon": true,
           "name": "icon",
           "type": "STRING",
           "validation": {
@@ -31745,7 +31930,7 @@
           "description": "Flows, their runs and scheduled jobs",
           "displayName": "Automation",
           "group": "core",
-          "icon": "refresh",
+          "icon": "refresh-cw",
           "name": "automation",
           "sortOrder": 40
         },
@@ -31845,7 +32030,8 @@
           }
         },
         {
-          "description": "A name of the catalog's icon set.",
+          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+          "icon": true,
           "name": "icon",
           "type": "STRING",
           "validation": {
@@ -34105,7 +34291,8 @@
           }
         },
         {
-          "description": "A name of the catalog's icon set.",
+          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+          "icon": true,
           "name": "icon",
           "type": "STRING",
           "validation": {
@@ -59497,6 +59684,27 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "user"
+          ],
+          "category": "ui",
+          "default": [],
+          "description": "The icons a user picked last in the icon picker (kn-dev spec p8/14 R13), newest first: up to 12 names of the icon set. The picker keeps it; it follows the user to every device.",
+          "exposure": "client",
+          "key": "ui.icons.recent",
+          "label": "Recent icons",
+          "schema": {
+            "items": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
           },
           "userEditable": true
         },

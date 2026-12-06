@@ -6,7 +6,7 @@ export const usersMfaDescriptor: SetupDescriptor = {
   description:
     "Shows a user's second factor (set up on, last used, recovery codes left, a lockout) and resets it after confirmation; the issuer may ask for a fresh sign-in first.",
   category: 'actions',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['record-action'],
   codeExport: null,

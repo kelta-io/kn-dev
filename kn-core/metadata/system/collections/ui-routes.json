@@ -91,7 +91,8 @@
       "validation": {
         "maxLength": 50
       },
-      "description": "A name of the catalog's icon set."
+      "icon": true,
+      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write."
     },
     {
       "name": "permissions",

@@ -238,7 +238,8 @@ pub fn inputs(
                 Annotation::Ref { .. }
                 | Annotation::SchemaFrom(_)
                 | Annotation::SecretBinding { .. }
-                | Annotation::PrincipalEmail => {}
+                | Annotation::PrincipalEmail
+                | Annotation::Icon(_) => {}
             }
         }
         items.push(ItemInput {

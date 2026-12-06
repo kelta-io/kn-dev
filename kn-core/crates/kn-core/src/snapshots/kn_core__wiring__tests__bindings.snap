@@ -33,6 +33,7 @@ collections validator system-definition-guard
 collections validator owner-rules
 collections validator writable-by
 collections validator user-definitions
+collections validator icon-check
 collections validator reference-guard
 collections effect user-definitions
 collections delete-guard system-definition-guard
@@ -98,6 +99,7 @@ fields validator formulas
 fields validator conditions
 fields validator rollups
 fields validator auto-number
+fields validator icon-check
 fields validator reference-guard
 fields effect user-definitions
 fields effect rollups
@@ -137,6 +139,7 @@ flows delete-guard active-runs
 global-picklists access ddl-lock-first
 global-picklists defaults picklists
 global-picklists validator picklists
+global-picklists validator icon-check
 global-picklists validator reference-guard
 global-picklists delete-guard reference-guard
 job-runs access run-now-only
@@ -212,10 +215,12 @@ tenants validator edition-names-a-tier
 trigger-types validator reference-guard
 trigger-types delete-guard reference-guard
 ui-hierarchies validator ui-hierarchy-rules
+ui-hierarchies validator icon-check
 ui-hierarchies validator reference-guard
 ui-hierarchies delete-guard reference-guard
 ui-menus defaults ui-menu-rules
 ui-menus validator ui-menu-rules
+ui-menus validator icon-check
 ui-menus validator reference-guard
 ui-menus delete-guard reference-guard
 ui-menus delete-guard ui-menu-rules
@@ -226,9 +231,11 @@ ui-messages delete-guard reference-guard
 ui-routes normalize route-rules
 ui-routes validator route-rules
 ui-routes validator author-limits
+ui-routes validator icon-check
 ui-routes validator reference-guard
 ui-routes delete-guard reference-guard
 ui-setup-categories validator category-rules
+ui-setup-categories validator icon-check
 ui-setup-categories validator reference-guard
 ui-setup-categories delete-guard reference-guard
 ui-slot-assignments validator slot-assignment

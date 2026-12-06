@@ -73,9 +73,24 @@ enum ComponentViews {
                 Slot(node: node)
             }
         },
+        // Kn-dev spec p8/14 R12: an icon of the set, decorative without a label, in a tone's colour.
+        "kn.icon": entry { node, _ in
+            IconView(name: node.props["name"]?.string, label: node.props["label"]?.string,
+                     size: IconSizes.points(node.props["size"]?.string))
+                .foregroundStyle(DisplayParts.Tone(rawValue: node.props["tone"]?.string ?? "")?.token.map { AnyShapeStyle(ThemeColor($0)) }
+                                 ?? AnyShapeStyle(.primary))
+        },
+        // A tone badge (ops/ui-ledger R5): its icon in place of the dot, never colour alone.
+        "kn.badge": entry { node, _ in
+            ToneBadge(badge: DisplayParts.Badge(
+                text: node.props["label"]?.string ?? "",
+                tone: DisplayParts.Tone(rawValue: node.props["tone"]?.string ?? "") ?? .neutral,
+                color: nil,
+                icon: node.props["icon"]?.string))
+        },
         "kn.empty-state": entry { node, _ in
             VStack(spacing: 8) {
-                if let icon = node.props["icon"]?.string { IconView(name: icon).font(.largeTitle).foregroundStyle(.secondary) }
+                if let icon = node.props["icon"]?.string { IconView(name: icon, size: 34).foregroundStyle(.secondary) }
                 Text(node.props["title"]?.string ?? "").font(.headline)
                 if let description = node.props["description"]?.string {
                     Text(description).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -278,17 +293,3 @@ extension Text {
     }
 }
 
-/// A catalog icon name drawn as an SF Symbol where one matches, else nothing.
-struct IconView: View {
-    let name: String
-
-    static let symbols = [
-        "inbox": "tray", "search": "magnifyingglass", "file": "doc", "folder": "folder", "users": "person.2",
-        "user": "person", "calendar": "calendar", "chart": "chart.bar", "alert": "exclamationmark.triangle",
-        "check": "checkmark.circle", "settings": "gearshape", "home": "house", "star": "star", "mail": "envelope",
-    ]
-
-    var body: some View {
-        if let symbol = Self.symbols[name] { Image(systemName: symbol).accessibilityHidden(true) }
-    }
-}

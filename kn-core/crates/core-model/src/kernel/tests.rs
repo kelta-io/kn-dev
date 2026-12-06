@@ -188,6 +188,17 @@ fn kernel_matches_reference() {
                 expected["fields"].as_array_mut().unwrap().insert(at, writable);
                 // Spec p2/25 §7, C18: `ownerScope` is the exact enum.
                 field_mut(&mut expected, "ownerScope").insert("enumValues".into(), json!(["NONE", "PORTAL", "ALL"]));
+                // Kn-dev spec p8/14 R10: a collection's `icon` (after `description`).
+                let icon = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "icon")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "description").unwrap() + 1;
+                fields.insert(at, icon);
             }
             // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
             "fields" => {

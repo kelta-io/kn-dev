@@ -17,6 +17,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { build, type Plugin, type Rolldown } from 'vite';
 import { canonicalJson, catalogRecords } from '../src/catalog.ts';
+import { encodeSheet } from '../src/icon-sheet-encode.ts';
 import { clientSettingDefaults, type SettingDefinition } from '../src/manifest.ts';
 
 const here = dirname(import.meta.filename);
@@ -101,6 +102,24 @@ export function noRichTextEditor(): Plugin {
   };
 }
 
+/**
+ * Kn-dev spec p8/14 R9: `@kn/ui`'s `Icon.tsx` loads each icon's module on first use, which one file
+ * cannot hold. Every import of it resolves to `src/icon.tsx`, which draws from the inline sheet.
+ */
+export function ownIcon(): Plugin {
+  const icon = join(pkg, '../ui/src/Icon.tsx');
+  const own = join(pkg, 'src/icon.tsx');
+  return {
+    name: 'kn-mcp-view-own-icon',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (importer === undefined || importer === own || !source.endsWith('Icon.tsx')) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return resolved?.id === icon ? own : null;
+    },
+  };
+}
+
 /** The bundled script and style of `src/main.tsx`. */
 async function bundle(): Promise<{ script: string; style: string }> {
   const output = (await build({
@@ -108,7 +127,7 @@ async function bundle(): Promise<{ script: string; style: string }> {
     root: pkg,
     logLevel: 'warn',
     mode: 'production',
-    plugins: [noWasmUrl(), ownRegistry(), noRichTextEditor(), react(), tailwindcss()],
+    plugins: [noWasmUrl(), ownRegistry(), noRichTextEditor(), ownIcon(), react(), tailwindcss()],
     build: {
       write: false,
       target: 'es2023',
@@ -151,6 +170,7 @@ export function documentOf(parts: {
   readonly script: string;
   readonly style: string;
   readonly wasmBase64: string;
+  readonly iconSheet: string;
   readonly settings: Readonly<Record<string, unknown>>;
 }): string {
   return [
@@ -166,6 +186,7 @@ export function documentOf(parts: {
     '<div id="kn-view"></div>',
     `<script type="application/json" id="kn-client-settings">${inline(JSON.stringify(parts.settings), 'script')}</script>`,
     `<script type="application/octet-stream" id="kn-ui-core-wasm">${parts.wasmBase64}</script>`,
+    `<script type="application/octet-stream" id="kn-icon-sheet">${parts.iconSheet}</script>`,
     `<script type="module">${inline(parts.script, 'script')}</script>`,
     '</body>',
     '</html>',
@@ -202,7 +223,8 @@ export async function buildAll(): Promise<Built> {
   const wasm = readFileSync(WASM);
   const wasmBase64 = wasm.toString('base64');
   const { script, style } = await bundle();
-  const html = documentOf({ script, style, wasmBase64, settings: clientSettings() });
+  const iconSheet = encodeSheet();
+  const html = documentOf({ script, style, wasmBase64, iconSheet, settings: clientSettings() });
   const catalog = canonicalJson(catalogRecords());
   const manifest = {
     sourceCommit: sourceCommit(),
@@ -212,6 +234,7 @@ export async function buildAll(): Promise<Built> {
       brotliBytes: brotli(html),
       wasmBase64RawBytes: wasmBase64.length,
       wasmBase64BrotliBytes: brotli(wasmBase64),
+      iconSheetRawBytes: iconSheet.length,
       scriptRawBytes: Buffer.byteLength(script),
       styleRawBytes: Buffer.byteLength(style),
     },

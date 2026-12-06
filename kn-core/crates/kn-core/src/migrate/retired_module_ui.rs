@@ -92,7 +92,7 @@ pub(super) async fn run(db: &Db, out: &(dyn Fn(&str) + Send + Sync)) -> Result<(
 }
 
 /// Every tenant not `DECOMMISSIONED`, read from the table (`migrate` has no registry).
-async fn tenant_scopes(db: &Db) -> Result<Vec<TenantScope>, Failures> {
+pub(super) async fn tenant_scopes(db: &Db) -> Result<Vec<TenantScope>, Failures> {
     let mut tx = db.begin_platform(REGISTRY_TX).await?;
     let tenants = registry::read_all(&mut tx).await.map_err(|e| {
         let mut failures = Failures::new();
@@ -108,7 +108,7 @@ async fn tenant_scopes(db: &Db) -> Result<Vec<TenantScope>, Failures> {
 }
 
 /// The pipeline the step writes through: core's hooks over the settings in the database.
-async fn pipeline(db: &Db) -> Result<Pipeline, BoxError> {
+pub(super) async fn pipeline(db: &Db) -> Result<Pipeline, BoxError> {
     let registry = Arc::new(crate::wiring::registry().map_err(|problems| problems.join("; "))?);
     let tenants = core_tenancy::TenantRegistry::new(db.clone());
     let settings = crate::settings::over(db, &tenants);
@@ -312,7 +312,7 @@ async fn module_components(tx: &mut PlatformTx<'_>, scope: &TenantScope) -> Resu
 
 /// A package row the tenant had not changed (its recorded hash is the content's before the
 /// rewrite) records the rewritten content's hash, so it still reads as unchanged.
-async fn restamp(
+pub(super) async fn restamp(
     tx: &mut PlatformTx<'_>,
     scope: &TenantScope,
     collection: &Collection,
@@ -335,7 +335,7 @@ async fn restamp(
 }
 
 /// A refusal with its field errors: their codes, pointers and diagnostics, never a value.
-fn described(error: &core_metadata::WriteError) -> String {
+pub(super) fn described(error: &core_metadata::WriteError) -> String {
     use core_metadata::WriteError;
     match error {
         WriteError::Validation(errors) | WriteError::Rule(errors) | WriteError::View { errors, .. } => {

@@ -434,6 +434,12 @@ fn collection_params<'a>(row: &'a Map<String, Value>, components: &'a BTreeMap<&
         .collect()
 }
 
+/// A row's `icon`, when it has one.
+fn icon_of(row: &Map<String, Value>) -> Option<&Value> {
+    row.get("icon")
+        .filter(|icon| icon.as_str().is_some_and(|name| !name.is_empty()))
+}
+
 fn path_has_parameter(row: &Map<String, Value>) -> bool {
     text(row, "path").split('/').any(|segment| segment.starts_with(':'))
 }
@@ -482,9 +488,12 @@ impl<'a> Menus<'a> {
         let bound = collection_params(route, &self.components);
         let params = item.get("params").and_then(Value::as_object);
         let mut bound_label = None;
+        let mut bound_icon = None;
         for parameter in bound {
             let name = params.and_then(|p| p.get(parameter)).and_then(Value::as_str)?;
-            bound_label = Some(label(self.readable_collection(name)?));
+            let collection = self.readable_collection(name)?;
+            bound_label = Some(label(collection));
+            bound_icon = icon_of(collection).or(bound_icon);
         }
         let mut link = item.clone();
         if !link.contains_key("label") {
@@ -492,8 +501,9 @@ impl<'a> Menus<'a> {
             let filled = bound_label.or(title).unwrap_or_else(|| text(item, "key"));
             link.insert("label".into(), json!(filled));
         }
+        // Kn-dev spec p8/14 R10: the item's own icon, else its route's, else its collection's.
         if !link.contains_key("icon")
-            && let Some(icon) = route.get("icon").filter(|icon| !icon.is_null())
+            && let Some(icon) = icon_of(route).or(bound_icon)
         {
             link.insert("icon".into(), icon.clone());
         }
@@ -523,12 +533,18 @@ impl<'a> Menus<'a> {
             .into_iter()
             .map(|row| {
                 let name = text(row, "name");
-                json!({
+                let mut link = json!({
                     "key": format!("{key}.{name}"),
                     "label": label(row),
                     "route": RECORDS_ROUTE,
                     "params": { "collection": name },
-                })
+                });
+                // Kn-dev spec p8/14 R10: the collection's icon (a source's links never took the
+                // records route's, which would draw one icon for every collection).
+                if let Some(icon) = icon_of(row) {
+                    link["icon"] = icon.clone();
+                }
+                link
             })
             .collect()
     }

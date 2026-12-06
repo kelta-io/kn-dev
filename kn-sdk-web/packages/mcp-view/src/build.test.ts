@@ -28,6 +28,7 @@ describe('the built view app', () => {
     expect([...markup.matchAll(/<script\b([^>]*)>/g)].map((match) => match[1]?.trim())).toEqual([
       'type="application/json" id="kn-client-settings"',
       'type="application/octet-stream" id="kn-ui-core-wasm"',
+      'type="application/octet-stream" id="kn-icon-sheet"',
       'type="module"',
     ]);
     // No element of the markup loads anything.

@@ -491,6 +491,10 @@
           "description": "A hook fills this attribute: omitted from a file, a plan keeps the stored value (kn-dev spec p2/31 R12).",
           "const": true
         },
+        "x-kn-icon": {
+          "description": "The string is an icon name: a name or alias of kn-protocol `ui/icons/icon-set.json`, or `flag:<code>` with a listed code (kn-dev spec p8/14 R3). kn-core refuses any other name on write with `iconUnknown` at the member's pointer (R4), and `JsonSchemaForm` edits it with `kn.icon-picker` (R13).",
+          "const": true
+        },
         "x-kn-principal-email": {
           "description": "The string is a user's email (kn-dev spec p6/03 C11): a sandbox's copy rebinds one that names no active user of the sandbox to the owner's sandbox user, and the plan lists it in `rebound`.",
           "const": true

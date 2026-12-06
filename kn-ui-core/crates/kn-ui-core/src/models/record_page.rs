@@ -367,6 +367,10 @@ pub(crate) fn header_model(
         ),
         ("meta", Value::Array(entries(&pick(&names("metaFields"))))),
     ]);
+    // Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline.
+    if let Some(icon) = crate::display::collection_icon(Some(&schema)) {
+        model["icon"] = Value::from(icon);
+    }
     // Kn-dev spec ops/ui-ledger R22 (1.2.0): each member only when its prop is given, so a 1.1.0
     // header's model is as it was.
     if let Some(name) = props.get("statusField").and_then(Value::as_str) {
@@ -1011,6 +1015,10 @@ fn related_model(
         .clone()
         .unwrap_or_else(|| collection_label(&schema));
     model["title"] = Value::from(title.clone());
+    // Kn-dev spec p8/14 R10: the tab draws its collection's icon.
+    if let Some(icon) = crate::display::collection_icon(Some(&schema)) {
+        model["icon"] = Value::from(icon);
+    }
     match status {
         "error" => {
             model["error"] = controller

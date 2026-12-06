@@ -1,6 +1,7 @@
 /**
  * P8.14 icons, value formats and display rules (specs/p8/14-icons-value-display.md). Runs on Kelta
- * Next only; every case waits for the slice (`forSlice('p8/14')`).
+ * Next only. The icon cases (PR 1, R1–R13) wait for `forSlice('p8/14')`; the format and display cases
+ * (PR 2, R14–R31) for `forSlice('p8/14b')` (spec §9).
  *
  * Fixture (per case): `<p>` with `amount` CURRENCY, `share` PERCENT, `count` INTEGER, `due` DATE,
  * `country` STRING, `state` PICKLIST and `note` STRING, record access to read, create and edit.
@@ -47,7 +48,7 @@ async function servedFields(request: Request, collection: UserCollection): Promi
   return definition.fields as Array<Record<string, unknown>>;
 }
 
-test.describe('P8.14 icons and value display', forSlice('p8/14'), () => {
+test.describe('P8.14 icons', forSlice('p8/14'), () => {
   let collection: UserCollection;
   const cleanup: string[] = [];
   test.beforeEach(async ({ request }) => {
@@ -65,7 +66,6 @@ test.describe('P8.14 icons and value display', forSlice('p8/14'), () => {
     refused(await patchCollection(request, collection, { icon: 'flag:zz' }), 'iconUnknown', '/data/attributes/icon');
     const values = [{ value: 'open', label: 'Open', icon: 'circle-dot' }, { value: 'late', label: 'Late', icon: 'not-an-icon' }];
     refused(await patchField(request, collection, 'state', { picklist: { values } }), 'iconUnknown', '/data/attributes/picklist/values/1/icon');
-    refused(await patchField(request, collection, 'note', { display: { icon: 'nope' } }), 'iconUnknown', '/data/attributes/display/icon');
   });
 
   test('an alias and a flag are accepted', async ({ request }) => {
@@ -103,9 +103,22 @@ test.describe('P8.14 icons and value display', forSlice('p8/14'), () => {
     });
     refused(bad, 'iconUnknown', '/data/attributes/values/0/icon');
   });
+});
+
+test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
+  let collection: UserCollection;
+  const cleanup: string[] = [];
+  test.beforeEach(async ({ request }) => {
+    collection = await createUserCollection(request, tenantA, fields(), { name: uniqueName('acc_p814') }, ACCESS);
+  });
+  test.afterEach(async ({ request }) => {
+    for (const path of cleanup.splice(0)) await call(request, tenantA, 'DELETE', path);
+    if (collection) await deleteCollection(request, tenantA, collection);
+  });
 
   test('a field\'s display is served', async ({ request }) => {
-    // R17
+    // R17; a display's icon is checked as every icon member is (R4).
+    refused(await patchField(request, collection, 'note', { display: { icon: 'nope' } }), 'iconUnknown', '/data/attributes/display/icon');
     const display = {
       format: { kind: 'currency', currency: 'EUR', accounting: true, notation: 'compact' },
       rules: [{ when: 'amount < 0', icon: 'arrow-down', tone: 'danger' }, { when: 'amount > 1000000', tone: 'success' }],

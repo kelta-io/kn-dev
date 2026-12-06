@@ -417,3 +417,33 @@ describe('JsonSchemaForm', () => {
     expect(server.requests.some((request) => request.path === '/api/message-templates')).toBe(false);
   });
 });
+
+// Kn-dev spec p8/14 R13: every member marked `x-kn-icon` gets the icon picker, loaded lazily.
+it('x-kn-icon draws the picker', async () => {
+  const user = userEvent.setup();
+  const onValue = vi.fn();
+  renderBlock(
+    <Harness
+      schema={{
+        type: 'object',
+        properties: {
+          icon: { type: 'string', title: 'Icon', maxLength: 50, 'x-kn-icon': true },
+          plain: { type: 'string', title: 'Plain' },
+        },
+      }}
+      initial={{ icon: 'house' }}
+      onValue={onValue}
+    />,
+  );
+  const trigger = await screen.findByTestId('kn-icon-picker-trigger');
+  // The Field's label names the picker's trigger; a plain string stays a text input.
+  expect(screen.getByLabelText('Icon')).toBe(trigger);
+  expect(trigger).toHaveTextContent('house');
+  expect(screen.getByLabelText('Plain').tagName).toBe('INPUT');
+  await user.click(trigger);
+  await user.type(await screen.findByTestId('kn-icon-picker-search'), 'rocket');
+  await user.click(await screen.findByRole('button', { name: 'rocket' }));
+  expect(onValue).toHaveBeenLastCalledWith({ icon: 'rocket' });
+  await user.click(screen.getByTestId('kn-icon-picker-clear'));
+  expect(onValue).toHaveBeenLastCalledWith({});
+});

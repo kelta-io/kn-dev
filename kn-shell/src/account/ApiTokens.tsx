@@ -259,7 +259,7 @@ export function ApiTokens(): ReactNode {
           requestId={isApiError(tokens.error) ? tokens.error.requestId : null}
         />
       ) : tokens.data.length === 0 ? (
-        <EmptyState title={t('shell.apiTokens.empty')} icon="key" testId="api-tokens-empty" />
+        <EmptyState title={t('shell.apiTokens.empty')} icon="key-round" testId="api-tokens-empty" />
       ) : (
         <Table testId="api-tokens-table">
           <TableHead>

@@ -41,6 +41,8 @@ kn-sdk-rust/crates/kn-routes/public-api
 kn-sdk-web/packages/blocks/src/date-range/conformance
 kn-sdk-web/packages/blocks/src/date-range/presets.json
 kn-sdk-web/packages/blocks/src/format/conformance
+kn-sdk-web/packages/blocks/src/icon-names.json
+kn-sdk-web/packages/blocks/src/icon-picker/icon-set.json
 kn-sdk-web/packages/blocks/src/layout/conformance
 kn-sdk-web/packages/blocks/src/list/conformance
 kn-sdk-web/packages/blocks/src/rich-text-vectors.json
@@ -57,6 +59,7 @@ kn-sdk-web/packages/sdk/src/schemas/ui-theme-tokens.v1.schema.json
 kn-sdk-web/packages/sdk/src/schemas/view-corpus.v1.json
 kn-sdk-web/packages/ui-core/src/format-conformance
 kn-sdk-web/packages/ui-core/src/render-conformance
+kn-sdk-web/packages/ui/src/icon-set.json
 kn-sdk-web/packages/ui/src/theme-scale-defaults.json
 kn-shell/src/account/mcp-clients.json
 kn-shell/src/router/route-match.json

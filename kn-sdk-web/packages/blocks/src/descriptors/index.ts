@@ -23,6 +23,7 @@ import { fieldValueDescriptor } from './field-value.ts';
 import { filterBuilderDescriptor } from './filter-builder.ts';
 import { formulaEditorDescriptor } from './formula-editor.ts';
 import { htmlDocumentDescriptor } from './html-document.ts';
+import { iconPickerDescriptor } from './icon-picker.ts';
 import { imageDescriptor } from './image.ts';
 import { intervalTreeDescriptor } from './interval-tree.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
@@ -84,6 +85,7 @@ export {
   filterBuilderDescriptor,
   formulaEditorDescriptor,
   htmlDocumentDescriptor,
+  iconPickerDescriptor,
   imageDescriptor,
   intervalTreeDescriptor,
   jsonSchemaFormDescriptor,
@@ -159,6 +161,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   recordInputDescriptor,
   treeDescriptor,
   treeSelectDescriptor,
+  iconPickerDescriptor,
   dataTableDescriptor,
   intervalTreeDescriptor,
   uploadButtonDescriptor,

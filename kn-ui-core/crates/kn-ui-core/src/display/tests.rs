@@ -160,6 +160,102 @@ fn a_picklist_value_is_a_tone_badge_and_its_color_a_dot() {
     );
 }
 
+/// Kn-dev spec p8/14 R11: a picklist value's icon draws before its label in place of the dot;
+/// its free color stays as it was (the renderer draws the dot only without an icon).
+#[test]
+fn picklist_icon_replaces_dot() {
+    let field = json!({"name": "value", "type": "MULTI_PICKLIST", "picklist": {"values": [
+        {"value": "DE", "label": "Germany", "icon": "flag:de", "color": "#1c6b45"},
+        {"value": "FR", "label": "France"},
+        {"value": "XX", "label": "Blank", "icon": ""}
+    ]}});
+    let out = shown(field, json!(["DE", "FR", "XX"]));
+    assert_eq!(
+        out["badges"],
+        json!([
+            {"text": "Germany", "tone": "neutral", "color": "#1c6b45", "icon": "flag:de"},
+            {"text": "France", "tone": "neutral"},
+            {"text": "Blank", "tone": "neutral"}
+        ])
+    );
+}
+
+/// Kn-dev spec p8/14 R10: a reference shows its target collection's icon when the target's
+/// definition is loaded; a projected label alone has none.
+#[test]
+fn reference_carries_target_icon() {
+    let catalog = BTreeMap::new();
+    let manifest = json!({"messages": {"blocks.value.empty": "—"}});
+    let context = json!({});
+    let cells = CellMemo::default();
+    let env = Env {
+        read_only: false,
+        catalog: &catalog,
+        manifest: &manifest,
+        messages: None,
+        now: "2026-12-04T12:00:00Z",
+        time_zone: "UTC",
+        week_start: 1,
+        slug: "acme",
+        context: &context,
+        locale: &FixtureLocale,
+        cells: &cells,
+    };
+    let types: FieldTypes = [(
+        "LOOKUP".to_owned(),
+        FieldType {
+            renderer: Some("reference".to_owned()),
+            formatter: None,
+            companions: Vec::new(),
+            storage: None,
+        },
+    )]
+    .into_iter()
+    .collect();
+    let field = json!({"name": "account", "type": "LOOKUP", "reference": {"target": "accounts"}});
+    let record = json!({"type": "deals", "id": "1", "attributes": {"account": "a1"},
+        "relationships": {"account": {"data": {"type": "accounts", "id": "a1"}}}});
+    let schema = json!({"name": "accounts", "icon": "briefcase"});
+    let mut references = References::new();
+    references.entry("accounts".to_owned()).or_default().insert(
+        "a1".to_owned(),
+        Reference {
+            label: "Acme".to_owned(),
+            collection: "accounts".to_owned(),
+            id: "a1".to_owned(),
+            label_only: false,
+            icon: collection_icon(Some(&schema)),
+        },
+    );
+    let out = field_display(
+        &env,
+        "app",
+        &field,
+        &record,
+        &types,
+        &references,
+        false,
+        true,
+    );
+    assert_eq!(out, json!({"text": "Acme", "icon": "briefcase"}));
+    // No definition, or one without an icon: no icon.
+    assert_eq!(collection_icon(None), None);
+    assert_eq!(collection_icon(Some(&json!({"icon": null}))), None);
+    let projected = json!({"type": "deals", "id": "1", "attributes": {"account": "a1"},
+        "relationships": {"account": {"data": {"type": "accounts", "id": "a1"}, "meta": {"label": "Acme"}}}});
+    let out = field_display(
+        &env,
+        "app",
+        &field,
+        &projected,
+        &types,
+        &References::new(),
+        false,
+        true,
+    );
+    assert_eq!(out, json!({"text": "Acme"}));
+}
+
 #[test]
 fn a_boolean_is_a_check_or_a_dash() {
     let field = json!({"name": "value", "type": "CHECKBOX"});

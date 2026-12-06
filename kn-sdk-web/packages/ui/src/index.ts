@@ -43,7 +43,15 @@ export {
   Textarea,
   type TextareaProps,
 } from './form.tsx';
-export { DEFAULT_ICON, hasIcon, ICON_NAMES, Icon, type IconProps } from './Icon.tsx';
+export {
+  CHROME_ICON_NAMES,
+  DEFAULT_ICON,
+  hasChromeIcon,
+  ICON_NAME_PATTERN,
+  Icon,
+  type IconProps,
+  loadIcon,
+} from './Icon.tsx';
 export {
   createTranslate,
   I18nProvider,
@@ -54,6 +62,7 @@ export {
   type PluralMessage,
   type Translate,
   type TranslateVars,
+  useLocale,
   useMessages,
   useT,
 } from './i18n.tsx';

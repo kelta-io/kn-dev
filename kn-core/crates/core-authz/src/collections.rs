@@ -718,11 +718,12 @@ fn readable_related(inputs: Option<&crate::access::Inputs>, related: Vec<collect
 }
 
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 11] = [
+const ATTRIBUTES: [&str; 12] = [
     "name",
     "displayName",
     "systemCollection",
     "readOnly",
+    "icon",
     "displayField",
     "kind",
     "tenancy",

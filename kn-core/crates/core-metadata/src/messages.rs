@@ -31,6 +31,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "systemMaintained",
         "Field '{field}' on collection '{collection}' is system-maintained and cannot be written through the API",
     ),
+    // Kn-dev spec p8/14 R4.
+    ("iconUnknown", "'{value}' is not an icon of the set"),
 ];
 
 /// The message of `key` with `args` filled in, in one pass (a value is never re-read as a

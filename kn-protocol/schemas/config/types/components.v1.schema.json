@@ -235,6 +235,10 @@
               "const": true,
               "description": "A view or route may bind the value instead of giving it literally (spec p1/11's `{\"$route\": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only."
             },
+            "x-kn-icon": {
+              "const": true,
+              "description": "The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`."
+            },
             "x-kn-order": {
               "description": "The prop's position in the inspector, from 0.",
               "minimum": 0,
@@ -1011,6 +1015,10 @@
                 "NUMBER",
                 "BOOLEAN"
               ]
+            },
+            "x-kn-icon": {
+              "const": true,
+              "description": "The string is an icon name: a name or alias of kn-protocol `ui/icons/icon-set.json`, or `flag:<code>` with a listed code (kn-dev spec p8/14 R3). kn-core refuses any other name on write with `iconUnknown` at the member's pointer (R4), and `JsonSchemaForm` edits it with `kn.icon-picker` (R13)."
             },
             "x-kn-immutable": {
               "const": true

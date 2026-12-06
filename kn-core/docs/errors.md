@@ -74,6 +74,7 @@ the edge).
 | 422 | `OVERLAY_MISMATCH` | A `$knEnv` placeholder and the overlay disagree; `meta` names type, key and pointer | spec p2/31 |
 | 422 | `ENV_VALUE_IN_BASE` | An authored item holds a literal at an `x-kn-env` position | spec p2/31 |
 | 422 | `ITEM_NOT_WRITABLE` | A tree names an item the caller, or the approver, cannot write; `meta.items` lists them | spec p2/31 |
+| 422 | `ICON_UNKNOWN` | An item the plan writes has an `x-kn-icon` member that names no icon of the set; `meta.problems` lists each member's pointer (core-authz `config_plan::icon_problems`) | kn-dev spec p8/14 R4 |
 | 422 | `REFERENCE_UNRESOLVED`, `REFERENCE_CYCLE` | The tree's references do not resolve, or form a cycle | spec p2/31 |
 | 409 | `IN_USE`, `REPLACE_PUBLIC_REFERENCE` | A delete or replace has dependants the tree keeps | spec p2/31 |
 | 409 | `PLAN_STALE` | The tenant moved, or the request's flags are not the plan's; `meta.currentPlanDigest` | spec p2/31 |
@@ -180,6 +181,16 @@ gate's `403 FORBIDDEN` for the other side (`core_authz::field_access::condition_
 setup row, spec p2/41) are field codes of a
 `ui-routes` write, under `400 VALIDATION_FAILED`. Each row's meaning is in
 [`ui-routes.md`](ui-routes.md).
+
+## Icon names (kn-dev spec p8/14)
+
+`iconUnknown` is a field code of a write of any config type whose schema marks a member
+`x-kn-icon` (a route, menu or menu item, setup category, hierarchy level, collection, field or
+global picklist value), under `400 VALIDATION_FAILED`, at the member's own pointer
+(`/data/attributes/items/2/icon`, `/data/attributes/picklist/values/0/icon`): the name is not a
+name, alias or listed `flag:<code>` of kn-protocol `ui/icons/icon-names.json`
+(`core_metadata::icons`). A name the stored row already holds at that pointer is not judged again.
+A config plan answers `422 ICON_UNKNOWN` instead.
 
 ## View codes (spec p2/29)
 
