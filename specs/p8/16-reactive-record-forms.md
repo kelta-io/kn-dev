@@ -251,11 +251,11 @@ Design calls made here, not product questions:
 | R11 | `… › an immutable derived field is a create-time snapshot` | black-box |
 | R12 | `kn-core::records_it::derived_values::one_read_per_reference`; `… flow_write_reads_as_its_run_identity` | kn-core integration |
 | R13 | `… › a run-time failure refuses the write`; `… › a derived value that breaks a validation rule is answered at its field` | black-box |
-| R14 | `… › a caller who cannot read a source cannot derive from it`; `core-metadata::derive::tests::source_hidden_refuses_write`; `kn-core::records_it::derived_values::one_read_per_reference` (a lookup's target) | black-box; kn-core unit; kn-core integration |
+| R14 | `… › a caller who cannot read a source › cannot derive from it`; `core-metadata::derive::tests::source_hidden_refuses_write`; `kn-core::records_it::derived_values::one_read_per_reference` (a lookup's target) | black-box; kn-core unit; kn-core integration |
 | R15 | `core-metadata::derive::tests::runtime_failure_is_derived_value_error` | kn-core unit |
 | R16 | `core-metadata::pipeline::tests::derivation_skips_import_and_migration_only` | kn-core unit |
 | R17 | `… › a rollup sums a derived field`; `… › a derived field filters, sorts and aggregates` | black-box |
-| R18 | `… › the definition serves the derivation`; `… › a caller who cannot read a source gets only editable`; `core-metadata::collection_schema::tests::non_editable_derived_is_read_only` | black-box; kn-core unit |
+| R18 | `… › the definition serves the derivation`; `… › a caller who cannot read a source › gets only editable`; `core-metadata::collection_schema::tests::non_editable_derived_is_read_only` | black-box; kn-core unit |
 | R19 | `kn-protocol/ui/conformance/render/models/kn.record-form.derived.json` (a source change, a lookup answer, a stale lookup answer, an uncompilable expression); `kn-ui-core::models::record_form::tests::derivation_follows_live_values`; `acceptance/ui/tests/end-user/derived-values.spec.ts › picking a price fills the list price and the net total` | conformance (WASM and native); kn-ui-core unit; black-box |
 | R20 | `kn-ui-core::models::record_form::tests::submit_leaves_derived_fields_to_the_server`; `… ::an_edit_of_an_editable_derived_field_is_sent`; `core-authz::views::tests::non_editable_derived_field_need_not_be_placed` | kn-ui-core unit; kn-core unit |
 | R21, R22 | `kn-protocol/ui/conformance/render/models/kn.record-form.saved.json` (state written, then actions); `acceptance/ui/tests/end-user/record-form-saved.spec.ts › a create form returns to its parent` | conformance; black-box |

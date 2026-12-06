@@ -98,6 +98,16 @@ export interface RecordFormProps {
   readonly slots?: boolean | undefined;
   /** Replaces the flat fields: `kn.record-section` and `kn.record-control` (spec p2/34 R11). */
   readonly sections?: ReactNode;
+  /**
+   * 1.4.0 (kn-dev spec p8/16 R22): a view state each save writes the saved record's id to; only on
+   * the view path, where the core keeps the state.
+   */
+  readonly savedState?: string | undefined;
+  /**
+   * 1.4.0 (kn-dev spec p8/16 R21, R23): the form saved a record. Given, it replaces the navigation
+   * to `routes.detail`; the saved toast still shows.
+   */
+  readonly onSaved?: ((payload: { readonly id: string; readonly created: boolean }) => void) | undefined;
 }
 
 /**
@@ -115,7 +125,7 @@ export interface RecordFormProps {
  * its stored value and never sent: the server derives it. The live preview of a derivation is the
  * shared core's (`RecordFormNode`).
  */
-export function RecordForm({ collection, id, routes, fieldControls, controls, sections }: RecordFormProps): ReactNode {
+export function RecordForm({ collection, id, routes, fieldControls, controls, sections, onSaved }: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
   const { schema, record, include } = useDetailRecord(collection, id);
@@ -154,6 +164,7 @@ export function RecordForm({ collection, id, routes, fieldControls, controls, se
       fieldControls={fieldControls ?? {}}
       controls={controls}
       sections={sections}
+      onSaved={onSaved}
       schema={schema.data}
       conditions={conditions}
       include={include}
@@ -207,6 +218,7 @@ interface BodyProps {
   readonly fieldControls: FieldControlOptions;
   readonly controls: RecordFormControls | undefined;
   readonly sections: ReactNode;
+  readonly onSaved: RecordFormProps['onSaved'];
   readonly schema: CollectionSchema;
   /** The engine that evaluates the fields' conditions; null when every field applies. */
   readonly conditions: FormulaEngine | null;
@@ -231,6 +243,7 @@ function RecordFormBody({
   fieldControls,
   controls,
   sections,
+  onSaved,
   schema,
   conditions,
   loaded,
@@ -408,8 +421,11 @@ function RecordFormBody({
     setFailure(error);
   }
 
-  function afterSave(id: string): void {
-    if (routes.detail !== undefined) {
+  function afterSave(id: string, created: boolean): void {
+    if (onSaved !== undefined) {
+      toast(t('blocks.form.saved'), 'success');
+      onSaved({ id, created });
+    } else if (routes.detail !== undefined) {
       navigation.navigate(routes.detail, { collection, id });
     } else {
       toast(t('blocks.form.saved'), 'success');
@@ -510,7 +526,7 @@ function RecordFormBody({
         const created = await create.mutateAsync(writeOf(values));
         saved.current = true;
         showWarnings(validationWarnings(created.data), shown);
-        afterSave(created.data.data.id);
+        afterSave(created.data.data.id, true);
         return;
       }
       const write = writeOf(values);
@@ -519,7 +535,7 @@ function RecordFormBody({
         showWarnings(updated.warnings ?? [], shown);
       }
       saved.current = true;
-      afterSave(loaded.record.id);
+      afterSave(loaded.record.id, false);
     } catch (error) {
       showErrors(error);
       focusFirstInvalid();
