@@ -47,6 +47,9 @@ pub(crate) struct SourceFacts<'a> {
     /// The source's `kind`, which fixes the shape of its result (kn-dev spec p8/11 R1).
     pub(crate) kind: &'a str,
     pub(crate) collection: &'a str,
+    /// A query source's `include` (kn-dev spec p8/15 R28): the relationships whose
+    /// `meta.label` its result carries (R32). Empty for every other source.
+    pub(crate) include: &'a [Value],
 }
 
 /// The walk's state.
@@ -190,7 +193,7 @@ fn declare_state<'a>(entries: &'a Map<String, Value>, walk: &mut Walk<'a>) {
         if walk.report.diagnostics.len() == before {
             for mismatch in state::mismatches(&members["schema"], &members["default"], &child(&at, "default")) {
                 walk.report
-                    .error("VIEW_STATE_DEFAULT", mismatch.pointer, mismatch.message);
+                    .error("VIEW_STATE_DEFAULT", mismatch.pointer, &mismatch.message);
             }
         }
     }
@@ -216,6 +219,13 @@ fn declare_sources<'a>(sources: &'a Map<String, Value>, walk: &mut Walk<'a>) {
                 control: source.get("activation").and_then(Value::as_str) == Some("control"),
                 kind: source.get("kind").and_then(Value::as_str).unwrap_or_default(),
                 collection: source.get("collection").and_then(Value::as_str).unwrap_or_default(),
+                include: match source.get("kind").and_then(Value::as_str) {
+                    Some("query") => source
+                        .get("include")
+                        .and_then(Value::as_array)
+                        .map_or(&[], Vec::as_slice),
+                    _ => &[],
+                },
             },
         );
     }
@@ -258,6 +268,7 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
             "sort",
             "pageSize",
             "activation",
+            "include",
         ]
     } else {
         &["kind", "collection", "id", "select", "activation"]
@@ -318,6 +329,9 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
     if let Some(filter) = members.get("filter") {
         check_filter(name, filter, &child(&at, "filter"), walk);
     }
+    if let Some(include) = members.get("include") {
+        check_include(members, include, &child(&at, "include"), walk);
+    }
     if let Some(sort) = members.get("sort")
         && !sort.as_array().is_some_and(|list| {
             list.len() <= 8
@@ -331,6 +345,62 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         walk.report
             .error(CODE, child(&at, "sort"), "Sort is a short list of field names");
     }
+}
+
+/// Kn-dev spec p8/15 R28: a query source's `include` is 1 to 5 distinct field names, each in a
+/// non-empty `select` (`VIEW_SOURCE_INVALID`) and, when the walk loaded the collection, a field
+/// of it (`VIEW_SOURCE_UNRESOLVED`) that is a reference (`VIEW_SOURCE_INVALID`), at
+/// `/…/include/<i>`. One level: a dotted path is not a field name.
+fn check_include(members: &Map<String, Value>, include: &Value, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    let names: Option<Vec<&str>> = include
+        .as_array()
+        .and_then(|items| items.iter().map(Value::as_str).collect());
+    let shaped = names.as_ref().is_some_and(|names| {
+        let distinct: BTreeSet<&str> = names.iter().copied().collect();
+        (1..=5).contains(&names.len()) && distinct.len() == names.len() && names.iter().all(|name| is_field_name(name))
+    });
+    let Some(names) = names.filter(|_| shaped) else {
+        walk.report
+            .error(CODE, at, "include is one to five distinct field names");
+        return;
+    };
+    let selected: Vec<&str> = members
+        .get("select")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let collection = members.get("collection").and_then(Value::as_str).unwrap_or_default();
+    let known = walk.input.catalog.collection_fields(collection);
+    for (index, name) in names.into_iter().enumerate() {
+        let pointer = child(at, &index.to_string());
+        if !selected.is_empty() && !selected.contains(&name) {
+            walk.report
+                .error(CODE, pointer, "An included reference is one of the selected fields");
+            continue;
+        }
+        let Some(fields) = known else { continue };
+        match fields.iter().find(|item| item.name == name) {
+            None => walk.reference(
+                "VIEW_SOURCE_UNRESOLVED",
+                &pointer,
+                "This field is not part of the collection",
+            ),
+            Some(found) if found.references.is_none() => {
+                walk.report.error(CODE, pointer, "Only a reference field is included");
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// A field name as `view.v1` `$defs/fieldName` spells it.
+fn is_field_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.len() <= 100
+        && !forbidden(name)
 }
 
 /// `timeBucket`'s values (kn-dev spec p2/43 R1, R6).
@@ -1075,8 +1145,11 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
     if let Some(required) = schema.get("required").and_then(Value::as_array) {
         for name in required.iter().filter_map(Value::as_str) {
             if !props.contains_key(name) {
-                walk.report
-                    .error("VIEW_PROP_REQUIRED", child(at, name), "A required prop is missing");
+                walk.report.error(
+                    "VIEW_PROP_REQUIRED",
+                    child(at, name),
+                    &format!("The prop `{name}` is required"),
+                );
             }
         }
     }
@@ -1117,7 +1190,7 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
         );
         for mismatch in mismatches {
             walk.report
-                .error("VIEW_PROP_INVALID", mismatch.pointer, mismatch.message);
+                .error("VIEW_PROP_INVALID", mismatch.pointer, &mismatch.message);
         }
         for (schema, value, pointer) in bindings {
             if schema.get("x-kn-bindable") != Some(&Value::Bool(true)) {
@@ -1154,7 +1227,9 @@ const DATE_RANGE_ENTRIES: [&str; 5] = [
 /// reports the same codes at the same pointers):
 /// - a `date-range` initializer's entries are written by no other initializer of the view
 ///   (`VIEW_STATE_ASSIGNMENT`, R31), and its `defaultPreset` is one of its `presets` (R29);
-/// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13).
+/// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13);
+/// - `kn.record-form`'s `fieldControls` give no `value` to a derived field the user cannot edit
+///   (`VIEW_PROP_INVALID`, kn-dev spec p8/16 R26; server-only: the client lacks the fields).
 fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
     let Some(props) = props.and_then(Value::as_object) else {
         return;
@@ -1205,6 +1280,83 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
         );
     }
     media_rules(&descriptor.key, props, at, walk);
+    if descriptor.key == crate::record::RECORD_FORM {
+        derived_values(props, at, walk);
+    }
+    if descriptor.key == "kn.data-table" {
+        table_columns(props, at, walk);
+    }
+}
+
+/// Why a relationship's label is refused (kn-dev spec p8/15 R32).
+const LABEL: &str = "A relationship's label is set only for a field in the source's include";
+
+/// Whether `field` is in the source's `include` (kn-dev spec p8/15 R28).
+fn included(source: SourceFacts<'_>, field: &str) -> bool {
+    source.include.iter().any(|item| item.as_str() == Some(field))
+}
+
+/// Kn-dev spec p8/15 R31, R32: a `kn.data-table` column's path is a path into one row of its
+/// source. A `reference` column names a relationship, `["relationships", <f>]`, and a column may
+/// read `["relationships", <f>, "meta", "label"]`; the runtime sets that label only for a field
+/// of a query source's `include`, so either needs `<f>` there (`VIEW_SOURCE_PATH_INVALID` at
+/// `<f>`; a reference column with another path, at the path). A `$source` binding never reaches
+/// a relationship (`relationships` is a refused path segment, p2/29), so this is R32's whole
+/// reach. A `module-route` source's rows are the module's and stay unchecked; an undeclared
+/// source is the `source` prop's own finding.
+fn table_columns(props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_PATH_INVALID";
+    let Some(source) = props
+        .get("source")
+        .and_then(Value::as_str)
+        .and_then(|name| walk.sources.get(name).copied())
+        .filter(|source| matches!(source.kind, "record" | "query"))
+    else {
+        return;
+    };
+    let columns = props.get("columns").and_then(Value::as_array);
+    for (index, column) in columns.into_iter().flatten().enumerate() {
+        let Some(path) = column.get("path").and_then(Value::as_array) else {
+            continue;
+        };
+        let path_at = format!("{}/{index}/path", child(at, "columns"));
+        let segment = |index: usize| path.get(index).and_then(Value::as_str);
+        let relationship = segment(0) == Some("relationships");
+        let reference = column.get("format").and_then(Value::as_str) == Some("reference");
+        if reference && !(relationship && path.len() == 2 && segment(1).is_some()) {
+            walk.report.error(
+                CODE,
+                path_at,
+                "A reference column's path is [\"relationships\", <field>]",
+            );
+            continue;
+        }
+        let label = reference || (relationship && segment(2) == Some("meta") && segment(3) == Some("label"));
+        if label && segment(1).is_some_and(|name| !included(source, name)) {
+            walk.report.error(CODE, format!("{path_at}/1"), LABEL);
+        }
+    }
+}
+
+/// Kn-dev spec p8/16 R26: a form's start value for a derived field the user cannot edit is
+/// refused at `fieldControls/<field>/value`: the server derives that field, so it takes none. A
+/// form whose `collection` is a binding has no fields to check until it renders.
+fn derived_values(props: &serde_json::Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let (Some(collection), Some(controls)) = (
+        props.get("collection").and_then(Value::as_str),
+        props.get("fieldControls").and_then(Value::as_object),
+    ) else {
+        return;
+    };
+    for (field, control) in controls {
+        if control.get("value").is_some() && walk.input.catalog.derived_fixed(collection, field) {
+            walk.report.error(
+                "VIEW_PROP_INVALID",
+                child(&child(&child(at, "fieldControls"), field), "value"),
+                "The server derives this field, so a form gives it no value",
+            );
+        }
+    }
 }
 
 /// Kn-dev spec p2/45 R20, R23 (the client's `mediaRuleProblems` reports the same codes at the
@@ -1517,8 +1669,17 @@ fn check_action(name: &str, action: &Value, walk: &mut Walk<'_>) {
                 .error(CODE, child(&at, member), "This member is not part of the action");
         }
     }
-    if required.iter().any(|member| !members.contains_key(*member)) {
-        walk.report.error(CODE, at, "The action is missing a required member");
+    // Kn-dev spec p8/17 R3: each missing member at its own pointer, named.
+    let missing: Vec<&str> = required
+        .iter()
+        .copied()
+        .filter(|member| !members.contains_key(*member))
+        .collect();
+    if !missing.is_empty() {
+        for member in missing {
+            walk.report
+                .error(CODE, child(&at, member), &format!("The action needs `{member}`"));
+        }
         return;
     }
     match kind {
@@ -1585,7 +1746,7 @@ fn set_state(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
     }
     for mismatch in state::mismatches(schema, value, &value_at) {
         walk.report
-            .error("VIEW_STATE_ASSIGNMENT", mismatch.pointer, mismatch.message);
+            .error("VIEW_STATE_ASSIGNMENT", mismatch.pointer, &mismatch.message);
     }
 }
 
@@ -1730,5 +1891,114 @@ fn invoke(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
                 walk,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use core_formula::ValueType;
+    use serde_json::{Value, json};
+
+    use crate::{Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, validate};
+
+    /// The seeded catalog and one collection, `lines`, whose `netTotal` is derived and not
+    /// editable and whose `listPrice` is derived and editable.
+    struct Lines {
+        components: BTreeMap<String, Descriptor>,
+        fields: Vec<CollectionField>,
+        fixed: BTreeSet<&'static str>,
+    }
+
+    impl Catalog for Lines {
+        fn component(&self, key: &str) -> Option<&Descriptor> {
+            self.components.get(key)
+        }
+        fn route(&self, _name: &str) -> bool {
+            true
+        }
+        fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
+            false
+        }
+        fn flow(&self, _name: &str) -> bool {
+            true
+        }
+        fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
+            None
+        }
+        fn metric(&self, _name: &str) -> Option<Metric> {
+            None
+        }
+        fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
+            None
+        }
+        fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+            (collection == "lines").then_some(self.fields.as_slice())
+        }
+        fn derived_fixed(&self, collection: &str, field: &str) -> bool {
+            collection == "lines" && self.fixed.contains(field)
+        }
+    }
+
+    fn lines() -> Lines {
+        let records: Value =
+            serde_json::from_str(include_str!("../../../metadata/system/records/components.json")).unwrap();
+        let components = records["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| {
+                let descriptor = Descriptor::from_record(record).unwrap();
+                (descriptor.key.clone(), descriptor)
+            })
+            .collect();
+        let fields = ["name", "listPrice", "netTotal"]
+            .map(|name| CollectionField {
+                name: name.to_owned(),
+                ..CollectionField::default()
+            })
+            .to_vec();
+        Lines {
+            components,
+            fields,
+            fixed: BTreeSet::from(["netTotal"]),
+        }
+    }
+
+    fn problems(field_controls: &Value) -> Vec<String> {
+        let version = lines().components["kn.record-form"].version.clone();
+        let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [
+            {"kind": "component", "id": "form", "type": "kn.record-form", "componentVersion": version,
+             "props": {"collection": "lines", "fieldControls": field_controls}, "slots": {}, "events": {}}]});
+        let catalog = lines();
+        let report = validate(&Input {
+            definition: &definition,
+            published: true,
+            area: Area::App,
+            catalog: &catalog,
+            limits: Limits::default(),
+            required_renderers: &["web".to_owned()],
+        });
+        report
+            .diagnostics
+            .iter()
+            .map(|item| format!("{} {}", item.code, item.pointer))
+            .collect()
+    }
+
+    /// Kn-dev spec p8/16 R26: a `value` for a derived field the user cannot edit is refused; one
+    /// for an editable derived field, or a non-editable one's other settings, is not.
+    #[test]
+    fn value_on_non_editable_derived_field_is_invalid() {
+        assert_eq!(
+            problems(&json!({"netTotal": {"value": "5"}, "listPrice": {"value": "7"}})),
+            ["VIEW_PROP_INVALID /nodes/0/props/fieldControls/netTotal/value"]
+        );
+        assert_eq!(
+            problems(&json!({"netTotal": {"value": {"$route": "total"}}})),
+            ["VIEW_PROP_INVALID /nodes/0/props/fieldControls/netTotal/value"]
+        );
+        assert!(problems(&json!({"listPrice": {"value": "7"}, "netTotal": {"filter": {}}})).is_empty());
     }
 }

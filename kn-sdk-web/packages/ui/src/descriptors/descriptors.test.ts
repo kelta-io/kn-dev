@@ -16,6 +16,10 @@ describeDescriptors({
   providerSources: [],
   codeOnly: {
     'kn.combobox': { search: 'The options for a query: a data source, set by the code that renders it.' },
+    'kn.field': {
+      labelHidden:
+        "A line grid cell's control (kn-dev spec p8/15 R24): its column header names it, so the label is read, not shown; the grid's choice, never metadata.",
+    },
     'kn.page-header': {
       badge: "A record's status badge beside the heading, drawn by the record header: React content, never metadata.",
     },

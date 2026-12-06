@@ -636,84 +636,21 @@ impl ValidatorHook for Rules {
             }
             let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
             let name = text(after, "name").unwrap_or_default().to_owned();
-            if condition.is_some() {
-                let computed = text(after, "fieldType")
-                    .and_then(|key| catalog.get(key))
-                    .is_some_and(|entry| entry.computed);
-                let package = match &user {
-                    Some(user) => {
-                        crate::provenance::is_recorded(tx, "fields", &format!("{}.{name}", user.name)).await?
-                    }
-                    None => false,
-                };
-                if let Some(error) = standing(after, computed, user.is_none(), package) {
-                    return Ok(vec![error]);
+            let package = match (&user, condition.is_some()) {
+                (Some(user), true) => {
+                    crate::provenance::is_recorded(tx, "fields", &format!("{}.{name}", user.name)).await?
                 }
-            }
-            let Some(user) = user else {
-                return Ok(Vec::new());
-            };
-            let mut prospective = Self::prospective(&user, after)?;
-            prospective.field_types = catalog.entries().cloned().collect();
-            let Ok(collection) = prospective.resolve(context.registry) else {
-                // The field's own rules report a definition that does not resolve.
-                return Ok(Vec::new());
+                _ => false,
             };
             let limits = FormulaOptions::resolve(&self.settings, tx.tenant()).await?.limits;
-            let Ok(formulas) = CollectionFormulas::compile(&collection, crate::rules::stored_limits()) else {
-                // The formula validator reports a formula that does not compile.
-                return Ok(Vec::new());
-            };
-            // The written field's own condition first: a cycle through it is reported once, there.
-            let own_cycle = collection
-                .field(&name)
-                .filter(|field| field.applicable_when.is_some())
-                .is_some_and(|field| matches!(problem(&collection, &formulas, field, limits), Some(Problem::Cycle(_))));
-            let mut errors = Vec::new();
-            let mut others = Vec::new();
-            for field in collection.fields.iter().filter(|f| f.applicable_when.is_some()) {
-                let own = field.name() == name;
-                if own && !takes_condition(field) {
-                    errors.push(not_here("This field takes no condition"));
-                    continue;
-                }
-                let Some(problem) = problem(&collection, &formulas, field, limits) else {
-                    continue;
-                };
-                if own {
-                    errors.push(refusal(problem, ATTRIBUTE));
-                } else {
-                    if own_cycle && matches!(&problem, Problem::Cycle(path) if path.contains(&name)) {
-                        continue;
-                    }
-                    // A change to another field must leave every condition valid (as p2/26 C4).
-                    let attribute = if condition.is_some() {
-                        ATTRIBUTE
-                    } else if after.get("active").and_then(Value::as_bool) == Some(false) {
-                        "active"
-                    } else if after.get("formula").is_some_and(|f| !f.is_null()) {
-                        "formula"
-                    } else {
-                        "fieldType"
-                    };
-                    let error = match problem {
-                        Problem::Invalid(found) => crate::rules::invalid(
-                            attribute,
-                            "The change breaks a field condition of the collection",
-                            &[diagnostic(&found.code, "A field condition depends on this field")],
-                        ),
-                        Problem::Cycle(path) => FieldError::new(
-                            attribute,
-                            VALIDATION_FAILED,
-                            format!("Conditions form a cycle: {}", path.join(" → ")),
-                        ),
-                    };
-                    others.push(error);
-                }
-            }
-            errors.extend(others);
-            errors.dedup_by(|a, b| a.field == b.field && a.code() == b.code());
-            Ok(errors)
+            save_problems(&Judged {
+                user: user.as_ref(),
+                package,
+                catalog: &catalog,
+                registry: context.registry,
+                limits,
+                after,
+            })
         }
         .boxed()
     }
@@ -753,3 +690,105 @@ impl ValidatorHook for Rules {
 
 #[cfg(test)]
 mod tests;
+
+/// What [`save_problems`] reads (kn-dev spec p8/17 C3: the save's hook and the plan share it).
+pub(crate) struct Judged<'a> {
+    /// The field's collection as it stands before the write: stored for a save, the plan's end
+    /// state for a plan (kn-dev spec p8/17 R10). `None` for a collection being created.
+    pub user: Option<&'a UserCollection>,
+    /// The field is a package's row.
+    pub package: bool,
+    /// The tenant's field types.
+    pub catalog: &'a core_catalogs::FieldTypeCatalog,
+    /// The system collections.
+    pub registry: &'a core_model::SystemCollectionRegistry,
+    /// The formula limits.
+    pub limits: Limits,
+    /// The merged row.
+    pub after: &'a Record,
+}
+
+/// R1–R3 and R5 of kn-dev spec p8/13 for one `fields` write.
+pub(crate) fn save_problems(judged: &Judged<'_>) -> Result<Vec<FieldError>, WriteError> {
+    let (after, catalog, limits) = (judged.after, judged.catalog, judged.limits);
+    let condition = text(after, ATTRIBUTE).filter(|expression| !expression.trim().is_empty());
+    let name = text(after, "name").unwrap_or_default().to_owned();
+    // Only a collection with a condition, or a write that sets one, has anything to check.
+    let conditional = judged
+        .user
+        .is_some_and(|user| user.fields.iter().any(|f| f.attributes.applicable_when.is_some()));
+    if condition.is_none() && !conditional {
+        return Ok(Vec::new());
+    }
+    if condition.is_some() {
+        let computed = text(after, "fieldType")
+            .and_then(|key| catalog.get(key))
+            .is_some_and(|entry| entry.computed);
+        if let Some(error) = standing(after, computed, judged.user.is_none(), judged.package) {
+            return Ok(vec![error]);
+        }
+    }
+    let Some(user) = judged.user else {
+        return Ok(Vec::new());
+    };
+    let mut prospective = Rules::prospective(user, after)?;
+    prospective.field_types = catalog.entries().cloned().collect();
+    let Ok(collection) = prospective.resolve(judged.registry) else {
+        // The field's own rules report a definition that does not resolve.
+        return Ok(Vec::new());
+    };
+    let Ok(formulas) = CollectionFormulas::compile(&collection, crate::rules::stored_limits()) else {
+        // The formula validator reports a formula that does not compile.
+        return Ok(Vec::new());
+    };
+    // The written field's own condition first: a cycle through it is reported once, there.
+    let own_cycle = collection
+        .field(&name)
+        .filter(|field| field.applicable_when.is_some())
+        .is_some_and(|field| matches!(problem(&collection, &formulas, field, limits), Some(Problem::Cycle(_))));
+    let mut errors = Vec::new();
+    let mut others = Vec::new();
+    for field in collection.fields.iter().filter(|f| f.applicable_when.is_some()) {
+        let own = field.name() == name;
+        if own && !takes_condition(field) {
+            errors.push(not_here("This field takes no condition"));
+            continue;
+        }
+        let Some(problem) = problem(&collection, &formulas, field, limits) else {
+            continue;
+        };
+        if own {
+            errors.push(refusal(problem, ATTRIBUTE));
+        } else {
+            if own_cycle && matches!(&problem, Problem::Cycle(path) if path.contains(&name)) {
+                continue;
+            }
+            // A change to another field must leave every condition valid (as p2/26 C4).
+            let attribute = if condition.is_some() {
+                ATTRIBUTE
+            } else if after.get("active").and_then(Value::as_bool) == Some(false) {
+                "active"
+            } else if after.get("formula").is_some_and(|f| !f.is_null()) {
+                "formula"
+            } else {
+                "fieldType"
+            };
+            let error = match problem {
+                Problem::Invalid(found) => crate::rules::invalid(
+                    attribute,
+                    "The change breaks a field condition of the collection",
+                    &[diagnostic(&found.code, "A field condition depends on this field")],
+                ),
+                Problem::Cycle(path) => FieldError::new(
+                    attribute,
+                    VALIDATION_FAILED,
+                    format!("Conditions form a cycle: {}", path.join(" → ")),
+                ),
+            };
+            others.push(error);
+        }
+    }
+    errors.extend(others);
+    errors.dedup_by(|a, b| a.field == b.field && a.code() == b.code());
+    Ok(errors)
+}

@@ -29,6 +29,8 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/mcp-view.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6: kn-mcp's view app over the API: `show_view` and `view_request` in the catalog, the definition check (R3), the result (R4), the resource `ui://kn-mcp/view`, and the relay's admission, answers and bounds (R13–R16; 43 cases), and [p8/11](../../specs/p8/11-view-check-gaps.md)'s three `show_view` refusals (R1–R3, `forSlice('p8/11')`) |
 | `tests/mcp-saved-views.spec.ts` | [p8/10](../../specs/p8/10-mcp-saved-views.md) §6: saved views and record pages over JSON-RPC: `show_view {view}`'s listing (R9) and answers (R10, R11), `show_record` (R12), and a delegated token's `renderUiView` (K3) through the module fixture (17 cases) |
 | `tests/mcp-saved-views-ui.spec.ts` | [p8/10](../../specs/p8/10-mcp-saved-views.md) §6: the View in p8/08's test host draws a record page read-only, its tabs, links through `ui/open-link`, the read-only toast and the caption (R12, R14–R19; 12 cases) |
+| `tests/mcp-view-authoring.spec.ts` | [p8/17](../../specs/p8/17-mcp-view-authoring.md) §6: kn-mcp view authoring over JSON-RPC: `describe_config_type ui-views` answers the view language (R1), a missing member named at its pointer (R3), `describe_view_components` and `kn://components` / `kn://components/{key}` by catalog and caller (R4, R5), a model's `kn.record-list` refused its row actions (R18), and `show_record {…, definition}`'s draft: the result, its bounds, its check and its reads (R19–R22, K5) (20 cases; the max-result-bytes case skips when the tenant's index is not over the setting's 64 KiB minimum, and the member cases without `MEMBER_TOKEN`) |
+| `tests/mcp-view-authoring-ui.spec.ts` | [p8/17](../../specs/p8/17-mcp-view-authoring.md) §6: the View in p8/08's test host draws `kn.record-list` read-only, links its rows on a saved view only, and draws a draft inert and unlinked under its own caption and toast (R17, R21; 6 cases) |
 | `tests/mcp-view-ui.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6 R23: the view app in a test page that plays the MCP Apps host under the recorded Claude Desktop policy: it draws, refuses a tool without `app` visibility, shows its error state, and the extension's default CSP |
 | `tests/mcp-admin.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: kn-mcp's admin reads through read-only delegated permissions (system collections, kn-identity's grant and delivery-work reads), the delegated refusals, plan-tier drafts and the consent (13 cases, two of them R7's kn-observability cases, skipped with p8/05 C9, spec p8/05 §10 N1) |
 | `tests/cli-approve.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: a person carries out an operation plan with `Kn-Operation-Plan` on their session: module and config bases, the sandbox refresh, every `PLAN_MISMATCH` reason, kn-identity's reported outcome, the audit, and the person's own authority (11 cases) |
@@ -158,6 +160,7 @@ KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
 KN_PHASE=8 KN_SLICES=p8/05 npx playwright test tests/mcp-operations.spec.ts
 KN_PHASE=8 KN_SLICES=p8/08 npx playwright test tests/mcp-view.spec.ts tests/mcp-view-ui.spec.ts
 KN_PHASE=8 KN_SLICES=p8/10 npx playwright test tests/mcp-saved-views.spec.ts tests/mcp-saved-views-ui.spec.ts
+KN_PHASE=8 KN_SLICES=p8/17 npx playwright test tests/mcp-view-authoring.spec.ts tests/mcp-view-authoring-ui.spec.ts
 KN_PHASE=8 KN_SLICES=p8/09 npx playwright test tests/mcp-operations.spec.ts tests/mcp-config.spec.ts --grep @p8-09
 KN_PHASE=8 KN_SLICES=p8/05,p8/06 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/mcp-admin.spec.ts tests/cli-approve.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
@@ -234,6 +237,8 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/mcp-view-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-saved-views.spec.ts` | `mcp.view-app` |
 | `tests/mcp-saved-views-ui.spec.ts` | `mcp.view-app` |
+| `tests/mcp-view-authoring.spec.ts` | `mcp.view-app` |
+| `tests/mcp-view-authoring-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-operations.spec.ts` › P8.09 kn-mcp metrics toolset | `core.query.metrics`, `mcp.agent-parity` |
 | `tests/mcp-config.spec.ts` › P8.09 metrics through the config tools | `core.query.metrics` |
 | `tests/mcp-admin.spec.ts` | `mcp.admin-read`, `identity.delegated-read`, `mcp.operation-plans`, `mcp.agent-parity` |

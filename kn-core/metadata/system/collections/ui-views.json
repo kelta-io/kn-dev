@@ -113,7 +113,8 @@
       "name": "definition",
       "type": "JSON",
       "required": true,
-      "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer."
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
+      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer."
     }
   ]
 }

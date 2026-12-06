@@ -1401,3 +1401,36 @@ async fn applicability_skips_import_and_migration_only(pool: PgPoolOptions, conn
     .unwrap();
     assert_eq!(hook.0.seen.lock().unwrap().len(), 3);
 }
+
+/// Kn-dev spec p8/16 R16: derivation runs for every writer stage 8a judges: users, flows (a
+/// workflow request) and the approvals writer; never the platform's other purposes nor the
+/// cascade's lookup clear.
+#[test]
+fn derivation_skips_import_and_migration_only() {
+    let user = Actor::User {
+        tenant_id: kn_db::TenantId::generate(),
+        user_id: Uuid::now_v7(),
+        via: None,
+    };
+    assert!(crate::derive::runs_for(&Request::testing(&user, None, None)));
+    assert!(!crate::derive::runs_for(
+        &Request::testing(&user, None, None).keeping_integrity()
+    ));
+    assert!(crate::derive::runs_for(&Request::platform(
+        PlatformWriter::APPROVALS,
+        None,
+        None
+    )));
+    for writer in [
+        PlatformWriter::MIGRATE,
+        PlatformWriter::PACKAGE_INSTALL,
+        PlatformWriter::BULK_JOBS,
+        PlatformWriter::DEFINITIONS,
+    ] {
+        assert!(
+            !crate::derive::runs_for(&Request::platform(writer, None, None)),
+            "{}",
+            writer.label()
+        );
+    }
+}

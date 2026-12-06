@@ -103,8 +103,8 @@ Out of scope:
 | # | Rule | Source |
 |---|---|---|
 | R5 | core-views' props walk checks each member of an object that `properties` does not name against `additionalProperties`, when that is a schema. So inside a map-typed prop, a binding needs `x-kn-bindable` (`VIEW_BINDING_POSITION`, `VIEW_BINDING_UNKNOWN` for an unknown tag), and a literal is checked against the member schema (`VIEW_PROP_INVALID`). This is what `check.rs` and `check.ts` already do. The server, both clients and the runtime's `contract_broken` now agree. | case 2 |
-| R6 | `kn.record-form` 1.4.0: `fieldControls.<field>.value` is `x-kn-bindable`. Its schema stays `string`, `number` or `boolean`. | case 2 |
-| R7 | A bound `value` resolves when the form sets a create's starting values (`reset_values`). While the binding is pending the form waits, as for any pending prop. A binding that resolves to nothing (a missing `$route`, an empty source path) leaves the field at its default. A later change of the bound value does not overwrite a value the user typed. With `id` set (an edit) `value` is ignored, as today. | `record_form.rs:257`–`:300` |
+| R6 | `fieldControls.<field>.value` is `x-kn-bindable` in `kn.record-form` 1.4.0. p8/16 R26 landed first with the same change (#981), so this slice adds no version of its own. Its schema stays `string`, `number` or `boolean`. | case 2 |
+| R7 | As p8/16 R26: a bound `value` resolves when a create starts. While the binding is pending the form waits, as for any pending prop. A binding that resolves to nothing (a missing `$route`, an empty source path) leaves the field at its default. A later change of the binding does not touch the form (`blocks::restarts_on`), so it never overwrites a value the user typed. With `id` set (an edit), `value` is ignored, as today. | `record_form.rs` `start_value`, `blocks::restarts_on` |
 | R8 | A bound starting value that the field refuses is the field's ordinary client or server error, as if the user had typed it. Nothing is coerced or dropped silently. | — |
 | R9 | No platform-seeded or module-packaged view breaks under R5. At `2f9f941c` the only binding inside a map-typed prop in `kn-core/metadata/system/records/ui-views.json` and `kn-protocol/modules/*/package/records/ui-views.json` is one `fieldControls.<field>.filter` binding, which is bindable. A unit test runs every seeded and packaged view through `core_views::validate`, published, with no error. | the scan |
 
@@ -134,7 +134,7 @@ Out of scope:
 | C1 | A view that saved with a misplaced binding or a bad literal inside a map-typed prop is now refused at save (R5). | yes | Before, it saved, and the page drew the node as broken. A refusal with a pointer is what the author can fix. |
 | C2 | The tree's string tokens are retired for the object form (R13). | yes | One grammar across stored filters. Nothing is in production. |
 | C3 | The tree's `$today` is the user's date, not the UTC date (R15). | yes | A user west of UTC saw tomorrow's date every evening. |
-| C4 | `kn.record-form` 1.4.0, `kn.stage-path` 1.1.0 and `kn.record-list` 1.11.0 widen what they accept. | yes | A view pinned at the old minor still renders (a descriptor of the same major draws it). |
+| C4 | `kn.stage-path` 1.1.0 and `kn.record-list` 1.11.0 widen what they accept (`kn.record-form` 1.4.0 is p8/16's). | yes | A view pinned at the old minor still renders (a descriptor of the same major draws it). |
 
 ## 4. Not ported
 
@@ -163,7 +163,7 @@ For Craig. Each has the extractor's recommendation.
 | R1, R2, R5 | `kn-protocol/schemas/ui/view-corpus.v1.json`: new cases for each, run by `core_views::tests::view_corpus`, kn-ui-core `admission::tests::view_corpus` and `check.test.ts` | corpus (server and both clients) |
 | R4 | `kn-protocol/ui/conformance/query/source-in-array.json` (query, aggregate and metric sources; `in`, `containsAny`) | conformance (kn-ui-core, WASM) |
 | R5 | `acceptance/api/tests/view-rough-edges.spec.ts › a binding in a map prop that is not bindable is refused at its member`; `core_views::tests::additional_properties_are_walked` | black-box; kn-core unit |
-| R6, R7 | `acceptance/api/tests/view-rough-edges.spec.ts › a record form's starting value may be bound`; `kn-protocol/ui/conformance/render/models/kn.record-form.bound-value.json` (route value, pending source, missing route, a later change does not overwrite a typed value, ignored on edit) | black-box; conformance |
+| R6, R7 | `acceptance/api/tests/view-rough-edges.spec.ts › a record form's starting value may be bound`; `kn-protocol/ui/conformance/render/models/kn.record-form.bound-value.json` (route value, pending source, missing route, a later change of the binding leaves the form as it is, ignored on edit) | black-box; conformance |
 | R8 | `kn.record-form.bound-value.json` step "a refused starting value is the field's error" | conformance |
 | R9 | `core_views::tests::seeded_and_packaged_views_pass` | kn-core unit |
 | R10, R11 | `kn-protocol/ui/conformance/relative-value/tokens.json` (valid and invalid tokens per field type and operator), run by core-authz `list_views::tests`, core-metadata `hierarchies::tests` and kn-ui-core | conformance (server and client) |

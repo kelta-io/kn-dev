@@ -635,6 +635,14 @@ fn fields() -> CollectionSpec {
                     ..field("rollup", "JSON")
                         .describe("What a rollup field aggregates over its master-detail children.")
                 },
+                // Kn-dev spec p8/16: the formula and lookups write stage 6c stores the value from.
+                FieldSpec {
+                    schema: Some(crate::protocol::DERIVE_SCHEMA_ID.into()),
+                    ..field("derive", "JSON").describe(
+                        "A derived value: a formula over the record with named one-hop lookups of a field of the \
+                         record a reference points to. Stored on create and whenever a write supplies a source.",
+                    )
+                },
                 FieldSpec {
                     schema: Some(
                         "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json".into(),

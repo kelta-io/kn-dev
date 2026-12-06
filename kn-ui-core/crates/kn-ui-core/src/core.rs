@@ -1402,6 +1402,11 @@ impl UiCore {
             return;
         }
         let key = str_of(&definition, "type").unwrap_or_default();
+        // An event the core raises itself is never a renderer's (kn-dev spec p8/16 R21, p2/46
+        // R29): dropped, as an event the node does not wire.
+        if crate::models::blocks::core_raised(key, name) {
+            return;
+        }
         if name == "change" && STATE_INPUTS.contains(&key) {
             if let (Some(state), Some(value)) = (
                 shaped["props"].get("state").and_then(Value::as_str),

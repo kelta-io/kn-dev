@@ -5,6 +5,7 @@ expression: "hooks.bindings().join(\"\\n\")"
 * access collection-permission
 * rules validation-rules
 * applicability conditions
+* derive derive
 * delete-guard document-record-delete
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
@@ -97,6 +98,7 @@ fields validator owner-rules
 fields validator user-definitions
 fields validator formulas
 fields validator conditions
+fields validator derive
 fields validator rollups
 fields validator auto-number
 fields validator icon-check
@@ -110,6 +112,7 @@ fields delete-guard grants-follow-their-target
 fields delete-guard document-template-field
 fields delete-guard owner-rules
 fields delete-guard user-definitions
+fields delete-guard derive
 fields delete-guard rollups
 fields delete-guard connected-app-grant-prune
 fields delete-effect user-definitions
@@ -130,6 +133,7 @@ flow-tools validator reference-guard
 flow-tools delete-guard reference-guard
 flow-tools delete-guard flow-tool-rules
 flow-tools ownership api-rules
+flows normalize launchers-sorted
 flows validator flow-rules
 flows validator record-tool-literals
 flows validator webhook-flow-secret

@@ -41,6 +41,8 @@ fn actor_columns_are_written_only_by_the_engine() {
     );
     assert_eq!(
         users_of(&[concat!("actor_id ", "= $"), concat!("actor_source ", "= $")]),
-        set(&[])
+        // Kn-dev spec p8/19 R12: a read, never a write. The member launch counts the caller's
+        // active runs in a `WHERE`.
+        set(&["core-authz/src/flow_launch.rs"])
     );
 }

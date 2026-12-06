@@ -1067,7 +1067,7 @@ impl Views {
             applying: None,
             platform: self.authorization.platform_module_routes().map(|routes| &**routes),
         };
-        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, &known)
+        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, &known, None)
             .await
             .map_err(ApiError::from)?;
         // Kn-dev spec ops/ui-portability R10: the validation reports what a write would refuse.
@@ -1250,6 +1250,8 @@ struct TenantCatalog<'a> {
     components: BTreeMap<String, Descriptor>,
     routes: BTreeSet<String>,
     collections: BTreeMap<String, Vec<CollectionField>>,
+    /// Per collection, its derived fields the user cannot edit (kn-dev spec p8/16 R26).
+    fixed: BTreeMap<String, BTreeSet<String>>,
     /// The flows the definition names that exist; `None` when the caller may not learn flow
     /// names, so every name answers as found (C13: no name oracle).
     flows: Option<BTreeSet<String>>,
@@ -1314,12 +1316,16 @@ fn module_of(operation: &str) -> Option<&str> {
 }
 
 impl<'a> TenantCatalog<'a> {
+    /// The catalog a check of `definition` reads, on `tx`; with `end`, the names and fields a
+    /// config plan writes or removes laid over the stored ones (kn-dev spec p8/17 R10). The
+    /// components and module routes are stored only: a plan does not write them.
     async fn load(
         tx: &mut Tx<'_, '_>,
         registry: &'a SystemCollectionRegistry,
         bounds: &Effective,
         definition: &Value,
         known: &Known<'_>,
+        end: Option<&PlanEnd<'_>>,
     ) -> Result<Self, WriteError> {
         let tenant = tx
             .tenant()
@@ -1345,10 +1351,22 @@ impl<'a> TenantCatalog<'a> {
             .collect();
         let query = sqlx::query_scalar::<_, String>(ROUTES).bind(tenant.as_uuid());
         let routes = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        let routes = laid_over(end, "ui-routes", routes.into_iter().collect());
         let mut collections = BTreeMap::new();
+        let mut fixed = BTreeMap::new();
         for name in record_collections(definition) {
+            if let Some(end) = end {
+                if let Some(user) = end.state.collection(&name, end.stored) {
+                    collections.insert(name, end_fields(&user, registry));
+                    continue;
+                }
+                if end.state.removed("collections", &name) {
+                    continue;
+                }
+            }
             if let Some(schema) = collection_schema::schema(tx, registry, &name).await? {
-                collections.insert(name, collection_fields(&schema));
+                collections.insert(name.clone(), collection_fields(&schema));
+                fixed.insert(name, fixed_fields(&schema));
             }
         }
         let named: Vec<String> = core_views::flow_launches(definition)
@@ -1364,7 +1382,7 @@ impl<'a> TenantCatalog<'a> {
                 .bind(tenant.as_uuid())
                 .bind(named);
             let found = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
-            Some(found.into_iter().collect())
+            Some(laid_over(end, "flows", found.into_iter().collect()))
         };
         let operations = if known.operations {
             Some(Self::operations(tx, tenant, definition, known.applying.map(|a| (a.module, a.operations))).await?)
@@ -1378,14 +1396,28 @@ impl<'a> TenantCatalog<'a> {
             None
         };
         let metrics = if known.metrics {
-            Some(Self::metrics(tx, tenant, definition).await?)
+            let mut metrics = Self::metrics(tx, tenant, definition).await?;
+            if let Some(end) = end {
+                let (_, removed) = end.state.names("metrics");
+                metrics.retain(|name, _| !removed.contains(name));
+                for (name, content) in end.state.items("metrics") {
+                    metrics.insert(
+                        name.to_owned(),
+                        Metric {
+                            dimensions: Some(dimensions_of(content.get("dimensions"))),
+                        },
+                    );
+                }
+            }
+            Some(metrics)
         } else {
             None
         };
         Ok(Self {
             components,
-            routes: routes.into_iter().collect(),
+            routes,
             collections,
+            fixed,
             flows,
             operations,
             module_routes,
@@ -1416,13 +1448,7 @@ impl<'a> TenantCatalog<'a> {
         Ok(rows
             .into_iter()
             .map(|(name, dimensions)| {
-                let dimensions = dimensions
-                    .as_ref()
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|dimension| dimension.get("field")?.as_str().map(str::to_owned))
-                    .collect();
+                let dimensions = dimensions_of(dimensions.as_ref());
                 (
                     name,
                     Metric {
@@ -1543,23 +1569,139 @@ impl<'a> TenantCatalog<'a> {
     }
 }
 
+/// A metric's dimensions: each one's `field`; a malformed `dimensions` value declares none.
+fn dimensions_of(dimensions: Option<&Value>) -> Vec<String> {
+    dimensions
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|dimension| dimension.get("field")?.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A config plan's end state as a view check reads it (kn-dev spec p8/17 R10).
+pub(crate) struct PlanEnd<'p> {
+    /// The stored items with the plan's laid over them, its deletes taken out.
+    pub state: core_metadata::plan_checks::EndState<'p>,
+    /// The stored user collections, by name.
+    pub stored: &'p BTreeMap<String, core_storage::definition::UserCollection>,
+}
+
+/// `stored` names of `kind`, with a plan's end state laid over them.
+fn laid_over(end: Option<&PlanEnd<'_>>, kind: &'static str, mut stored: BTreeSet<String>) -> BTreeSet<String> {
+    if let Some(end) = end {
+        let (present, removed) = end.state.names(kind);
+        stored.retain(|name| !removed.contains(name));
+        stored.extend(present);
+    }
+    stored
+}
+
+/// The facts of an end-state user collection's active fields, as [`collection_fields`] gives a
+/// stored one's: the storage facts come from the field type the served definition resolves
+/// against, `registry`'s catalog with the collection's own tenant types (kn-dev spec p8/15 R1).
+fn end_fields(
+    user: &core_storage::definition::UserCollection,
+    registry: &SystemCollectionRegistry,
+) -> Vec<CollectionField> {
+    use core_catalogs::StorageType;
+    let catalog = user.catalog(registry.catalog());
+    user.fields
+        .iter()
+        .filter(|field| field.active)
+        .map(|field| {
+            let attributes = &field.attributes;
+            let entry = catalog.get(&field.type_key);
+            let formula = entry.is_some_and(|entry| entry.computed) || attributes.formula.is_some();
+            let storage = entry.and_then(|entry| entry.storage_type);
+            let many = entry.is_some_and(|entry| entry.storage_config.as_ref().is_some_and(|config| config.many));
+            let codec = entry.and_then(|entry| entry.codec);
+            // Kn-dev spec p8/16 R20: the server fills a derived field the user cannot edit.
+            let derived = attributes.system_maintained
+                || attributes.rollup.is_some()
+                || attributes.auto_number.is_some()
+                || attributes.derive.as_ref().is_some_and(|derive| !derive.editable);
+            CollectionField {
+                name: field.name.clone(),
+                must_supply: field.required && !derived && attributes.default.is_none() && !formula,
+                references: field.reference_target.clone(),
+                numeric: !formula
+                    && !many
+                    && matches!(
+                        storage,
+                        Some(StorageType::Integer | StorageType::Float | StorageType::Decimal)
+                    ),
+                ordered: !formula
+                    && !attributes.encrypted
+                    && storage.is_some_and(|storage| {
+                        core_catalogs::filter::Operator::Gt.applies_to_field(storage, many, codec)
+                    }),
+                stored: !formula && !derived,
+                formula,
+            }
+        })
+        .collect()
+}
+
 /// The facts of `schema`'s fields (spec p2/34 R6, R11). A system-maintained or defaulted field
-/// needs no control for a form to save.
+/// needs no control for a form to save, nor does a derived field the user cannot edit: the server
+/// fills it (kn-dev spec p8/16 R20). Kn-dev spec p8/15 R1: the storage facts come from the
+/// served definition too: its JSON Schema property's `type` (`integer` or `number` for integer,
+/// float and decimal storage, a catalog entry over them included; a formula's is an `anyOf`) and
+/// `readOnly` (a rollup's and an auto-number's, which resolve as system-maintained), and the
+/// field's `operators` (`gt`: what `_aggregate`'s `minOf` and `maxOf` take) and `computed` (a
+/// formula, which no filter or measure takes).
 fn collection_fields(schema: &Value) -> Vec<CollectionField> {
     let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
     fields
         .iter()
         .filter_map(|field| {
             let flag = |name: &str| field[name].as_bool().unwrap_or(false);
+            let name = field["name"].as_str()?;
+            let property = &schema["schema"]["properties"][name];
+            let types: Vec<&str> = match &property["type"] {
+                Value::String(one) => vec![one.as_str()],
+                Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            let formula = flag("computed");
             Some(CollectionField {
-                name: field["name"].as_str()?.to_owned(),
+                name: name.to_owned(),
                 must_supply: flag("required")
                     && !flag("systemMaintained")
                     && !flag("readOnly")
+                    && !derived_fixed(field)
                     && field.get("default").is_none(),
                 references: field["reference"]["target"].as_str().map(str::to_owned),
+                numeric: !formula && types.iter().any(|kind| matches!(*kind, "integer" | "number")),
+                ordered: !formula
+                    && field["operators"]
+                        .as_array()
+                        .is_some_and(|operators| operators.iter().any(|op| op["name"] == "gt")),
+                stored: !formula
+                    && !flag("systemMaintained")
+                    && !flag("readOnly")
+                    && property["readOnly"] != Value::Bool(true),
+                formula,
             })
         })
+        .collect()
+}
+
+/// Whether `field` is derived and not editable (kn-dev spec p8/16 R20): its served `derive` is an
+/// object, as a caller who may not read its sources is still served `{editable}` (R18).
+fn derived_fixed(field: &Value) -> bool {
+    let derive = &field[core_metadata::derive::ATTRIBUTE];
+    derive.is_object() && derive["editable"] != Value::Bool(true)
+}
+
+/// The names of `schema`'s derived fields the user cannot edit (kn-dev spec p8/16 R26).
+fn fixed_fields(schema: &Value) -> BTreeSet<String> {
+    let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
+    fields
+        .iter()
+        .filter(|field| derived_fixed(field))
+        .filter_map(|field| field["name"].as_str().map(str::to_owned))
         .collect()
 }
 
@@ -1613,6 +1755,10 @@ impl Catalog for TenantCatalog<'_> {
 
     fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
         self.collections.get(collection).map(Vec::as_slice)
+    }
+
+    fn derived_fixed(&self, collection: &str, field: &str) -> bool {
+        self.fixed.get(collection).is_some_and(|fixed| fixed.contains(field))
     }
 }
 
@@ -1696,16 +1842,6 @@ impl ValidatorHook for ViewDefinition {
             let bounds = effective(&ceilings, &requests(tx).await?).map_err(WriteError::Internal)?;
             let null = Value::Null;
             let definition = after.get("definition").unwrap_or(&null);
-            if to_canonical_string(definition).len() as u64 > bounds.limits.max_bytes {
-                return Err(WriteError::View {
-                    status: 413,
-                    errors: vec![FieldError::new(
-                        "definition",
-                        "VIEW_TOO_LARGE",
-                        "The definition is over the limit",
-                    )],
-                });
-            }
             // Kn-dev spec p6/06 C15: a user writer learns whether a `module` invoke names a direct
             // action only with the read of the manifests; every other writer is the platform's.
             let operations = match context.actor {
@@ -1733,37 +1869,10 @@ impl ValidatorHook for ViewDefinition {
                 }),
                 platform: self.platform.as_deref(),
             };
-            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known).await?;
-            let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
-            let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
-            // Kn-dev spec ops/ui-portability R8, R10: every write runs the full check; a watch
-            // view (kn-dev spec p8/02 W3) against `watch` instead of the required renderers.
+            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known, None).await?;
+            // Kn-dev spec ops/ui-portability R8, R10: every write runs the full check.
             let required_renderers = crate::portability::required(tx).await?;
-            let form_factor = after.get("formFactor").and_then(Value::as_str);
-            let required_renderers = core_views::portability::required_for(form_factor, &required_renderers);
-            let report = core_views::validate(&Input {
-                definition,
-                published,
-                area,
-                catalog: &catalog,
-                limits: bounds.limits,
-                required_renderers: &required_renderers,
-            });
-            if !report.valid() {
-                return Err(WriteError::View {
-                    status: 422,
-                    errors: refusal(&report),
-                });
-            }
-            // Spec p2/41 R24: the outlet's rules, and the published chrome keeps its one outlet.
-            let chrome = published && after.get("name").and_then(Value::as_str) == Some(core_views::CHROME_VIEW);
-            match core_views::outlet_problem(definition, area, chrome, &catalog) {
-                Some(problem) => Err(WriteError::View {
-                    status: 400,
-                    errors: vec![FieldError::new("definition", CHROME_OUTLET, problem)],
-                }),
-                None => Ok(Vec::new()),
-            }
+            judge_view(after, &bounds, &catalog, &required_renderers).map(|()| Vec::new())
         }
         .boxed()
     }
@@ -1784,6 +1893,112 @@ impl ValidatorHook for ViewDefinition {
                 "offeredToAgents",
             ],
         )
+    }
+}
+
+/// The checks of one `ui-views` row past its offer (kn-dev spec p8/17 C3: the save's hook and a
+/// config plan share them): the size limit, `core_views::validate` with the portability renderers
+/// and the outlet's rules, against `catalog`.
+fn judge_view(
+    after: &Record,
+    bounds: &Effective,
+    catalog: &TenantCatalog<'_>,
+    required_renderers: &[String],
+) -> Result<(), WriteError> {
+    let null = Value::Null;
+    let definition = after.get("definition").unwrap_or(&null);
+    if to_canonical_string(definition).len() as u64 > bounds.limits.max_bytes {
+        return Err(WriteError::View {
+            status: 413,
+            errors: vec![FieldError::new(
+                "definition",
+                "VIEW_TOO_LARGE",
+                "The definition is over the limit",
+            )],
+        });
+    }
+    let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
+    let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
+    // A watch view (kn-dev spec p8/02 W3) against `watch` instead of the required renderers.
+    let form_factor = after.get("formFactor").and_then(Value::as_str);
+    let required_renderers = core_views::portability::required_for(form_factor, required_renderers);
+    let report = core_views::validate(&Input {
+        definition,
+        published,
+        area,
+        catalog,
+        limits: bounds.limits,
+        required_renderers: &required_renderers,
+    });
+    if !report.valid() {
+        return Err(WriteError::View {
+            status: 422,
+            errors: refusal(&report),
+        });
+    }
+    // Spec p2/41 R24: the outlet's rules, and the published chrome keeps its one outlet.
+    let chrome = published && after.get("name").and_then(Value::as_str) == Some(core_views::CHROME_VIEW);
+    match core_views::outlet_problem(definition, area, chrome, catalog) {
+        Some(problem) => Err(WriteError::View {
+            status: 400,
+            errors: vec![FieldError::new("definition", CHROME_OUTLET, problem)],
+        }),
+        None => Ok(()),
+    }
+}
+
+/// What a config plan's check of its `ui-views` items reads besides the end state (kn-dev spec
+/// p8/17 R13): the apply's ceilings, read under the plan's locks, and what the caller may learn.
+pub(crate) struct PlanViews<'p> {
+    /// The platform's ceilings.
+    pub ceilings: &'p ViewCeilings,
+    /// The caller holds `MODULE_OPERATIONS_READ` (on the meet for a delegated caller).
+    pub operations: bool,
+    /// The routes distribution platform modules serve every tenant, when wired.
+    pub platform: Option<&'p dyn PlatformModuleRoutes>,
+    /// The distribution's module ids, whose prefixes name reserved views.
+    pub modules: &'p [String],
+}
+
+/// Kn-dev spec p8/17 R9: the save checks of one `ui-views` item a config plan writes, as the apply
+/// would run them for this caller, against the plan's end state. `before` is the stored row on
+/// update. The refusal is the apply's `WriteError`.
+pub(crate) async fn plan_problems(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    collection: &Collection,
+    plan: &PlanViews<'_>,
+    end: &PlanEnd<'_>,
+    before: Option<&Record>,
+    after: &Record,
+) -> Result<(), WriteError> {
+    if let Some(error) = name_problem(true, registry, collection, plan.modules, before, after) {
+        return Err(WriteError::Validation(vec![error]));
+    }
+    if let Some(error) = offer_problem(after) {
+        return Err(WriteError::View {
+            status: 422,
+            errors: vec![error],
+        });
+    }
+    let bounds = effective(plan.ceilings, &requests(tx).await?).map_err(WriteError::Internal)?;
+    let known = Known {
+        flows: true,
+        operations: plan.operations,
+        metrics: true,
+        applying: None,
+        platform: plan.platform,
+    };
+    let null = Value::Null;
+    let definition = after.get("definition").unwrap_or(&null);
+    let catalog = TenantCatalog::load(tx, registry, &bounds, definition, &known, Some(end)).await?;
+    let required_renderers = crate::portability::required(tx).await?;
+    judge_view(after, &bounds, &catalog, &required_renderers)?;
+    // `assigned-view`: the end state's active slot assignments that name this view.
+    let slots: Vec<Record> = end.state.items("ui-slot-assignments").into_values().cloned().collect();
+    match crate::slots::assigned_problems(&slots, before, after) {
+        errors if errors.is_empty() => Ok(()),
+        errors => Err(WriteError::Validation(errors)),
     }
 }
 
@@ -1852,22 +2067,9 @@ impl ValidatorHook for ViewName {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
-            let name = after.get("name").and_then(Value::as_str).unwrap_or_default();
-            let kept = before.and_then(|row| row.get("name")).and_then(Value::as_str) == Some(name);
-            if !context.actor.is_api_caller() || kept || !core_views::is_reserved_view_name(name, &self.modules) {
-                return Ok(Vec::new());
-            }
-            // A user-run reset (spec p2/41 R21) re-creates a deleted package view under its reserved
-            // name; it writes the packaged content, so a create equal to that content passes and any
-            // other content under the name is still refused.
-            if before.is_none() && is_packaged_content(context.registry, context.collection, name, after) {
-                return Ok(Vec::new());
-            }
-            Ok(vec![FieldError::new(
-                "name",
-                NAME_RESERVED,
-                "This view name is reserved for packages",
-            )])
+            let api = context.actor.is_api_caller();
+            let problem = name_problem(api, context.registry, context.collection, &self.modules, before, after);
+            Ok(problem.into_iter().collect())
         }
         .boxed()
     }
@@ -1876,6 +2078,32 @@ impl ValidatorHook for ViewName {
         // `after` holds the stored name on an update that does not send it.
         StoredRead::each(&Trigger::AnyUpdate, UI_VIEWS, &["name"])
     }
+}
+
+/// Spec p2/41 R29 for one `ui-views` write (kn-dev spec p8/17 C3: the save's hook and a config
+/// plan share it): an API caller's new name under `core.` or a distribution module's prefix is
+/// reserved, except a create of the packaged content (a user-run reset, spec p2/41 R21).
+fn name_problem(
+    api: bool,
+    registry: &SystemCollectionRegistry,
+    collection: &Collection,
+    modules: &[String],
+    before: Option<&Record>,
+    after: &Record,
+) -> Option<FieldError> {
+    let name = after.get("name").and_then(Value::as_str).unwrap_or_default();
+    let kept = before.and_then(|row| row.get("name")).and_then(Value::as_str) == Some(name);
+    if !api || kept || !core_views::is_reserved_view_name(name, modules) {
+        return None;
+    }
+    if before.is_none() && is_packaged_content(registry, collection, name, after) {
+        return None;
+    }
+    Some(FieldError::new(
+        "name",
+        NAME_RESERVED,
+        "This view name is reserved for packages",
+    ))
 }
 
 /// `setting-values`: a tenant request above the ceiling is refused when the write holds the
@@ -2234,5 +2462,60 @@ mod tests {
         let fields = collection_fields(&schema);
         assert!(fields[0].must_supply);
         assert!(!fields[1].must_supply);
+    }
+
+    /// Kn-dev spec p8/16 R20: the server fills a derived field the user cannot edit, so a
+    /// published form need not place it even when it is required; an editable one it must. A
+    /// caller served only `{editable}` (R18) learns the same.
+    #[test]
+    fn non_editable_derived_field_need_not_be_placed() {
+        let schema = json!({"fields": [
+            {"name": "netTotal", "required": true, "derive": {"expression": "listPrice * quantity"}},
+            {"name": "hidden", "required": true, "derive": {"editable": false}},
+            {"name": "listPrice", "required": true, "derive": {"expression": "1", "editable": true}},
+        ]});
+        let fields = collection_fields(&schema);
+        assert!(!fields[0].must_supply);
+        assert!(!fields[1].must_supply);
+        assert!(fields[2].must_supply);
+        assert_eq!(
+            fixed_fields(&schema),
+            BTreeSet::from(["netTotal".to_owned(), "hidden".to_owned()])
+        );
+    }
+
+    /// Kn-dev spec p8/15 R1: a field's storage facts from the served definition. A decimal is
+    /// numeric, ordered and stored; a rollup is read-only in the JSON Schema; a formula is none
+    /// of them; text admits `gt` without being numeric.
+    #[test]
+    fn grid_facts_come_from_the_served_definition() {
+        let gt = json!([{"name": "eq"}, {"name": "gt"}]);
+        let schema = json!({
+            "fields": [
+                {"name": "hours", "operators": gt},
+                {"name": "rolled", "operators": gt},
+                {"name": "total", "computed": true, "readOnly": true},
+                {"name": "title", "operators": gt},
+            ],
+            "schema": {"properties": {
+                "hours": {"type": ["number", "null"]},
+                "rolled": {"type": "number", "readOnly": true},
+                "total": {"anyOf": [{"type": "number"}, {"type": "null"}], "readOnly": true},
+                "title": {"type": "string"},
+            }},
+        });
+        let facts: Vec<(bool, bool, bool, bool)> = collection_fields(&schema)
+            .iter()
+            .map(|field| (field.numeric, field.ordered, field.stored, field.formula))
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                (true, true, true, false),
+                (true, true, false, false),
+                (false, false, false, true),
+                (false, true, true, false),
+            ]
+        );
     }
 }

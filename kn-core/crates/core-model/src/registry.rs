@@ -152,6 +152,10 @@ pub struct Field {
     /// the record while which the field applies. `None` on a system collection, a companion and a
     /// field without one. A field that has one is not `required` at stage 7: stage 8a′ decides.
     pub applicable_when: Option<String>,
+    /// A user collection's field's `derive` (kn-dev spec p8/16): the formula and lookups write
+    /// stage 6c stores the field's value from. `None` on a system collection, a companion and a
+    /// field without one.
+    pub derive: Option<crate::spec::DeriveSpec>,
 }
 
 impl Field {
@@ -1355,6 +1359,7 @@ fn resolve(
                     audit: false,
                     companion_of: Some(fname.clone()),
                     applicable_when: None,
+                    derive: None,
                 }
             })
             .collect();
@@ -1372,6 +1377,7 @@ fn resolve(
             audit,
             companion_of: None,
             applicable_when: None,
+            derive: None,
             entry: entry.clone(),
             spec: field.clone(),
         });

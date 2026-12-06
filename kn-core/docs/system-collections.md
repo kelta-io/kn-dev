@@ -195,6 +195,7 @@ Immutable: `collectionId`, `columnName`.
 | `picklist` | `JSON` | `picklist` |  | Field-owned options or a shared global source, with optional dependency. |
 | `formula` | `JSON` | `formula` |  | Nonblank formula source and immutable logical return type; never a stored output. |
 | `rollup` | `JSON` | `rollup` |  | What a rollup field aggregates over its master-detail children. |
+| `derive` | `JSON` | `derive` |  | A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source. |
 | `autoNumber` | `JSON` | `auto_number` |  | The format of an auto-number field's numbers. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |
 | `description` | `STRING` | `description` | ≤ 500 chars | One-line explanation of the field, surfaced by the schema endpoint. |
@@ -588,7 +589,7 @@ Immutable: `name`.
 | `area` | `STRING` | `area` | required, default `"app"`, one of app, setup, portal | Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10). |
 | `formFactor` | `STRING` | `form_factor` | required, default `"standard"`, one of standard, watch | The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews. |
 | `offeredToAgents` | `BOOLEAN` | `offered_to_agents` | required, default `false` | Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE). |
-| `definition` | `JSON` | `definition` | required | The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer. |
+| `definition` | `JSON` | `definition` | required | The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer. |
 
 ## `ui-menus`
 

@@ -164,6 +164,24 @@
           "maxLength": 1048576,
           "description": "The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying)."
         },
+        "derive": {
+          "type": "object",
+          "description": "The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none.",
+          "properties": {
+            "expression": {"type": "string", "maxLength": 1048576},
+            "lookups": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["reference", "field"],
+                "properties": {"reference": {"type": "string"}, "field": {"type": "string"}}
+              }
+            },
+            "editable": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        },
         "unique": {
           "type": "boolean",
           "description": "The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it."
@@ -302,7 +320,8 @@
         },
         "readOnly": {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "The caller cannot write the field: computed, read-only for the caller, or a non-editable derived field (kn-dev spec p8/16)."
         },
         "returnType": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json#/properties/returnType"

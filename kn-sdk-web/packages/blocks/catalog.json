@@ -1370,14 +1370,15 @@
             "properties": {
               "format": {
                 "default": "text",
-                "description": "duration reads milliseconds; bytes shows decimal units; status shows a badge.",
+                "description": "duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
                 "enum": [
                   "text",
                   "number",
                   "duration",
                   "datetime",
                   "bytes",
-                  "status"
+                  "status",
+                  "reference"
                 ],
                 "title": "Format",
                 "type": "string"
@@ -1641,7 +1642,7 @@
       ],
       "root": "data-table"
     },
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "a11y": {
@@ -4277,7 +4278,30 @@
     },
     "description": "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
     "displayName": "Record form",
-    "events": [],
+    "events": [
+      {
+        "description": "The form saved a record (its own create or update answered 2xx). Wired, its actions replace the navigation to `routes.detail`; they run after the run of a `submitForm` that saved the form ends.",
+        "name": "saved",
+        "payloadSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "created": {
+              "description": "True for a create, false for an update.",
+              "type": "boolean"
+            },
+            "id": {
+              "description": "The saved record's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "created"
+          ],
+          "type": "object"
+        }
+      }
+    ],
     "icon": "pencil",
     "key": "kn.record-form",
     "placements": [
@@ -4311,7 +4335,6 @@
                 "type": "object"
               },
               "value": {
-                "description": "The create's starting value; it may be bound (a `$route` parameter, a source's value). A binding that resolves to nothing leaves the default, and a later change never overwrites what the user typed (kn-dev spec p8/18 R7).",
                 "type": [
                   "string",
                   "number",
@@ -4322,7 +4345,7 @@
             },
             "type": "object"
           },
-          "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default.",
+          "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
           "title": "Field controls",
           "type": "object",
           "x-kn-order": 3
@@ -4381,6 +4404,15 @@
           "title": "Routes",
           "type": "object",
           "x-kn-order": 2
+        },
+        "savedState": {
+          "description": "A string state entry: each save writes the saved record's id to it before the `saved` event's actions run.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "title": "Saved record entry",
+          "type": "string",
+          "x-kn-order": 5,
+          "x-kn-state": "string"
         },
         "slots": {
           "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
@@ -5386,12 +5418,24 @@
     "a11y": {
       "keyboard": [
         {
-          "action": "Moves to each record link and the full list link.",
+          "action": "Moves to each record link and the full list link; in an edited row, to its next editable cell.",
           "keys": "Tab"
+        },
+        {
+          "action": "With edit, create or delete: move between cells of the grid.",
+          "keys": "Arrow keys"
+        },
+        {
+          "action": "Opens the cell; Enter on the last editable cell of the row saves it.",
+          "keys": "Enter, F2"
+        },
+        {
+          "action": "Cancels the cell; a second Escape cancels the row.",
+          "keys": "Escape"
         }
       ],
-      "notes": "A section labelled by its h2 with a native table.",
-      "pattern": "none"
+      "notes": "A section labelled by its h2 with a native table. With edit, create or delete it is an ARIA grid, a treegrid (aria-level, aria-expanded, aria-setsize, aria-posinset) when rows nest; leaving a row saves it, row errors are announced politely, and rows move from the row menu without a drag.",
+      "pattern": "grid"
     },
     "category": "data",
     "codeExport": {
@@ -5430,6 +5474,27 @@
           "uniqueItems": true,
           "x-kn-order": 2
         },
+        "create": {
+          "default": false,
+          "description": "An Add row action; with a parent field, also Add under a row. The reference is set to the page's record.",
+          "title": "Add rows",
+          "type": "boolean",
+          "x-kn-order": 8
+        },
+        "delete": {
+          "default": false,
+          "description": "A Delete row action, after a confirmation.",
+          "title": "Delete rows",
+          "type": "boolean",
+          "x-kn-order": 9
+        },
+        "edit": {
+          "default": false,
+          "description": "Cells of editable fields edit in place; a row saves as one write when the user leaves it.",
+          "title": "Edit in place",
+          "type": "boolean",
+          "x-kn-order": 7
+        },
         "field": {
           "description": "The child's reference to this record's collection.",
           "title": "Reference field",
@@ -5443,6 +5508,27 @@
           "title": "Rows",
           "type": "integer",
           "x-kn-order": 5
+        },
+        "maxDepth": {
+          "default": 3,
+          "description": "With a parent field: how many levels below the roots are read.",
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Levels",
+          "type": "integer",
+          "x-kn-order": 12
+        },
+        "orderField": {
+          "description": "A stored numeric field that holds each row's position among its siblings; rows sort by it and can be moved.",
+          "title": "Order field",
+          "type": "string",
+          "x-kn-order": 10
+        },
+        "parentField": {
+          "description": "The child collection's self lookup: rows nest under their parent row.",
+          "title": "Parent field",
+          "type": "string",
+          "x-kn-order": 11
         },
         "sortDirection": {
           "default": "asc",
@@ -5465,6 +5551,47 @@
           "title": "Title",
           "type": "string",
           "x-kn-order": 6
+        },
+        "totals": {
+          "description": "A totals row over every child row, read with _aggregate.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "description": "The measured field; none for count.",
+                "type": "string"
+              },
+              "measure": {
+                "enum": [
+                  "sum",
+                  "avg",
+                  "min",
+                  "max",
+                  "count"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "measure"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "title": "Totals",
+          "type": "array",
+          "x-kn-order": 13
+        },
+        "totalsOf": {
+          "default": "all",
+          "description": "With a parent field: whether totals count every row or the roots only.",
+          "enum": [
+            "all",
+            "roots"
+          ],
+          "title": "Totals count",
+          "type": "string",
+          "x-kn-order": 14
         }
       },
       "required": [
@@ -5486,17 +5613,49 @@
           "id": "error-message"
         },
         {
+          "description": "Adds a row at the end of the roots.",
+          "id": "related-add"
+        },
+        {
+          "description": "Cancels the open row.",
+          "id": "related-cancel-{index}"
+        },
+        {
+          "description": "One cell of a row (`{cell}` is `<row index>-<field>`); its control while the row is edited.",
+          "id": "related-cell-{cell}"
+        },
+        {
+          "description": "Confirms deleting a row.",
+          "id": "related-delete-confirm"
+        },
+        {
           "description": "Opens the full list when more rows exist.",
           "id": "related-more"
         },
         {
+          "description": "A row's errors and notices.",
+          "id": "related-row-error-{index}"
+        },
+        {
+          "description": "A row's menu: Add under, Move up, Move down, Delete.",
+          "id": "related-row-menu-{index}"
+        },
+        {
           "description": "One child record.",
           "id": "related-row-{index}"
+        },
+        {
+          "description": "Saves the open row.",
+          "id": "related-save-{index}"
+        },
+        {
+          "description": "The totals row.",
+          "id": "related-totals"
         }
       ],
       "root": "related-list"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

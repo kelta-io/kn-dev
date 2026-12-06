@@ -41,7 +41,7 @@ pub const COLLECTION_KEYS: [&str; 8] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 20] = [
+pub const FIELD_KEYS: [&str; 21] = [
     "name",
     "type",
     "displayName",
@@ -62,6 +62,7 @@ pub const FIELD_KEYS: [&str; 20] = [
     "rollup",
     "autoNumber",
     "applicableWhen",
+    "derive",
 ];
 
 /// The keys of a field's `reference`.
@@ -302,6 +303,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("rollup", "rollup"),
         ("autoNumber", "autoNumber"),
         ("applicableWhen", "applicableWhen"),
+        ("derive", "derive"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());
@@ -432,7 +434,19 @@ fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> 
                 "formula",
             ),
             (field.get("applicableWhen").and_then(Value::as_str), "applicableWhen"),
+            // Kn-dev spec p8/16: a derivation's sources and its lookups' references.
+            (
+                field
+                    .get("derive")
+                    .and_then(|derive| derive.get("expression"))
+                    .and_then(Value::as_str),
+                "derive",
+            ),
         ];
+        let lookups = field
+            .get("derive")
+            .and_then(|derive| derive.get("lookups"))
+            .and_then(Value::as_object);
         for (expression, member) in expressions {
             let Some(expression) = expression else { continue };
             let refs = engine
@@ -440,9 +454,20 @@ fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> 
                 .map_err(|diagnostic| invalid(format!("fields/{index}/{member}"), diagnostic))?;
             dependencies[index].extend(
                 refs.iter()
+                    .filter(|name| !lookups.is_some_and(|lookups| lookups.contains_key(name.as_str())))
                     .filter_map(|name| names.get(name.as_str()).copied())
                     .filter(|source| *source != index),
             );
+        }
+        for lookup in lookups.into_iter().flat_map(|lookups| lookups.values()) {
+            if let Some(source) = lookup
+                .get("reference")
+                .and_then(Value::as_str)
+                .and_then(|name| names.get(name).copied())
+                .filter(|source| *source != index)
+            {
+                dependencies[index].push(source);
+            }
         }
     }
     let mut incoming = dependencies.iter().map(Vec::len).collect::<Vec<_>>();
@@ -490,6 +515,8 @@ fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> 
                 if active.contains(&source) {
                     let member = if computed(&list[source]) {
                         "formula"
+                    } else if list[source].get("derive").is_some_and(|d| !d.is_null()) {
+                        "derive"
                     } else {
                         "applicableWhen"
                     };

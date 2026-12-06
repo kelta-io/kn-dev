@@ -223,6 +223,19 @@ test.describe('P2.27 rollup summary', forSlice('p2/27'), () => {
     expect(nested.status).toBe(400);
   });
 
+  test('a rollup over a formula field names the derived alternative', forSlice('p8/16'), async ({ request }) => {
+    // Kn-dev spec p8/16 C6: a formula has no column; a derived field is the formula at rest.
+    const formula = await postField(request, tenantA, child.id, { name: 'doubled', type: 'FORMULA', formula: { expression: 'amount * 2', returnType: 'NUMBER' } });
+    expect(formula.status, JSON.stringify(formula.body)).toBe(201);
+    const reply = await postField(request, tenantA, parent.id, rollup('doubledTotal', { function: 'SUM', field: 'doubled' }));
+    expect(reply.status, JSON.stringify(reply.body)).toBe(400);
+    expect(errorsOf(reply)[0]).toMatchObject({ code: 'ROLLUP_INVALID', source: { pointer: '/data/attributes/rollup' },
+      meta: { reason: 'A formula has no column; use a derived field' } });
+    const derived = await postField(request, tenantA, child.id, { name: 'twice', type: 'DOUBLE', derive: { expression: 'amount * 2' } });
+    expect(derived.status, JSON.stringify(derived.body)).toBe(201);
+    await addRollup(request, 'twiceTotal', { function: 'SUM', field: 'twice' });
+  });
+
   test('a child field a rollup uses cannot be deleted', async ({ request }) => {
     await addRollup(request, 'total', { function: 'SUM', field: 'amount' });
     const reply = await call(request, tenantA, 'DELETE', `/api/fields/${child.fieldIds.amount}`);

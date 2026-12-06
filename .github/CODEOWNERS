@@ -117,6 +117,8 @@
 /kn-core/crates/kn-core/src/extensions/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-metadata/src/extensions.rs @cklinker
+# spec p8/16: a derivation's lookups read other records on the writer's behalf, after its read decision (R12, R14)
+/kn-core/crates/core-metadata/src/derive.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-modules/src/contributors/wasm.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)

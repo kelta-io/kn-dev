@@ -58,7 +58,7 @@ slices. Its cases are `acceptance/automation/tests/flow-runs.spec.ts` (`forSlice
 |---|---|---|
 | R1 | An admin launches an active flow with an input and gets the run's id at once; the run proceeds in the background. | `W/controller/FlowExecutionController.java:100-170` |
 | R2 | Launching an inactive flow is refused (`FLOW_INACTIVE`, 409), except a test run by an admin. | `FlowExecutionController.java:112-116` |
-| R3 | A non-admin cannot launch a flow (`FLOW_NOT_LAUNCHABLE`, 403); member-launchable flows are `later`. | `FlowExecutionController.java:118-123` |
+| R3 | A non-admin cannot launch a flow (`FLOW_NOT_LAUNCHABLE`, 403); member-launchable flows are `later`. **Amended by kn-dev spec p8/19:** a `manual` flow's `launchers` lets a named profile launch it on a record without `MANAGE_WORKFLOWS`, as themself, never a retry or a test run. | `FlowExecutionController.java:118-123` |
 | R4 | A run's status is one of running, completed, failed, waiting, cancelled; a final run has its end time, its output or its error. | `flow_execution` |
 | R5 | Each step logs the state, its type, status, input and output snapshots, error, attempt, duration, start and end, by the flow's step-logging level: full (every step), errors only, none. | `RC/FlowEngine.java:703-777` |
 | R6 | Step snapshots are capped (64 KiB) and marked when truncated. | `W/flow/JdbcFlowStore.java:31-46` |
@@ -130,6 +130,8 @@ Design calls made while building (2026-11-09):
   value above the platform's ceiling is the operator's choice.
 - **D5.** `FLOW_NOT_LAUNCHABLE` is not used: a caller without `MANAGE_WORKFLOWS` gets the
   collection's `403 FORBIDDEN` (R3) before any flow is read, as every collection write does.
+  **Amended by kn-dev spec p8/19 (C7):** still unused; a caller the flow's `launchers` do not
+  name gets the same `403 FORBIDDEN`, after the flow row is read.
 - **D6.** A `parallel` branch's run state is the parallel's effective input (after `inputPath` and
   `parameters`), like a state's `$`. A branch's run has `trigger` `{type: branch, index}` and a map
   item's `{type: item, index}` (`flow-run-trigger.v1`), beside `subflow` for a subflow task.

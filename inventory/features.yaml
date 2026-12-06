@@ -338,6 +338,26 @@
   notes: |
     built: slice p8/13 (spec specs/p8/13-conditional-fields.md; product decisions Q1, Q2 with Craig, 2026-12-05; a security slice for its core-authz field gate): `fields.applicableWhen`, compiled with the definition (core-metadata `conditions`), write stage 8a′ (`notApplicable`, `nullable` on the merged record), the field gate both ways (core-authz `field_access::condition_refused`), the plan's `meta.conditionViolations` (setting `config.plan.condition-check-max-records`), kn-ui-core's form and detail models, the setup field dialog's condition input.
 
+- id: core.metadata.derived-values
+  name: "Derived values: a stored field set from a formula over its record and one-hop lookups, and the record form's saved event"
+  area: core.metadata
+  decision: port
+  decisionSource: reviewed
+  why: "Kelta Next only: a field's `derive` (a line's unit price from its product, a net total) stored by the server on every write path, previewed live by the record form, which also raises `saved` so a form can return to its parent. Today's Kelta did it in client scripts and flows"
+  target: { repo: kn-core, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-core/docs/query.md"
+    - "kn-dev:kn-core/docs/errors.md"
+  tests:
+    - "kn-dev:acceptance/api/tests/derived-values.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/derived-values.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-form-saved.spec.ts"
+  notes: |
+    built: slice p8/16 (spec specs/p8/16-reactive-record-forms.md, kelta-io/kn-dev#981; a security slice): `fields.derive` (derive.v1), the save checks and write stage 6c (core-metadata `derive`), the lookup reads with the writer's read decision (core-api `records`), `derive` served and reduced in collection definitions, `kn.record-form`'s live derivation, `saved` event and bindable `fieldControls.<field>.value` (kn-ui-core).
+
 - id: core.metadata.value-display
   name: "Field value display: formats (money, compact numbers, units, dates), value icons and flags, display rules"
   area: core.metadata
@@ -1196,7 +1216,7 @@
     - "kn-dev:acceptance/api/tests/rollups.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
-    Slice p2/27 delivers rollups: stored, exact when the child's write commits.
+    Slice p2/27 delivers rollups: stored, exact when the child's write commits. A FORMULA field still does not roll up (no column); slice p8/16's derived field stores a formula's value, so a rollup sums that instead (`ROLLUP_INVALID` names it).
 
 - id: core.formula.auto-number
   name: "Auto-number fields"
@@ -2181,18 +2201,22 @@
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
   area: core.flows
-  decision: later
-  decisionSource: draft
-  why: "no usage signal for screen or member-launched flows"
-  target: { repo: kn-core, phase: null }
+  decision: change
+  decisionSource: reviewed
+  why: "`memberLaunchable` (any member, any flow effect, no record check) → a `manual` trigger's `launchers` naming profiles, about one record the launcher may edit (or read), with no `runAs`, a per-user active-run cap and a projected run (spec p8/19)"
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "flow-trigger:SCREEN"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
-  docs: []
-  tests: []
+  docs:
+    - "kn-dev:kn-core/docs/flows.md"
+    - "kn-dev:kn-core/docs/authorization.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts"
   notes: |
     SCREEN flows (or `trigger_config.memberLaunchable`) may be started by members without MANAGE_WORKFLOWS.
+    built: slice p8/19 (spec specs/p8/19-member-flow-launch.md; Q1–Q6 with Craig, 2026-12-05; a security slice for core-authz): `trigger.config.launchers` `{profiles, recordAccess}` on `manual` flows, the member launch (core-authz `flow_launch::decide`, R5–R12: `403 FORBIDDEN`, `inputNotAllowed`, `meta.reason` `recordAccess`, `429 FLOW_LAUNCH_LIMIT`), `GET /api/launchable-flows`, the launcher's own run read projected, kn-ui-core's flow adapter and kn-mcp's flow tools for members.
 
 - id: core.flows.wait-resume
   name: "Wait states and durable resume"
@@ -3133,6 +3157,7 @@
     planned: slice p2/34
     Phase 2 plan (specs/p2/README.md → Cut or merged): a record page is a view of record blocks, edited in the view builder (slice p2/34).
     Built by spec specs/p2/34-record-pages-slots.md: core, blocks and shell, except R25 (waits for p2/33's manifest.changed) and the round trip of R26 (waits for slice 31). The black-box file has not run on a stack; no gate run yet.
+    Slice p8/15 (specs/p8/15-line-grid.md): a record page's related list edits its child rows in place (`shell.related-list-editing`), as today's page layout's related list did with RelatedList's inline CRUD.
 
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"
@@ -5240,6 +5265,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
+    slice p8/17 (spec specs/p8/17-mcp-view-authoring.md): `describe_config_type ui-views` answers the view language (`ui-views.definition` names `view.v1`), and `plan_config` runs the view and field save checks against the plan's end state (core-metadata `plan_checks`, core-authz `config_plan::save_problems`, setting `config.plan.max-problems`). Black-box (written, not yet run against a stack): `api` `tests/config/plan-checks.spec.ts`.
 
 - id: mcp.admin-ui-tools
   name: "MCP admin tools: layouts, list views, menus, pages, dashboards"
@@ -5269,6 +5295,7 @@
   tests:
     - "ci-script:ci/mcp-replay.sh"
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
+    - "kn-dev:acceptance/api/tests/config/plan-checks.spec.ts"
   notes: |
     `create_layout` is deprecated and delegates to `apply_layout`; keep only as an alias.
     built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
@@ -5378,12 +5405,15 @@
   docs: []
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts"
+    - "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts"
   notes: |
     built: slice p5/16 (kn-mcp: describe_flow, run_flow, get_flow_run, list_flow_runs,
     submit_for_approval, list_approvals, and one tool per direct module action over core's new
     `GET /api/module-actions` and `POST /api/module-action-calls`; manifest 1.2.0 delegates
     MANAGE_WORKFLOWS and directActions). Notifications wait for `notify.in-app-notifications`
     (`later`); no tool decides an approval (spec Q1).
+    built: slice p8/19 R21–R23 (a member's agent sees `describe_flow` and `run_flow` for the flows
+    `GET /api/launchable-flows` lists, and `run_flow` answers the projected run).
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"
@@ -5423,6 +5453,7 @@
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
     built: slice p5/14 (kn-mcp: `kn://docs/{api,records,collections}`, `kn://collections` and the template
     `kn://collections/{name}`, read as the caller; no openapi.json resource, spec p5/14 §4).
+    slice p8/17 (spec specs/p8/17-mcp-view-authoring.md R5): `kn://components` and the template `kn://components/{key}`, the component catalog as the caller (`-32002` for an unknown key).
 
 - id: mcp.oauth-discovery
   name: "OAuth sign-in for MCP clients (protected-resource metadata, client ID metadata documents, resource-bound tokens)"
@@ -5480,12 +5511,15 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-saved-views-ui.spec.ts"
     - "kn-dev:acceptance/api/tests/views/agent-views.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-view-authoring.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-view-authoring-ui.spec.ts"
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box (written, not yet run against a stack; the row turns complete when they pass): `mcp-view.spec.ts`, `mcp-view-ui.spec.ts`.
     slice p8/12: a 2026-07-28 `server/discover` advertises MCP Apps as the extension `io.modelcontextprotocol/ui`; `_meta.ui` is still always sent, with the 2026 `serverInfo` merged beside it (spec specs/p8/12-mcp-2026-07-28.md C6, C7, Q4).
     slice p8/11: `show_view` gets core-views' three new refusals with no kn-mcp code (`view::tests::the_view_check_refuses_what_would_draw_nothing`; `mcp-view.spec.ts`'s three `forSlice('p8/11')` cases); `kn://docs/view-app` names them and its chart example gains its range.
     built: slice p8/10 (spec specs/p8/10-mcp-saved-views.md): saved views by name and record pages. kn-core `ui-views.offeredToAgents` (migration 0120), core-authz `agent_views` (`GET /api/agent-views`, `/{name}`, `/api/agent-record-pages/{collection}`) on `views::Views::admit_for_agent`, core-api `ui_manifest::{record_page_candidates, record_page_winner, opened_routes}`; kn-protocol `openapi/core/agent-views.yaml`, `schemas/ui/agent-view.v1`, `view-result.v1` contract version 2; kn-ui-core's read-only session (`read_only.rs`); kn-mcp 1.10.0 `show_view {view}`, `show_record`, the setting `max-listed-views`; `@kn/mcp-view` draws `kn.record-detail` and links into the workspace through `ui/open-link`; the view builder's toggle. Black-box (written, not yet run against a stack): `api` `tests/views/agent-views.spec.ts`, `platform-modules` `mcp-saved-views.spec.ts`, `mcp-saved-views-ui.spec.ts`.
+    built: slice p8/17 (spec specs/p8/17-mcp-view-authoring.md): kn-mcp 1.12.0 `describe_view_components` (`components.rs`, kn-protocol `schemas/mcp/components.v1`), `show_record {definition}` draws a draft record page (origin `draft`, `view-result.v1` contract version 3), `kn.record-list` drawn read-only (kn-ui-core `read_only.rs`, `@kn/mcp-view`'s catalog); `kn://docs/views` is the authoring guide. Black-box (written, not yet run against a stack): `mcp-view-authoring.spec.ts`, `mcp-view-authoring-ui.spec.ts`.
 
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
@@ -7642,6 +7676,26 @@
     complete: slice p8/14 (§9 PR 1)
     Spec specs/p8/14-icons-value-display.md R1–R13, C1, C2. `kn-protocol/ui/icons/icon-set.json` (lucide-static 1.61.0, flag-icons 7.6.0) and `icon-names.json`; kn-core `iconUnknown` on writes, config plans and view props, and the `clear-unknown-icons` migrate step; collection and picklist value icons; `@kn/ui` `Icon` (static chrome, lazy per-icon modules, flags at `/ui/shell/flags/`); kn-apple `LucideIcons.xcassets`; `@kn/mcp-view`'s compressed inline sheet; `kn.icon`, `kn.badge` placeable; `kn.icon-picker`.
     Black-box cases: `forSlice('p8/14')`. The format and display cases (PR 2) wait for `forSlice('p8/14b')`.
+
+- id: shell.related-list-editing
+  name: "Line grid: a record's child rows edited in place, nested, reordered and totalled in its related list"
+  area: shell
+  decision: port
+  decisionSource: reviewed
+  why: "today's RelatedList inline CRUD, as a mode of `kn.related-list`"
+  target: { repo: kn-ui-core, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs: []
+  tests:
+    - "kn-dev:acceptance/api/tests/views/related-list-grid.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/related-list-grid.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/data-table-references.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/a11y.spec.ts"
+  notes: |
+    complete: slice p8/15 (spec specs/p8/15-line-grid.md R1–R32)
+    `kn.related-list` 1.2.0 (`edit`, `create`, `delete`, `orderField`, `parentField`, `maxDepth`, `totals`, `totalsOf`), checked on save by kn-core `core-views`; a `query` source's `include` and `kn.data-table` 1.3.0's `format: "reference"`. kn-ui-core `models/line_grid.rs` (the draft row, one write per row with `If-Match`, positions and renumbering, levels by `parentField`, totals by `_aggregate`); web `@kn/blocks` `related-list/LineGrid.tsx` (ARIA grid and treegrid); kn-apple `LineGridViews.swift` (a row editor sheet, swipe delete, edit-mode moves); read-only in `@kn/mcp-view`. Black-box cases: `forSlice('p8/15')`, written, not yet run against a stack.
 
 - id: shell.ui-portability
   name: "UI portability contract (one UI on web, desktop and native from the same metadata)"

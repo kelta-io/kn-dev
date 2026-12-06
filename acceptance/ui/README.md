@@ -109,11 +109,15 @@ form, so it is an entry too.
 | `tests/shell/resource-browser.spec.ts` | `shell.resource-browser` |
 | `tests/shell/security.spec.ts` | `shell.routing` |
 | `tests/shell/errors.spec.ts` | `shell.record-pages` |
-| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing`, `shell.end-user-shell` |
+| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing`, `shell.end-user-shell`, `shell.related-list-editing` |
 | `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/end-user/derived-values.spec.ts` | `core.metadata.derived-values` |
+| `tests/end-user/record-form-saved.spec.ts` | `core.metadata.derived-values` |
+| `tests/end-user/related-list-grid.spec.ts` | `shell.related-list-editing` |
+| `tests/end-user/data-table-references.spec.ts` | `shell.related-list-editing` |
 | `tests/end-user/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
@@ -328,6 +332,19 @@ all-in-one stack with kn-shell's Validation rules tab and field dialog controls;
 amount, flags from a picklist value and from a string, a list column's display over the field's,
 and the collection icon in the record header. Not yet run: the slice is a draft.
 
+## P8/15 line grid UI cases
+
+`tests/end-user/related-list-grid.spec.ts` covers spec p8/15 R6, R12, R14, R16, R18 and R21
+(`forSlice('p8/15')`, tag `@p8-15`) over `support/line-grid.ts` (a quote, its lines with a numeric
+`position` and a self `parent`, and a published view of the quote's `kn.record-detail` with one
+`kn.related-list`): a line edits in place and saves as one `PATCH`, a stale line shows the conflict
+and reloads, Add and Add under write the references and a position after the last, Delete confirms,
+the row menu's Move down reorders from the keyboard, and the totals count rows past the page.
+`tests/end-user/data-table-references.spec.ts` covers R29–R31: a reference column shows the
+target's label from one `include` read, and the member, who cannot read the target, sees
+"Record unavailable". `tests/shell/a11y.spec.ts › the line grid has no violations` scans the
+treegrid closed, with a row open and with the delete confirmation (R24). Not yet run against a stack.
+
 ## P8/13 conditional fields UI cases
 
 `tests/end-user/conditional-fields.spec.ts` covers spec p8/13 R17–R19 (`forSlice('p8/13')`, tag
@@ -335,6 +352,15 @@ and the collection icon in the record header. Not yet run: the slice is a draft.
 cleared on an update's save after a notice. **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8
 KN_SLICES=p8/13` on a local all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the
 slice's branch: both cases passed.
+
+## P8/16 derived values and the saved event UI cases
+
+`tests/end-user/derived-values.spec.ts` covers spec p8/16 R19 and R20 (`forSlice('p8/16')`, tag
+`@p8-16`): picking a reference fills a lookup's derived value and the chain after it in the form,
+a non-editable derived field is read-only, and the create leaves both to the server.
+`tests/end-user/record-form-saved.spec.ts` covers R21–R23 and R26: a published view's
+`kn.record-form` presets the parent from a bound `fieldControls.<field>.value`, and its wired
+`saved` action returns to the parent instead of `routes.detail`.
 
 ## P2/16 formula UI acceptance
 

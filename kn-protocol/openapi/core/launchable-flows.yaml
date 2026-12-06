@@ -1,0 +1,126 @@
+# Launchable flows (kn-dev spec p8/19 R14–R16, R21, R24): the flows the caller may launch now, the
+# read a view's `flow.launch` confirmation and kn-mcp's flow tools use. A security path (rule 10):
+# it answers a member about flows, which `GET /api/flows` keeps to `MANAGE_WORKFLOWS`. Documents are
+# `schemas/flows/launchable-flow.v1.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next launchable flows
+  version: 1.0.0
+  description: |
+    One rule decides who may launch a flow, for the launch (`createFlowRun`), this read and
+    kn-mcp's catalog: a `MANAGE_WORKFLOWS` holder may launch every active flow; any other caller
+    the active flows whose `manual` trigger config holds `launchers` naming their profile. A
+    delegated request reads it when the caller passes and the delegation side holds
+    `MANAGE_WORKFLOWS`; a guest is `401`.
+
+    A resource serves `name`, `displayName` (the flow's, else its `name`), `description`,
+    `collection` (the trigger's, or absent) and `inputSchema` (the flow's, or absent), and
+    nothing else of the flow. Every answer, errors included, is `Cache-Control: private, no-store`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/launchable-flows:
+    get:
+      operationId: listLaunchableFlows
+      x-kn-agent: {expose: tool, tier: read, gate: none}
+      x-kn-caller: member
+      summary: The flows you may launch now.
+      description: |
+        R14, R15: the flows the caller may launch, sorted by `sort` (`name`, `-name`,
+        `displayName` or `-displayName`; default `name`), then by id. `filter[name][eq]` (one
+        value) narrows to one flow; a flow the caller may not launch is absent. Pages by
+        `page[size]` (1–200, default 50) and `page[after]` (the last `id` of the previous page),
+        with `links.next` while more follow. `fields[launchable-flows]` names the attributes
+        served. Any other parameter is `400 INVALID_QUERY` at it.
+      parameters:
+        - name: filter[name][eq]
+          in: query
+          required: false
+          description: One flow name.
+          schema: { $ref: '../../schemas/flows/launchable-flow.v1.schema.json#/$defs/name' }
+        - name: sort
+          in: query
+          required: false
+          schema: { type: string, enum: [name, -name, displayName, -displayName], default: name }
+        - name: page[size]
+          in: query
+          required: false
+          description: 1–200, default 50. Anything else is `400 INVALID_QUERY`.
+          schema: { type: string, default: '50' }
+        - name: page[after]
+          in: query
+          required: false
+          description: The last `id` of the previous page (`links.next` carries it).
+          schema: { type: string, format: uuid }
+        - name: fields[launchable-flows]
+          in: query
+          required: false
+          description: Comma-separated attribute names; an unknown one is `400 INVALID_QUERY`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: One page of `launchable-flows` resources.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+                  - { $ref: '../../schemas/flows/launchable-flow.v1.schema.json#/$defs/listDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/launchable-flows/{id}:
+    get:
+      operationId: getLaunchableFlow
+      x-kn-agent: {expose: tool, tier: read, gate: none}
+      x-kn-caller: member
+      summary: One flow you may launch now.
+      description: |
+        R14, R15: one `launchable-flows` resource. An unknown id and a flow the caller may not
+        launch are the same `404 NOT_FOUND`. Takes `fields[launchable-flows]` only; any other
+        parameter is `400 INVALID_QUERY`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fields[launchable-flows]
+          in: query
+          required: false
+          description: Comma-separated attribute names; an unknown one is `400 INVALID_QUERY`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The `launchable-flows` resource.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/flows/launchable-flow.v1.schema.json#/$defs/flowDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

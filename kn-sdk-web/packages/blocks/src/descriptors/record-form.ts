@@ -1,4 +1,5 @@
 import type { ComponentDescriptor } from '@kn/sdk';
+import { STATE_NAME } from './format-prop.ts';
 
 /** `kn.record-form`: Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field. */
 export const recordFormDescriptor: ComponentDescriptor = {
@@ -89,7 +90,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
         type: 'object',
         title: 'Field controls',
         description:
-          "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default.",
+          "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
         additionalProperties: {
           type: 'object',
           properties: {
@@ -102,8 +103,6 @@ export const recordFormDescriptor: ComponentDescriptor = {
             },
             value: {
               type: ['string', 'number', 'boolean'],
-              description:
-                "The create's starting value; it may be bound (a `$route` parameter, a source's value). A binding that resolves to nothing leaves the default, and a later change never overwrites what the user typed (kn-dev spec p8/18 R7).",
               'x-kn-bindable': true,
             },
           },
@@ -117,11 +116,36 @@ export const recordFormDescriptor: ComponentDescriptor = {
         description: "A route asks for its area's slot assignments (the shell reads it); default false.",
         'x-kn-order': 4,
       },
+      savedState: {
+        type: 'string',
+        title: 'Saved record entry',
+        description:
+          "A string state entry: each save writes the saved record's id to it before the `saved` event's actions run.",
+        pattern: STATE_NAME,
+        maxLength: 64,
+        'x-kn-state': 'string',
+        'x-kn-order': 5,
+      },
     },
     additionalProperties: false,
     required: ['collection'],
   },
-  events: [],
+  events: [
+    {
+      name: 'saved',
+      description:
+        'The form saved a record (its own create or update answered 2xx). Wired, its actions replace the navigation to `routes.detail`; they run after the run of a `submitForm` that saved the form ends.',
+      payloadSchema: {
+        type: 'object',
+        required: ['id', 'created'],
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', description: "The saved record's id." },
+          created: { type: 'boolean', description: 'True for a create, false for an update.' },
+        },
+      },
+    },
+  ],
   slots: [
     {
       name: 'sections',

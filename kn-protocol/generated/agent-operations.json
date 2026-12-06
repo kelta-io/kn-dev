@@ -1676,14 +1676,12 @@
       "method": "POST",
       "path": "/api/flow-runs",
       "operationId": "createFlowRun",
-      "caller": "admin",
+      "caller": "member",
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
         "tier": "write",
-        "gate": {
-          "system": "MANAGE_WORKFLOWS"
-        }
+        "gate": "none"
       }
     },
     {
@@ -1705,14 +1703,12 @@
       "method": "GET",
       "path": "/api/flow-runs/{id}",
       "operationId": "getFlowRun",
-      "caller": "admin",
+      "caller": "member",
       "file": "openapi/core/flow-runs.yaml",
       "agent": {
         "expose": "tool",
         "tier": "read",
-        "gate": {
-          "system": "MANAGE_WORKFLOWS"
-        }
+        "gate": "none"
       }
     },
     {
@@ -1826,6 +1822,32 @@
           "system": "CUSTOMIZE_APPLICATION"
         },
         "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows",
+      "operationId": "listLaunchableFlows",
+      "caller": "member",
+      "file": "openapi/core/launchable-flows.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/launchable-flows/{id}",
+      "operationId": "getLaunchableFlow",
+      "caller": "member",
+      "file": "openapi/core/launchable-flows.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
       }
     },
     {

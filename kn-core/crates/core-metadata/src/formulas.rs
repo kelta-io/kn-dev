@@ -35,32 +35,34 @@ impl CollectionFormulas {
             .fields
             .iter()
             .map(|field| {
-                let value_type = if field.config().many {
-                    ValueType::Json
-                } else if field.entry.codec.is_some() {
-                    // Kn-dev spec ops/ui-portability R29: a codec value reads as its text.
-                    ValueType::Text
-                } else {
-                    match field.storage() {
-                        StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => {
-                            ValueType::Text
-                        }
-                        StorageType::Integer | StorageType::Float | StorageType::Decimal => ValueType::Number,
-                        StorageType::Boolean => ValueType::Boolean,
-                        StorageType::Date => ValueType::Date,
-                        StorageType::Datetime => ValueType::Datetime,
-                        StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
-                    }
-                };
                 (
                     field.name().to_owned(),
                     FieldType {
-                        value_type,
+                        value_type: Self::logical_type(field),
                         nullable: field.entry.computed || !field.required,
                     },
                 )
             })
             .collect::<FieldSchema>()
+    }
+
+    /// The logical type a formula reads `field` as.
+    pub fn logical_type(field: &core_model::Field) -> ValueType {
+        if field.config().many {
+            ValueType::Json
+        } else if field.entry.codec.is_some() {
+            // Kn-dev spec ops/ui-portability R29: a codec value reads as its text.
+            ValueType::Text
+        } else {
+            match field.storage() {
+                StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => ValueType::Text,
+                StorageType::Integer | StorageType::Float | StorageType::Decimal => ValueType::Number,
+                StorageType::Boolean => ValueType::Boolean,
+                StorageType::Date => ValueType::Date,
+                StorageType::Datetime => ValueType::Datetime,
+                StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
+            }
+        }
     }
 
     /// Resolve the actual prospective user definition through the storage definition builder,
@@ -176,6 +178,40 @@ impl CollectionFormulas {
                 name.clone(),
                 FieldType {
                     value_type: ValueType::Boolean,
+                    nullable: true,
+                },
+            );
+            self.compiled.insert(name, compiled);
+        }
+        self.schema = Arc::new(schema);
+        self
+    }
+
+    /// This plan with `inputs` as extra stored names (kn-dev spec p8/16: a derivation's
+    /// lookups): an expression compiled against it may read them, and
+    /// [`CollectionFormulas::evaluate`] reads their values from the record it is given.
+    #[must_use]
+    pub fn with_inputs(mut self, inputs: Vec<(String, FieldType)>) -> Self {
+        if inputs.is_empty() {
+            return self;
+        }
+        let mut schema = (*self.schema).clone();
+        for (name, field_type) in inputs {
+            schema.entry(name).or_insert(field_type);
+        }
+        self.schema = Arc::new(schema);
+        self
+    }
+
+    /// [`CollectionFormulas::with_roots`] with each root's own result type.
+    #[must_use]
+    pub fn with_typed_roots(mut self, roots: Vec<(String, CompiledFormula, ValueType)>) -> Self {
+        let mut schema = (*self.schema).clone();
+        for (name, compiled, value_type) in roots {
+            schema.insert(
+                name.clone(),
+                FieldType {
+                    value_type,
                     nullable: true,
                 },
             );
@@ -566,6 +602,12 @@ pub fn reference_edges(
                 "/formula/expression",
             ),
             (item.get("applicableWhen"), "/applicableWhen"),
+            // Kn-dev spec p8/16 R6: a derivation's reads; its lookups' names are no fields.
+            (
+                item.get(crate::derive::ATTRIBUTE)
+                    .and_then(|derive| derive.get("expression")),
+                "/derive/expression",
+            ),
         ],
         // Spec p2/26: a rule's reads, and the field it points at.
         core_model::VALIDATION_RULES => vec![(item.get("errorConditionFormula"), "/errorConditionFormula")],
@@ -576,6 +618,16 @@ pub fn reference_edges(
         .and_then(serde_json::Value::as_str)
         .filter(|_| from.kind == core_model::VALIDATION_RULES);
     let mut edges: Vec<Edge> = target.iter().map(|field| edge(field, "/errorField")).collect();
+    let lookups = item
+        .get(crate::derive::ATTRIBUTE)
+        .and_then(|derive| derive.get("lookups"))
+        .and_then(serde_json::Value::as_object)
+        .filter(|_| from.kind == "fields");
+    for (name, lookup) in lookups.into_iter().flatten() {
+        if let Some(reference) = lookup.get("reference").and_then(serde_json::Value::as_str) {
+            edges.push(edge(reference, &format!("/derive/lookups/{name}/reference")));
+        }
+    }
     let limits = Limits {
         max_expression_bytes: 1_048_576,
         ..Limits::default()
@@ -587,7 +639,11 @@ pub fn reference_edges(
         let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
             continue;
         };
-        edges.extend(refs.iter().map(|field| edge(field, path)));
+        edges.extend(
+            refs.iter()
+                .filter(|field| !lookups.is_some_and(|lookups| lookups.contains_key(field.as_str())))
+                .map(|field| edge(field, path)),
+        );
     }
     edges
 }
@@ -597,6 +653,7 @@ mod rules;
 pub use options::FormulaOptions;
 pub use rules::bind;
 pub(crate) use rules::prospective as rules_prospective;
+pub(crate) use rules::{Judged as FormulaJudged, judge as formula_judge};
 
 mod evaluate;
 pub use evaluate::FormulaResults;
@@ -632,6 +689,28 @@ mod reference_tests {
                 .map(|edge| (edge.to.key.as_str(), edge.path.as_str()))
                 .collect::<Vec<_>>(),
             [("employees.country", "/applicableWhen")]
+        );
+    }
+
+    #[test]
+    fn a_derivation_restricts_the_deletes_of_what_it_reads() {
+        // Kn-dev spec p8/16 R6: the expression's fields and each lookup's reference, never a
+        // lookup's name. A lookup's target field is the `derive` delete guard's.
+        let from = crate::graph::NodeId::new("fields", "orderLines.unitPrice");
+        let item = json!({"collectionId":"orderLines","derive":{
+            "expression":"price * (1 - discount)",
+            "lookups":{"price":{"reference":"product","field":"listPrice"}}
+        }});
+        let edges = reference_edges(&from, item.as_object().expect("fixture object"), ".");
+        assert_eq!(
+            edges
+                .iter()
+                .map(|edge| (edge.to.key.as_str(), edge.path.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("orderLines.product", "/derive/lookups/price/reference"),
+                ("orderLines.discount", "/derive/expression"),
+            ]
         );
     }
 }

@@ -234,6 +234,7 @@ fields on AnyCreate: fields.classification
 fields on AnyCreate: fields.collectionId
 fields on AnyCreate: fields.columnName
 fields on AnyCreate: fields.defaultValue
+fields on AnyCreate: fields.derive
 fields on AnyCreate: fields.encrypted
 fields on AnyCreate: fields.fieldOrder
 fields on AnyCreate: fields.fieldType
@@ -269,6 +270,7 @@ fields on AnyUpdate: fields.classification
 fields on AnyUpdate: fields.collectionId
 fields on AnyUpdate: fields.columnName
 fields on AnyUpdate: fields.defaultValue
+fields on AnyUpdate: fields.derive
 fields on AnyUpdate: fields.encrypted
 fields on AnyUpdate: fields.fieldType
 fields on AnyUpdate: fields.fieldTypeConfig
@@ -301,6 +303,7 @@ fields on Delete: field-types.computed
 fields on Delete: field-types.key
 fields on Delete: fields.collectionId
 fields on Delete: fields.columnName
+fields on Delete: fields.derive
 fields on Delete: fields.fieldType
 fields on Delete: fields.name
 fields on Delete: fields.picklist

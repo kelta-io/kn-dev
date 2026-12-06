@@ -1073,8 +1073,10 @@ export type FormulaCheckRequest = {
       /** Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error. */
       expression: string;
       returnType: "TEXT" | "NUMBER" | "BOOLEAN";
-      /** Optional caller-supplied sample attributes; no record is fetched. */
+      /** Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name. */
       values?: Record<string, unknown>;
+      /** A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`. */
+      lookups?: unknown;
     };
     relationships: {
       collectionId: {
@@ -1853,6 +1855,8 @@ export type RenderModelDataTable = Record<string, unknown> & ({
       text: string;
       /** A status column's badge tone; null otherwise. */
       tone: null | "neutral" | "success" | "warning" | "danger" | "primary";
+      /** Kn-dev spec p8/15 R31: a `reference` column whose relationship has an id but no label; `text` is `blocks.reference.unavailable`. */
+      unavailable?: true;
     })[];
     selected: boolean;
     /** The row actions this row can take, by their index in `rowActions` (`rowAction {key, action}` runs one): a `navigate` the row has every param of, a `moduleRoute` the manifest lists for this caller with a value for each `*` of its path. None on a row without a key. */
@@ -2151,7 +2155,7 @@ export type RenderModelPropertyList = {
 /**
  * kn.record-control render model v1
  *
- * The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.
+ * The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record; a non-editable derived field on a create and an edit, with its live preview, kn-dev spec p8/16 R20); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.
  *
  * Source: `schemas/ui/render-models/kn.record-control.v1.schema.json`.
  */
@@ -2319,7 +2323,7 @@ export type RenderModelRecordField = ({
 /**
  * kn.record-form render model v1
  *
- * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
+ * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13), and each non-editable derived field's, `readOnly` (p8/16 R20). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
  *
  * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json`.
  */
@@ -5333,7 +5337,7 @@ export type ViewDefinitionStateSchema = {
 export type ViewDefinitionActivation = "consumer" | "control";
 
 /**
- * The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13). On run the shell reads the flow (`GET /api/flows?filter[name][eq]=<flow>&fields[flows]=displayName`, which needs `MANAGE_WORKFLOWS`), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`) and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.
+ * The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16, R17). On run the shell reads the flow from the caller's launchable flows (`GET /api/launchable-flows?filter[name][eq]=<flow>&fields[launchable-flows]=displayName`; an empty page fails the action before any dialog), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`), has the page's sources read again and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.
  *
  * Source: `schemas/ui/view.v1.schema.json#/$defs/flowLaunchInput`.
  */
@@ -5431,6 +5435,8 @@ export type ViewDefinitionQuerySource = {
   sort?: string[];
   pageSize: number;
   activation?: ViewDefinitionActivation;
+  /** Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`. */
+  include?: ViewDefinitionFieldName[];
 };
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/recordSource`. */
@@ -7236,6 +7242,15 @@ export type CollectionSchemaField = {
   required: boolean;
   /** The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying). */
   applicableWhen?: string;
+  /** The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none. */
+  derive?: {
+    expression?: string;
+    lookups?: { [key: string]: {
+      reference: string;
+      field: string;
+    } };
+    editable?: boolean;
+  };
   /** The field's uniqueConstraint, or its field-type entry's `unique` (spec p2/05 D4). A collection's `uniqueConstraints` items do not set it. */
   unique: boolean;
   /** Set on create only; an update that changes it is refused. */
@@ -7278,6 +7293,7 @@ export type CollectionSchemaField = {
   })[];
   /** Evaluated on read; no persisted attribute or query operators. */
   computed?: boolean;
+  /** The caller cannot write the field: computed, read-only for the caller, or a non-editable derived field (kn-dev spec p8/16). */
   readOnly?: boolean;
   returnType?: "TEXT" | "NUMBER" | "BOOLEAN";
 };
@@ -7409,8 +7425,10 @@ export type FormulaCheckRequestRequest = {
       /** Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error. */
       expression: string;
       returnType: "TEXT" | "NUMBER" | "BOOLEAN";
-      /** Optional caller-supplied sample attributes; no record is fetched. */
+      /** Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name. */
       values?: Record<string, unknown>;
+      /** A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`. */
+      lookups?: unknown;
     };
     relationships: {
       collectionId: {
@@ -8310,7 +8328,7 @@ export type RenderModelRecordDetailField = {
 };
 
 /**
- * One related list (spec p2/34 R8): the child records whose `field` names this record, read with the caller's own authorization. `hidden` when the caller may not read them (the renderer draws nothing). `pagination` and `more` (the list route) when there is more than one page; the renderer sends `relatedPage {list, number}` and `retryRelated {list}` on the detail, `page {number}` and `retry` on a `kn.related-list`.
+ * One related list (spec p2/34 R8): the child records whose `field` names this record, read with the caller's own authorization. `hidden` when the caller may not read them (the renderer draws nothing). `pagination` and `more` (the list route) when there is more than one page; the renderer sends `relatedPage {list, number}` and `retryRelated {list}` on the detail, `page {number}` and `retry` on a `kn.related-list`. Kn-dev spec p8/15 (a `kn.related-list` with `edit`, `create`, `delete`, `orderField`, `parentField` or `totals`): `columns[].editable`, `add`, `reorder`, `totals`, `deleting`, `labels`, and per row `depth`, `parent`, `draft`, `notApplicable`, `editing`, `conflict`, `actions`, `childrenTruncated`, each present only when it applies. The renderer sends `editCell {key, field}`, `cellChange {key, field, value}`, `cellSearch {key, field, text}`, `saveRow {key}`, `cancelRow {key}`, `addRow {under?}`, `delete {key}`, `confirmDelete`, `cancelDelete`, `move {key, before}`, `moveUp {key}`, `moveDown {key}`, `keepEditing {key}` and `reloadRow {key}`.
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/relatedList`.
  */
@@ -8336,11 +8354,58 @@ export type RenderModelRecordDetailRelatedList = ({
   columns: {
     field: string;
     label: string;
+    /** Kn-dev spec p8/15 R8: the column's cells edit in place (the caller may edit the collection and the field). Absent when not. */
+    editable?: true;
   }[];
   rows: ({
     key: string;
     link: (RenderModelRecordListLink | null);
     cells: RenderModelRecordListDisplay[];
+    /** With `parentField`: the row's level, 0 for a root. */
+    depth?: number;
+    /** With `parentField`: the parent row's key; absent on a root. */
+    parent?: string;
+    /** An unsaved new row (`addRow`); its `editing` holds the controls. */
+    draft?: true;
+    /** Kn-dev spec p8/13: the fields that do not apply to this row; their cells draw empty and do not open. */
+    notApplicable?: string[];
+    /** Kn-dev spec p8/15 R10: the row's open draft. `cells` holds the record form's control of each editable cell (its value, error, options, reference search); `field` the cell last opened; `errors` the row's errors that name no cell; `notices` the form's notices (`blocks.form.notApplicable`); `busy` while its write runs (R15). */
+    editing?: {
+      cells: { [key: string]: RenderModelRecordFormControl };
+      field?: string;
+      errors: string[];
+      notices: string[];
+      busy: boolean;
+    };
+    /** Kn-dev spec p8/15 R14: the row's `409 STALE_WRITE`; the renderer sends `keepEditing {key}` or `reloadRow {key}`. */
+    conflict?: {
+      title: string;
+      description: string;
+      keepEditing: string;
+      reload: string;
+    };
+    /** Kn-dev spec p8/15 R19: why the row's last move failed; the list was read again. */
+    error?: string;
+    /** The row's offered actions: `delete {key}`, `addRow {under: key}`, `moveUp {key}`, `moveDown {key}`. */
+    actions?: {
+      delete?: {
+        label: string;
+      };
+      addUnder?: {
+        label: string;
+      };
+      moveUp?: {
+        label: string;
+      };
+      moveDown?: {
+        label: string;
+      };
+    };
+    /** Kn-dev spec p8/15 R5: the row has more children than one read gives (`blocks.related.childrenTruncated`); `link` is the list route, null when none. */
+    childrenTruncated?: {
+      text: string;
+      link: (RenderModelRecordListLink | null);
+    };
   })[];
   emptyText?: string;
   pagination?: {
@@ -8355,6 +8420,41 @@ export type RenderModelRecordDetailRelatedList = ({
     link: RenderModelRecordListLink;
     label: string;
   };
+  /** Kn-dev spec p8/15 R16: rows can be added (`addRow`); `under` when a row can take children (`addRow {under: key}`). */
+  add?: {
+    label: string;
+    under: boolean;
+  };
+  /** Kn-dev spec p8/15 R21: whether rows move (`move {key, before}`, `moveUp {key}`, `moveDown {key}`); `reason` (`blocks.related.reorderUnavailable`) when they cannot. */
+  reorder?: {
+    available: boolean;
+    reason?: string;
+  };
+  /** Kn-dev spec p8/15 R6, R22: the totals row, read with `_aggregate` over every child row. `cells` has one entry per column: a measure under its field's column, else null. `count` (`blocks.related.count`) is drawn in the first cell. `error` (`blocks.related.totalsFailed`) when the read failed. */
+  totals?: {
+    cells: ((RenderModelRecordListDisplay | null))[];
+    count?: RenderModelRecordListDisplay;
+    status: "ready" | "loading" | "error";
+    error?: string;
+  };
+  deleting?: {
+    key: string;
+    stage: "confirm" | "cascade";
+    title: string;
+    description: string;
+    confirmLabel: string;
+    busy: boolean;
+    error: ({
+      title: string;
+      detail: string | null;
+      requestId: string | null;
+    } | null);
+  };
+  /** Kn-dev spec p8/15: the words of an editable list's row editor (`blocks.related.save`, `.cancel`). Present with `editable` columns or `add`. */
+  labels?: {
+    save: string;
+    cancel: string;
+  };
 });
 
 /** Source: `schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/option`. */
@@ -8365,7 +8465,7 @@ export type RenderModelRecordFormOption = {
 };
 
 /**
- * One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal` and `hierarchical` are present only when true.
+ * One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal`, `hierarchical` and `readOnly` are present only when true.
  *
  * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control`.
  */
@@ -8378,6 +8478,8 @@ export type RenderModelRecordFormControl = {
   required: boolean;
   help: string | null;
   disabled: boolean;
+  /** A non-editable derived field (kn-dev spec p8/16 R20): the renderer shows `value`, the live preview of its derivation, read-only; it is `disabled` and not `required`, and the form never sends it. */
+  readOnly?: boolean;
   options?: RenderModelRecordFormOption[];
   free?: boolean;
   /** A reference control: the renderer sends `search {field, text}` and shows `options` (the target's display value); `selectedLabel` is the chosen record's. */

@@ -19,6 +19,7 @@ import { CoreFieldControl, controlId as coreControlId } from './CoreFieldControl
 import { failedClientRules, hasConditions, notApplying } from './clientRules.ts';
 import { RouteLink, type RouteNames, useBlocks } from './context.tsx';
 import { FieldControl, KeepsWhenBlank } from './FieldControl.tsx';
+import { FieldValue } from './FieldValue.tsx';
 import {
   type ControlValue,
   collectionLabel,
@@ -27,12 +28,13 @@ import {
   fieldLabel,
   firstInvalidField,
   fromControlValue,
+  isDerivedFixed,
   isEditable,
   type Renderer,
   toControlValue,
   visibleFields,
 } from './fields.ts';
-import { useReferenceLabels, useRenderers } from './hooks.ts';
+import { referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
@@ -96,6 +98,16 @@ export interface RecordFormProps {
   readonly slots?: boolean | undefined;
   /** Replaces the flat fields: `kn.record-section` and `kn.record-control` (spec p2/34 R11). */
   readonly sections?: ReactNode;
+  /**
+   * 1.4.0 (kn-dev spec p8/16 R22): a view state each save writes the saved record's id to; only on
+   * the view path, where the core keeps the state.
+   */
+  readonly savedState?: string | undefined;
+  /**
+   * 1.4.0 (kn-dev spec p8/16 R21, R23): the form saved a record. Given, it replaces the navigation
+   * to `routes.detail`; the saved toast still shows.
+   */
+  readonly onSaved?: ((payload: { readonly id: string; readonly created: boolean }) => void) | undefined;
 }
 
 /**
@@ -108,9 +120,20 @@ export interface RecordFormProps {
  * or in the summary and sends nothing; a `WARNING`, also the server's, shows as a toast. A field
  * whose `applicableWhen` is false or blank on the form's values (kn-dev spec p8/13 R17–R19) is not
  * drawn, is not checked, is left out of a create and, on an edit, is sent as `null` when the record
- * holds a value for it, with a notice in `form-fields` as soon as it stops applying.
+ * holds a value for it, with a notice in `form-fields` as soon as it stops applying. A derived
+ * field the user cannot edit (kn-dev spec p8/16 R20) is shown read-only (`field-<name>-value`) with
+ * its stored value and never sent: the server derives it. The live preview of a derivation is the
+ * shared core's (`RecordFormNode`).
  */
-export function RecordForm({ collection, id, routes, fieldControls, controls, sections }: RecordFormProps): ReactNode {
+export function RecordForm({
+  collection,
+  id,
+  routes,
+  fieldControls,
+  controls,
+  sections,
+  onSaved,
+}: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
   const { schema, record, include } = useDetailRecord(collection, id);
@@ -149,6 +172,7 @@ export function RecordForm({ collection, id, routes, fieldControls, controls, se
       fieldControls={fieldControls ?? {}}
       controls={controls}
       sections={sections}
+      onSaved={onSaved}
       schema={schema.data}
       conditions={conditions}
       include={include}
@@ -202,6 +226,7 @@ interface BodyProps {
   readonly fieldControls: FieldControlOptions;
   readonly controls: RecordFormControls | undefined;
   readonly sections: ReactNode;
+  readonly onSaved: RecordFormProps['onSaved'];
   readonly schema: CollectionSchema;
   /** The engine that evaluates the fields' conditions; null when every field applies. */
   readonly conditions: FormulaEngine | null;
@@ -226,6 +251,7 @@ function RecordFormBody({
   fieldControls,
   controls,
   sections,
+  onSaved,
   schema,
   conditions,
   loaded,
@@ -242,6 +268,8 @@ function RecordFormBody({
     () => visible.filter((field) => isEditable(field, schema, permissions, mode)),
     [visible, schema, permissions, mode],
   );
+  // Kn-dev spec p8/16 R20: drawn read-only in the flat form, never part of the write.
+  const derivedFixed = useMemo(() => visible.filter((field) => isDerivedFixed(field)), [visible]);
   const records = useMemo(() => (loaded === null ? [] : [loaded.record]), [loaded]);
   const references = useReferenceLabels(visible, records, loaded?.included, include);
   const valuesOf = (current: RecordWithEtag | null): FormValues =>
@@ -401,8 +429,11 @@ function RecordFormBody({
     setFailure(error);
   }
 
-  function afterSave(id: string): void {
-    if (routes.detail !== undefined) {
+  function afterSave(id: string, created: boolean): void {
+    if (onSaved !== undefined) {
+      toast(t('blocks.form.saved'), 'success');
+      onSaved({ id, created });
+    } else if (routes.detail !== undefined) {
       navigation.navigate(routes.detail, { collection, id });
     } else {
       toast(t('blocks.form.saved'), 'success');
@@ -503,7 +534,7 @@ function RecordFormBody({
         const created = await create.mutateAsync(writeOf(values));
         saved.current = true;
         showWarnings(validationWarnings(created.data), shown);
-        afterSave(created.data.data.id);
+        afterSave(created.data.data.id, true);
         return;
       }
       const write = writeOf(values);
@@ -512,7 +543,7 @@ function RecordFormBody({
         showWarnings(updated.warnings ?? [], shown);
       }
       saved.current = true;
-      afterSave(loaded.record.id);
+      afterSave(loaded.record.id, false);
     } catch (error) {
       showErrors(error);
       focusFirstInvalid();
@@ -560,6 +591,23 @@ function RecordFormBody({
   function focusField(event: MouseEvent<HTMLAnchorElement>, name: string): void {
     event.preventDefault();
     focusControl(handles.current.get(name), controlId(name));
+  }
+
+  /** A derived field the user cannot edit: its stored value, read-only (R20). */
+  function shownValue(field: CollectionSchemaField): ReactNode {
+    return (
+      <dl key={field.name} data-testid={`field-${field.name}-value`} className="m-0 flex min-w-0 flex-col gap-1">
+        <dt className="font-medium text-muted-fg text-xs">{fieldLabel(field)}</dt>
+        <dd className="m-0 min-w-0 text-fg">
+          <FieldValue
+            field={field}
+            value={loaded === null ? null : fieldValue(loaded.record, field.name)}
+            reference={loaded === null ? undefined : referenceOf(references, field, loaded.record)}
+            attributes={loaded?.record.attributes}
+          />
+        </dd>
+      </dl>
+    );
   }
 
   function control(field: CollectionSchemaField, editor?: FieldEditor): ReactNode {
@@ -679,7 +727,13 @@ function RecordFormBody({
             {sections === undefined ? (
               <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
                 <FormNotices notices={notices} />
-                {applying.map((field) => control(field))}
+                {visible.map((field) =>
+                  applying.includes(field)
+                    ? control(field)
+                    : derivedFixed.includes(field) && !off.includes(field.name)
+                      ? shownValue(field)
+                      : null,
+                )}
               </div>
             ) : (
               <div data-testid="form-fields" className="flex flex-col gap-4">

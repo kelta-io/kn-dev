@@ -1,8 +1,8 @@
 //! The automation, approval, search and module-action tools' catalog (kn-dev spec p5/16 C10–C17):
 //! built per request beside the record tools' [`Catalog`], with no cache. [`Automation::read`]
-//! adds to the record catalog's reads `GET /api/me` (the caller's id), and, only when the meet
-//! holds `MANAGE_WORKFLOWS`, the launchable flows (`GET /api/flows`, up to `max-flows`), and,
-//! unless `max-action-tools` is `0`, the direct actions the caller may call
+//! adds to the record catalog's reads `GET /api/me` (the caller's id), the flows the caller may
+//! launch (`GET /api/launchable-flows`, up to `max-flows`, for every caller: kn-dev spec p8/19
+//! R21), and, unless `max-action-tools` is `0`, the direct actions the caller may call
 //! (`GET /api/module-actions`, up to that bound). Nothing is kept after the request.
 
 use serde_json::{Map, Value, json};
@@ -37,8 +37,12 @@ pub const AUTOMATION_TOOL_NAMES: [&str; 7] = [
     SEARCH,
 ];
 
-/// The flow tools: listed only with `MANAGE_WORKFLOWS` (C10).
+/// The flow tools.
 pub const FLOW_TOOL_NAMES: [&str; 4] = [DESCRIBE_FLOW, RUN_FLOW, GET_FLOW_RUN, LIST_FLOW_RUNS];
+/// The launch tools: listed when the caller may launch a flow (kn-dev spec p8/19 R21).
+pub const LAUNCH_TOOL_NAMES: [&str; 2] = [DESCRIBE_FLOW, RUN_FLOW];
+/// The run tools: listed only with `MANAGE_WORKFLOWS` (C10, p8/19 R21).
+pub const RUN_TOOL_NAMES: [&str; 2] = [GET_FLOW_RUN, LIST_FLOW_RUNS];
 
 /// The metric label of every module-action tool (C19): no action key becomes a label.
 pub const MODULE_ACTION: &str = "module_action";
@@ -63,7 +67,7 @@ pub const REQUEST_STATUSES: [&str; 5] =
 /// The statuses of an approval assignment (spec p3/11).
 pub const ASSIGNMENT_STATUSES: [&str; 4] = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"];
 
-/// The page size of the flows and module-actions reads (C10).
+/// The page size of the launchable-flows and module-actions reads (C10).
 pub const PAGE_SIZE: usize = 200;
 /// The most characters of an action tool's `title` (C17).
 pub const MAX_TITLE_CHARS: usize = 200;
@@ -96,13 +100,54 @@ impl Default for Limits {
     }
 }
 
-/// One launchable flow (C10).
+/// One flow the caller may launch: a `launchable-flows` resource (kn-dev spec p8/19 R14, R21).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Flow {
-    /// Its resource id.
+    /// Its resource id: the launch's `flow`.
     pub id: String,
     /// Its name: the enum value.
     pub name: String,
+    /// `displayName` (the flow's, else its name).
+    pub display_name: String,
+    /// `description`, `null` when it has none.
+    pub description: Value,
+    /// The trigger's `collection`: a member's launch names a record of it (R10).
+    pub collection: Option<String>,
+    /// The flow's `inputSchema`, when it has one.
+    pub input_schema: Option<Value>,
+}
+
+impl Flow {
+    /// The flow of a `launchable-flows` resource, `None` without an id or a name.
+    pub fn of(resource: &Value) -> Option<Self> {
+        let id = resource.get("id").and_then(Value::as_str)?.to_owned();
+        let attributes = resource.get("attributes")?;
+        let name = attributes.get("name").and_then(Value::as_str)?.to_owned();
+        Some(Self {
+            id,
+            display_name: attributes
+                .get("displayName")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .unwrap_or(&name)
+                .to_owned(),
+            description: attributes
+                .get("description")
+                .filter(|text| text.is_string())
+                .cloned()
+                .unwrap_or(Value::Null),
+            collection: attributes
+                .get("collection")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned),
+            input_schema: attributes
+                .get("inputSchema")
+                .filter(|schema| schema.is_object())
+                .cloned(),
+            name,
+        })
+    }
 }
 
 /// One direct action the caller may call (C3, C17).
@@ -188,9 +233,9 @@ pub struct Automation {
 }
 
 impl Automation {
-    /// The catalog of the answers: `workflows` (the meet holds `MANAGE_WORKFLOWS`), the flows
-    /// (`flows` resources), the caller's id, the record catalog (for the edit collections) and the
-    /// `module-actions` resources, bounded by `limits`.
+    /// The catalog of the answers: `workflows` (the meet holds `MANAGE_WORKFLOWS`), the flows the
+    /// caller may launch (`launchable-flows` resources), the caller's id, the record catalog (for
+    /// the edit collections) and the `module-actions` resources, bounded by `limits`.
     pub fn of(
         workflows: bool,
         flows: &[Value],
@@ -199,22 +244,7 @@ impl Automation {
         actions: &[Value],
         limits: Limits,
     ) -> Self {
-        let mut listed: Vec<Flow> = if workflows {
-            flows
-                .iter()
-                .filter_map(|resource| {
-                    Some(Flow {
-                        id: resource.get("id").and_then(Value::as_str)?.to_owned(),
-                        name: resource
-                            .pointer("/attributes/name")
-                            .and_then(Value::as_str)?
-                            .to_owned(),
-                    })
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let mut listed: Vec<Flow> = flows.iter().filter_map(Flow::of).collect();
         listed.sort_by(|a, b| a.name.cmp(&b.name));
         listed.dedup_by(|a, b| a.name == b.name);
         let flows_truncated = listed.len() > limits.max_flows;
@@ -241,8 +271,8 @@ impl Automation {
     /// Reads this slice's part of the catalog through `api` (C10), after the record catalog.
     ///
     /// # Errors
-    /// The platform's [`ApiError`] of `GET /api/me` or the flows read. A failed module-actions
-    /// read leaves the action tools out and keeps every other tool.
+    /// The platform's [`ApiError`] of `GET /api/me` or the launchable-flows read. A failed
+    /// module-actions read leaves the action tools out and keeps every other tool.
     pub async fn read(api: &dyn Api, catalog: &Catalog, limits: Limits) -> Result<Self, ApiError> {
         let me = api.send(ApiCall::get(&["me"], Vec::new())).await?;
         let caller = me
@@ -250,23 +280,8 @@ impl Automation {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let workflows = catalog.holds_system(MANAGE_WORKFLOWS);
-        let flows = if workflows {
-            pages(
-                api,
-                &["flows"],
-                vec![
-                    (
-                        "fields[flows]".to_owned(),
-                        "name,displayName,description,active".to_owned(),
-                    ),
-                    ("sort".to_owned(), "name".to_owned()),
-                ],
-                limits.max_flows,
-            )
-            .await?
-        } else {
-            Vec::new()
-        };
+        // Kn-dev spec p8/19 R21: every caller's launchable flows, the server's one rule.
+        let flows = launchable_flows(api, limits.max_flows).await?;
         let actions = if limits.max_action_tools == 0 {
             Vec::new()
         } else {
@@ -298,6 +313,11 @@ impl Automation {
     /// The launchable flow `name`.
     pub fn flow(&self, name: &str) -> Option<&Flow> {
         self.flows.iter().find(|flow| flow.name == name)
+    }
+
+    /// Whether the meet holds `MANAGE_WORKFLOWS`: the run tools, and a launch answered whole.
+    pub fn workflows(&self) -> bool {
+        self.workflows
     }
 
     /// The direct action `key`.
@@ -342,7 +362,7 @@ impl Automation {
         if let Some(action) = self.action(name) {
             return Some(action_schema(action));
         }
-        if FLOW_TOOL_NAMES.contains(&name) && !self.workflows {
+        if RUN_TOOL_NAMES.contains(&name) && !self.workflows {
             return None;
         }
         let flows: Vec<&str> = self.flows.iter().map(|flow| flow.name.as_str()).collect();
@@ -367,7 +387,7 @@ impl Automation {
                 if flows.is_empty() {
                     return None;
                 }
-                json!({
+                let mut schema = json!({
                     "properties": {
                         "flow": flow,
                         "input": {"type": "object", "description": "The flow's input, as its inputSchema (describe_flow) names it; the run reads it at $.input."},
@@ -389,7 +409,16 @@ impl Automation {
                         }
                     },
                     "required": ["flow"]
-                })
+                });
+                // Kn-dev spec p8/19 R10, R23: a member's launch of a flow with a collection names a
+                // record of it; a `MANAGE_WORKFLOWS` caller's launch is unchanged.
+                if !self.workflows {
+                    let rules = self.record_rules();
+                    if !rules.is_empty() {
+                        schema["allOf"] = Value::Array(rules);
+                    }
+                }
+                schema
             }
             GET_FLOW_RUN => json!({
                 "properties": {
@@ -455,6 +484,32 @@ impl Automation {
         Some(schema)
     }
 
+    /// One `if`/`then` per collection: a flow of it needs `record` of that collection.
+    fn record_rules(&self) -> Vec<Value> {
+        let mut by_collection: std::collections::BTreeMap<&str, Vec<&str>> =
+            std::collections::BTreeMap::new();
+        for flow in &self.flows {
+            if let Some(collection) = flow.collection.as_deref() {
+                by_collection
+                    .entry(collection)
+                    .or_default()
+                    .push(flow.name.as_str());
+            }
+        }
+        by_collection
+            .into_iter()
+            .map(|(collection, names)| {
+                json!({
+                    "if": {"properties": {"flow": {"enum": names}}, "required": ["flow"]},
+                    "then": {
+                        "properties": {"record": {"properties": {"collection": {"const": collection}}}},
+                        "required": ["record"]
+                    }
+                })
+            })
+            .collect()
+    }
+
     fn describe(&self, name: &str) -> Option<(&'static str, String, Value)> {
         let read_only =
             json!({"readOnlyHint": true, "idempotentHint": true, "openWorldHint": false});
@@ -468,14 +523,21 @@ impl Automation {
             DESCRIBE_FLOW => (
                 "Describe a flow",
                 format!(
-                    "Answers a flow's launch description: name, label, description, whether it is active, its trigger type and the JSON Schema of its input. Read it before run_flow.{cut_note}"
+                    "Answers the launch description of a flow you may run: name, label, description, the collection whose record a launch names, and the JSON Schema of its input. Read it before run_flow.{cut_note}"
                 ),
                 read_only,
+            ),
+            RUN_FLOW if self.workflows => (
+                "Run a flow",
+                format!(
+                    "Launches a flow as you with its input and answers the run. With waitSeconds it waits for the run to end; a run still QUEUED, RUNNING or WAITING when the wait is over is answered as it is: read it later with get_flow_run. A run that fails is answered with status FAILED and its error.{cut_note}"
+                ),
+                write,
             ),
             RUN_FLOW => (
                 "Run a flow",
                 format!(
-                    "Launches a flow as you with its input and answers the run. With waitSeconds it waits for the run to end; a run still QUEUED, RUNNING or WAITING when the wait is over is answered as it is: read it later with get_flow_run. A run that fails is answered with status FAILED and its error.{cut_note}"
+                    "Launches a flow as you with its input and answers the run's status, never its output or error. A flow with a collection (describe_flow) needs the record the run is about. With waitSeconds it waits for the run to end; a run still QUEUED, RUNNING or WAITING when the wait is over is answered as it is.{cut_note}"
                 ),
                 write,
             ),
@@ -553,6 +615,40 @@ fn action_schema(action: &Action) -> Value {
     })
 }
 
+/// Kn-dev spec p8/19 R21: `GET /api/launchable-flows?sort=name&page[size]=200`, following
+/// `links.next` (`page[after]`, the last id of the page) until there are more than `max` (one
+/// more than the bound tells a full list from a cut one) or the last page.
+async fn launchable_flows(api: &dyn Api, max: usize) -> Result<Vec<Value>, ApiError> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut after: Option<String> = None;
+    while out.len() <= max {
+        let mut pairs = vec![
+            ("sort".to_owned(), "name".to_owned()),
+            ("page[size]".to_owned(), PAGE_SIZE.to_string()),
+        ];
+        if let Some(after) = after.take() {
+            pairs.push(("page[after]".to_owned(), after));
+        }
+        let document = api.send(ApiCall::get(&["launchable-flows"], pairs)).await?;
+        let Some(Value::Array(page)) = document.get("data") else {
+            return Err(ApiError::Answer);
+        };
+        let more = document
+            .pointer("/links/next")
+            .is_some_and(Value::is_string);
+        after = page
+            .last()
+            .and_then(|last| last.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        out.extend(page.iter().cloned());
+        if !more || after.is_none() {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 /// Every resource of `segments` with `query`, `page[size]=200`, page by page until there are more
 /// than `max` (one more than the bound tells a full list from a cut one) or the last page.
 async fn pages(
@@ -615,8 +711,17 @@ pub(crate) mod tests {
         )
     }
 
+    /// A `launchable-flows` resource (kn-dev spec p8/19 R14).
     pub(crate) fn flow(id: &str, name: &str) -> Value {
-        json!({"type": "flows", "id": id, "attributes": {"name": name, "active": true}})
+        json!({"type": "launchable-flows", "id": id, "attributes": {"name": name, "displayName": name},
+            "links": {"self": format!("/acme/api/launchable-flows/{id}")}})
+    }
+
+    /// A launchable flow whose trigger names `collection`.
+    pub(crate) fn record_flow(id: &str, name: &str, collection: &str) -> Value {
+        let mut flow = flow(id, name);
+        flow["attributes"]["collection"] = json!(collection);
+        flow
     }
 
     pub(crate) fn action(key: &str, idempotent: bool) -> Value {
@@ -653,26 +758,133 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// C10: the flow tools need `MANAGE_WORKFLOWS`; `list_approvals` and `search` are always
-    /// listed.
-    #[test]
-    fn flow_tools_need_manage_workflows() {
+    /// Kn-dev spec p8/19 R21 (amends C10): `describe_flow` and `run_flow` follow the caller's
+    /// launchable flows, a member's included, with their names as the enum; `get_flow_run` and
+    /// `list_flow_runs` need `MANAGE_WORKFLOWS`; the read is every caller's, by name, by cursor.
+    #[tokio::test]
+    async fn flow_tools_follow_launchable_flows() {
         let admin = automation(&[MANAGE_WORKFLOWS], &[], Limits::default());
         assert_eq!(names(&admin), AUTOMATION_TOOL_NAMES);
         let enum_of =
             admin.tool(RUN_FLOW).unwrap()["inputSchema"]["properties"]["flow"]["enum"].clone();
         assert_eq!(enum_of, json!(["alpha", "beta"]));
         assert_eq!(admin.flow("alpha").unwrap().id, "f-1");
+
+        // A member who may launch: the two launch tools, never the run tools.
         let member = automation(&[], &[], Limits::default());
         let listed = names(&member);
-        for tool in FLOW_TOOL_NAMES {
+        for tool in LAUNCH_TOOL_NAMES {
+            assert!(listed.contains(&tool.to_owned()), "{tool}");
+        }
+        for tool in RUN_TOOL_NAMES {
             assert!(!listed.contains(&tool.to_owned()), "{tool}");
             assert!(member.input_schema(tool).is_none());
         }
+        assert_eq!(
+            member.tool(DESCRIBE_FLOW).unwrap()["inputSchema"]["properties"]["flow"]["enum"],
+            json!(["alpha", "beta"])
+        );
         assert!(listed.contains(&LIST_APPROVALS.to_owned()));
         assert!(listed.contains(&SEARCH.to_owned()));
-        // The flows answer of a member is ignored even if one were read.
-        assert!(member.flow("alpha").is_none());
+
+        // Nothing launchable: no launch tool for anyone; the admin keeps the run tools.
+        let catalog = record_catalog(&[]);
+        let none = Automation::of(false, &[], None, &catalog, &[], Limits::default());
+        for tool in FLOW_TOOL_NAMES {
+            assert!(none.tool(tool).is_none(), "{tool}");
+        }
+        let catalog = record_catalog(&[MANAGE_WORKFLOWS]);
+        let admin_none = Automation::of(true, &[], None, &catalog, &[], Limits::default());
+        for tool in LAUNCH_TOOL_NAMES {
+            assert!(admin_none.tool(tool).is_none(), "{tool}");
+        }
+        for tool in RUN_TOOL_NAMES {
+            assert!(admin_none.tool(tool).is_some(), "{tool}");
+        }
+
+        // The read: a member's too, sorted by name, 200 a page, following `links.next` with the
+        // last id as `page[after]`, never `/api/flows`.
+        let page = |ids: &[(&str, &str)], next: bool| {
+            Ok(json!({
+                "data": ids.iter().map(|(id, name)| flow(id, name)).collect::<Vec<_>>(),
+                "links": {"self": "/acme/api/launchable-flows", "next": if next { json!("/acme/api/launchable-flows?page[after]=x") } else { Value::Null }}
+            }))
+        };
+        let fake = Fake::new(vec![
+            Ok(json!({"data": {"type": "users", "id": "u-1"}})),
+            page(&[("f-1", "alpha")], true),
+            page(&[("f-2", "beta")], false),
+            Ok(json!({"data": []})),
+        ]);
+        let member_catalog = record_catalog(&[]);
+        let read = Automation::read(&fake, &member_catalog, Limits::default())
+            .await
+            .unwrap();
+        assert!(!read.workflows());
+        assert_eq!(read.flow("beta").unwrap().id, "f-2");
+        assert!(read.tool(RUN_FLOW).is_some());
+        assert!(read.tool(GET_FLOW_RUN).is_none());
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[1].segments, ["launchable-flows"]);
+        assert_eq!(
+            sent[1].query,
+            [
+                ("sort".to_owned(), "name".to_owned()),
+                ("page[size]".to_owned(), "200".to_owned())
+            ]
+        );
+        assert_eq!(sent[2].segments, ["launchable-flows"]);
+        assert!(
+            sent[2]
+                .query
+                .contains(&("page[after]".to_owned(), "f-1".to_owned()))
+        );
+        assert_eq!(sent[3].segments, ["module-actions"]);
+        assert!(!sent.iter().any(|call| call.segments == ["flows"]));
+
+        // Past `max-flows` the read stops: one more than the bound, then cut.
+        let fake = Fake::new(vec![
+            Ok(json!({"data": {"type": "users", "id": "u-1"}})),
+            page(&[("f-1", "alpha"), ("f-2", "beta")], true),
+            Ok(json!({"data": []})),
+        ]);
+        let cut = Automation::read(
+            &fake,
+            &member_catalog,
+            Limits {
+                max_flows: 1,
+                ..Limits::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(cut.flow("alpha").is_some());
+        assert!(cut.flow("beta").is_none());
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent.len(), 3, "{sent:?}");
+    }
+
+    /// Kn-dev spec p8/19 R10, R23: a member's `run_flow` of a flow with a collection requires a
+    /// record of it; an admin's schema is unchanged.
+    #[test]
+    fn member_run_flow_schema_names_the_record() {
+        let flows = [record_flow("f-1", "quote", "quotes"), flow("f-2", "ping")];
+        let catalog = record_catalog(&[]);
+        let member = Automation::of(false, &flows, None, &catalog, &[], Limits::default());
+        let schema = member.input_schema(RUN_FLOW).unwrap();
+        assert_eq!(
+            schema["allOf"],
+            json!([{
+                "if": {"properties": {"flow": {"enum": ["quote"]}}, "required": ["flow"]},
+                "then": {
+                    "properties": {"record": {"properties": {"collection": {"const": "quotes"}}}},
+                    "required": ["record"]
+                }
+            }])
+        );
+        let catalog = record_catalog(&[MANAGE_WORKFLOWS]);
+        let admin = Automation::of(true, &flows, None, &catalog, &[], Limits::default());
+        assert!(admin.input_schema(RUN_FLOW).unwrap().get("allOf").is_none());
     }
 
     /// C10, C14: `submit_for_approval` is listed only when a user collection grants `edit`.
@@ -760,18 +972,19 @@ pub(crate) mod tests {
         .unwrap();
         assert!(names(&off).iter().all(|name| !name.contains('.')));
         let sent = fake.requests.lock().unwrap().clone();
-        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent.len(), 2, "{sent:?}");
         assert_eq!(sent[0].segments, ["me"]);
+        assert_eq!(sent[1].segments, ["launchable-flows"]);
     }
 
-    /// C10: the reads of a caller with `MANAGE_WORKFLOWS`: `/api/me`, the flows (the named
-    /// fields, by name) and the module actions; a failed module-actions read keeps the rest.
+    /// C10: the reads of a caller with `MANAGE_WORKFLOWS`: `/api/me`, the launchable flows (kn-dev
+    /// spec p8/19 R21) and the module actions; a failed module-actions read keeps the rest.
     #[tokio::test]
     async fn reads_me_flows_and_actions() {
         let catalog = record_catalog(&[MANAGE_WORKFLOWS]);
         let fake = Fake::new(vec![
             Ok(json!({"data": {"type": "users", "id": "u-9"}})),
-            Ok(json!({"data": [flow("f-1", "alpha")]})),
+            Ok(json!({"data": [flow("f-1", "alpha")], "links": {"self": "x", "next": null}})),
             Err(ApiError::Api {
                 status: http::StatusCode::NOT_FOUND,
                 errors: Vec::new(),
@@ -784,11 +997,7 @@ pub(crate) mod tests {
         assert!(read.flow("alpha").is_some());
         assert!(read.tool(RUN_FLOW).is_some());
         let sent = fake.requests.lock().unwrap().clone();
-        assert_eq!(sent[1].segments, ["flows"]);
-        assert!(sent[1].query.contains(&(
-            "fields[flows]".to_owned(),
-            "name,displayName,description,active".to_owned()
-        )));
+        assert_eq!(sent[1].segments, ["launchable-flows"]);
         assert!(
             sent[1]
                 .query

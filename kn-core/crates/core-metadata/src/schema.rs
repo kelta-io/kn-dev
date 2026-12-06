@@ -78,6 +78,7 @@ pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)
             && field.spec.default.is_none()
             && !field.spec.system_maintained
             && !field.spec.derived
+            && field.derive.is_none()
         {
             required.push(json!(field.name()));
         }
@@ -316,7 +317,8 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if spec.unique {
         p.insert("x-kn-unique".into(), json!(true));
     }
-    if spec.system_maintained {
+    // Kn-dev spec p8/16 R18: a non-editable derived value is the server's.
+    if spec.system_maintained || field.derive.as_ref().is_some_and(|derive| !derive.editable) {
         p.insert("readOnly".into(), json!(true));
     }
     if spec.derived {

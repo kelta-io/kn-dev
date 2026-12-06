@@ -29,6 +29,7 @@ import {
 import { includeRefused, referenceOf, useReferenceLabels } from './hooks.ts';
 import { Pagination } from './list/Pagination.tsx';
 import { ModelError, ModelValue, RecordContext, type RecordContextValue } from './record-page.tsx';
+import { isLineGrid, LineGrid } from './related-list/LineGrid.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RelatedListProps {
@@ -44,6 +45,20 @@ export interface RelatedListProps {
   readonly limit?: number | undefined;
   /** The `h2`; default the child collection's name. */
   readonly title?: string | undefined;
+  /**
+   * The line grid of kn-dev spec p8/15. A view draws it from the core's model; this standalone
+   * block draws the read-only list and ignores them.
+   */
+  readonly edit?: boolean | undefined;
+  readonly create?: boolean | undefined;
+  readonly delete?: boolean | undefined;
+  readonly orderField?: string | undefined;
+  readonly parentField?: string | undefined;
+  readonly maxDepth?: number | undefined;
+  readonly totals?:
+    | readonly { readonly measure: 'sum' | 'avg' | 'min' | 'max' | 'count'; readonly field?: string }[]
+    | undefined;
+  readonly totalsOf?: 'all' | 'roots' | undefined;
   readonly testId?: string | undefined;
 }
 
@@ -256,7 +271,10 @@ function Rows({
   );
 }
 
-/** `kn.related-list` in a view (spec p2/34 R8): the core's page of the nearest detail's children. */
+/**
+ * `kn.related-list` in a view (spec p2/34 R8): the core's page of the nearest detail's children;
+ * a line grid when it edits, adds, deletes, moves, nests or totals (kn-dev spec p8/15).
+ */
 export function RelatedListNode({
   model,
   dispatch,
@@ -266,6 +284,7 @@ export function RelatedListNode({
       model={model}
       onPage={(number) => dispatch('page', { number })}
       onRetry={() => dispatch('retry')}
+      dispatch={dispatch}
     />
   );
 }
@@ -279,11 +298,14 @@ export function RelatedListView({
   model,
   onPage,
   onRetry,
+  dispatch,
   testId = 'related-list',
 }: {
   readonly model: RenderModelRecordDetailRelatedList | undefined;
   readonly onPage: (number: number) => void;
   readonly onRetry: () => void;
+  /** The node's events, for a line grid (kn-dev spec p8/15); a detail's default lists have none. */
+  readonly dispatch?: ((name: string, payload?: unknown) => void) | undefined;
   readonly testId?: string | undefined;
 }): ReactNode {
   if (model === undefined || model.status === 'loading') {
@@ -301,6 +323,9 @@ export function RelatedListView({
   }
   if (model.status !== 'ready') {
     return null;
+  }
+  if (dispatch !== undefined && isLineGrid(model)) {
+    return <LineGrid model={model} dispatch={dispatch} testId={testId} />;
   }
   const { pagination, more } = model;
   return (

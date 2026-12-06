@@ -67,7 +67,7 @@ fn positive(value: Option<&Value>) -> Option<u64> {
 }
 
 /// `query.page-size.max-http`: the most records one request may ask for.
-fn max_page_size(env: &Env<'_>) -> u64 {
+pub(crate) fn max_page_size(env: &Env<'_>) -> u64 {
     positive(env.setting("query.page-size.max-http")).unwrap_or(FALLBACK_MAX_HTTP)
 }
 
@@ -190,7 +190,7 @@ fn view_name(display_name: &str, taken: &[String]) -> String {
 }
 
 /// `etagOf`: a record's `ETag`, its `updatedAt` as unpadded base64url.
-fn etag_of(updated_at: &str) -> String {
+pub(crate) fn etag_of(updated_at: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let bytes = updated_at.as_bytes();
     let mut out = String::new();

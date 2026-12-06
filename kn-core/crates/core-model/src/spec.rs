@@ -3,6 +3,8 @@
 //! Rust ([`crate::kernel`]); package collections are `collections/<name>.json` files. The JSON
 //! Schema `kn-protocol/schemas/metadata/package.v1.schema.json` is generated from these types.
 
+use std::collections::BTreeMap;
+
 use core_catalogs::ValidationRules;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -449,6 +451,35 @@ pub enum RollupFunction {
     Min,
     /// The largest value of a numeric, date or date-time field.
     Max,
+}
+
+/// A field's derivation (kn-dev spec p8/16): a formula over the same record, with named one-hop
+/// lookups of a field of the record a reference points to. The server stores its value on create
+/// and whenever a write supplies one of its sources.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeriveSpec {
+    /// The formula (spec p2/16) over the record and the lookups.
+    #[schemars(length(min = 1, max = 1_048_576))]
+    pub expression: String,
+    /// Named one-hop reads, each an identifier of the expression.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lookups: BTreeMap<String, DeriveLookup>,
+    /// Whether a caller may supply the field: a supplied value then wins and is not derived.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub editable: bool,
+}
+
+/// One lookup of a [`DeriveSpec`]: `field` of the record `reference` points to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeriveLookup {
+    /// A single-valued, non-polymorphic LOOKUP or MASTER_DETAIL field of the collection.
+    #[schemars(length(min = 1, max = 100))]
+    pub reference: String,
+    /// An active field of the reference's target.
+    #[schemars(length(min = 1, max = 100))]
+    pub field: String,
 }
 
 /// One condition of a rollup's filter, in the list grammar's operators (spec p2/27).

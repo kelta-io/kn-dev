@@ -659,6 +659,7 @@ fn draw_model(
             context.env.time_zone,
             context.env.locale,
             context.env.cells,
+            &crate::display::message(context.env, "blocks.reference.unavailable", &[]),
         );
         if let Value::Object(table) = table {
             model.extend(table);

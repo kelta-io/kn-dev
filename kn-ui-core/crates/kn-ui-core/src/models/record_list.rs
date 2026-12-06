@@ -5,8 +5,12 @@
 //! `{"$user": "id"}` value with nobody signed in shows the list empty and reads nothing. It holds
 //! its collection on the socket (R40), so a change reads the page again.
 //!
+//! In a read-only session (kn-dev spec p8/17 R17, `read_only.rs`) a `views: true` list is this one
+//! too, its writes are off, and a reference target whose read is refused shows its ids.
+//!
 //! Kept per node (`Controller::local`): `phase`, `search`, `filterState`, `filterInput`,
-//! `filterText`, `sort`, `page`, `fixed`, `list`, `listStatus`, `listError`, `refs`, `deleting`.
+//! `filterText`, `sort`, `page`, `fixed`, `list`, `listStatus`, `listError`, `refs`, `refsAsked`
+//! (read-only: each reference read's ids), `deleting`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +37,8 @@ use crate::relative;
 const FILTER_DELAY_MS: u64 = 300;
 const LIST_STEP: &str = "list";
 const DELETE_STEP: &str = "delete";
+/// The `meta` member of a reference row whose target's read was refused (`refs_answered`).
+const REFUSED: &str = "refused";
 
 pub(crate) fn collection_of(props: &Map<String, Value>) -> Option<&str> {
     props
@@ -280,16 +286,17 @@ pub(crate) fn resume(
     };
     controller.set_local(io, node, "fixed", criteria_json(&criteria));
     controller.set_local(io, node, "phase", Value::from("ready"));
-    if views_on(props) {
+    if views_on(env, props) {
         record_list_views::begin(controller, io, env, node, props);
     } else {
         read(controller, io, env, node, props);
     }
 }
 
-/// `views: true`: saved views and list modes (spec p2/28), `record_list_views`.
-pub(crate) fn views_on(props: &Map<String, Value>) -> bool {
-    props.get("views") == Some(&Value::Bool(true))
+/// `views: true`: saved views and list modes (spec p2/28), `record_list_views`; never in a
+/// read-only session (kn-dev spec p8/17 R17, `read_only::list_views`).
+pub(crate) fn views_on(env: &Env<'_>, props: &Map<String, Value>) -> bool {
+    crate::read_only::list_views(env, props.get("views") == Some(&Value::Bool(true)))
 }
 
 /// The list's current read again: the page, and in views mode its totals or month.
@@ -300,7 +307,7 @@ pub(crate) fn reread(
     node: &str,
     props: &Map<String, Value>,
 ) {
-    if views_on(props) {
+    if views_on(env, props) {
         record_list_views::read(controller, io, env, node, props);
     } else {
         read(controller, io, env, node, props);
@@ -556,7 +563,7 @@ pub(crate) fn answered(
     reply: &Reply,
 ) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
-    if views_on(&props)
+    if views_on(env, &props)
         && record_list_views::answered(controller, io, env, node, &props, step, reply)
     {
         return;
@@ -593,7 +600,8 @@ pub(crate) fn answered(
     }
 }
 
-/// A `refs:<target>:<batch>` read's rows, kept by target and id.
+/// A `refs:<target>:<batch>` read's rows, kept by target and id. In a read-only session a refused
+/// read keeps each asked id as refused (kn-dev spec p8/17 R17), which shows as the id.
 pub(crate) fn refs_answered(
     controller: &mut Controller,
     io: &mut Io,
@@ -607,8 +615,32 @@ pub(crate) fn refs_answered(
     else {
         return;
     };
-    let Some(rows) = reply.ok_body().and_then(|body| body["data"].as_array()) else {
-        return;
+    let refused = crate::read_only::reference_refused(controller.read_only(), reply);
+    let mut asked = local_map(controller, node, "refsAsked");
+    let ids = asked.remove(step);
+    if ids.is_some() {
+        controller.set_local(io, node, "refsAsked", Value::Object(asked));
+    }
+    let refused_rows: Vec<Value>;
+    let rows = if refused {
+        refused_rows = ids
+            .as_ref()
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|id| {
+                object([
+                    ("id", id.clone()),
+                    ("meta", object([(REFUSED, Value::Bool(true))])),
+                ])
+            })
+            .collect();
+        &refused_rows
+    } else {
+        let Some(rows) = reply.ok_body().and_then(|body| body["data"].as_array()) else {
+            return;
+        };
+        rows
     };
     let mut refs = local_map(controller, node, "refs");
     let entry = refs
@@ -714,6 +746,15 @@ pub(crate) fn read_reference_targets(
             ];
             let path = format!("/api/{}", encode_component(&target));
             let step = format!("refs:{target}:{index}");
+            if controller.read_only() {
+                // The ids a refusal shows (kn-dev spec p8/17 R17).
+                let mut asked = local_map(controller, node, "refsAsked");
+                asked.insert(
+                    step.clone(),
+                    Value::Array(batch.iter().cloned().map(Value::from).collect()),
+                );
+                controller.set_local(io, node, "refsAsked", Value::Object(asked));
+            }
             let _ = controller.block_http(
                 io,
                 node,
@@ -753,20 +794,27 @@ pub(crate) fn references_in(controller: &Controller, node: &str, document: &Valu
                 id: id.to_owned(),
                 label_only: false,
                 icon: crate::display::collection_icon(schema),
+                refused: false,
             },
         );
     }
     for (target, rows) in local_map(controller, node, "refs") {
         let schema = controller.schema_of(&target);
         for (id, row) in rows.as_object().into_iter().flatten() {
+            let refused = row["meta"][REFUSED] == Value::Bool(true);
             labels.entry(target.clone()).or_default().insert(
                 id.clone(),
                 Reference {
-                    label: display_value(row, schema),
+                    label: if refused {
+                        id.clone()
+                    } else {
+                        display_value(row, schema)
+                    },
                     collection: target.clone(),
                     id: id.clone(),
-                    label_only: false,
+                    label_only: refused,
                     icon: crate::display::collection_icon(schema),
+                    refused,
                 },
             );
         }
@@ -932,7 +980,8 @@ pub(crate) fn model(
         return model;
     };
     model["favorite"] = favorite_of(env, props, collection);
-    if views_on(props) {
+    crate::read_only::record_list(env, &mut model);
+    if views_on(env, props) {
         return record_list_views::model(controller, node, props, env, schema, model);
     }
     let types = controller.known_field_types();
@@ -1241,7 +1290,7 @@ pub(crate) fn event(
     payload: &Value,
 ) -> bool {
     let ready = phase(controller, node) == "ready";
-    if views_on(props) {
+    if views_on(env, props) {
         if record_list_views::event(controller, io, env, node, props, name, payload) {
             return true;
         }
@@ -1516,7 +1565,7 @@ pub(crate) fn fired(
     step: &str,
 ) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
-    if views_on(&props) {
+    if views_on(env, &props) {
         record_list_views::fired(controller, io, env, node, &props, step);
         return;
     }

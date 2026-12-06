@@ -616,5 +616,42 @@ test("a record's readers read its runs projected, on the list and its aggregate 
   assert.match(info, /`actor` and `record` with `data` only/)
   assert.match(info, /no `meta`/)
   assert.match(info, /`flowDisplayName`, its pinned version''?s `displayName`/)
-  for (const path of ['/api/flow-runs/{id}', '/api/flow-runs/{id}/steps']) assert.equal(runs.paths[path].get['x-kn-caller'], 'admin', path)
+  // Kn-dev spec p8/19 R19: a launcher reads their own run, projected; steps stay admin-only.
+  assert.equal(runs.paths['/api/flow-runs/{id}'].get['x-kn-caller'], 'member')
+  assert.equal(runs.paths['/api/flow-runs/{id}/steps'].get['x-kn-caller'], 'admin')
+})
+
+test('a member launches a flow that names their profile (kn-dev spec p8/19 R5–R13, R18, R19, R24)', () => {
+  const runs = YAML.parse(readFileSync(new URL('../openapi/core/flow-runs.yaml', import.meta.url), 'utf8'))
+  const launch = runs.paths['/api/flow-runs'].post
+  assert.equal(launch['x-kn-caller'], 'member')
+  assert.deepEqual(launch['x-kn-agent'], { expose: 'tool', tier: 'write', gate: 'none' })
+  for (const phrase of [/`launchers`/, /one answer for every case/, /`400 inputNotAllowed`/, /`meta.reason` `recordAccess`/, /`429 FLOW_LAUNCH_LIMIT`/, /`runAs` never applies/, /no\s+`input`, no `meta`/]) {
+    assert.match(launch.description, phrase)
+  }
+  assert.ok(launch.responses['429'])
+  const read = runs.paths['/api/flow-runs/{id}'].get
+  assert.deepEqual(read['x-kn-agent'], { expose: 'tool', tier: 'read', gate: 'none' })
+  assert.match(read.description, /`404 NOT_FOUND`, the answer of an unknown id/)
+  for (const path of ['/api/flow-runs/{id}/steps', '/api/flow-runs/{id}/signals']) {
+    assert.deepEqual(runs.paths[path].get['x-kn-agent'].gate, { system: 'MANAGE_WORKFLOWS' }, path)
+  }
+  assert.deepEqual(runs.paths['/api/flow-runs'].get['x-kn-agent'].gate, { system: 'MANAGE_WORKFLOWS' })
+})
+
+test('launchable flows: the read the confirmation and the agents use (kn-dev spec p8/19 R14, R15, R24)', () => {
+  const doc = YAML.parse(readFileSync(new URL('../openapi/core/launchable-flows.yaml', import.meta.url), 'utf8'))
+  const list = doc.paths['/api/launchable-flows'].get
+  const one = doc.paths['/api/launchable-flows/{id}'].get
+  for (const [op, id] of [[list, 'listLaunchableFlows'], [one, 'getLaunchableFlow']]) {
+    assert.equal(op.operationId, id)
+    assert.equal(op['x-kn-caller'], 'member')
+    assert.deepEqual(op['x-kn-agent'], { expose: 'tool', tier: 'read', gate: 'none' })
+    assert.equal(op.responses['200'].headers['Cache-Control'].schema.const, 'private, no-store')
+  }
+  assert.deepEqual(list.parameters.map((p) => p.name), ['filter[name][eq]', 'sort', 'page[size]', 'page[after]', 'fields[launchable-flows]'])
+  const schema = JSON.parse(readFileSync(new URL('../schemas/flows/launchable-flow.v1.schema.json', import.meta.url), 'utf8'))
+  assert.deepEqual(Object.keys(schema.$defs.attributes.properties).sort(), ['collection', 'description', 'displayName', 'inputSchema', 'name'])
+  assert.equal(schema.$defs.attributes.additionalProperties, false)
+  assert.equal(schema.$defs.resource.additionalProperties, false)
 })

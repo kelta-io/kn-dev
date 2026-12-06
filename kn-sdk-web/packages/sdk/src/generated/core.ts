@@ -14,7 +14,7 @@
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
- * fields: 77a2cbcdbea65e7d8b849ac075e71c6a68cc602ebdf45887138841151b355373
+ * fields: 67e293542d49636e35d553122945b7b36f60cc253de354adb4772ad2b8651be2
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
@@ -39,10 +39,10 @@
  * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
- * ui-views: 42183550db3463da33d43532f42594bc9995d26779b98cde6b65f8f4efb5e14c
+ * ui-views: d3b53a2c0d3890e14eb4f35e75fed5be123dc063f6a056801bfb479a45477969
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
-import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens } from '@kn/sdk';
+import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
 
 export interface ActivitySourcesAttributes {
   /**
@@ -2629,6 +2629,11 @@ export interface FieldsAttributes {
    */
   readonly rollup: NonNullable<RollupDefinition> | null;
   /**
+   * derive
+   * A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.
+   */
+  readonly derive: NonNullable<JsonValue> | null;
+  /**
    * autoNumber
    * The format of an auto-number field's numbers.
    */
@@ -2816,6 +2821,11 @@ export interface FieldsCreate {
    */
     readonly rollup?: NonNullable<RollupDefinition> | null;
   /**
+   * derive
+   * A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.
+   */
+    readonly derive?: NonNullable<JsonValue> | null;
+  /**
    * autoNumber
    * The format of an auto-number field's numbers.
    */
@@ -2976,6 +2986,11 @@ export interface FieldsUpdate {
    * What a rollup field aggregates over its master-detail children.
    */
     readonly rollup?: NonNullable<RollupDefinition> | null;
+  /**
+   * derive
+   * A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.
+   */
+    readonly derive?: NonNullable<JsonValue> | null;
   /**
    * autoNumber
    * The format of an auto-number field's numbers.
@@ -6879,9 +6894,9 @@ export interface UiViewsAttributes {
   readonly offeredToAgents: boolean | null;
   /**
    * definition
-   * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
+   * The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.
    */
-  readonly definition: NonNullable<JsonValue>;
+  readonly definition: NonNullable<ViewDefinition>;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -6953,9 +6968,9 @@ export interface UiViewsCreate {
     readonly offeredToAgents?: boolean | null;
   /**
    * definition
-   * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
+   * The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.
    */
-    readonly definition: NonNullable<JsonValue>;
+    readonly definition: NonNullable<ViewDefinition>;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -7013,9 +7028,9 @@ export interface UiViewsUpdate {
     readonly offeredToAgents?: boolean | null;
   /**
    * definition
-   * The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.
+   * The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.
    */
-    readonly definition?: NonNullable<JsonValue>;
+    readonly definition?: NonNullable<ViewDefinition>;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

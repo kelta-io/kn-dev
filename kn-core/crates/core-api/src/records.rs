@@ -32,7 +32,7 @@ use core_events::ConfigDispatcher;
 use core_metadata::admission::{Admissions, Write};
 use core_metadata::history::data as history_data;
 use core_metadata::protection::Sealed;
-use core_metadata::{Actor, Request};
+use core_metadata::{Actor, Request, WriteError};
 use core_model::Collection;
 use core_query::{
     DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, ReadScope, Resolved,
@@ -263,6 +263,13 @@ pub trait Gate: Send + Sync + 'static {
         _through: &'a crate::record_scope::Through<'a>,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
         Box::pin(async move { Err(ApiError::forbidden(Operation::Read.action(), collection.name())) })
+    }
+
+    /// The scope of the caller's own rows of `collection` (kn-dev spec p8/19 R18, R19): asked only
+    /// after [`Self::access`] refused the read of one record by id, or of a create's answer.
+    /// `None`, the default: the refusal stands. Never a list's scope.
+    fn own_scope(&self, _caller: &Self::Caller, _collection: &Collection) -> Result<Option<ReadScope>, ApiError> {
+        Ok(None)
     }
 
     /// The caller's write admissions for `collection` (spec p2/24 → Where admission runs), from
@@ -931,6 +938,7 @@ async fn admit<G: Gate>(
     operation: Operation,
     origin: Origin<'_>,
     listing: Option<Listing<'_>>,
+    by_id: bool,
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
@@ -944,7 +952,18 @@ async fn admit<G: Gate>(
         Origin::Bulk(_) => Borrow::Bulk,
         Origin::Http | Origin::Tool(_) | Origin::Documents => Borrow::None,
     };
-    let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await;
+    let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
+        // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
+        // own rows.
+        Err(Failure::Api(refused)) if by_id && refused.status() == StatusCode::FORBIDDEN => {
+            let resolved = engine.resolve(tx, name, fresh).await?;
+            match gate.own_scope(&caller, &resolved.collection)? {
+                Some(scope) => Ok((resolved, scope)),
+                None => Err(Failure::Api(refused)),
+            }
+        }
+        admitted => admitted,
+    };
     let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
     let (resolved, scope) = match (admitted, pair) {
         (Ok(admitted), Some((listing, pair))) => {
@@ -1452,6 +1471,7 @@ async fn within<G: Gate>(
         operation,
         call.origin,
         listing,
+        matches!((op, call.origin), (Op::Get(_), Origin::Http)),
     )
     .await;
     let Admitted {
@@ -1561,7 +1581,15 @@ async fn within<G: Gate>(
     let read_scope = if matches!(op, Op::Delete(_)) {
         None
     } else {
-        match state.gate.access(&caller, tx, collection, Operation::Read).await {
+        let access = match state.gate.access(&caller, tx, collection, Operation::Read).await {
+            Ok(read_scope) => Ok(read_scope),
+            // Kn-dev spec p8/19 R18: a create's answer may be of the caller's own row.
+            Err(error) if error.is_denial() && matches!(op, Op::Create(_)) => {
+                state.gate.own_scope(&caller, collection)?.ok_or(error)
+            }
+            Err(error) => Err(error),
+        };
+        match access {
             Ok(read_scope) => {
                 let id = written
                     .record
@@ -1799,13 +1827,27 @@ async fn perform<G: Gate>(
         .and_then(|value| value.to_str().ok());
     let ip = state.gate.client_ip(identity);
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
+    // Kn-dev spec p8/16 R12: a derivation's lookups read as the caller (a flow's run identity).
+    let lookups = CallerReader {
+        gate: &*state.gate,
+        engine: &state.engine,
+        caller,
+    };
     // A write needs an actor; a read does not. A record tool's is the run's (kn-dev spec p3/06 C5).
     let request = || match (actor, admissions, call.origin) {
         (Some(actor), Some(admissions), Origin::Http) => {
-            Ok(Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref()).within(call.session))
+            Ok(
+                Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref())
+                    .within(call.session)
+                    .with_lookups(&lookups),
+            )
         }
         (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
-            Ok(Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job).within(call.session))
+            Ok(
+                Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job)
+                    .within(call.session)
+                    .with_lookups(&lookups),
+            )
         }
         (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
             actor,
@@ -1815,7 +1857,8 @@ async fn perform<G: Gate>(
             collection.name(),
             tool.literal,
         )
-        .within(call.session)),
+        .within(call.session)
+        .with_lookups(&lookups)),
         _ => Err(ApiError::unauthorized()),
     };
     // The caller's entry for this collection: a write has one, or fails closed.
@@ -2419,6 +2462,41 @@ impl<G: Gate> record_extension::Reader for CallerReader<'_, G> {
             Ok(readable)
         })
     }
+}
+
+/// Kn-dev spec p8/16 R12, R14: a derivation's lookup reads with the writer's read scope, the
+/// decision its `GET /api/{target}/{id}` would make; a flow's caller is its run identity.
+impl<G: Gate> core_metadata::derive::LookupScope for CallerReader<'_, G> {
+    fn hidden<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<std::collections::BTreeSet<String>>, WriteError>> {
+        Box::pin(async move {
+            record_extension::Reader::hidden(self, tx, collection)
+                .await
+                .map_err(lookup_error)
+        })
+    }
+
+    fn readable<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<bool, WriteError>> {
+        Box::pin(async move {
+            record_extension::Reader::readable(self, tx, collection, &[id])
+                .await
+                .map(|readable| readable.contains(&id))
+                .map_err(lookup_error)
+        })
+    }
+}
+
+/// A lookup read that failed: the write fails with it, naming nothing of the record.
+fn lookup_error(error: ApiError) -> WriteError {
+    WriteError::Internal(format!("a derivation's lookup read failed: {}", error.status()))
 }
 
 /// The computed attributes of `collection`'s extension into `resources` (spec p3/05 C5), for
@@ -3555,7 +3633,12 @@ async fn seed_attempt<G: Gate>(
         if tx.has_security_metadata_guard() {
             state.gate.fence(&mut tx, admissions.stamp()).await?;
         }
-        let request = Request::caller(&actor, &admissions, None, None);
+        let lookups = CallerReader {
+            gate: &*state.gate,
+            engine: &state.engine,
+            caller: &caller,
+        };
+        let request = Request::caller(&actor, &admissions, None, None).with_lookups(&lookups);
         let written = engine
             .create_identified(&mut tx, &request, collection, record.body.clone(), record.id)
             .await?;

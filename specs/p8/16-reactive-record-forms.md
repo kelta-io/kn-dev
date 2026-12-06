@@ -1,9 +1,11 @@
 # P8.16 — Reactive record forms (security): derived values and the form's `saved` event
 
-> **Status:** ⚪ Draft (extractor, 2026-12-05). Craig reviews this spec; §5 holds the product
-> questions. This is a **security slice**: the field gate's new refusal (R14) lives in
-> `kn-core/crates/core-authz/`, a listed security path, so the implementing PR waits for Craig's
-> review. The reviewer bot reads this spec too.
+> **Status:** ✅ Built ([kelta-io/kn-dev#981](https://github.com/kelta-io/kn-dev/pull/981), 2026-12-05). §5 taken as recommended when
+> implementation started; Craig may overrule in review. This is a **security slice**: the field gate's new
+> refusal (R14) is decided in the write pipeline on the caller's read decision, which core-api's
+> record entry (a listed security path) supplies, and core-authz's definition view serves the
+> reduced `derive`; the implementing PR waits for Craig's review. The reviewer bot reads this spec
+> too.
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (the `derive` contract, the
 > catalog entry of `kn.record-form`, the render model, errors, conformance fixtures), `kn-core/`
 > (`core-model`, `core-metadata`, `core-authz`, `core-views`, `kn-core`), `kn-ui-core/` (the record
@@ -126,7 +128,7 @@ every-collection hook beside `every_rules`, so no write path can miss it.
 | # | Rule |
 |---|---|
 | R8 | **When.** On create, every derived field is derived. On update, a derived field is derived when the record as stage 6b left it **supplies** one of its sources: a field its expression reads (through formula fields transitively), a lookup's `reference`, or a derived field derived earlier in the same write. A record stored before `derive` existed is not changed by an unrelated edit, and gets no backfill (Q2). |
-| R9 | **What.** The expression is evaluated on the merged record (stored record, body over it, earlier derived values over that), in the collection's `formulaTimeZone`, with the request's one instant. Derived fields are evaluated in dependency order. The result is coerced to the field's storage type and set as if the body had supplied it. A blank lookup `reference` makes the lookup null. |
+| R9 | **What.** The expression is evaluated on the merged record (stored record, body over it, earlier derived values over that), in the tenant's `formula.time-zone` (p2/16), with the request's one instant. Derived fields are evaluated in dependency order. The result is coerced to the field's storage type and set as if the body had supplied it. A blank lookup `reference` makes the lookup null. |
 | R10 | **Editable.** With `editable: false` (the default) the caller may not supply the field: `400`, code `computed`, pointer `/data/attributes/<field>`, as p2/16 answers for a formula, even when equal to the derived value. With `editable: true` a value the body supplies wins, and the field is not derived in that write; a later write that supplies a source and not the field derives it again. |
 | R11 | **`immutable`.** A derived field that is also `immutable` is derived on create only: a snapshot taken when the record is made. An update that supplies its sources does not derive it, so `immutable`'s own refusal never fires on a derivation. |
 | R12 | **Lookup reads.** A lookup reads its target record by id in the write's transaction, with the writer's read scope, the decision a `GET /api/{target}/{id}` by that writer would make (row access p2/14 and p2/25, field access p2/24). A flow reads as its run identity (p3/06). A `PlatformWriter` reads as the platform. One read per (reference, id) per write, whatever the number of lookups through it. |
@@ -241,7 +243,7 @@ Design calls made here, not product questions:
 | R3 | `… › a derivation may not read an encrypted field`; `core-metadata::derive::tests::refuses_own_field` | black-box; kn-core unit |
 | R4 | `… › derivations may chain but not cycle` | black-box |
 | R5 | `core-metadata::derive::tests::refused_on_system_package_computed_and_conditional_fields` | kn-core unit |
-| R6 | `… › a field a derivation reads cannot be deleted`; `core-metadata::formulas::reference_tests::a_lookup_restricts_the_delete_of_its_target_field` | black-box; kn-core unit |
+| R6 | `… › a field a derivation reads cannot be deleted`; `core-metadata::formulas::reference_tests::a_derivation_restricts_the_deletes_of_what_it_reads` (its own collection); `kn-core::records_it::derived_values::a_lookup_restricts_the_delete_of_its_target_field` (the target's field, the `derive` delete guard) | black-box; kn-core unit; kn-core integration |
 | R7 | `kn-core::records_it::derived_values::derive_change_reloads_in_handler_only` | kn-core integration |
 | R8 | `… › a create derives every derived field`; `… › an update derives only when a source is supplied`; `… › a record from before the derivation takes unrelated edits` | black-box |
 | R9 | `… › a lookup copies the referenced record's field`; `… › a chain derives in dependency order`; `core-metadata::derive::tests::blank_reference_gives_null_lookup` | black-box; kn-core unit |
@@ -249,11 +251,11 @@ Design calls made here, not product questions:
 | R11 | `… › an immutable derived field is a create-time snapshot` | black-box |
 | R12 | `kn-core::records_it::derived_values::one_read_per_reference`; `… flow_write_reads_as_its_run_identity` | kn-core integration |
 | R13 | `… › a run-time failure refuses the write`; `… › a derived value that breaks a validation rule is answered at its field` | black-box |
-| R14 | `… › a caller who cannot read a source cannot derive from it`; `core-authz::field_access::tests::derive_source_hidden_refuses_write` | black-box; kn-core unit |
-| R15 | `core-authz::field_access::tests::hidden_derived_field_failure_names_no_field` | kn-core unit |
+| R14 | `… › a caller who cannot read a source › cannot derive from it`; `core-metadata::derive::tests::source_hidden_refuses_write`; `kn-core::records_it::derived_values::one_read_per_reference` (a lookup's target) | black-box; kn-core unit; kn-core integration |
+| R15 | `core-metadata::derive::tests::runtime_failure_is_derived_value_error` | kn-core unit |
 | R16 | `core-metadata::pipeline::tests::derivation_skips_import_and_migration_only` | kn-core unit |
 | R17 | `… › a rollup sums a derived field`; `… › a derived field filters, sorts and aggregates` | black-box |
-| R18 | `… › the definition serves the derivation`; `… › a caller who cannot read a source gets only editable`; `core-metadata::collection_schema::tests::non_editable_derived_is_read_only` | black-box; kn-core unit |
+| R18 | `… › the definition serves the derivation`; `… › a caller who cannot read a source › gets only editable`; `core-metadata::collection_schema::tests::non_editable_derived_is_read_only` | black-box; kn-core unit |
 | R19 | `kn-protocol/ui/conformance/render/models/kn.record-form.derived.json` (a source change, a lookup answer, a stale lookup answer, an uncompilable expression); `kn-ui-core::models::record_form::tests::derivation_follows_live_values`; `acceptance/ui/tests/end-user/derived-values.spec.ts › picking a price fills the list price and the net total` | conformance (WASM and native); kn-ui-core unit; black-box |
 | R20 | `kn-ui-core::models::record_form::tests::submit_leaves_derived_fields_to_the_server`; `… ::an_edit_of_an_editable_derived_field_is_sent`; `core-authz::views::tests::non_editable_derived_field_need_not_be_placed` | kn-ui-core unit; kn-core unit |
 | R21, R22 | `kn-protocol/ui/conformance/render/models/kn.record-form.saved.json` (state written, then actions); `acceptance/ui/tests/end-user/record-form-saved.spec.ts › a create form returns to its parent` | conformance; black-box |

@@ -1868,6 +1868,7 @@ mod picklists;
 mod formulas;
 
 mod conditional_fields;
+mod derived_values;
 mod rollups;
 mod rules;
 

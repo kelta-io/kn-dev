@@ -19,6 +19,7 @@ use crate::fields::{
 };
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
+use crate::models::line_grid::{self, Grid};
 use crate::models::own_setting::{self, Outcome};
 use crate::models::record_detail::{
     self, KEY as DETAIL_KEY, record_of, record_ref, references_of, schema_ref, schema_types,
@@ -652,13 +653,15 @@ pub(crate) fn section_answered(
 
 /// What one related list shows: from a `kn.related-list`'s props or a definition's
 /// `relatedLists` entry.
-struct Related {
-    collection: String,
-    field: String,
-    columns: Option<Vec<String>>,
-    sort: Option<(String, bool)>,
-    limit: u64,
-    title: Option<String>,
+pub(crate) struct Related {
+    pub(crate) collection: String,
+    pub(crate) field: String,
+    pub(crate) columns: Option<Vec<String>>,
+    pub(crate) sort: Option<(String, bool)>,
+    pub(crate) limit: u64,
+    pub(crate) title: Option<String>,
+    /// Kn-dev spec p8/15: the line grid's props (none on a definition's default list).
+    pub(crate) grid: Grid,
 }
 
 fn related_of(props: &Map<String, Value>) -> Option<Related> {
@@ -684,6 +687,7 @@ fn related_of(props: &Map<String, Value>) -> Option<Related> {
             .filter(|n| (1..=200).contains(n))
             .unwrap_or(DEFAULT_LIMIT),
         title: text_prop(props, "title").map(str::to_owned),
+        grid: Grid::of(props),
     })
 }
 
@@ -700,6 +704,7 @@ fn default_related(schema: &Value) -> Vec<Related> {
                 sort: None,
                 limit: DEFAULT_LIMIT,
                 title: str_of(entry, "displayName").map(str::to_owned),
+                grid: Grid::default(),
             })
         })
         .collect()
@@ -711,11 +716,60 @@ fn readable(env: &Env<'_>, related: &Related) -> bool {
 }
 
 fn shown_columns(schema: &Value, env: &Env<'_>, related: &Related) -> Vec<Value> {
-    list_columns(schema, env, related.columns.as_deref())
+    let shown = list_columns(schema, env, related.columns.as_deref())
         .into_iter()
         .filter(|column| related.columns.is_some() || name_of(column) != related.field)
         .cloned()
-        .collect()
+        .collect();
+    line_grid::must_supply_columns(schema, env, related, shown)
+}
+
+/// The `include` of a related list's reads: its readable reference columns (a self-reference
+/// may point to primary data, which JSON:API leaves out of `included`), unless a read refused it.
+fn include_of(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    prefix: &str,
+    related: &Related,
+    schema: &Value,
+) -> Option<String> {
+    let include: Vec<String> = shown_columns(schema, env, related)
+        .iter()
+        .filter(|column| {
+            str_of(&column["reference"], "target").is_some_and(|target| {
+                target != related.collection && object_permission(env, target).read
+            })
+        })
+        .map(|column| name_of(column).to_owned())
+        .take(MAX_INCLUDE)
+        .collect();
+    (!include.is_empty()
+        && controller.local(node, &format!("{prefix}plain")) != Some(&Value::Bool(true)))
+    .then(|| include.join(","))
+}
+
+/// The line grid's context of a `kn.related-list` (kn-dev spec p8/15).
+fn grid_ctx<'a>(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    related: &'a Related,
+    detail: &str,
+) -> Option<line_grid::Ctx<'a>> {
+    let schema = controller.schema_of(&related.collection)?.clone();
+    let record = parent_id(controller, detail)?;
+    let detail_props = controller.block_props(detail).cloned().unwrap_or_default();
+    Some(line_grid::Ctx {
+        columns: shown_columns(&schema, env, related),
+        include: include_of(controller, env, node, "", related, &schema),
+        types: controller.known_field_types(),
+        schema,
+        related,
+        record,
+        list_route: crate::models::record_list::route_name(&detail_props, "list")
+            .map(str::to_owned),
+    })
 }
 
 /// Reads one related list's page (`node` holds it under `prefix`).
@@ -772,23 +826,11 @@ fn related_read(
             },
         ));
     }
+    line_grid::page_query(related, &mut query);
     query.push(("page[number]".to_owned(), page.to_string()));
     query.push(("page[size]".to_owned(), related.limit.to_string()));
-    // A self-reference may point to primary data, which JSON:API leaves out of `included`.
-    let include: Vec<String> = shown_columns(&schema, env, related)
-        .iter()
-        .filter(|column| {
-            str_of(&column["reference"], "target").is_some_and(|target| {
-                target != related.collection && object_permission(env, target).read
-            })
-        })
-        .map(|column| name_of(column).to_owned())
-        .take(MAX_INCLUDE)
-        .collect();
-    if !include.is_empty()
-        && controller.local(node, &format!("{prefix}plain")) != Some(&Value::Bool(true))
-    {
-        query.push(("include".to_owned(), include.join(",")));
+    if let Some(include) = include_of(controller, env, node, prefix, related, &schema) {
+        query.push(("include".to_owned(), include));
     }
     if controller
         .local(node, &format!("{prefix}rows"))
@@ -805,6 +847,8 @@ fn related_read(
     ) {
         controller.set_local(io, node, &format!("{prefix}status"), Value::from("error"));
     }
+    // Kn-dev spec p8/15 R6, R7: the totals read with every page read.
+    line_grid::read_totals(controller, io, env, node, related, parent);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -831,6 +875,21 @@ fn related_answer(
             let document = document.clone();
             controller.set_local(io, node, &format!("{prefix}rows"), document);
             controller.set_local(io, node, &format!("{prefix}status"), Value::from("ready"));
+            // Kn-dev spec p8/15 R5: the levels below the roots.
+            if related.grid.parent.is_some()
+                && let Some(schema) = controller.schema_of(&related.collection).cloned()
+            {
+                let include = include_of(controller, env, node, prefix, related, &schema);
+                line_grid::roots_read(
+                    controller,
+                    io,
+                    env,
+                    node,
+                    related,
+                    parent,
+                    include.as_deref(),
+                );
+            }
         }
         None => {
             // The child answered that the caller may not have it: as without read permission.
@@ -1037,7 +1096,16 @@ fn related_model(
     let records = document["data"].as_array().cloned().unwrap_or_default();
     let shown = shown_columns(&schema, env, related);
     let types = controller.known_field_types();
-    let references = crate::models::record_list::references_in(controller, node, &document);
+    let grid = related.grid.active() && prefix.is_empty();
+    let references = if grid {
+        crate::models::record_list::references_in(
+            controller,
+            node,
+            &line_grid::merged(controller, node, &document),
+        )
+    } else {
+        crate::models::record_list::references_in(controller, node, &document)
+    };
     let display = str_of(&schema, "displayField");
     model["columns"] = Value::Array(
         shown
@@ -1050,35 +1118,39 @@ fn related_model(
             })
             .collect(),
     );
+    let cells_of = |record: &Value| -> (Value, Vec<Value>) {
+        let id = str_of(record, "id").unwrap_or_default();
+        let target = record_route(env, controller.area, &related.collection, id);
+        let cells: Vec<Value> = shown
+            .iter()
+            .enumerate()
+            .map(|(position, column)| {
+                if position == 0 && Some(name_of(column)) == display {
+                    object([("text", Value::from(display_value(record, Some(&schema))))])
+                } else {
+                    field_display(
+                        env,
+                        controller.area,
+                        column,
+                        record,
+                        &types,
+                        &references,
+                        false,
+                        position != 0 || target.is_none(),
+                    )
+                }
+            })
+            .collect();
+        (target.unwrap_or(Value::Null), cells)
+    };
     model["rows"] = Value::Array(
         records
             .iter()
             .map(|record| {
-                let id = str_of(record, "id").unwrap_or_default();
-                let target = record_route(env, controller.area, &related.collection, id);
-                let cells: Vec<Value> = shown
-                    .iter()
-                    .enumerate()
-                    .map(|(position, column)| {
-                        if position == 0 && Some(name_of(column)) == display {
-                            object([("text", Value::from(display_value(record, Some(&schema))))])
-                        } else {
-                            field_display(
-                                env,
-                                controller.area,
-                                column,
-                                record,
-                                &types,
-                                &references,
-                                false,
-                                position != 0 || target.is_none(),
-                            )
-                        }
-                    })
-                    .collect();
+                let (link, cells) = cells_of(record);
                 object([
-                    ("key", Value::from(id)),
-                    ("link", target.unwrap_or(Value::Null)),
+                    ("key", Value::from(str_of(record, "id").unwrap_or_default())),
+                    ("link", link),
                     ("cells", Value::Array(cells)),
                 ])
             })
@@ -1086,6 +1158,30 @@ fn related_model(
     );
     if records.is_empty() {
         model["emptyText"] = Value::from(message(env, "blocks.related.empty", &[]));
+    }
+    // Kn-dev spec p8/15: the line grid's rows (nested, with their drafts) and parts.
+    if grid
+        && let Some(record) =
+            detail_of(controller, node).and_then(|detail| parent_id(controller, &detail))
+    {
+        let ctx = line_grid::Ctx {
+            related,
+            schema: schema.clone(),
+            types: types.clone(),
+            columns: shown.clone(),
+            record,
+            include: None,
+            list_route: list_route.map(str::to_owned),
+        };
+        line_grid::model(
+            controller,
+            env,
+            node,
+            &ctx,
+            &mut model,
+            &references,
+            &cells_of,
+        );
     }
     let more = document["meta"]["page"]["totalPages"].as_u64().unwrap_or(1) > 1;
     if more {
@@ -1160,6 +1256,14 @@ pub(crate) fn related_start(
     let (Some(related), Some(detail)) = (related_of(props), detail_of(controller, node)) else {
         return;
     };
+    if related.grid.active() && readable(env, &related) {
+        // Kn-dev spec p8/15 R7: a change of the child collection reads the grid again.
+        controller.hold_collections(
+            io,
+            node,
+            std::collections::BTreeSet::from([related.collection.clone()]),
+        );
+    }
     if let Some(parent) = parent_id(controller, &detail) {
         related_read(controller, io, env, node, "", &related, &parent);
     }
@@ -1177,14 +1281,28 @@ pub(crate) fn related_list_answered(
     let (Some(related), Some(detail)) = (related_of(&props), detail_of(controller, node)) else {
         return;
     };
-    match step {
-        "rows" => {
-            if let Some(parent) = parent_id(controller, &detail) {
-                related_answer(controller, io, env, node, "", &related, &parent, reply);
-            }
+    if step == "rows" {
+        if let Some(parent) = parent_id(controller, &detail) {
+            related_answer(controller, io, env, node, "", &related, &parent, reply);
         }
-        _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
+        return;
     }
+    if related.grid.active()
+        && let Some(ctx) = grid_ctx(controller, env, node, &related, &detail)
+    {
+        match line_grid::answered(controller, io, env, node, &ctx, step, reply) {
+            Some(true) => return,
+            Some(false) => {
+                // A level refused its `include`: everything reads again without it.
+                controller.set_local(io, node, "plain", Value::Bool(true));
+                let parent = ctx.record.clone();
+                related_read(controller, io, env, node, "", &related, &parent);
+                return;
+            }
+            None => {}
+        }
+    }
+    crate::models::record_list::refs_answered(controller, io, node, step, reply);
 }
 
 pub(crate) fn related_list_event(
@@ -1202,6 +1320,12 @@ pub(crate) fn related_list_event(
     let Some(parent) = parent_id(controller, &detail) else {
         return true;
     };
+    if related.grid.active()
+        && !matches!(name, "page" | "retry")
+        && let Some(ctx) = grid_ctx(controller, env, node, &related, &detail)
+    {
+        return line_grid::event(controller, io, env, node, &ctx, name, payload);
+    }
     match name {
         "page" => {
             let Some(number) = payload
@@ -1244,6 +1368,26 @@ pub(crate) fn related_list_model(
 }
 
 /// A held child collection changed: the related list reads its page again.
+/// A definition a `kn.related-list` waited on answered: a list already drawn keeps its rows (a line
+/// grid's reference search that waited goes now, kn-dev spec p8/15); any other reads.
+pub(crate) fn related_schema_resume(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+) {
+    let drawn = controller
+        .node(node)
+        .and_then(|definition| str_of(definition, "type"))
+        == Some(RELATED_KEY)
+        && controller.local(node, "status").and_then(Value::as_str) == Some("ready");
+    if drawn {
+        line_grid::resume_searches(controller, io, node);
+        return;
+    }
+    related_resume(controller, io, env, node);
+}
+
 pub(crate) fn related_resume(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
     if controller
@@ -1394,5 +1538,482 @@ mod tests {
             .collect();
         assert!(shown.contains(&"legacy"), "{shown:?}");
         assert!(!shown.contains(&"ssn"), "{shown:?}");
+    }
+
+    // ---- kn-dev spec p8/15: the line grid ----
+
+    fn grid_fixture(file: &str) -> Value {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json")
+    }
+
+    /// The fixture's first `steps` inputs, each step's output in order; `read_only` opens the
+    /// session read-only.
+    fn grid_drive(fixture: &Value, steps: usize, read_only: bool) -> (crate::UiCore, Vec<Value>) {
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let mut core = crate::UiCore::new(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+        );
+        let mut outputs = Vec::new();
+        for step in fixture["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(steps)
+        {
+            let mut input = step["input"].clone();
+            if read_only && input["kind"] == "open" {
+                input["readOnly"] = Value::Bool(true);
+            }
+            outputs.push(core.handle(&input, Some(&now)).to_json());
+        }
+        (core, outputs)
+    }
+
+    fn grid_props(fixture: &mut Value) -> &mut Value {
+        let nodes = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+            ["nodes"];
+        &mut nodes[0]["slots"]["body"][0]["props"]
+    }
+
+    fn grid_model(core: &crate::UiCore, id: &str) -> Value {
+        fn find<'a>(value: &'a Value, id: &str) -> Option<&'a Value> {
+            match value {
+                Value::Object(map)
+                    if map.get("id") == Some(&Value::from(id)) && map.contains_key("key") =>
+                {
+                    Some(value)
+                }
+                Value::Object(map) => map.values().find_map(|each| find(each, id)),
+                Value::Array(items) => items.iter().find_map(|each| find(each, id)),
+                _ => None,
+            }
+        }
+        let tree = core.tree("s1").expect("the session");
+        find(tree, id)
+            .map(|node| node["model"].clone())
+            .expect("the node")
+    }
+
+    fn http_effects(output: &Value) -> Vec<Value> {
+        output["effects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|effect| effect["kind"] == "http")
+            .cloned()
+            .collect()
+    }
+
+    fn event(core: &mut crate::UiCore, node: &str, name: &str, payload: Value) -> Value {
+        let generation = core
+            .tree("s1")
+            .map(|tree| tree["generation"].clone())
+            .unwrap_or(Value::from("2"));
+        let input = serde_json::json!({"kind": "event", "session": "s1", "generation": generation,
+            "node": node, "name": name, "payload": payload});
+        core.handle(&input, Some("2026-03-31T12:00:00Z")).to_json()
+    }
+
+    /// Kn-dev spec p8/15 R5: levels read until `maxDepth` levels below the roots, then stop.
+    #[test]
+    fn descendants_stop_at_max_depth() {
+        // maxDepth 3: the second level's last batch reads the third level; the third reads none.
+        let fixture = grid_fixture("kn.related-list.nested.json");
+        let (core, outputs) = grid_drive(&fixture, 13, false);
+        assert_eq!(http_effects(&outputs[10]).len(), 2, "{}", outputs[10]);
+        assert!(http_effects(&outputs[12]).is_empty(), "{}", outputs[12]);
+        let rows = grid_model(&core, "tasks")["rows"].clone();
+        let deepest = rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["depth"].as_u64())
+            .max();
+        assert_eq!(deepest, Some(3), "{rows}");
+        // maxDepth 2: the second level reads nothing below it.
+        let mut fixture = grid_fixture("kn.related-list.nested.json");
+        grid_props(&mut fixture)["maxDepth"] = Value::from(2);
+        let (core, outputs) = grid_drive(&fixture, 11, false);
+        assert!(http_effects(&outputs[10]).is_empty(), "{}", outputs[10]);
+        let rows = grid_model(&core, "tasks")["rows"].clone();
+        let deepest = rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["depth"].as_u64())
+            .max();
+        assert_eq!(deepest, Some(2), "{rows}");
+        assert!(
+            rows.as_array()
+                .into_iter()
+                .flatten()
+                .all(|row| row["actions"].get("addUnder").is_none()
+                    || row["depth"].as_u64() < Some(2)),
+            "{rows}"
+        );
+    }
+
+    /// Kn-dev spec p8/15 R8: a column edits in place only with `edit`, the caller's edit
+    /// permission and the field editable for the caller; never the list's own field or a
+    /// system-maintained one.
+    #[test]
+    fn cell_editability() {
+        let editable = |model: &Value| -> Vec<String> {
+            model["columns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|column| column["editable"] == true)
+                .filter_map(|column| column["field"].as_str().map(str::to_owned))
+                .collect()
+        };
+        let fixture = grid_fixture("kn.related-list.edit.json");
+        let (core, _) = grid_drive(&fixture, 8, false);
+        assert_eq!(
+            editable(&grid_model(&core, "lines")),
+            ["name", "product", "quantity", "status"]
+        );
+
+        // Read-only for the caller, system-maintained, or the list's own field: not editable.
+        let mut fixture = grid_fixture("kn.related-list.edit.json");
+        fixture["manifest"]["principal"]["permissions"]["fieldPermissions"] =
+            serde_json::json!({"quote-lines": {"quantity": "READ_ONLY"}});
+        grid_props(&mut fixture)["columns"] =
+            serde_json::json!(["name", "quantity", "updatedAt", "quote"]);
+        let (mut core, _) = grid_drive(&fixture, 8, false);
+        assert_eq!(editable(&grid_model(&core, "lines")), ["name"]);
+        event(
+            &mut core,
+            "lines",
+            "editCell",
+            serde_json::json!({"key": "l1", "field": "name"}),
+        );
+        let cells = grid_model(&core, "lines")["rows"][0]["editing"]["cells"].clone();
+        assert_eq!(
+            cells
+                .as_object()
+                .map(|cells| cells.keys().cloned().collect::<Vec<_>>()),
+            Some(vec!["name".to_owned()]),
+            "{cells}"
+        );
+
+        // Without `edit`, or without the edit permission: nothing edits, and a cell does not open.
+        for edit in [
+            |fixture: &mut Value| grid_props(fixture)["edit"] = Value::Bool(false),
+            |fixture: &mut Value| {
+                fixture["manifest"]["principal"]["permissions"]["objectPermissions"]["quote-lines"]
+                    ["canEdit"] = Value::Bool(false);
+            },
+        ] {
+            let mut fixture = grid_fixture("kn.related-list.edit.json");
+            edit(&mut fixture);
+            let (mut core, _) = grid_drive(&fixture, 8, false);
+            assert!(editable(&grid_model(&core, "lines")).is_empty());
+            event(
+                &mut core,
+                "lines",
+                "editCell",
+                serde_json::json!({"key": "l1", "field": "name"}),
+            );
+            let row = grid_model(&core, "lines")["rows"][0].clone();
+            assert!(row.get("editing").is_none(), "{row}");
+        }
+    }
+
+    /// Kn-dev spec p8/15 R9: an open row's cells are `kn.record-form`'s controls of those fields.
+    #[test]
+    fn cell_control_is_the_forms() {
+        let fixture = grid_fixture("kn.related-list.edit.json");
+        let (core, _) = grid_drive(&fixture, 9, false);
+        let cells = grid_model(&core, "lines")["rows"][0]["editing"]["cells"].clone();
+        assert_eq!(
+            cells["status"],
+            serde_json::json!({"disabled": false, "error": null, "field": "status", "free": false, "help": null,
+                "label": "status", "options": [{"disabled": false, "label": "Draft", "value": "draft"},
+                {"disabled": false, "label": "Final", "value": "final"}], "renderer": "picklist",
+                "required": false, "value": "draft"})
+        );
+        assert_eq!(
+            cells["product"]["reference"],
+            serde_json::json!({"collection": "products", "options": [], "placeholder": "Search products",
+                "selectedLabel": "Anvil", "status": "idle"})
+        );
+        assert_eq!(cells["name"]["required"], true);
+        assert_eq!(cells["quantity"]["renderer"], "number");
+    }
+
+    /// Kn-dev spec p8/15 R11: the row's field checks run before any write.
+    #[test]
+    fn row_checks_run_before_write() {
+        let fixture = grid_fixture("kn.related-list.edit.json");
+        let (core, outputs) = grid_drive(&fixture, 16, false);
+        assert_eq!(fixture["steps"][15]["input"]["name"], "saveRow");
+        assert!(http_effects(&outputs[15]).is_empty(), "{}", outputs[15]);
+        let row = grid_model(&core, "lines")["rows"][1].clone();
+        assert!(
+            row["editing"]["cells"]["name"]["error"].is_string(),
+            "{row}"
+        );
+    }
+
+    /// Kn-dev spec p8/15 R16, R17: `add` only with `create`, the create permission and the list's
+    /// field editable on create, and never in a read-only session.
+    #[test]
+    fn add_follows_permissions() {
+        let offered = |edit: &dyn Fn(&mut Value), read_only: bool| {
+            let mut fixture = grid_fixture("kn.related-list.edit.json");
+            edit(&mut fixture);
+            let (mut core, _) = grid_drive(&fixture, 8, read_only);
+            let model = grid_model(&core, "lines");
+            event(&mut core, "lines", "addRow", serde_json::json!({}));
+            let drafted = grid_model(&core, "lines")["rows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|row| row["draft"] == true);
+            assert_eq!(model.get("add").is_some(), drafted, "{model}");
+            drafted
+        };
+        assert!(offered(&|_| {}, false));
+        assert!(!offered(
+            &|fixture| grid_props(fixture)["create"] = Value::Bool(false),
+            false
+        ));
+        assert!(!offered(
+            &|fixture| {
+                fixture["manifest"]["principal"]["permissions"]["objectPermissions"]["quote-lines"]
+                    ["canCreate"] = Value::Bool(false);
+            },
+            false
+        ));
+        assert!(!offered(
+            &|fixture| {
+                fixture["manifest"]["principal"]["permissions"]["fieldPermissions"] =
+                    serde_json::json!({"quote-lines": {"quote": "READ_ONLY"}});
+            },
+            false
+        ));
+        assert!(!offered(&|_| {}, true));
+    }
+
+    /// Kn-dev spec p8/15 R19: append, the midpoint per storage and the ends.
+    #[test]
+    fn positions() {
+        use line_grid::Position;
+        let read = |value: Value| Position::read(&value).expect("a position");
+        let wire = |position: &Position, storage: &str| position.wire(storage);
+        // Append: 1024 with no sibling, else the last plus 1024.
+        assert_eq!(
+            wire(&Position::after(None, "integer", 0), "integer"),
+            Value::from(1024)
+        );
+        assert_eq!(
+            wire(
+                &Position::after(Some(&read(Value::from(2048))), "integer", 0),
+                "integer"
+            ),
+            Value::from(3072)
+        );
+        assert_eq!(
+            wire(
+                &Position::after(Some(&read(Value::from(1.5))), "float", 0),
+                "float"
+            ),
+            serde_json::json!(1025.5)
+        );
+        // Integer: the midpoint rounded down; no room between neighbours one apart.
+        let between = |a: Value, b: Value, storage: &str, scale: u32| {
+            Position::between(&read(a), &read(b), storage, scale).map(|p| p.wire(storage))
+        };
+        assert_eq!(
+            between(Value::from(1024), Value::from(2048), "integer", 0),
+            Some(Value::from(1536))
+        );
+        assert_eq!(
+            between(Value::from(1), Value::from(4), "integer", 0),
+            Some(Value::from(2))
+        );
+        assert_eq!(between(Value::from(1), Value::from(2), "integer", 0), None);
+        // Decimal: the siblings' scale.
+        assert_eq!(
+            between(Value::from("1.00"), Value::from("1.10"), "decimal", 2),
+            Some(serde_json::json!(1.05))
+        );
+        assert_eq!(
+            between(Value::from("1.00"), Value::from("1.01"), "decimal", 2),
+            None
+        );
+        // Float: as is, until it cannot split.
+        assert_eq!(
+            between(Value::from(1.0), Value::from(2.0), "float", 0),
+            Some(serde_json::json!(1.5))
+        );
+        assert_eq!(
+            between(
+                Value::from(1.0),
+                Value::from(1.0 + f64::EPSILON),
+                "float",
+                0
+            ),
+            None
+        );
+        // Before the first: the first minus 1024.
+        assert_eq!(
+            wire(
+                &Position::before(&read(Value::from(1024)), "integer", 0),
+                "integer"
+            ),
+            Value::from(0)
+        );
+        assert_eq!(
+            line_grid::scale_of(
+                "decimal",
+                &[read(Value::from("1.5")), read(Value::from("2.25"))]
+            ),
+            2
+        );
+        assert_eq!(
+            line_grid::scale_of("integer", &[read(Value::from("1.5"))]),
+            0
+        );
+    }
+
+    /// Kn-dev spec p8/15 R20: written one at a time, the renumbering keeps a valid order at
+    /// every step (each written row after every unwritten one, in its new order) and ends in the
+    /// new order.
+    #[test]
+    fn renumbering_keeps_order_at_every_step() {
+        use line_grid::Position;
+        for (storage, scale, values) in [
+            (
+                "integer",
+                0,
+                vec![
+                    Value::from(1),
+                    Value::from(2),
+                    Value::from(3),
+                    Value::from(4),
+                ],
+            ),
+            (
+                "decimal",
+                2,
+                vec![
+                    Value::from("1.00"),
+                    Value::from("1.01"),
+                    Value::from("1.02"),
+                    Value::from("1.03"),
+                ],
+            ),
+            (
+                "float",
+                0,
+                vec![
+                    Value::from(1.0),
+                    Value::from(1.0),
+                    Value::from(2.0),
+                    Value::from(3.0),
+                ],
+            ),
+        ] {
+            let keys = ["a", "b", "c", "d"];
+            let mut current: Vec<(String, Position)> = keys
+                .iter()
+                .zip(&values)
+                .map(|(key, value)| ((*key).to_owned(), Position::read(value).expect("position")))
+                .collect();
+            // d moves before b.
+            let wanted = ["a", "d", "b", "c"];
+            let order: Vec<(String, Option<Position>)> = wanted
+                .iter()
+                .map(|key| {
+                    let position = current
+                        .iter()
+                        .find(|(each, _)| each == key)
+                        .map(|(_, p)| p.clone());
+                    ((*key).to_owned(), position)
+                })
+                .collect();
+            let writes = line_grid::renumbering(&order, storage, scale);
+            assert_eq!(writes.len(), 4, "{storage}: every sibling is written");
+            let sorted = |current: &[(String, Position)]| -> Vec<String> {
+                let mut rows = current.to_vec();
+                rows.sort_by(|(a, pa), (b, pb)| {
+                    if pa.gt(pb) {
+                        std::cmp::Ordering::Greater
+                    } else if pb.gt(pa) {
+                        std::cmp::Ordering::Less
+                    } else {
+                        a.cmp(b)
+                    }
+                });
+                rows.into_iter().map(|(key, _)| key).collect()
+            };
+            let mut written: Vec<String> = Vec::new();
+            for (key, position) in writes {
+                let slot = current
+                    .iter_mut()
+                    .find(|(each, _)| *each == key)
+                    .expect("a sibling");
+                slot.1 = Position::read(&position.wire(storage)).expect("stored");
+                written.insert(0, key.clone());
+                let now = sorted(&current);
+                let tail: Vec<String> = now[now.len() - written.len()..].to_vec();
+                assert_eq!(
+                    tail, written,
+                    "{storage}: the written rows sit last, in their new order: {now:?}"
+                );
+            }
+            assert_eq!(sorted(&current), wanted, "{storage}");
+        }
+    }
+
+    /// Kn-dev spec p8/15 R21: moves only when every root is on one page; otherwise the model says
+    /// why and offers none, and a move event sends nothing.
+    #[test]
+    fn reorder_unavailable_past_one_page() {
+        let fixture = grid_fixture("kn.related-list.edit.json");
+        let (core, _) = grid_drive(&fixture, 8, false);
+        assert_eq!(
+            grid_model(&core, "lines")["reorder"],
+            serde_json::json!({"available": true})
+        );
+
+        let mut fixture = grid_fixture("kn.related-list.edit.json");
+        fixture["steps"][7]["input"]["result"]["body"]["meta"]["page"]["totalPages"] =
+            Value::from(2);
+        let (mut core, _) = grid_drive(&fixture, 8, false);
+        let model = grid_model(&core, "lines");
+        assert_eq!(model["reorder"]["available"], false, "{model}");
+        assert!(model["reorder"]["reason"].is_string(), "{model}");
+        for row in model["rows"].as_array().into_iter().flatten() {
+            assert!(
+                row["actions"].get("moveUp").is_none() && row["actions"].get("moveDown").is_none(),
+                "{row}"
+            );
+        }
+        let output = event(
+            &mut core,
+            "lines",
+            "moveUp",
+            serde_json::json!({"key": "l3"}),
+        );
+        assert!(http_effects(&output).is_empty(), "{output}");
+        let output = event(
+            &mut core,
+            "lines",
+            "move",
+            serde_json::json!({"key": "l3", "before": "l1"}),
+        );
+        assert!(http_effects(&output).is_empty(), "{output}");
     }
 }

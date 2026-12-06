@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { forSlice } from '../../support/slices';
 import { expect, requireSlices, tenantPath, test } from '../../support/ui';
 import { openAppNav } from '../../support/pages';
+import { addLine, cell, dropLineGrid, lineGrid, openGrid } from '../../support/line-grid';
 
 test.describe('Accessibility', () => {
   requireSlices('07');
@@ -103,5 +104,35 @@ test.describe('Accessibility', () => {
         .filter((testId) => testId !== null),
     );
     expect(obscured, 'Views links another element covers').toEqual([]);
+  });
+
+  test('the line grid has no violations', forSlice('p8/15'), async ({ page, request, data }) => {
+    // Kn-dev spec p8/15 R24: the treegrid, closed and with a row open, then with the delete confirmation.
+    const grid = await lineGrid(request, data, { parentField: 'parent', totals: [{ measure: 'count' }] });
+    try {
+      const bundle = await addLine(request, grid, { name: 'Bundle', quantity: 1, position: 1024 });
+      await addLine(request, grid, { name: 'Part', quantity: 2, position: 1024 }, bundle);
+      await openGrid(page, grid);
+      const scan = async (what: string) => {
+        await expect(page.locator('[aria-busy="true"]'), what).toHaveCount(0);
+        const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+        const blocking = results.violations
+          .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
+          .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+        expect(blocking, what).toEqual([]);
+      };
+      await scan('closed');
+      await cell(page, 0, 'name').click();
+      await expect(page.getByTestId('field-name')).toBeFocused();
+      await scan('a row open');
+      await page.getByTestId('field-name').press('Escape');
+      await page.keyboard.press('Escape');
+      await page.getByTestId('related-row-menu-1').click();
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      await expect(page.getByTestId('related-delete-confirm')).toBeVisible();
+      await scan('the delete confirmation');
+    } finally {
+      await dropLineGrid(request, grid);
+    }
   });
 });

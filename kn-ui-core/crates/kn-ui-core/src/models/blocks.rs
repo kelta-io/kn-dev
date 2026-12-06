@@ -107,6 +107,26 @@ pub(crate) fn restarts(key: &str) -> bool {
     )
 }
 
+/// Whether `event` of a `key` block is one the core raises itself, so never a renderer's input
+/// (kn-dev spec p8/16 R21: `kn.record-form`'s `saved`).
+pub(crate) fn core_raised(key: &str, event: &str) -> bool {
+    key == record_form::KEY && event == record_form::SAVED
+}
+
+/// Whether a change of a block's props from `before` to `after` starts it again: a record form's
+/// bound starting values are read when a create starts, so their change alone does not (kn-dev
+/// spec p8/16 R26).
+pub(crate) fn restarts_on(
+    key: &str,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> bool {
+    restarts(key)
+        && before != after
+        && (key != record_form::KEY
+            || record_form::without_values(before) != record_form::without_values(after))
+}
+
 /// A newly shown block's first reads.
 pub(crate) fn start(
     controller: &mut Controller,
@@ -187,7 +207,7 @@ pub(crate) fn resume(
             record_detail::resume(controller, io, env, node, &props);
             record_page::related_resume(controller, io, env, node);
         }
-        "kn.related-list" => record_page::related_resume(controller, io, env, node),
+        "kn.related-list" => record_page::related_schema_resume(controller, io, env, node),
         "kn.record-form" => record_form::resume(controller, io, env, node, &props),
         "kn.stage-path" => stage_path::resume(controller, io, env, node, &props),
         "kn.tree" => tree_block::resume(controller, io, env, node),

@@ -494,4 +494,56 @@ collection, an id that is none or a record they cannot read is an empty page), t
   `include`, so `filter[test]` too). `trigger` is also `403` to name: its stored value holds more.
 - The route's `filter[test]=false` default is the admin's: the record scope reads the request's own
   parameters, and its page links keep the two filters.
-- `GET /flow-runs/{id}`, its steps and a realtime subscription stay `MANAGE_WORKFLOWS`-only.
+- `GET /flow-runs/{id}` of another user's run, its steps and a realtime subscription stay
+  `MANAGE_WORKFLOWS`-only; a launcher reads their own run by id (kn-dev spec p8/19 R19, below).
+
+### Member launches (kn-dev spec p8/19)
+
+A flow's author opens a `manual` flow to members by naming profiles in its trigger config:
+`trigger.config.launchers` `{profiles, recordAccess}` (R1). `profiles` (1–50 profile names, each a
+restricting `x-kn-ref` by key, so deleting a named profile is `409 IN_USE`) is sorted on write
+(the normalize hook `launchers-sorted`, `record_triggers::sort_launchers`); `recordAccess` is
+`edit` (the default) or `read`. `launchers` needs the trigger's `collection` (`400 required` at
+`trigger/config/collection`, `record_triggers::manual_checks`).
+
+**The launch** (R5–R13). `POST /{slug}/api/flow-runs` by a user whom the bundle refuses the create
+of `flow-runs` reaches the member launch instead of the collection's `403`: core-authz
+`read_scope::cedar_access` admits that one create at the access stage (its scope reads no row),
+and `records::CedarPermission` judges it in the write with `flow_launch::decide`, in order:
+
+1. a guest is `401` (the access stage);
+2. `retryOf`, `mode` or `test: true` is `403 FORBIDDEN` (R6);
+3. a delegated request whose delegation side does not hold `MANAGE_WORKFLOWS` is `403` (R8);
+4. the flow's row, read `FOR SHARE` in the launch's transaction, must be active, `manual`, hold
+   `launchers` and name the caller's profile: an unknown, inactive, other-type or not-naming flow
+   is one `403 FORBIDDEN` with no `meta` (R7, `flow_launch::launchable`, the one rule);
+5. a flow without `inputSchema` admits only `{}`: `400 inputNotAllowed` at `input` (R9);
+6. `record` is required (`400 required` at `/data/relationships/record`); another collection's is
+   `400 reference`; one the caller cannot read is `404` (R10);
+7. `recordAccess: edit` needs the record's update admission as the caller (the empty `PATCH`
+   decision, `record_tools::identity_record_access`, which kn-core's launch route computes and
+   hands over as the input-only `launchRecordEditable`): else `403 FORBIDDEN` `meta.reason`
+   `recordAccess` (R11);
+8. the caller's runs that are not final (`QUEUED`, `RUNNING`, `WAITING`), counted under a per-user
+   advisory lock (index `flow_run_active_launches`, migration `0123`), are fewer than
+   `flows.launch.max-active-per-user` (default 10): else `429 FLOW_LAUNCH_LIMIT` with `meta.limit`
+   and no `Retry-After` (`WriteError::Capped`) (R12). The count takes every root, non-test run the
+   caller launched (`actor` the caller, `actorSource` `CALLER`), including any launched while they
+   held `MANAGE_WORKFLOWS`: a run row does not record which path admitted it.
+
+The run then goes through `launch-or-retry` as any launch: `actor` the caller, `actorSource`
+`CALLER`, `actorVia` for a delegated request; `runAs` never applies (R13). A `MANAGE_WORKFLOWS`
+holder's launch is unchanged.
+
+**Reads** (R14, R15, R18, R19). `GET /{slug}/api/launchable-flows` and `…/{id}` (core-authz
+`flow_launch::list`, `one`) serve the flows the caller may launch now: every active flow for a
+`MANAGE_WORKFLOWS` holder, R7's flows for anyone else (`flow_launch::reach`). Five attributes
+(`name`, `displayName`, `description`, `collection`, `inputSchema`), `links.self`, nothing else;
+`filter[name][eq]`, `sort` by `name` or `displayName`, cursor pages (`page[size]` 1–200) and
+`fields[launchable-flows]`; any other parameter is `400`; an unknown or not-launchable id is one
+`404`; every answer `private, no-store`. A launcher's `201` and `GET /flow-runs/{id}` of their own
+run are projected as the record scope projects a run (core-api `Gate::own_scope`, asked only after
+the access stage refused a read by id or a create's answer; core-authz
+`read_scope::own_run_scope`, the scope's third maker): rows whose `actor` is the caller,
+`actorSource` `CALLER`, not `test`, no `parentRun`; another run is `404`. Steps, signals, `PATCH`
+and the run list stay `MANAGE_WORKFLOWS`-only.

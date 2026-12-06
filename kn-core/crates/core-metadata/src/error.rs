@@ -99,6 +99,11 @@ pub enum WriteError {
     /// (spec p2/27). Nothing is stored.
     #[error("The rollup value does not fit its field")]
     RollupOverflow(String),
+    /// A derivation refused the write (kn-dev spec p8/16): `403 FORBIDDEN` with `meta.reason`
+    /// `derivedSourceHidden` (R14), or `422 DERIVED_VALUE_ERROR` (R13, R15). `field` is the derived
+    /// field, at whose pointer the error is answered, when the answer may name it.
+    #[error("{}", .0.detail)]
+    Derived(Box<DerivedError>),
     /// `404` `NOT_FOUND` (R18).
     #[error("not found")]
     NotFound,
@@ -143,6 +148,17 @@ pub enum WriteError {
         /// `Retry-After`, in seconds.
         retry_after_secs: u32,
     },
+    /// `429` with its own code and `meta`, without `Retry-After` (kn-dev spec p8/19 R12:
+    /// `FLOW_LAUNCH_LIMIT`, a cap that only a run's end lifts).
+    #[error("{detail}")]
+    Capped {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// The error's `meta`.
+        meta: Map<String, Value>,
+    },
     /// A module's wasm capability ended the write (kn-dev spec p4/11 → What the client sees):
     /// `422 MODULE_REJECTED`, `409 MODULE_CONFLICT`, `422 MODULE_FAILED` or `503
     /// MODULE_UNAVAILABLE`, one error object per problem.
@@ -162,6 +178,21 @@ pub enum WriteError {
     Internal(String),
 }
 
+/// [`WriteError::Derived`]'s contents (kn-dev spec p8/16), boxed so the error stays small.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DerivedError {
+    /// The HTTP status.
+    pub status: u16,
+    /// The error code.
+    pub code: &'static str,
+    /// The detail.
+    pub detail: String,
+    /// The derived field, when the caller may learn its name.
+    pub field: Option<String>,
+    /// The error's `meta`.
+    pub meta: Map<String, Value>,
+}
+
 impl WriteError {
     /// The HTTP status.
     pub fn status(&self) -> u16 {
@@ -174,10 +205,11 @@ impl WriteError {
             WriteError::MethodNotAllowed(_) => 405,
             WriteError::View { status, .. } => *status,
             WriteError::Module(error) => error.status,
+            WriteError::Derived(derived) => derived.status,
             WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
-            WriteError::Limited { .. } => 429,
+            WriteError::Limited { .. } | WriteError::Capped { .. } => 429,
             WriteError::Unavailable { .. } => 503,
             _ => 500,
         }
@@ -207,6 +239,7 @@ impl WriteError {
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::View { .. } => "VIEW_INVALID",
             WriteError::Module(error) => error.code,
+            WriteError::Derived(derived) => derived.code,
             WriteError::Rule(_) => crate::rules::VALIDATION_RULE_FAILED,
             WriteError::RollupOverflow(_) => "ROLLUP_OVERFLOW",
             WriteError::NotFound => "NOT_FOUND",
@@ -214,7 +247,8 @@ impl WriteError {
             WriteError::Conflict { code, .. }
             | WriteError::Refused { code, .. }
             | WriteError::Unavailable { code, .. }
-            | WriteError::Limited { code, .. } => code,
+            | WriteError::Limited { code, .. }
+            | WriteError::Capped { code, .. } => code,
             _ => "INTERNAL_ERROR",
         }
     }
