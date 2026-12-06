@@ -8,7 +8,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
     "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
   category: 'data',
   icon: 'pencil',
-  version: '1.3.0',
+  version: '1.4.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -102,6 +102,9 @@ export const recordFormDescriptor: ComponentDescriptor = {
             },
             value: {
               type: ['string', 'number', 'boolean'],
+              description:
+                "The create's starting value; it may be bound (a `$route` parameter, a source's value). A binding that resolves to nothing leaves the default, and a later change never overwrites what the user typed (kn-dev spec p8/18 R7).",
+              'x-kn-bindable': true,
             },
           },
           additionalProperties: false,

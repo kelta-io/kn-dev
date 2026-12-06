@@ -30,7 +30,7 @@ import { RouteLink, type RouteNames, useBlocks, useHeldCollection } from './cont
 import { FavoriteToggle } from './FavoriteToggle.tsx';
 import { collectionLabel, displayValue, isQueryable, isSortable, listColumns, objectPermission } from './fields.ts';
 import { useReferenceLabels, useRenderers } from './hooks.ts';
-import { type FixedFilter, fixedCriteria, routeFilters, userFilters } from './list/fixed.ts';
+import { type FixedFilter, fixedCriteria, relativeFilters, routeFilters, userFilters } from './list/fixed.ts';
 
 export type { FixedFilter, RouteToken } from './list/fixed.ts';
 /** The view path's `kn.record-list` (kn-dev spec p2/46): the core's model, drawn. */
@@ -117,7 +117,9 @@ export interface RecordListProps {
  * pagination, row actions, the confirmation flow on delete. Its own `h1` is `title`, else the
  * collection's name. A fixed filter that cannot be sent shows `list-misconfigured` and requests
  * nothing: the list never widens past what the route asks for. A `{"$user": "id"}` fixed value is
- * the signed-in user's id; with nobody signed in the list shows empty and reads nothing. Wherever it
+ * the signed-in user's id; with nobody signed in the list shows empty and reads nothing. A
+ * `{"$today": …}` or `{"$now": …}` value binds by its field's kind once per mount (kn-dev spec
+ * p8/18 R14–R16). Wherever it
  * renders (a route, a view or a slot) it holds its collection's realtime subscription, so it
  * follows the collection live (kn-dev spec p3/12 C11). Test ids: `record-list`, `data-table`, `row-<i>`, `header-<field>`, `filter-<field>`,
  * `search-input`, `pagination`, `empty-state`, `new-button`, `edit-button-<i>`,
@@ -129,6 +131,10 @@ export function RecordList(props: RecordListProps): ReactNode {
   const schema = useCollectionDefinition(props.collection);
   const renderers = useRenderers();
   useHeldCollection(props.collection);
+  const [moment] = useState(() => ({
+    now: new Date().toISOString(),
+    timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }));
   const routed = routeFilters(props.fixedFilters ?? NO_FIXED_FILTERS, navigation.current?.()?.params);
   const fixedFilters = userFilters(routed, userId);
   if (fixedFilters === null) {
@@ -156,7 +162,17 @@ export function RecordList(props: RecordListProps): ReactNode {
       </Page>
     );
   }
-  const fixed = fixedCriteria(fixedFilters, schema.data);
+  // Relative values bind once per mount (kn-dev spec p8/18 R16), in the runtime's zone.
+  const relative = relativeFilters(fixedFilters, schema.data, { ...moment, userId });
+  if (relative === null) {
+    return (
+      <Page testId="record-list" className="kn-record-list">
+        <PageHeader title={props.title ?? collectionLabel(schema.data)} />
+        <EmptyState title={t('blocks.list.empty')} />
+      </Page>
+    );
+  }
+  const fixed = fixedCriteria(relative, schema.data);
   if (fixed === null) {
     return (
       <Page testId="record-list" className="kn-record-list">

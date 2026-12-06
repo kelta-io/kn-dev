@@ -63,9 +63,10 @@ import {
 import { referenceOf, useReferenceLabels, useRenderers } from '../hooks.ts';
 import type { RecordListProps } from '../RecordList.tsx';
 import { useRecordPage } from '../record-page.tsx';
+import { isTagged } from '../relative.ts';
 import { SearchBox } from '../SearchBox.tsx';
 import { ColumnChooser } from './ColumnChooser.tsx';
-import { FilterBuilder } from './FilterBuilder.tsx';
+import { FilterBuilder, relativeText } from './FilterBuilder.tsx';
 import { ListModePicker } from './ListModePicker.tsx';
 import { rowLinkParams } from './links.ts';
 import { Pagination } from './Pagination.tsx';
@@ -175,7 +176,7 @@ export function RecordListViews({
 }: RecordListProps & { readonly schema: CollectionSchema; readonly fixed: Criteria }): ReactNode {
   const t = useT();
   const client = useApi();
-  const { navigation, permissions, settings } = useBlocks();
+  const { navigation, permissions, settings, userId } = useBlocks();
   const { rendererOf } = useRenderers();
   const { toolbar } = useRecordPage();
   const views = useListViews(collection, true);
@@ -245,7 +246,15 @@ export function RecordListViews({
     }
     return merged as Criteria;
   }, [searchCriteria, fixed]);
-  const criteria = state.filters === 'invalid' ? null : conditionCriteria(state.filters, readable, withFixed);
+  // Relative values bind once per load (kn-dev spec p8/18 R16): a new instant only when the
+  // filters change, so a page or a group total never moves under the reader.
+  const filtersKey = state.filters === 'invalid' ? 'invalid' : JSON.stringify(state.filters);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new load is a change of the filters
+  const moment = useMemo(
+    () => ({ now: new Date().toISOString(), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone, userId }),
+    [filtersKey, userId],
+  );
+  const criteria = state.filters === 'invalid' ? null : conditionCriteria(state.filters, readable, withFixed, moment);
   const unavailable = base === 'missing' || criteria === null;
   const searchable = schema.displayField === null || (search !== undefined && isQueryable(search, 'icontains'));
 
@@ -916,7 +925,11 @@ function FilterChips({
       {filters.map((filter, index) => {
         const field = fields.find((candidate) => candidate.name === filter.field);
         const label = field === undefined ? filter.field : fieldLabel(field);
-        const value = Array.isArray(filter.value) ? filter.value.join(', ') : String(filter.value);
+        const value = isTagged(filter.value)
+          ? relativeText(filter.value, t)
+          : Array.isArray(filter.value)
+            ? filter.value.join(', ')
+            : String(filter.value);
         const text = `${label} ${t(`blocks.filterBuilder.op.${filter.op}`)} ${value}`;
         return (
           <li

@@ -76,13 +76,13 @@
             "type": "boolean"
           },
           "field": {
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
             "type": "string"
           },
           "guidance": {
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
             "type": "string"
           },
           "stageFilter": {
@@ -95,8 +95,8 @@
             "type": "object"
           },
           "stageSort": {
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
             "type": "string"
           },
           "terminal": {
@@ -118,7 +118,7 @@
       ],
       "slots": [],
       "surface": "runtime",
-      "version": "1.0.0"
+      "version": "1.1.0"
     }
   ],
   "context": {
@@ -130,7 +130,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.stage-path: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID), unsupported (another major) and ready, side by side; a sibling is never affected (kn-dev spec p2/44, p2/46 R26, R53).",
+  "description": "kn.stage-path: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID), unsupported (another major) and ready, side by side; a sibling is never affected (kn-dev spec p2/44, p2/46 R26, R53). The catalog holds kn.stage-path 1.1.0 and the nodes pin 1.0.0: a newer minor draws a view pinned at the older one (kn-dev spec p8/18 C4).",
   "manifest": {},
   "runners": [
     "core"

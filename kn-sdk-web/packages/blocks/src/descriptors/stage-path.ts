@@ -1,6 +1,10 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 
-const FIELD_NAME = { type: 'string', pattern: '^[a-z][A-Za-z0-9]*$', maxLength: 64 } as const;
+/**
+ * view.v1's field-name rule (kn-dev spec p8/18 R17): a field name may hold underscores. `links`
+ * and `relationships` are never field names (the props dialect has no `not`; no field matches).
+ */
+const FIELD_NAME = { type: 'string', pattern: '^[a-zA-Z][a-zA-Z0-9_]*$', maxLength: 100 } as const;
 
 /** `kn.stage-path`: where a record is in its stages, and the move to another (kn-dev spec p2/44 R25–R31). */
 export const stagePathDescriptor: ComponentDescriptor = {
@@ -10,7 +14,7 @@ export const stagePathDescriptor: ComponentDescriptor = {
     "Where the record in context is in an ordered set of stages: a picklist's options or a lookup's rows. With edit, it moves the record to another stage.",
   category: 'data',
   icon: 'list-ordered',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],

@@ -5,7 +5,7 @@
  * no check here. kn-protocol's `view-corpus.v1.json` keeps these checks in step with Core.
  */
 import type { ViewRenderDocumentEffectiveLimits } from '@kn/sdk';
-import { isUserToken } from '../userToken.ts';
+import { isToken as isRelativeToken } from '../relative.ts';
 import { FORBIDDEN_NAMES, isRecord, type ValueSchema, valueProblem } from './values.ts';
 
 export interface ViewProblem {
@@ -701,6 +701,8 @@ function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope
         if (isControl(source) && consumer !== undefined) {
           problems.push({ code: 'VIEW_CONTROL_DEPENDENCY', pointer: `${pointer}${at}` });
         }
+      } else if (Array.isArray(value) && at.startsWith('/filter/')) {
+        problems.push(...listOperandProblems(at.slice(at.lastIndexOf('/') + 1), value, `${pointer}${at}`));
       } else if (isRecord(value) || Array.isArray(value)) {
         invalid(`${pointer}${at}`);
       }
@@ -710,6 +712,28 @@ function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope
     problems.push({ code: 'VIEW_SOURCE_CYCLE', pointer: '/sources' });
   }
   return problems;
+}
+
+/** The most items of a literal list operand (kn-dev spec p8/18 R1). */
+const MAX_LIST_OPERAND = 500;
+
+/**
+ * A literal array operand (kn-dev spec p8/18 R1, R2; core-views `check_list_operand`): only `in`,
+ * `containsAny` and `containsAll` take one, of 1 to 500 strings, numbers or booleans, and an `in`
+ * item holds no comma, since the wire form joins the items with commas.
+ */
+function listOperandProblems(operator: string, items: readonly unknown[], pointer: string): ViewProblem[] {
+  if (operator !== 'in' && operator !== 'containsAny' && operator !== 'containsAll') {
+    return [{ code: 'VIEW_SOURCE_INVALID', pointer }];
+  }
+  if (items.length === 0 || items.length > MAX_LIST_OPERAND) {
+    return [{ code: 'VIEW_SOURCE_INVALID', pointer }];
+  }
+  return items.flatMap((item, index) => {
+    const scalar = typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean';
+    const comma = operator === 'in' && typeof item === 'string' && item.includes(',');
+    return scalar && !comma ? [] : [{ code: 'VIEW_SOURCE_INVALID', pointer: `${pointer}/${index}` }];
+  });
 }
 
 export function isControl(source: unknown): boolean {
@@ -916,7 +940,7 @@ function bindingsInProps(value: unknown, pointer: string, scope: Scope, depth = 
   if (depth > MAX_WALK_DEPTH) {
     return [{ code: 'VIEW_INVALID', pointer }];
   }
-  if (isUserToken(value)) {
+  if (isRelativeToken(value)) {
     // Not a binding: the component contract decides where it may stand (contractProblems).
     return [];
   }
@@ -976,8 +1000,9 @@ export function compatible(contract: ViewComponentContract, componentVersion: un
 }
 
 function propBindingProblems(schema: ValueSchema, value: unknown, pointer: string): ViewProblem[] {
-  if (isUserToken(value)) {
-    // A literal, not a binding (kn-dev spec p3/12 D4): the prop's schema decides (VIEW_PROP_INVALID).
+  if (isRelativeToken(value)) {
+    // A literal, not a binding (kn-dev spec p3/12 D4, p8/18 R14): the prop's schema decides
+    // (VIEW_PROP_INVALID).
     return [];
   }
   if (isBinding(value)) {
@@ -999,7 +1024,7 @@ function propBindingProblems(schema: ValueSchema, value: unknown, pointer: strin
 
 /** A value with every binding removed: what can be checked before any binding resolves. */
 function hasBinding(value: unknown): boolean {
-  if (isUserToken(value)) {
+  if (isRelativeToken(value)) {
     return false;
   }
   if (isBinding(value)) {
