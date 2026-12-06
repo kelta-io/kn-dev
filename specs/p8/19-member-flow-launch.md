@@ -1,6 +1,7 @@
 # P8.19 — Member flow launches (security): a flow its admin opens to named profiles, run from a record page
 
-> **Status:** ⚪ Draft (extractor, 2026-12-05). Open product questions in §5.
+> **Status:** 🟡 Spec reviewed (Craig, 2026-12-05: "i approve them all": Q1–Q6 as recommended,
+> §5). Drafted 2026-12-05.
 > This is a **security slice**: a caller without `MANAGE_WORKFLOWS` starts a run, which spec p3/03
 > R3 refuses today. The launch decision lives in `kn-core/crates/core-authz/` and the run read
 > scopes in `core-authz` and `core-api`, listed security paths, and kn-mcp's crates are listed
@@ -177,33 +178,32 @@ checks run in this order; the first that fails answers.
 | `awaitResult` polling in the page runtime | C6 | `executeAction.ts:86-115` |
 | A member's `state` override | removed for everyone by p3/03 C2 | FEC:125-131 |
 
-## 5. Open questions and design calls
+## 5. Decisions and design calls
 
-Questions for Craig (product decisions), each with the extractor's recommendation:
+Product decisions, each the extractor's recommendation, all approved by Craig on 2026-12-05
+("i approve them all"):
 
-- **Q1. Must a member-launchable flow be about a record?** *Recommendation: yes for this slice
-  (R2, R10).* Every job asked for (New version, Make primary, Recalculate, Send quote) is a
+- **Q1. Must a member-launchable flow be about a record?** **Decided: yes for this slice
+  (R2, R10).** Every job asked for (New version, Make primary, Recalculate, Send quote) is a
   record action. Requiring the record gives each launch a guard (R11) and a place where its
   status shows (p3/12 C6). A flow about no record (for example "Rebuild my pipeline report")
   would need R19 alone for status and has no data guard but its input. Lifting R2 later is one
   save check and R10's `required`.
-- **Q2. `recordAccess` default `edit`?** *Recommendation: yes.* Most record buttons change the
+- **Q2. `recordAccess` default `edit`?** **Decided: yes.** Most record buttons change the
   record or act for it ("Send quote"); `read` is there for flows that only produce something from
   it (a document, a notification).
-- **Q3. Audit each member launch?** *Recommendation: no new audit event.* The run row is the
+- **Q3. Audit each member launch?** **Decided: no new audit event.** The run row is the
   record: actor, `actorVia`, flow version, record and times, kept for the flow's retention
   (p3/04). Who may launch is a `flows` config change, already in the setup audit trail (p2/19).
-  A security audit event per launch would duplicate the run log at click volume. If Craig wants
-  one, it is `flow-run.launched` (actor, flow, record, `via`), written in the launch's
-  transaction (CLAUDE.md → Security audit).
-- **Q4. Hide or disable a button the caller cannot launch?** *Recommendation: later.* In this
+  A security audit event per launch would duplicate the run log at click volume.
+- **Q4. Hide or disable a button the caller cannot launch?** **Decided: later.** In this
   slice a non-launcher's click fails with the generic action error before any dialog (R16). The
   view author places the button on a page only launchers see, or accepts the error. Doing it well
   means the runtime asking every `flow.launch` of a page at open (one `launchable-flows` read) and
   a disabled state on `kn.button`: a kn-ui-core and view-language change worth its own slice.
-- **Q5. May a launcher cancel their own run?** *Recommendation: no, later.* Today members
+- **Q5. May a launcher cancel their own run?** **Decided: no, later.** Today members
   cannot (finding 4), and none of the asked jobs needs it.
-- **Q6. Profiles only, or groups too?** *Recommendation: profiles only.* Profiles are what grants
+- **Q6. Profiles only, or groups too?** **Decided: profiles only.** Profiles are what grants
   are made of (p2/04); a group list would be a second grant model on one flow.
 
 Design calls (open to review):
