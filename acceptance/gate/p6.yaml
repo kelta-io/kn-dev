@@ -32,8 +32,8 @@ groups:
   support:   { slices: [p6/05, p6/06, p6/07], needs: [files], why: "kn-support: inbound, console, SLA and auto-reply" }
   api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
 notGated:
-  - { slice: p6/08, why: "kn-campaigns is not built: it waits for a product call (README → Decisions, Q1)" }
-  - { slice: p6/09, why: "bulk record jobs are not built yet: spec p6/09 is drafted (Craig, 2026-11-23: build it)" }
+  - { slice: p6/08, why: "kn-campaigns is built (spec p6/08, kn-campaigns v0.1.0) and is not gated yet: its `campaigns` group comes with spec p6/11 C9 (Craig, 2026-11-23: build it)" }
+  - { slice: p6/09, why: "bulk record jobs are built (spec p6/09, kn-dev #819) and are not gated yet: a group for them comes with spec p6/11 C9 (Craig, 2026-11-23: build it)" }
   - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26

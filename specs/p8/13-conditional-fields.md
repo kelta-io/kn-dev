@@ -1,6 +1,6 @@
 # P8.13 — Conditional fields (security): a field that applies only when a condition on its record holds
 
-> **Status:** 🟡 Built, in review (implementer, 2026-12-05). Product decisions Q1 and Q2 were
+> **Status:** ✅ Built ([#970](https://github.com/kelta-io/kn-dev/pull/970), merged 2026-12-05; implementer, 2026-12-05). Product decisions Q1 and Q2 were
 > recorded with Craig on 2026-12-05 (§5); the implementer added two design calls (§5: a
 > defaulted value that does not apply, a hidden conditional field's sources).
 > This is a **security slice**: the field gate's new refusal (R13) lives in `kn-core/crates/core-authz/`,

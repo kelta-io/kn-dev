@@ -1,6 +1,6 @@
 # P8.19 — Member flow launches (security): a flow its admin opens to named profiles, run from a record page
 
-> **Status:** ✅ Built ([kelta-io/kn-dev#979](https://github.com/kelta-io/kn-dev/pull/979), in review). Spec reviewed (Craig, 2026-12-05: "i approve them all": Q1–Q6
+> **Status:** ✅ Built ([kelta-io/kn-dev#979](https://github.com/kelta-io/kn-dev/pull/979), merged 2026-12-06). Spec reviewed (Craig, 2026-12-05: "i approve them all": Q1–Q6
 > as recommended, §5). Drafted 2026-12-05.
 > This is a **security slice**: a caller without `MANAGE_WORKFLOWS` starts a run, which spec p3/03
 > R3 refuses today. The launch decision lives in `kn-core/crates/core-authz/` and the run read

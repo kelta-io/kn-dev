@@ -1,6 +1,6 @@
 # P8.11 — View check gaps: three definitions the validator passes and the runtime cannot draw
 
-> **Status:** 🟡 Built, in review (implementer, 2026-12-03; spec by the extractor, 2026-12-03). Not a security slice by itself: it adds refusals to
+> **Status:** ✅ Built ([#949](https://github.com/kelta-io/kn-dev/pull/949), merged 2026-12-03; implementer, 2026-12-03; spec by the extractor, 2026-12-03). Not a security slice by itself: it adds refusals to
 > kn-core's `core-views` validator, which is not a security path. It lands in kn-mcp unchanged,
 > because kn-mcp's `show_view` runs the same validator (p8/08 R3). It ships with or before
 > [p8/10](10-mcp-saved-views.md), whose PR carries it.
