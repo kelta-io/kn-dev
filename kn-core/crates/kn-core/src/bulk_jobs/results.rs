@@ -176,7 +176,7 @@ pub(crate) async fn results(
     };
     let first = match reader.page(1).await {
         Ok(rows) => rows,
-        Err(PageError::Answer(answer)) => return answer,
+        Err(PageError::Answer(answer)) => return *answer,
         Err(PageError::TooLarge) => {
             let ctx = core_api::records::context(request_id, &head, records.settings());
             return ctx.error(core_api::ApiError::internal(&"a results page over its limit"));
@@ -196,7 +196,7 @@ pub(crate) async fn results(
 /// A page read that did not answer rows.
 enum PageError {
     /// The list's own non-`200` answer.
-    Answer(Response),
+    Answer(Box<Response>),
     /// A page over [`PAGE_LIMIT`] bytes.
     TooLarge,
 }
@@ -224,7 +224,7 @@ impl Pages {
         )
         .await;
         if answer.status() != StatusCode::OK {
-            return Err(PageError::Answer(answer));
+            return Err(PageError::Answer(Box::new(answer)));
         }
         let body = axum::body::to_bytes(answer.into_body(), PAGE_LIMIT)
             .await

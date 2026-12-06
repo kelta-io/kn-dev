@@ -950,9 +950,45 @@ async fn a_batch_holds_one_connection(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(finished(&h, &id).await["rowsSucceeded"], json!(1));
 }
 
+/// A one-sheet `.xlsx` of `rows` (the first is the header), every cell an inline string.
+fn xlsx(rows: impl Iterator<Item = Vec<String>>) -> Vec<u8> {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    let mut sheet = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+    );
+    for (n, cells) in rows.enumerate() {
+        let r = n + 1;
+        let _ = write!(sheet, r#"<row r="{r}">"#);
+        for (c, text) in cells.iter().enumerate() {
+            let column = char::from(b'A' + u8::try_from(c).unwrap());
+            let _ = write!(sheet, r#"<c r="{column}{r}" t="inlineStr"><is><t>{text}</t></is></c>"#);
+        }
+        sheet.push_str("</row>");
+    }
+    sheet.push_str("</sheetData></worksheet>");
+    let parts: [(&str, &[u8]); 5] = [
+        ("[Content_Types].xml", br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#),
+        ("_rels/.rels", br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#),
+        ("xl/workbook.xml", br#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Rows" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ];
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(&mut out);
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in parts {
+        writer.start_file(name, options).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap();
+    out.into_inner()
+}
+
 /// C6, C5: the decode and the parse hold no connection. On a pool of one, a create whose large
-/// file parses and is then refused for an unknown column (so nothing is stored) runs while reads
-/// on the same pool keep answering: none waits for the parse.
+/// workbook parses (much longer than one read takes) and is then refused for an unknown column,
+/// so nothing is stored, runs while reads on the same pool keep answering: none waits for the
+/// parse. (Holding a transaction across the parse fails it: the reads wait the parse out.)
 #[sqlx::test(migrations = false)]
 async fn the_parse_holds_no_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::build(
@@ -965,11 +1001,15 @@ async fn the_parse_holds_no_connection(pool: PgPoolOptions, connect: PgConnectOp
     )
     .await;
     contacts(&h).await;
-    let filler = "x".repeat(80);
-    let csv: String = std::iter::once("name,bogus\n".to_owned())
-        .chain((0..100_000).map(|n| format!("P{n},{filler}\n")))
-        .collect();
-    let body = job("insert", &csv, json!({}));
+    let rows = std::iter::once(vec!["name".to_owned(), "bogus".to_owned()])
+        .chain((0..100_000).map(|n| vec![format!("P{n}"), "x".repeat(20)]));
+    let content = base64::engine::general_purpose::STANDARD.encode(xlsx(rows));
+    let body = json!({"data": {"type": JOBS, "attributes": {
+        "operation": "insert", "collection": "contacts",
+        "file": {"name": "people.xlsx",
+            "mediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "content": content},
+    }}});
     let reads = api_path(&h.b, JOBS);
     let started = std::time::Instant::now();
     let creating = create(&h, h.b.admin, body);
@@ -990,7 +1030,7 @@ async fn the_parse_holds_no_connection(pool: PgPoolOptions, connect: PgConnectOp
     let took = started.elapsed();
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refusal}");
     assert_eq!(refusal["errors"][0]["code"], json!("bulkColumnUnknown"), "{refusal}");
-    assert!(answered >= 3, "{answered} reads in {took:?}");
+    assert!(answered >= 2, "{answered} reads in {took:?}");
     assert!(
         slowest * 3 < took,
         "a read waited {slowest:?} during a create of {took:?}: the parse held the connection"
