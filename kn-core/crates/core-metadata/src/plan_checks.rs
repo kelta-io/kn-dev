@@ -110,6 +110,14 @@ pub const CLASSIFIED: &[Classified] = &[
          deactivating a rollup's source reads the rollups that use it and runs at apply only",
     ),
     plan(FIELDS, "auto-number", "auto_number::problem on the planned row"),
+    apply_only(
+        FIELDS,
+        "derive",
+        "kn-dev spec p8/16 R1–R6: it resolves the prospective definition, its lookups' target \
+         collections, the field's provenance and the tenant's formula limits in the write's \
+         transaction, and a deactivation reads the derivations that use the field; the end-state \
+         judge is not built yet",
+    ),
     plan(
         FIELDS,
         "icon-check",
