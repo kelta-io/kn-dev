@@ -3174,7 +3174,11 @@ mod tests {
                 .unwrap()
                 .clone();
         }
-        let mut wanted = desired(Mode::Merge, &[view.clone(), replaced.clone()], &[gone.clone()]);
+        let mut wanted = desired(
+            Mode::Merge,
+            &[view.clone(), replaced.clone()],
+            std::slice::from_ref(&gone),
+        );
         wanted.items.insert(
             view.clone(),
             json!({"name": view.key, "label": "planned"})
@@ -3235,7 +3239,7 @@ mod tests {
         let checked = checked_steps(&steps, &stored, &wanted, &[]);
         assert_eq!(
             checked.iter().map(|s| s.node.clone()).collect::<Vec<_>>(),
-            [other.clone()]
+            std::slice::from_ref(&other)
         );
         let unwritable = [Unwritable {
             node: other.clone(),

@@ -61872,6 +61872,22 @@
             "platform"
           ],
           "category": "config",
+          "default": 200,
+          "description": "Kn-dev spec p8/17 R12: the problems a refused config plan answers, one error each; past it meta.truncated is true.",
+          "exposure": "platform",
+          "key": "config.plan.max-problems",
+          "label": "Plan max problems",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
           "default": 3600,
           "description": "P2/31 how long a person's approval of one plan digest lasts.",
           "exposure": "platform",
