@@ -1350,6 +1350,18 @@ pub(crate) fn related_list_model(
 }
 
 /// A held child collection changed: the related list reads its page again.
+/// A definition a `kn.related-list` waited on answered: a list already drawn keeps its rows (a line
+/// grid's reference search that waited goes now, kn-dev spec p8/15); any other reads.
+pub(crate) fn related_schema_resume(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    let drawn = controller.node(node).and_then(|definition| str_of(definition, "type")) == Some(RELATED_KEY)
+        && controller.local(node, "status").and_then(Value::as_str) == Some("ready");
+    if drawn {
+        line_grid::resume_searches(controller, io, node);
+        return;
+    }
+    related_resume(controller, io, env, node);
+}
+
 pub(crate) fn related_resume(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
     if controller

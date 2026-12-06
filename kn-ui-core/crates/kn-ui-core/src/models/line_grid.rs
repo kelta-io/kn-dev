@@ -136,7 +136,8 @@ pub(crate) fn page_query(related: &Related, query: &mut Vec<(String, String)>) {
     }
 }
 
-/// Drops the levels read so far (a page read starts them again).
+/// Drops the levels read so far (a page read starts them again). The last complete levels stay
+/// drawn (`shownLevels`) until the new ones are all in, so a re-read never flickers.
 pub(crate) fn reset_levels(controller: &mut Controller, io: &mut Io, node: &str) {
     let levels = controller
         .local(node, "levels")
@@ -149,8 +150,26 @@ pub(crate) fn reset_levels(controller: &mut Controller, io: &mut Io, node: &str)
         }
     }
     if !levels.is_empty() {
+        if controller.local(node, "levelsDone") == Some(&Value::Bool(true)) {
+            controller.set_local(io, node, "shownLevels", Value::Array(levels));
+        }
         controller.set_local(io, node, "levels", Value::Array(Vec::new()));
     }
+    controller.set_local(io, node, "levelsDone", Value::Bool(false));
+}
+
+/// Every level is in: they are drawn from now on.
+fn levels_done(controller: &mut Controller, io: &mut Io, node: &str) {
+    controller.set_local(io, node, "levelsDone", Value::Bool(true));
+    controller.set_local(io, node, "shownLevels", Value::Null);
+}
+
+/// The levels drawn: the last complete ones while a re-read is under way, else those read.
+fn drawn_levels<'a>(controller: &'a Controller, node: &str) -> Option<&'a Vec<Value>> {
+    controller
+        .local(node, "shownLevels")
+        .and_then(Value::as_array)
+        .or_else(|| controller.local(node, "levels").and_then(Value::as_array))
 }
 
 /// One level below the rows of `parents` (R5): one read per batch of `limit` parent ids, each
@@ -247,13 +266,16 @@ pub(crate) fn roots_read(
 ) {
     reset_levels(controller, io, node);
     if related.grid.parent.is_none() {
+        levels_done(controller, io, node);
         return;
     }
     let ids: Vec<String> = controller
         .local(node, "rows")
         .map(|document| ids_of(&document["data"]))
         .unwrap_or_default();
-    if !ids.is_empty() {
+    if ids.is_empty() {
+        levels_done(controller, io, node);
+    } else {
         read_level(controller, io, env, node, related, record, include, 1, &ids);
     }
 }
@@ -300,7 +322,11 @@ fn level_answered(
         return true;
     };
     let docs = entry["docs"].as_array().cloned().unwrap_or_default();
-    if docs.iter().any(Value::is_null) || level as u64 >= related.grid.max_depth {
+    if docs.iter().any(Value::is_null) {
+        return true;
+    }
+    if level as u64 >= related.grid.max_depth {
+        levels_done(controller, io, node);
         return true;
     }
     let mut seen: BTreeSet<String> = controller
@@ -322,7 +348,9 @@ fn level_answered(
             }
         }
     }
-    if !next.is_empty() {
+    if next.is_empty() {
+        levels_done(controller, io, node);
+    } else {
         read_level(controller, io, env, node, related, record, include, level + 1, &next);
     }
     true
@@ -413,7 +441,7 @@ pub(crate) fn drawn(controller: &Controller, node: &str, related: &Related, root
     };
     let mut children: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     let mut truncated: BTreeSet<String> = BTreeSet::new();
-    let levels = controller.local(node, "levels").and_then(Value::as_array);
+    let levels = drawn_levels(controller, node);
     for entry in levels.into_iter().flatten() {
         let parents = entry["parents"].as_array();
         for (batch, doc) in entry["docs"].as_array().into_iter().flatten().enumerate() {
@@ -473,7 +501,7 @@ fn parent_of(record: &Value, parent_field: &str) -> Option<String> {
 
 /// The page and every level as one document, for reference labels.
 pub(crate) fn merged(controller: &Controller, node: &str, document: &Value) -> Value {
-    let levels = controller.local(node, "levels").and_then(Value::as_array);
+    let levels = drawn_levels(controller, node);
     let Some(levels) = levels.filter(|levels| !levels.is_empty()) else {
         return document.clone();
     };
@@ -525,6 +553,41 @@ fn draft(controller: &Controller, node: &str) -> Option<Map<String, Value>> {
         .local(node, "draft")
         .and_then(Value::as_object)
         .cloned()
+}
+
+/// The open row's reference searches that waited for their target's definition go now.
+pub(crate) fn resume_searches(controller: &mut Controller, io: &mut Io, node: &str) {
+    if draft_key(controller, node).is_none() {
+        return;
+    }
+    let Some(collection) = controller
+        .block_props(node)
+        .and_then(|props| props.get("collection"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let names: Vec<String> = controller
+        .schema_of(&collection)
+        .map(|schema| fields_of(schema).iter().map(|field| name_of(field).to_owned()).collect())
+        .unwrap_or_default();
+    for field in names {
+        let step = format!("{SEARCH_STEP}{field}");
+        let Some(search) = controller.local(node, &step) else {
+            continue;
+        };
+        if str_of(search, "status") != Some("loading") || controller.block_busy(node, &step) {
+            continue;
+        }
+        let (Some(target), text) = (
+            str_of(search, "target").map(str::to_owned),
+            str_of(search, "text").unwrap_or_default().to_owned(),
+        ) else {
+            continue;
+        };
+        record_form::reference_search(controller, io, node, &target, &field, &text, &Value::Null);
+    }
 }
 
 fn draft_key(controller: &Controller, node: &str) -> Option<String> {
@@ -961,7 +1024,10 @@ fn replace_row(controller: &mut Controller, io: &mut Io, node: &str, record: &Va
             return;
         }
     }
-    if let Some(mut levels) = controller.local(node, "levels").cloned() {
+    for local in ["levels", "shownLevels"] {
+        let Some(mut levels) = controller.local(node, local).filter(|levels| levels.is_array()).cloned() else {
+            continue;
+        };
         for entry in levels.as_array_mut().into_iter().flatten() {
             for doc in entry["docs"].as_array_mut().into_iter().flatten() {
                 for row in doc["data"].as_array_mut().into_iter().flatten() {
@@ -971,7 +1037,7 @@ fn replace_row(controller: &mut Controller, io: &mut Io, node: &str, record: &Va
                 }
             }
         }
-        controller.set_local(io, node, "levels", levels);
+        controller.set_local(io, node, local, levels);
     }
 }
 
