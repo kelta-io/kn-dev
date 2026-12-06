@@ -152,6 +152,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars | API name of the collection; it forms the path /api/<name>. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |
 | `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 | `systemCollection` | `BOOLEAN` | `system_collection` | system-maintained, default `false` | Whether the collection is platform metadata rather than tenant data. |
@@ -535,7 +536,7 @@ Immutable: `name`.
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-zA-Z][a-zA-Z0-9]*$` | The natural key that a route row names in setupCategory. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | Label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the category holds. |
-| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the catalog's icon set. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the icon set (kn-dev spec p8/14 R3), checked on write. |
 | `group` | `STRING` | `group` | required, ≤ 50 chars | The setup hub's filter tabs: one per group present. |
 | `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub. |
 
@@ -558,7 +559,7 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `target` | `JSON` | `target` | required | What the route renders: {kind: component \| redirect \| view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1). |
 | `title` | `STRING` | `title` | ≤ 100 chars | The page title and the setup hub entry; plain text in Phase 1. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Shown on the setup hub. |
-| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the catalog's icon set. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the icon set (kn-dev spec p8/14 R3), checked on write. |
 | `permissions` | `JSON` | `permissions` |  | System permissions, any of which opens the route (at most 10); empty or absent means none. |
 | `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
 | `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
@@ -606,7 +607,7 @@ Immutable: `name`.
 | `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key among shared rows, and what ui.nav.menu names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The app switcher's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the menu is for. |
-| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the catalog's icon set. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the icon set (kn-dev spec p8/14 R3), checked on write. |
 | `region` | `STRING` | `region` | default `"app"`, one of app, setup, user | The chrome region a shared row drives; null on a personal row. |
 | `items` | `JSON` | `items` | required, default `[]` | The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item. |
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | False hides the menu. |

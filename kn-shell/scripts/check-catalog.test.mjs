@@ -305,12 +305,29 @@ describe('catalog', () => {
         type: 'object',
         properties: {
           view: { type: 'string', title: 'View', 'x-kn-bindable': true, 'x-kn-order': 0 },
+          icon: { type: 'string', title: 'Icon', 'x-kn-icon': true, 'x-kn-order': 1 },
         },
         additionalProperties: false,
       },
     };
     const [contract] = blockContracts({ records: [entry] });
     assert.deepEqual(contract.props.properties.view, { type: 'string', 'x-kn-bindable': true });
+    // Kn-dev spec p8/14 R5: the view check refuses a name outside the icon set.
+    assert.deepEqual(contract.props.properties.icon, { type: 'string', 'x-kn-icon': true });
+  });
+
+  // Kn-dev spec p8/14 C2: every entry of the catalog (both SDK packages, the shell's and the setup
+  // bundle's descriptors) names its catalog icon from the icon set.
+  it('every descriptor icon is a set name', () => {
+    const { names } = JSON.parse(
+      readFileSync(new URL('../../kn-protocol/ui/icons/icon-names.json', import.meta.url), 'utf8'),
+    );
+    const valid = new Set(names);
+    const { records } = JSON.parse(readFileSync(new URL('../catalog/components.json', import.meta.url), 'utf8'));
+    assert.deepEqual(
+      records.filter((entry) => !valid.has(entry.icon)).map((entry) => `${entry.key}: ${entry.icon}`),
+      [],
+    );
   });
 
   it('S4: every seeded component route names a route entry', () => {

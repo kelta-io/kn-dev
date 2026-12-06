@@ -1,6 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
-assertion_line: 63
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -310,11 +309,12 @@ expression: to_canonical_pretty(schema)
       "x-kn-order": 10
     },
     "icon": {
-      "description": "A name of the catalog's icon set.",
+      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
       "maxLength": 50,
       "title": "icon",
       "type": "string",
       "x-kn-field-type": "STRING",
+      "x-kn-icon": true,
       "x-kn-order": 7
     },
     "name": {

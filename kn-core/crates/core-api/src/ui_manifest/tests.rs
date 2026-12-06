@@ -268,7 +268,9 @@ fn served(items: Value) -> Value {
     let categories = vec![category(1, "administration", 1)];
     let shared = vec![menu(items)];
     let collections = vec![
-        collection("deals", "Deals", false),
+        row(
+            json!({"name": "deals", "displayName": "Deals", "active": true, "systemCollection": false, "icon": "briefcase"}),
+        ),
         collection("accounts", "Accounts", false),
         collection("users", "Users", true),
         collection("secret", "Secret", false),
@@ -308,6 +310,37 @@ fn a_link_needs_its_collection_and_takes_its_name() {
     let items = served(json!([link("accounts"), link("secret"), link("gone")]));
     assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
     assert_eq!(items[0]["label"], json!("Accounts"));
+}
+
+/// Kn-dev spec p8/14 R10: a link with no icon of its own takes its route's, then its collection's;
+/// a `collections` source's link takes its collection's.
+#[test]
+fn a_link_takes_its_route_icon_then_its_collection_icon() {
+    let link = |collection: &str| json!({"key": collection, "route": "core.app.records", "params": {"collection": collection}});
+    let items = served(json!([
+        {"key": "home", "route": "core.app.home"},
+        {"key": "starred", "route": "core.app.home", "icon": "star"},
+        link("deals"),
+        link("accounts"),
+        {"key": "all", "source": "collections"},
+    ]));
+    let icons: Vec<(&str, Option<&str>)> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["key"].as_str().unwrap(), i.get("icon").and_then(Value::as_str)))
+        .collect();
+    assert_eq!(
+        icons,
+        [
+            ("home", Some("home")),
+            ("starred", Some("star")),
+            ("deals", Some("briefcase")),
+            ("accounts", None),
+            ("all.accounts", None),
+            ("all.deals", Some("briefcase")),
+        ]
+    );
 }
 
 /// Rule 2: a source expands for the caller, under its own key; system collections stay out of a

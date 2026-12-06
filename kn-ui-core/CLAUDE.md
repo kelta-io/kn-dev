@@ -113,6 +113,14 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   hides a blank field that does not apply and shows one with a stored value. Fixture:
   `render/models/kn.record-form.conditional.json`. `@kn/blocks`' standalone `RecordForm` mirrors
   this through `clientRules.notApplying`.
+- **Icons** (kn-dev spec p8/14 R5, R10, R11): a prop whose schema says `x-kn-icon` is checked by
+  `core_views::icons::is_valid` in admission, the same list kn-core reads (core-views' `build.rs`
+  embeds kn-protocol `ui/icons/icon-names.json` one name per line). The models carry names only,
+  never glyphs: a picklist badge's `icon` (`display::badge`, the option's), a reference display's
+  `icon` (`display::collection_icon` of the target's loaded definition; a projected label has
+  none), and `icon` on `kn.record-header`, `kn.record-detail` and each related list (the
+  collection's). Absent when there is none. Tests: `display::tests::{picklist_icon_replaces_dot,
+  reference_carries_target_icon}`, `models::tests::header_carries_collection_icon`.
 
 ## Fixtures and tests
 

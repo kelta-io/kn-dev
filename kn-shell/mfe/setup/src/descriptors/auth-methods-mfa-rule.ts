@@ -8,7 +8,7 @@ export const authMethodsMfaRuleDescriptor: SetupDescriptor = {
   description:
     "Edits a sign-in method's mfa rule: never, always or only for chosen profiles, and on an oidc method the identity provider's second factors to accept. Placed in a record form or named by a config editor's fieldEditors.",
   category: 'setup',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['view'],
   codeExport: null,

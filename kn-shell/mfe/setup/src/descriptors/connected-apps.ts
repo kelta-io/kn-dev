@@ -19,7 +19,7 @@ export const connectedAppsSecretsDescriptor: SetupDescriptor = {
   description:
     'A record action on a connected app: lists, creates and deletes its client secrets; a new secret is shown once.',
   category: 'actions',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['record-action'],
   codeExport: null,

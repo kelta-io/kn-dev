@@ -291,6 +291,8 @@ fn collection_row(collection: &Collection) -> Record {
     row.insert("currentVersion".into(), json!(1));
     row.insert("systemCollection".into(), json!(true));
     row.insert("flowAccess".into(), json!(spec.flow_access.as_str()));
+    // Kn-dev spec p8/14 R10.
+    row.insert("icon".into(), json!(spec.icon));
     row
 }
 

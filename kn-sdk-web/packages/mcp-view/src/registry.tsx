@@ -9,11 +9,15 @@
  * entry for them. The layout primitives are drawn exactly as `registry.tsx` draws them.
  */
 import {
+  Badge,
+  type BadgeProps,
   Button,
   type ButtonProps,
   EmptyState,
   type EmptyStateProps,
   Grid,
+  Icon,
+  type IconProps,
   Page,
   PageHeader,
   Section,
@@ -99,6 +103,29 @@ export const PRIMITIVES: Readonly<Record<string, Implementation>> = {
         {...(props.icon === undefined ? {} : { icon: as<NonNullable<EmptyStateProps['icon']>>(props.icon) })}
         {...(slots.action === undefined ? {} : { action: slots.action })}
       />
+    ),
+  },
+  'kn.icon': {
+    Component: ({ testId, props }) => (
+      <Icon
+        testId={testId}
+        name={typeof props.name === 'string' ? props.name : null}
+        {...(typeof props.label === 'string' ? { label: props.label } : {})}
+        {...(props.tone === undefined ? {} : { tone: as<IconProps['tone']>(props.tone) })}
+        {...(props.size === undefined ? {} : { size: as<IconProps['size']>(props.size) })}
+      />
+    ),
+  },
+  'kn.badge': {
+    Component: ({ testId, props, slots }) => (
+      <Badge
+        testId={testId}
+        {...(props.tone === undefined ? {} : { tone: as<NonNullable<BadgeProps['tone']>>(props.tone) })}
+        {...(typeof props.label === 'string' ? { label: props.label } : {})}
+        {...(typeof props.icon === 'string' ? { icon: props.icon } : {})}
+      >
+        {slots.children}
+      </Badge>
     ),
   },
   'kn.grid': { Component: ({ slots }) => <Grid>{slots.children}</Grid> },

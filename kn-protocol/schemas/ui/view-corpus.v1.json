@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11), and its fields as those four and `team` (kn-dev spec p8/11 R1: a record or query source path's attribute; a client's check knows no field, so that case is `serverOnly`). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31).",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11), and its fields as those four and `team` (kn-dev spec p8/11 R1: a record or query source path's attribute; a client's check knows no field, so that case is `serverOnly`). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31). A prop marked `x-kn-icon` takes only an icon of kn-protocol `ui/icons/icon-names.json`: a name, an alias or a listed `flag:<code>` (kn-dev spec p8/14 R5).",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -617,6 +617,11 @@
             "type": "string",
             "maxLength": 200,
             "x-kn-bindable": true
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 50,
+            "x-kn-icon": true
           }
         },
         "required": [
@@ -3993,6 +3998,97 @@
       "valid": true,
       "errors": [],
       "schemaValid": true
+    },
+    {
+      "name": "icon-prop-unknown",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.tabs",
+            "componentVersion": "2.0.0",
+            "props": {
+              "label": "Areas"
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "a",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "summary",
+                    "label": "Summary",
+                    "icon": "not-an-icon"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "s",
+                        "type": "kn.section",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "title": "Body"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "b",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "list",
+                    "label": "List",
+                    "icon": "home"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "c",
+                  "type": "kn.tab",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "key": "region",
+                    "label": "Region",
+                    "icon": "flag:de"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/props/icon"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
     },
     {
       "name": "slot-accepts-refused",

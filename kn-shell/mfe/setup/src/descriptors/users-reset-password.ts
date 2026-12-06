@@ -5,7 +5,7 @@ export const usersResetPasswordDescriptor: SetupDescriptor = {
   displayName: 'Reset password',
   description: 'Confirms session revocation and queues a single-use password reset; never displays a secret URL.',
   category: 'actions',
-  icon: 'key',
+  icon: 'key-round',
   version: '1.0.0',
   placements: ['record-action'],
   codeExport: null,

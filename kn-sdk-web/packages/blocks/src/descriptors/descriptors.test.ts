@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { describeDescriptors } from '../../../../scripts/descriptor-suite.tsx';
 import manifest from '../../package.json' with { type: 'json' };
+import { isIconName } from '../icon-names.ts';
 import * as runtime from '../index.ts';
 import { DESCRIPTORS } from './index.ts';
 
@@ -74,5 +75,16 @@ describe('kn.chart draws with no chart library (kn-dev spec p2/43 C8)', () => {
       Object.keys((manifest as unknown as Record<string, Record<string, string> | undefined>)[field] ?? {}),
     );
     expect(named.filter((name) => LIBRARIES.test(name))).toEqual([]);
+  });
+});
+
+// Kn-dev spec p8/14 C2: a descriptor's catalog icon is a name of the icon set.
+describe('icons', () => {
+  it('every descriptor icon is a set name', () => {
+    expect(
+      DESCRIPTORS.filter((entry) => typeof entry.icon !== 'string' || !isIconName(entry.icon)).map(
+        (entry) => `${entry.key}: ${entry.icon}`,
+      ),
+    ).toEqual([]);
   });
 });

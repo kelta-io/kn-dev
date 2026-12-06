@@ -35,6 +35,10 @@ pub struct OptionValue {
     /// Optional status tone: the badge's tint and text (kn-dev spec ops/ui-ledger R5, C5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<Tone>,
+    /// Optional icon of the set (kn-dev spec p8/14 R11), drawn before the label in place of the
+    /// dot. Checked on write (`iconUnknown`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// A picklist value's status tone (kn-dev spec ops/ui-ledger R5): a closed set, so contrast
@@ -284,6 +288,7 @@ mod tests {
             active: true,
             color: None,
             tone: None,
+            icon: None,
         }];
         assert!(options_error(&options).is_none());
     }

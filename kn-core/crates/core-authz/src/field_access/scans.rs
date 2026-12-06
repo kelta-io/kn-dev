@@ -102,8 +102,13 @@ fn platform_writers_are_used_only_by_their_owners() {
         (concat!("PlatformWriter::", "BOOTSTRAP"), &["core-authz/src/grant.rs"]),
         (
             concat!("PlatformWriter::", "MIGRATE"),
-            // Kn-dev spec p4/16 C8: the rewrite of retired module placements is migrate's write.
-            &["core-metadata/src/actor.rs", "kn-core/src/migrate/retired_module_ui.rs"],
+            // Kn-dev spec p4/16 C8: the rewrite of retired module placements is migrate's write;
+            // kn-dev spec p8/14 C2: so is the removal of unknown icon names.
+            &[
+                "core-metadata/src/actor.rs",
+                "kn-core/src/migrate/retired_module_ui.rs",
+                "kn-core/src/migrate/unknown_icons.rs",
+            ],
         ),
         (
             concat!("PlatformWriter::", "PACKAGE_INSTALL"),
@@ -345,6 +350,9 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p4/16 C8: migrate reads each tenant's views and slot assignments to
             // rewrite a retired module component; it serves no record field.
             "kn-core/src/migrate/retired_module_ui.rs",
+            // Kn-dev spec p8/14 C2: migrate reads each tenant's rows of the types that mark an icon
+            // member to clear unknown names; it serves no record field.
+            "kn-core/src/migrate/unknown_icons.rs",
             // Kn-dev spec p6/12 Generate step 3: a generation reads its template, theme and assets,
             // config rows no caller reads through it; the record itself is read through the record
             // API (`core_api::records::documents_read`).

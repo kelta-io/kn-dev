@@ -331,7 +331,11 @@ export function ConnectedAppSecretsDialog({ record, close }: RecordActionProps):
             requestId={failureOf(secrets.error, '').requestId}
           />
         ) : secrets.data.length === 0 ? (
-          <EmptyState title={t('core.connectedApps.secretsEmpty')} icon="key" testId="connected-app-secrets-empty" />
+          <EmptyState
+            title={t('core.connectedApps.secretsEmpty')}
+            icon="key-round"
+            testId="connected-app-secrets-empty"
+          />
         ) : (
           <Table testId="connected-app-secrets-table">
             <TableHead>

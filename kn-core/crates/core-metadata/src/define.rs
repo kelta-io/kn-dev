@@ -29,11 +29,12 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 7] = [
+pub const COLLECTION_KEYS: [&str; 8] = [
     "name",
     "displayName",
     "description",
     "active",
+    "icon",
     "displayField",
     "fields",
     "uniqueConstraints",
@@ -545,7 +546,7 @@ pub async fn define(
         .ok_or_else(|| WriteError::Internal("no fields collection".into()))?;
     let mut pending = Vec::new();
     let mut collection = Record::new();
-    for key in ["name", "displayName", "description", "active"] {
+    for key in ["name", "displayName", "description", "active", "icon"] {
         if let Some(value) = attributes.get(key) {
             collection.insert(key.into(), value.clone());
         }

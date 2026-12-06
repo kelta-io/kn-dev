@@ -1381,6 +1381,7 @@ dependencies = [
  "core-protection",
  "core-storage",
  "core-vault",
+ "core-views",
  "fancy-regex 0.20.0",
  "futures",
  "insta",

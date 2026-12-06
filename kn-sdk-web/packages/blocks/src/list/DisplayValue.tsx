@@ -8,7 +8,7 @@ import type { RenderModelRecordListDisplay } from '@kn/protocol';
 import { cn } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { RouteLink } from '../context.tsx';
-import { AgeText, CheckValue, CopyButton, JsonRows, ToneBadges } from '../ValueParts.tsx';
+import { AgeText, CheckValue, CopyButton, iconOf, JsonRows, LeadingIcon, ToneBadges } from '../ValueParts.tsx';
 
 export interface DisplayValueProps {
   readonly value: RenderModelRecordListDisplay;
@@ -91,6 +91,7 @@ export function DisplayValue({ value, className, testId, interactive = true }: D
         testId={testId}
         className={cn('text-primary underline-offset-4 hover:underline', className)}
       >
+        <LeadingIcon name={iconOf(value)} />
         {value.text}
       </RouteLink>
     );
@@ -111,6 +112,7 @@ export function DisplayValue({ value, className, testId, interactive = true }: D
         className,
       )}
     >
+      <LeadingIcon name={iconOf(value)} />
       {value.text}
       <AgeText age={value.age} />
     </span>

@@ -109,6 +109,15 @@ glob = ["kn-ui-core/**"]
 rust = ["kn-ui-core"]
 jobs = ["ui-core-wasm", "apple"]
 
+# The icon set (kn-dev spec p8/14 R3): core-views embeds the names (its build.rs), so every crate
+# that checks an icon (core-metadata, core-authz, kn-ui-core and the WASM) follows through the Cargo
+# graph; @kn/blocks reads both files through its links.
+[[path]]
+glob = ["kn-protocol/ui/icons/**"]
+rust = ["core-views"]
+pnpm = ["@kn/blocks"]
+jobs = ["protocol", "ui-core-wasm", "apple"]
+
 [[path]]
 glob = [
   "kn-protocol/ui/conformance/render/**", "kn-protocol/schemas/ui/view-corpus.v1.json",

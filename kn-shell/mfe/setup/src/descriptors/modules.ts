@@ -363,7 +363,7 @@ export const moduleResourcesDescriptor: SetupDescriptor = {
 export const deadLetterReplayDescriptor: SetupDescriptor = {
   ...ACTION,
   key: 'core.modules.dead-letter-replay',
-  icon: 'refresh',
+  icon: 'refresh-cw',
   displayName: 'Replay dead letter',
   description:
     'A record action on a module’s dead letter: confirms with the event type and event id, then delivers the event again and returns to the module.',

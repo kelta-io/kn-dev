@@ -239,7 +239,7 @@ pub(crate) fn platform_module() -> core_modules::seed::SeedModule {
         records(
             "ui-setup-categories",
             json!([{ "name": "insights", "displayName": "Insights",
-            "description": "What the platform observed", "icon": "chart", "group": "core", "sortOrder": 90 }]),
+            "description": "What the platform observed", "icon": "chart-column", "group": "core", "sortOrder": 90 }]),
         ),
         records(
             "ui-messages",
@@ -258,7 +258,7 @@ pub(crate) fn platform_module() -> core_modules::seed::SeedModule {
             "ui-routes",
             json!([{ "name": "acme-insights.overview", "path": "/m/acme-insights/overview",
             "area": "setup", "chrome": "setup", "target": { "kind": "view", "ref": "acme-insights.overview" },
-            "title": "Insights", "description": "The insights overview", "icon": "chart",
+            "title": "Insights", "description": "The insights overview", "icon": "chart-column",
             "permissions": [PLATFORM_MODULE_PERMISSION, "VIEW_SETUP"], "setupCategory": "insights",
             "sortOrder": 10, "enabled": true }]),
         ),

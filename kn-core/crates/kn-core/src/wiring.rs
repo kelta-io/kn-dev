@@ -307,6 +307,8 @@ fn bind_authorization(
         }
         None => builder,
     };
+    // Kn-dev spec p8/14 R4: every icon member names an icon of the set.
+    let builder = core_metadata::icons::IconCheck::new().bind_validators(builder, registry);
     references.bind_validators(builder, registry)
 }
 

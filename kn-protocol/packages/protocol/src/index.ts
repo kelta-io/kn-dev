@@ -930,6 +930,8 @@ export type CollectionSchema = {
   systemCollection: boolean;
   /** A system collection's readOnly; always false for a user collection. A write to a read-only collection answers 403 READ_ONLY_COLLECTION. */
   readOnly: boolean;
+  /** The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none. */
+  icon?: string | null;
   /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
   displayField: string | null;
   /** Whether the collection's records keep versions (spec p2/30). The shell shows a record's History tab from it. */
@@ -2222,6 +2224,8 @@ export type RenderModelRecordDetail = {
   systemCollection?: boolean;
   /** The definition's `trackHistory`: the activity panel's and the History tab's timeline (read by the host's own `RecordActivity`/`RecordHistory`, with `?version=N`). */
   trackHistory?: boolean;
+  /** Kn-dev spec p8/14 R10: the collection's icon, drawn beside the header's object-type overline; absent when it has none. */
+  icon?: string;
   /** The header's favorite: the record's own page by the `detail` route, or null. */
   favorite?: (RenderModelRecordListLink | null);
   /** Kn-dev spec p8/10 R18: only in a read-only session, the record's own page by the `detail` route (the header's "Open in Kelta"), or null; `favorite` is then null. */
@@ -2364,6 +2368,8 @@ export type RenderModelRecordHeader = ({
 } | {
   status: "ready";
   title: string;
+  /** Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline; absent when it has none. */
+  icon?: string;
   avatar: string | null;
   meta: {
     field: string;
@@ -3883,7 +3889,7 @@ export type UiMenuItemsItem = {
   key: UiMenuItemsKey;
   /** Plain text. Required on a group, absent on a source. */
   label?: string;
-  /** A name of the catalog's icon set. Absent on a source. */
+  /** A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source. */
   icon?: string;
   /** Show the item only in these areas (`portal`: the portal's app chrome, kn-dev spec p5/10). Absent on a source. */
   areas?: ("app" | "setup" | "portal")[];
@@ -7106,6 +7112,8 @@ export type ComponentDescriptorProp = {
   "x-kn-bindable"?: true;
   /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
   "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
+  /** The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`. */
+  "x-kn-icon"?: true;
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
   "x-kn-source"?: true;
 };
@@ -7292,6 +7300,8 @@ export type PicklistOptionsOption = {
   color?: string;
   /** The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral. */
   tone?: "success" | "info" | "warning" | "danger" | "neutral";
+  /** An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`). */
+  icon?: string;
 };
 
 /**
@@ -8255,15 +8265,21 @@ export type RenderModelRecordDetailField = {
 export type RenderModelRecordDetailRelatedList = ({
   status: "loading" | "hidden";
   title?: string;
+  /** Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none. */
+  icon?: string;
   list?: number;
 } | {
   status: "error";
   title?: string;
+  /** Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none. */
+  icon?: string;
   error: RenderModelRecordListError;
   list?: number;
 } | {
   status: "ready";
   title: string;
+  /** Kn-dev spec p8/14 R10: the related collection's icon, drawn on its tab; absent when it has none. */
+  icon?: string;
   list?: number;
   columns: {
     field: string;
@@ -8342,7 +8358,7 @@ export type RenderModelRecordListLink = {
 };
 
 /**
- * How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a free `color` is the dot only), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).
+ * How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a value's `icon` draws before its label in place of the dot, else a free `color` is the dot only), `icon` (a reference's target collection's icon, kn-dev spec p8/14 R10), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display`.
  */
@@ -8350,6 +8366,8 @@ export type RenderModelRecordListDisplay = {
   text: string;
   href?: string;
   link?: RenderModelRecordListLink;
+  /** Kn-dev spec p8/14 R10: a reference's target collection's icon, drawn before its link or chip (decorative: the text carries the value). Absent when the collection has none or its definition is not loaded. */
+  icon?: string;
   unavailable?: string;
   richText?: Record<string, unknown>;
   error?: string;
@@ -8366,6 +8384,8 @@ export type RenderModelRecordListDisplay = {
     text: string;
     tone: "success" | "info" | "warning" | "danger" | "neutral";
     color?: string;
+    /** Kn-dev spec p8/14 R11: the picklist value's icon, drawn before the label in place of the dot. */
+    icon?: string;
   })[];
   check?: boolean;
   age?: string;

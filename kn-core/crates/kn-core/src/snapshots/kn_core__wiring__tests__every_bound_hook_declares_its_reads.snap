@@ -57,6 +57,7 @@ collections on write displayFieldId: collections.systemCollection
 collections on write displayFieldId: fields.classification
 collections on write displayFieldId: fields.collectionId
 collections on write displayFieldId: fields.encrypted
+collections on write icon: collections.icon
 collections on write name: approval-processes.collection
 collections on write name: approval-processes.name
 collections on write name: collections.name
@@ -204,6 +205,7 @@ fields on write name: metrics.timeField
 fields on write picklist: collections.name
 fields on write picklist: fields.collectionId
 fields on write picklist: fields.name
+fields on write picklist: fields.picklist
 fields on write picklist: global-picklists.name
 fields on write referenceCollectionId: collections.active
 fields on write referenceCollectionId: collections.name
@@ -366,6 +368,7 @@ global-picklists on write name: fields.collectionId
 global-picklists on write name: fields.name
 global-picklists on write name: fields.picklist
 global-picklists on write name: global-picklists.name
+global-picklists on write values: global-picklists.values
 global-picklists on AnyCreate: fields.active
 global-picklists on AnyCreate: fields.collectionId
 global-picklists on AnyCreate: fields.defaultValue
@@ -498,6 +501,7 @@ profile-field-permissions on Delete: profiles.name
 profile-field-permissions on Delete: profiles.servicePrincipal
 activity-sources on write name: activity-sources.name
 activity-sources on Delete: activity-sources.name
+ui-setup-categories on write icon: ui-setup-categories.icon
 ui-setup-categories on write name: ui-routes.name
 ui-setup-categories on write name: ui-routes.setupCategory
 ui-setup-categories on write name: ui-setup-categories.name
@@ -506,6 +510,7 @@ ui-setup-categories on AnyUpdate: ui-setup-categories.group
 ui-setup-categories on Delete: ui-routes.name
 ui-setup-categories on Delete: ui-routes.setupCategory
 ui-setup-categories on Delete: ui-setup-categories.name
+ui-routes on write icon: ui-routes.icon
 ui-routes on write name: ui-menus.items
 ui-routes on write name: ui-menus.name
 ui-routes on write name: ui-routes.name
@@ -554,7 +559,9 @@ ui-views on Delete: ui-routes.target
 ui-views on Delete: ui-slot-assignments.name
 ui-views on Delete: ui-slot-assignments.target
 ui-views on Delete: ui-views.name
+ui-menus on write icon: ui-menus.icon
 ui-menus on write items: collections.name
+ui-menus on write items: ui-menus.items
 ui-menus on write items: ui-routes.name
 ui-menus on write name: ui-menus.name
 ui-menus on AnyUpdate: collections.name
@@ -640,6 +647,7 @@ ui-themes on Delete: document-templates.key
 ui-themes on Delete: document-templates.theme
 ui-themes on Delete: ui-themes.name
 ui-hierarchies on write levels: collections.name
+ui-hierarchies on write levels: ui-hierarchies.levels
 ui-hierarchies on write name: ui-hierarchies.name
 ui-hierarchies on AnyUpdate: collections.name
 ui-hierarchies on AnyUpdate: ui-hierarchies.levels

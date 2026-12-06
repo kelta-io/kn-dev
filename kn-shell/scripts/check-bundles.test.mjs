@@ -11,6 +11,7 @@ import {
   catalogKeys,
   checkBundles,
   checkSetupSource,
+  chromeIconModules,
   descriptorSentinels,
   packageOfModule,
   R18_PNG_FILE,
@@ -187,6 +188,27 @@ describe('check-bundles', () => {
 
   it('B5: an end-user graph over the budget', () => {
     assert.deepEqual(failing(model(), { budget: 10 }), ['B5']);
+  });
+
+  // Kn-dev spec p8/14 R7: the chrome set is static; any other icon, or Lucide's map of them all,
+  // in the walk would grow the entry with icons a page may never draw.
+  it('no per-icon module in the entry chunk', () => {
+    const icon = (name) => `node_modules/lucide-react/dist/esm/icons/${name}.mjs`;
+    const chromeIcons = chromeIconModules(
+      "import {\n  House,\n  KeyRound,\n  type LucideIcon,\n  Building2,\n} from 'lucide-react';\n",
+    );
+    assert.deepEqual([...chromeIcons].sort(), ['building-2', 'house', 'key-round']);
+    const withModules = (...ids) => build(changed((m) => m.shellModules.push(...ids)));
+    assert.deepEqual(checkBundles({ ...withModules(icon('house'), icon('key-round')), chromeIcons }).failures, []);
+    const extra = checkBundles({ ...withModules(icon('house'), icon('rocket')), chromeIcons }).failures;
+    assert.deepEqual(extra, [
+      "B5: assets/index-1.js holds the icon module rocket, which is not in @kn/ui's chrome set",
+    ]);
+    const map = checkBundles({
+      ...withModules('node_modules/lucide-react/dist/esm/dynamicIconImports.mjs'),
+      chromeIcons,
+    }).failures;
+    assert.deepEqual(map, ["B5: assets/index-1.js holds lucide-react's dynamicIconImports: it must stay a lazy chunk"]);
   });
 
   it('B6: a file off its hash, an unlisted file, a manifest the shell does not pin', () => {

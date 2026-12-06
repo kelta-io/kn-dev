@@ -71,7 +71,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
       ? {
           key: 'tokens',
           label: t('shell.menu.apiTokens'),
-          icon: 'key',
+          icon: 'key-round',
           onSelect: () => navigation.navigate(API_TOKENS_ROUTE),
         }
       : null,

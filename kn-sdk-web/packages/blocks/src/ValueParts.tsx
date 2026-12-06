@@ -13,6 +13,8 @@ export interface ValueBadge {
   readonly tone: ValueTone;
   /** A free color: the dot only, never the text or the background (C5). */
   readonly color?: string | undefined;
+  /** The option's icon, drawn before the text in place of the dot (kn-dev spec p8/14 R11). */
+  readonly icon?: string | undefined;
 }
 
 const TONES: readonly ValueTone[] = ['success', 'info', 'warning', 'danger', 'neutral'];
@@ -24,7 +26,26 @@ export function toneOf(tone: unknown): ValueTone {
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-/** A picklist's values as tone badges; a value's free color becomes the dot. */
+/**
+ * A model's `icon` member (kn-dev spec p8/14 R10: a reference's target collection, the record
+ * header's collection): a set name the core chose, or undefined. Read as an own string member, so a
+ * model from before the member draws as it did.
+ */
+export function iconOf(model: unknown): string | undefined {
+  if (model === null || typeof model !== 'object') return undefined;
+  const icon = Object.getOwnPropertyDescriptor(model, 'icon')?.value;
+  return typeof icon === 'string' && icon !== '' ? icon : undefined;
+}
+
+/** A decorative icon before a value's text: the text beside it carries the meaning. */
+export function LeadingIcon({ name }: { readonly name: string | undefined }): ReactNode {
+  return name === undefined ? null : <Icon name={name} className="mr-1 inline-block size-3.5 align-[-2px]" />;
+}
+
+/**
+ * A picklist's values as tone badges; a value's icon takes the dot's place, else its free color
+ * becomes the dot (kn-dev spec p8/14 R11).
+ */
 export function ToneBadges({
   badges,
   testId,
@@ -37,7 +58,8 @@ export function ToneBadges({
   return (
     <span data-testid={testId} className={cn('kn-picklist-value inline-flex flex-wrap gap-1', className)}>
       {badges.map((badge, index) => {
-        const dot = badge.color !== undefined && HEX.test(badge.color) ? badge.color : undefined;
+        const icon = typeof badge.icon === 'string' && badge.icon !== '' ? badge.icon : undefined;
+        const dot = icon === undefined && badge.color !== undefined && HEX.test(badge.color) ? badge.color : undefined;
         return (
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: a multi-picklist may repeat a label
@@ -46,7 +68,11 @@ export function ToneBadges({
             className="contents"
             style={dot === undefined ? undefined : ({ '--kn-dot': dot } as Record<string, string>)}
           >
-            {dot === undefined ? (
+            {icon !== undefined ? (
+              <Badge tone={badge.tone} icon={icon}>
+                {badge.text}
+              </Badge>
+            ) : dot === undefined ? (
               <Badge tone={badge.tone}>{badge.text}</Badge>
             ) : (
               <Badge tone={badge.tone} className="[&>span:first-child]:bg-[var(--kn-dot)]">

@@ -647,6 +647,10 @@ pub struct FieldSpec {
     /// copy rebinds one that names no active user of the sandbox to the owner's.
     #[serde(default, skip_serializing_if = "is_false")]
     pub principal_email: bool,
+    /// The value is an icon name of the set (`x-kn-icon`, kn-dev spec p8/14 R3, R4): a write of
+    /// any other name is refused `iconUnknown`, and the generated editor draws the icon picker.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub icon: bool,
     /// A change of this attribute changes access: a plan lists it and needs consent (spec p2/31
     /// R21; spec p3/05 C10). `true`, or only a change to or from the values `when` names (spec
     /// p3/14 C1).
@@ -769,6 +773,7 @@ impl FieldSpec {
             replace_on_change: false,
             filled: false,
             principal_email: false,
+            icon: false,
             access: Access::Always(false),
         }
     }
@@ -887,6 +892,11 @@ pub struct CollectionSpec {
     /// collection of core's package and on the kernel's, absent on a user collection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentAccess>,
+    /// The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its
+    /// records' header, reference chips, related lists and menu links without an icon of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 50))]
+    pub icon: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

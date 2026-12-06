@@ -23,8 +23,10 @@ use crate::tenancy::CoreSegments;
 use crate::{BUILD, schema};
 
 mod retired_module_ui;
+mod unknown_icons;
 
 pub use retired_module_ui::{STEP as RETIRE_MODULE_UI, step as retire_module_ui_step};
+pub use unknown_icons::{STEP as CLEAR_UNKNOWN_ICONS, step as clear_unknown_icons_step};
 
 /// Name of the step that creates or updates the core streams.
 pub const PROVISION_STREAMS: &str = "provision-streams";
@@ -55,7 +57,9 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
-/// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
+/// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then kn-dev spec p8/14's
+/// [`CLEAR_UNKNOWN_ICONS`] (C2: every stored icon member outside the set removed, one `PlatformTx`
+/// per tenant), then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`] over `segments` (with the issuer base `migrate`
 /// read, spec p1/10 Q7), then spec p4/06's [`crate::tenancy::WARN_UI_ROUTE_SEGMENTS`] (a
 /// `ui-routes` row under a reserved first segment, C9), kn-dev spec p4/16's
@@ -79,6 +83,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::collections::codec_columns_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
+        // Kn-dev spec p8/14 C2: after the package load, so built-in rows hold set names.
+        clear_unknown_icons_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(segments),
         crate::tenancy::warn_ui_route_segments(),
         crate::edge::retire_isolated_ui_step(),
@@ -560,6 +566,7 @@ mod tests {
                 core_storage::codec_columns::STEP,
                 core_storage::reconcile::STEP,
                 crate::collections::RESERVED_NAMES_STEP,
+                CLEAR_UNKNOWN_ICONS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::RETIRE_ISOLATED_UI_STEP,
@@ -926,6 +933,7 @@ mod tests {
                 core_storage::codec_columns::STEP,
                 core_storage::reconcile::STEP,
                 crate::collections::RESERVED_NAMES_STEP,
+                CLEAR_UNKNOWN_ICONS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::RETIRE_ISOLATED_UI_STEP,

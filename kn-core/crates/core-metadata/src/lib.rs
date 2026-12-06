@@ -32,6 +32,7 @@ pub mod hierarchies;
 pub mod hierarchy;
 pub mod history;
 pub mod hooks;
+pub mod icons;
 pub mod input;
 pub mod loader;
 pub mod lock;
