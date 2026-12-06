@@ -1,7 +1,7 @@
 # P8.17 — kn-mcp view authoring: the view language readable, view and field checks at plan, and previews
 
-> **Status:** 🔵 Building (implementer, 2026-12-05). §5 taken as recommended when implementation
-> started; Craig may overrule in review. **Security slice:** it changes kn-mcp's tools,
+> **Status:** ✅ Built ([#980](https://github.com/kelta-io/kn-dev/pull/980), 2026-12-05). §5 taken as
+> recommended when implementation started; Craig may overrule in review; the differences are in §10. **Security slice:** it changes kn-mcp's tools,
 > resources and view app (kn-mcp's crates are a security path whole, spec p5/14 C24), core-authz's
 > config plan (`config_plan.rs`, spec p5/15), and what kn-ui-core's read-only session lets the view
 > app draw (`read_only.rs`, spec p8/10 R23). Craig reviews this spec; the reviewer bot reviews it
