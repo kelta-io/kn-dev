@@ -3,7 +3,7 @@
 > **Status:** ✅ Built 2026-11-23: [#819](https://github.com/kelta-io/kn-dev/pull/819), merged after Craig's review. The
 > gaps §10 listed (the revoked-credential check, the crash, timeout, busy and pool-of-one tests,
 > the pages' Cancel and Download, the served `file` input, the streamed CSV) were closed on
-> 2026-12-06 (§10 → Gaps closed). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
+> 2026-12-06 (§10, the lines dated 2026-12-06). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
 > Phase 6 although no tenant due to move uses them (`README.md` → Decisions, Q1 had left them
 > `later`). §5 holds this slice's product questions. **Security slice**: the reviewer bot reviews
 > this spec on its PR, and §9 records the disposition of each finding. Its code PRs write records
