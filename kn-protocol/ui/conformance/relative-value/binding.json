@@ -1,0 +1,253 @@
+{
+  "description": "How a client binds a relative value (kn-dev spec p8/18 R15; kn-protocol schemas/ui/relative-value.v1): each case's `value` on a field of kind `field` (DATE, DATETIME, USER for a LOOKUP to users) at the instant `now`, for a user in `timeZone` whose id is `userId`, and the operand the read sends: a string, `{\"nothing\": true}` when the read returns nothing (a token that needs a user, with no one signed in), or `{\"invalid\": true}` when the token cannot be bound (malformed, or on a field R11 refuses it: the list is misconfigured). `$today` on a DATE is `YYYY-MM-DD`; on a DATETIME the instant that date starts in the zone; `$now` the instant; instants are RFC 3339 UTC in whole seconds. Calendar steps are in the zone and clamp to the month's last day; an unknown zone is UTC. A list binds once per load (R16): its later pages and group totals reuse the load's instant (kn-ui-core `record_list_views` and `tree_block` tests). Run by kn-ui-core `relative::tests` and @kn/blocks' relative.test.ts.",
+  "cases": [
+    {
+      "name": "today on a DATE",
+      "value": {
+        "$today": "P0D"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2026-12-05"
+    },
+    {
+      "name": "two weeks ahead",
+      "value": {
+        "$today": "P14D"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2026-12-19"
+    },
+    {
+      "name": "a week back",
+      "value": {
+        "$today": "-P1W"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2026-11-28"
+    },
+    {
+      "name": "west of UTC near midnight: the user's date, not UTC's",
+      "value": {
+        "$today": "P0D"
+      },
+      "field": "DATE",
+      "now": "2026-12-06T03:00:00Z",
+      "timeZone": "America/Los_Angeles",
+      "userId": "u-1",
+      "expect": "2026-12-05"
+    },
+    {
+      "name": "east of UTC just after midnight",
+      "value": {
+        "$today": "P0D"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T23:30:00Z",
+      "timeZone": "Asia/Tokyo",
+      "userId": "u-1",
+      "expect": "2026-12-06"
+    },
+    {
+      "name": "today on a DATETIME: the instant the day starts in the user's zone",
+      "value": {
+        "$today": "P0D"
+      },
+      "field": "DATETIME",
+      "now": "2026-12-06T03:00:00Z",
+      "timeZone": "America/Los_Angeles",
+      "userId": "u-1",
+      "expect": "2026-12-05T08:00:00Z"
+    },
+    {
+      "name": "tomorrow on a DATETIME",
+      "value": {
+        "$today": "P1D"
+      },
+      "field": "DATETIME",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "userId": "u-1",
+      "expect": "2026-12-05T23:00:00Z"
+    },
+    {
+      "name": "a month from 31 January is the last of February",
+      "value": {
+        "$today": "P1M"
+      },
+      "field": "DATE",
+      "now": "2027-01-31T12:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2027-02-28"
+    },
+    {
+      "name": "a month from 31 January in a leap year",
+      "value": {
+        "$today": "P1M"
+      },
+      "field": "DATE",
+      "now": "2028-01-31T12:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2028-02-29"
+    },
+    {
+      "name": "a month back from 31 March",
+      "value": {
+        "$today": "-P1M"
+      },
+      "field": "DATE",
+      "now": "2027-03-31T12:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2027-02-28"
+    },
+    {
+      "name": "a year from 29 February",
+      "value": {
+        "$today": "P1Y"
+      },
+      "field": "DATE",
+      "now": "2028-02-29T12:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2029-02-28"
+    },
+    {
+      "name": "now",
+      "value": {
+        "$now": "PT0S"
+      },
+      "field": "DATETIME",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2026-12-05T15:00:00Z"
+    },
+    {
+      "name": "six hours ago",
+      "value": {
+        "$now": "-PT6H"
+      },
+      "field": "DATETIME",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "America/Los_Angeles",
+      "userId": "u-1",
+      "expect": "2026-12-05T09:00:00Z"
+    },
+    {
+      "name": "a day and a half ahead",
+      "value": {
+        "$now": "P1DT12H"
+      },
+      "field": "DATETIME",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2026-12-07T03:00:00Z"
+    },
+    {
+      "name": "a calendar day across a DST change keeps the wall clock",
+      "value": {
+        "$now": "P1D"
+      },
+      "field": "DATETIME",
+      "now": "2026-03-07T17:00:00Z",
+      "timeZone": "America/New_York",
+      "userId": "u-1",
+      "expect": "2026-03-08T16:00:00Z"
+    },
+    {
+      "name": "fractions of a second are dropped",
+      "value": {
+        "$now": "PT0S"
+      },
+      "field": "DATETIME",
+      "now": "2026-12-05T15:00:00.789Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "2026-12-05T15:00:00Z"
+    },
+    {
+      "name": "an unknown zone is UTC",
+      "value": {
+        "$today": "P0D"
+      },
+      "field": "DATE",
+      "now": "2026-12-06T03:00:00Z",
+      "timeZone": "Nowhere/Special",
+      "userId": "u-1",
+      "expect": "2026-12-06"
+    },
+    {
+      "name": "the user",
+      "value": {
+        "$user": "id"
+      },
+      "field": "USER",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": "u-1"
+    },
+    {
+      "name": "the user with no one signed in reads nothing",
+      "value": {
+        "$user": "id"
+      },
+      "field": "USER",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": null,
+      "expect": {
+        "nothing": true
+      }
+    },
+    {
+      "name": "a date token needs no user",
+      "value": {
+        "$today": "P0D"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": null,
+      "expect": "2026-12-05"
+    },
+    {
+      "name": "a malformed token is not sent",
+      "value": {
+        "$today": "soon"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": {
+        "invalid": true
+      }
+    },
+    {
+      "name": "a token on the wrong field is not sent",
+      "value": {
+        "$now": "PT0S"
+      },
+      "field": "DATE",
+      "now": "2026-12-05T15:00:00Z",
+      "timeZone": "UTC",
+      "userId": "u-1",
+      "expect": {
+        "invalid": true
+      }
+    }
+  ]
+}

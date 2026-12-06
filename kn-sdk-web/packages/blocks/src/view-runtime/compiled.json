@@ -2546,7 +2546,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   {
     "a11y": {
@@ -3156,13 +3156,13 @@
           "type": "boolean"
         },
         "field": {
-          "maxLength": 64,
-          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
           "type": "string"
         },
         "guidance": {
-          "maxLength": 64,
-          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
           "type": "string"
         },
         "stageFilter": {
@@ -3175,8 +3175,8 @@
           "type": "object"
         },
         "stageSort": {
-          "maxLength": 64,
-          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
           "type": "string"
         },
         "terminal": {
@@ -3198,7 +3198,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

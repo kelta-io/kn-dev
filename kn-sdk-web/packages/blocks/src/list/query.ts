@@ -16,6 +16,7 @@ import {
 import { recordKeys, useApi } from '@kn/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { isQueryable } from '../fields.ts';
+import { type BindingMoment, bind, fieldKind, isTagged, takesRelative } from '../relative.ts';
 import type { Condition } from './state.ts';
 
 export type Criteria = NonNullable<CollectionQuery['filter']>;
@@ -47,6 +48,7 @@ export function conditionCriteria(
   conditions: readonly Condition[],
   fields: readonly CollectionSchemaField[],
   base: Criteria = {},
+  moment?: BindingMoment,
 ): Criteria | null {
   const found: Record<string, Record<string, unknown>> = {};
   for (const condition of conditions) {
@@ -58,7 +60,19 @@ export function conditionCriteria(
       return null;
     }
     const list = takesList(field, condition.op);
-    const value = condition.value;
+    let value = condition.value;
+    if (isTagged(value)) {
+      // A relative value binds for this reader at this load (kn-dev spec p8/18 R12, R15, R16): a
+      // token on a field or operator R11 refuses, or one that needs a user with none, reads nothing.
+      const bound =
+        moment === undefined || !takesRelative(fieldKind(field.type, field.reference?.target), condition.op)
+          ? null
+          : bind(value, fieldKind(field.type, field.reference?.target), moment.now, moment.timeZone, moment.userId);
+      if (bound === null || !('value' in bound)) {
+        return null;
+      }
+      value = bound.value;
+    }
     const usable = Array.isArray(value)
       ? list && value.length > 0 && (condition.op !== 'in' || value.every((item) => !item.includes(',')))
       : !list;

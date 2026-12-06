@@ -15,6 +15,7 @@ const read = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const BASE = 'https://schemas.kelta.io/kn-protocol/schemas/ui/'
 const CORE = ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture', 'ui-theme-tokens']
 const RENDER = 'ui/conformance/render'
+const REFERENCED = ['relative-value']
 
 // Keys whose ready fixture needs the key's model or the block's own reads: they come with the
 // Rust core (spec p2/46 §7 PR 2), as `runners: ["core"]` fixtures. PR 2 empties this list.
@@ -36,6 +37,8 @@ function ajv() {
   const instance = new Ajv({ strict: false, allErrors: true })
   addFormats(instance)
   for (const name of CORE) instance.addSchema(read(`schemas/ui/${name}.v1.schema.json`))
+  // A model's own references (kn-dev spec p8/18: a builder row's relative value).
+  for (const name of REFERENCED) instance.addSchema(read(`schemas/ui/${name}.v1.schema.json`))
   for (const name of MODELS) instance.addSchema(read(`schemas/ui/render-models/${name}`))
   return instance
 }

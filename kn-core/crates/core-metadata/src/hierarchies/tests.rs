@@ -63,3 +63,57 @@ fn level_order() {
         ]
     );
 }
+
+/// Kn-dev spec p8/18 R10, R11, R13: kn-protocol `ui/conformance/relative-value/tokens.json`
+/// through a level's filter, each refusal `invalidToken` at the value.
+#[test]
+fn level_tokens_follow_the_conformance_file() {
+    let file: Value = serde_json::from_str(include_str!(
+        "../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"
+    ))
+    .unwrap();
+    for case in file["cases"].as_array().unwrap() {
+        let kind = match case["field"].as_str() {
+            Some("DATE") => FieldKind::Date,
+            Some("DATETIME") => FieldKind::DateTime,
+            Some("USER") => FieldKind::UserLookup,
+            _ => FieldKind::Other,
+        };
+        let levels = json!([{"key": "a", "collection": "deals", "label": "name",
+            "filter": [{"field": "f", "op": case["op"], "value": case["value"]}]}]);
+        let errors = token_problems(levels.as_array().unwrap(), |collection, field| {
+            assert_eq!((collection, field), ("deals", "f"));
+            Some(kind)
+        });
+        if case["valid"] == json!(true) {
+            assert_eq!(errors, Vec::new(), "{}", case["name"]);
+        } else {
+            assert_eq!(
+                pointers(&errors),
+                vec!["/data/attributes/levels/0/filter/0/value"],
+                "{}",
+                case["name"]
+            );
+            assert_eq!(errors[0].code(), "invalidToken", "{}", case["name"]);
+        }
+    }
+}
+
+/// Kn-dev spec p8/18 R13: a `$` string is a literal, the object form is a token, and a field the
+/// tenant does not have is the level read's `400`, not judged here.
+#[test]
+fn a_dollar_string_is_a_literal_and_an_unknown_field_is_not_judged() {
+    let levels = json!([{"key": "a", "collection": "deals", "label": "name", "filter": [
+        {"field": "closesOn", "op": "gte", "value": "$today"},
+        {"field": "closesOn", "op": "gte", "value": {"$today": "P0D"}},
+        {"field": "status", "op": "eq", "value": {"$today": "P0D"}},
+        {"field": "missing", "op": "eq", "value": {"$user": "id"}}
+    ]}]);
+    assert_eq!(problems(&row(levels.clone())), Vec::new());
+    let errors = token_problems(levels.as_array().unwrap(), |_, field| match field {
+        "closesOn" => Some(FieldKind::Date),
+        "status" => Some(FieldKind::Other),
+        _ => None,
+    });
+    assert_eq!(pointers(&errors), vec!["/data/attributes/levels/0/filter/2/value"]);
+}

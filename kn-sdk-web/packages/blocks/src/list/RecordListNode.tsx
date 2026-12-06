@@ -479,6 +479,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
               onField={(key, value) => dispatch('filterField', { key, value })}
               onOperator={(key, value) => dispatch('filterOp', { key, value })}
               onText={(key, value) => dispatch('filterValue', { key, value })}
+              onRelative={(key, value) => dispatch('filterRelative', { key, value })}
             />
           )}
         </div>

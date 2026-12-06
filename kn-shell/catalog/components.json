@@ -11743,7 +11743,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "description": "A scalar, a list of strings for a list operator, `{\"$user\": \"id\"}`: the signed-in user's id (with nobody signed in, the list reads nothing), or `{\"$route\": \"<param>\"}`: the current route's parameter (without it, the list reads nothing).",
+                  "description": "A scalar, a list of strings for a list operator, a relative value (kn-protocol `relative-value.v1`): `{\"$user\": \"id\"}`, the signed-in user's id on a lookup to users (with nobody signed in, the list reads nothing), `{\"$today\": \"P14D\"}`, today in the user's zone moved by an ISO 8601 duration (a DATE or DATETIME field), or `{\"$now\": \"-PT6H\"}`, the current instant moved (a DATETIME field); or `{\"$route\": \"<param>\"}`: the current route's parameter (without it, the list reads nothing).",
                   "x-kn-bindable": true
                 }
               },
@@ -12136,7 +12136,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.10.0"
+      "version": "1.11.0"
     },
     {
       "a11y": {
@@ -14659,16 +14659,16 @@
           },
           "field": {
             "description": "A picklist or lookup field of the record in context.",
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
             "title": "Field",
             "type": "string",
             "x-kn-order": 0
           },
           "guidance": {
             "description": "A text field of the stage rows shown under the path for the selected stage.",
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
             "title": "Guidance",
             "type": "string",
             "x-kn-order": 6
@@ -14688,8 +14688,8 @@
           },
           "stageSort": {
             "description": "A lookup's stages are sorted by this field of the stage rows.",
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
             "title": "Stage order",
             "type": "string",
             "x-kn-order": 1
@@ -14742,7 +14742,7 @@
         ],
         "root": "kn-stage-path"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

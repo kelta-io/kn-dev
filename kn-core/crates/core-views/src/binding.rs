@@ -19,15 +19,6 @@ pub(crate) enum Position<'a> {
     Source(&'a str),
 }
 
-/// Exactly `{"$user": "id"}`: the closed token a client replaces with the signed-in user's id
-/// (kn-dev spec p3/12 D4). In a prop it is a literal, judged by the prop's schema; outside props
-/// it is an unknown binding.
-pub(crate) fn is_user_token(value: &Value) -> bool {
-    value
-        .as_object()
-        .is_some_and(|members| members.len() == 1 && members.get("$user").and_then(Value::as_str) == Some("id"))
-}
-
 /// An object with a `$` member is always read as a binding.
 pub(crate) fn is_binding(value: &Value) -> bool {
     value

@@ -1,5 +1,5 @@
 {
-  "description": "kn.record-form: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53).",
+  "description": "kn.record-form: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53). The catalog holds kn.record-form 1.4.0 and the nodes pin 1.3.0: a newer minor draws a view pinned at the older one (kn-dev spec p8/18 C4).",
   "catalog": [
     {
       "bundle": null,
@@ -82,7 +82,8 @@
                     "string",
                     "number",
                     "boolean"
-                  ]
+                  ],
+                  "x-kn-bindable": true
                 }
               },
               "type": "object"
@@ -124,7 +125,8 @@
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [
         {
@@ -133,7 +135,7 @@
         }
       ],
       "surface": "runtime",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "a11y": {
         "pattern": "form"
       }

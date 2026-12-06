@@ -17,11 +17,10 @@ pub(crate) fn is_binding(value: &Value) -> bool {
         .is_some_and(|map| map.keys().any(|name| name.starts_with('$')))
 }
 
-/// Exactly `{"$user": "id"}` (kn-dev spec p3/12 D4): a literal, never a binding.
-pub(crate) fn is_user_token(value: &Value) -> bool {
-    value
-        .as_object()
-        .is_some_and(|map| map.len() == 1 && map.get("$user").and_then(Value::as_str) == Some("id"))
+/// A relative value (`{"$user": "id"}`, `{"$today": "…"}`, `{"$now": "…"}`; kn-dev spec p3/12
+/// D4, p8/18 R14): a literal the prop schema judges, never a binding. core-views' rule.
+pub(crate) fn is_token(value: &Value) -> bool {
+    core_views::relative::is_token(value)
 }
 
 /// A path segment, as the runtime reads one: a member name or an array index.

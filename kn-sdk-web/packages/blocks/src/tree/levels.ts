@@ -3,12 +3,14 @@
  * kn-protocol's `ui-hierarchy-levels.v1` defines it. Pure helpers over them: which levels a child
  * list holds and which levels are leaves.
  */
+import type { RelativeValue } from '../relative.ts';
 import { ROOT } from './model.ts';
 
 export interface TreeLevelFilter {
   readonly field: string;
   readonly op: string;
-  readonly value?: string | number | boolean | undefined;
+  /** A literal (a `$` string too), or a relative value bound for the reader (kn-dev spec p8/18 R13). */
+  readonly value?: string | number | boolean | RelativeValue | undefined;
 }
 
 export interface TreeLevel {

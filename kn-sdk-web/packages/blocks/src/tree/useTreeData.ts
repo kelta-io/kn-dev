@@ -5,15 +5,18 @@
  */
 import { type ApiClient, isApiError, type PrincipalPermissions, recordPath, resourceBody } from '@kn/sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FieldKind } from '../relative.ts';
 import { affectedLists } from './cache.ts';
 import { levelOfKey, type TreeLevel } from './levels.ts';
-import { readCounts, readListPage, type SearchCriteria, searchTree } from './load.ts';
+import { kindsWanted, levelFieldKinds, readCounts, readListPage, type SearchCriteria, searchTree } from './load.ts';
 import { type ChildList, emptyData, ROOT, searchData, type TreeData } from './model.ts';
 
 export interface TreeDataOptions {
   readonly client: ApiClient;
   readonly permissions: PrincipalPermissions;
   readonly userId: string | null;
+  /** The user's IANA zone a `$today` token is read in; default the runtime's (kn-dev spec p8/18 R15). */
+  readonly timeZone?: string | undefined;
   readonly pageSize: number;
   readonly searchLimit: number;
   /** Expanded keys to restore (R25): their lists load as their parents' do. */
@@ -84,7 +87,7 @@ export function useTreeData(
   options: TreeDataOptions,
   criteria: SearchCriteria,
 ): TreeDataState {
-  const { client, permissions, userId, pageSize, searchLimit } = options;
+  const { client, permissions, userId, pageSize, searchLimit, timeZone } = options;
   const [data, setData] = useState<TreeData>(emptyData);
   const [expanded, setExpandedSet] = useState<ReadonlySet<string>>(() => new Set(options.initialExpanded));
   const [rootFailed, setRootFailed] = useState(false);
@@ -100,9 +103,35 @@ export function useTreeData(
     setData(dataRef.current);
   }, []);
 
+  // A `$today` token binds by its field's kind (kn-dev spec p8/18 R15): read those definitions
+  // first. A level with no such token needs none.
+  const [kinds, setKinds] = useState<{
+    readonly levels: readonly TreeLevel[];
+    readonly map: ReadonlyMap<string, FieldKind>;
+  } | null>(null);
+  useEffect(() => {
+    if (levels === undefined || kindsWanted(levels).length === 0) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    levelFieldKinds(client, levels, controller.signal)
+      .catch(() => new Map<string, FieldKind>())
+      .then((map) => {
+        if (!controller.signal.aborted) {
+          setKinds({ levels, map });
+        }
+      });
+    return () => controller.abort();
+  }, [client, levels]);
+  const kindsReady = levels === undefined || kindsWanted(levels).length === 0 || kinds?.levels === levels;
+  const levelKinds = kinds !== null && kinds.levels === levels ? kinds.map : undefined;
+
   const context = useMemo(
-    () => (levels === undefined ? undefined : { client, levels, permissions, userId }),
-    [client, levels, permissions, userId],
+    () =>
+      levels === undefined || !kindsReady
+        ? undefined
+        : { client, levels, permissions, userId, timeZone, kinds: levelKinds },
+    [client, levels, permissions, userId, timeZone, kindsReady, levelKinds],
   );
 
   const load = useCallback(
@@ -125,7 +154,9 @@ export function useTreeData(
         }),
       );
       try {
-        const { page, reads: more } = await readListPage(context, parent, wanted, pageSize);
+        // One instant per load (R16): the page and its child counts bind the same values.
+        const loadContext = { ...context, now: new Date().toISOString() };
+        const { page, reads: more } = await readListPage(loadContext, parent, wanted, pageSize);
         if (run !== generation.current) {
           return;
         }
@@ -136,7 +167,7 @@ export function useTreeData(
             : more.map(() => 1),
         );
         reads.current.set(parent, [...more]);
-        const counts = await readCounts(context, page.nodes);
+        const counts = await readCounts(loadContext, page.nodes);
         if (run !== generation.current) {
           return;
         }

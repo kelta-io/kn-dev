@@ -4,7 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { dealsServer } from '../testing/harness.tsx';
 import { renderBlock } from '../testing/render.tsx';
-import { FilterBuilder } from './FilterBuilder.tsx';
+import { FilterBuilder, FilterBuilderPanel, relativeText } from './FilterBuilder.tsx';
 import type { Condition } from './state.ts';
 
 /**
@@ -63,5 +63,100 @@ describe('FilterBuilder', () => {
     await user.click(screen.getByRole('button', { name: 'link' }));
     expect(screen.queryByTestId('filter-row-1')).toBeNull();
     expect(within(screen.getByTestId('filter-row-0')).getByLabelText('Value')).toHaveValue('won');
+  });
+});
+
+/** A record list node's builder: the core answers filterRelative with the row's new value. */
+function CoreModelRow({ onRelative }: { readonly onRelative: (key: number, value: unknown) => void }): ReactNode {
+  // The core answers filterRelative with the row's new relative value.
+  const [relative, setRelative] = useState<unknown>(undefined);
+  return (
+    <FilterBuilderPanel
+      label="Filters"
+      fields={[
+        {
+          value: 'owner',
+          label: 'Owner',
+          operators: [{ value: 'eq', label: 'equals' }],
+          boolean: false,
+          options: [],
+          relative: 'user',
+        },
+      ]}
+      rows={[{ key: 7, field: 'owner', op: 'eq', text: '', relative }]}
+      onAdd={() => {}}
+      onRemove={() => {}}
+      onField={() => {}}
+      onOperator={() => {}}
+      onText={() => {}}
+      onRelative={(key, value) => {
+        onRelative(key, value);
+        setRelative(value ?? undefined);
+      }}
+    />
+  );
+}
+
+/** Kn-dev spec p8/18 Q1: a relative value, written without typing a duration. */
+describe('FilterBuilder, relative values', () => {
+  it('writes today plus or minus days on a date field, and goes back to a value', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderBlock(<FilterBuilder collection="deals" onChange={onChange} />, { server: dealsServer() });
+    await waitFor(() => expect(screen.getByTestId('filter-add')).toBeEnabled());
+    await user.click(screen.getByTestId('filter-add'));
+    const row = screen.getByTestId('filter-row-0');
+    await user.selectOptions(within(row).getByLabelText('Field'), 'dueAt');
+    await user.selectOptions(within(row).getByLabelText('Operator'), 'gte');
+    await user.selectOptions(within(row).getByTestId('filter-relative-mode'), 'today');
+    expect(onChange).toHaveBeenLastCalledWith([{ field: 'dueAt', op: 'gte', value: { $today: 'P0D' } }]);
+    expect(within(row).queryByLabelText('Value')).toBeNull();
+    const days = within(row).getByTestId('filter-relative-days');
+    await user.clear(days);
+    await user.type(days, '-14');
+    expect(onChange).toHaveBeenLastCalledWith([{ field: 'dueAt', op: 'gte', value: { $today: '-P14D' } }]);
+    await user.selectOptions(within(row).getByTestId('filter-relative-mode'), '');
+    expect(within(row).getByLabelText('Value')).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('shows a stored token in its mode, and offers none on a text field', async () => {
+    renderBlock(
+      <FilterBuilder
+        collection="deals"
+        value={[
+          { field: 'dueAt', op: 'lte', value: { $today: 'P2W' } },
+          { field: 'title', op: 'eq', value: 'Alpha' },
+        ]}
+      />,
+      { server: dealsServer() },
+    );
+    const first = await screen.findByTestId('filter-row-0');
+    await waitFor(() => expect(within(first).getByTestId('filter-relative-mode')).toHaveValue('today'));
+    expect(within(first).getByTestId('filter-relative-days')).toHaveValue(14);
+    expect(within(screen.getByTestId('filter-row-1')).queryByTestId('filter-relative-mode')).toBeNull();
+  });
+
+  it('draws the core model’s relative mode and sends filterRelative', async () => {
+    const user = userEvent.setup();
+    const onRelative = vi.fn();
+    renderBlock(<CoreModelRow onRelative={onRelative} />, { server: dealsServer() });
+    await user.selectOptions(screen.getByTestId('filter-relative-mode'), 'me');
+    expect(onRelative).toHaveBeenLastCalledWith(7, { $user: 'id' });
+    expect(screen.getByTestId('filter-relative-mode')).toHaveValue('me');
+    expect(screen.queryByLabelText('Value')).toBeNull();
+    await user.selectOptions(screen.getByTestId('filter-relative-mode'), '');
+    expect(onRelative).toHaveBeenLastCalledWith(7, null);
+    expect(screen.getByLabelText('Value')).toBeInTheDocument();
+  });
+
+  it('puts a relative value in words', () => {
+    const t = (key: string, values?: Readonly<Record<string, string | number>>) =>
+      `${key.replace('blocks.filterBuilder.relative.', '')}${values === undefined ? '' : JSON.stringify(values)}`;
+    expect(relativeText({ $user: 'id' }, t)).toBe('me');
+    expect(relativeText({ $today: 'P0D' }, t)).toBe('todayText');
+    expect(relativeText({ $today: 'P14D' }, t)).toBe('after{"days":14}');
+    expect(relativeText({ $today: '-P1W' }, t)).toBe('before{"days":7}');
+    expect(relativeText({ $now: '-PT6H' }, t)).toBe('duration{"base":"nowText","duration":"-PT6H"}');
   });
 });

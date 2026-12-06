@@ -65,6 +65,7 @@ const TYPES = [
   ['UiMenuItems', 'schemas/ui/ui-menu-items.v1.schema.json', ''],
   ['ListViewColumns', 'schemas/ui/list-view-columns.v1.schema.json', ''],
   ['ListViewFilters', 'schemas/ui/list-view-filters.v1.schema.json', ''],
+  ['RelativeValue', 'schemas/ui/relative-value.v1.schema.json', ''],
   ['ListViewSort', 'schemas/ui/list-view-sort.v1.schema.json', ''],
   ['ListViewModes', 'schemas/ui/list-view-modes.v1.schema.json', ''],
   ['UiThemeTokens', 'schemas/ui/ui-theme-tokens.v1.schema.json', ''],

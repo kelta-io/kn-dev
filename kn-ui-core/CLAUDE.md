@@ -132,6 +132,19 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   hides a blank field that does not apply and shows one with a stored value. Fixture:
   `render/models/kn.record-form.conditional.json`. `@kn/blocks`' standalone `RecordForm` mirrors
   this through `clientRules.notApplying`.
+- **Relative values** (kn-dev spec p8/18 R13–R16, `relative.rs`): the one binder of
+  `{"$user": "id"}`, `{"$today": …}` and `{"$now": …}`. `bind` takes the token, the field's kind
+  (`relative::kind_of` of a served definition field), `Env.now`, `Env.time_zone` and the
+  principal's id; `bind_filters` binds a filter list and answers `Nothing` (no user: the read
+  returns nothing) or `Invalid` (the field or operator does not take it). Callers: a tree level's
+  filter (`models/tree_block`: a `$today` level waits on its collection's definition through the
+  shared catalog, then `ready`), a record list's fixed filters (`record_list::bound_fixed`, once
+  the definition is read) and a list view's conditions (`record_list_views::effective`, at the
+  node local `boundAt`: a page-1 read sets it, later pages and totals reuse it, R16). The grammar
+  and where a token may stand are `core_views::relative`, so a token in a prop is a literal the
+  prop schema judges (`json::is_token`). The core filter builder's relative mode is
+  `filterRelative {key, value}` (Q1). Tests: `relative::tests` (kn-protocol
+  `ui/conformance/relative-value/binding.json`), `tests/relative_values.rs`.
 - **Derived values and the saved event** (kn-dev spec p8/16 R19–R26, `models/record_form.rs`).
   `derivations` compiles each served `derive` with `core_formula`, a lookup typed as its target's
   field. The form reads each lookup target's definition before it is ready. A derivation is

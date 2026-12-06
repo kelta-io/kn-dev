@@ -41,6 +41,10 @@ JSON:API document: `["data", 0, "attributes", "amount"]` for a query's first row
 `["data", "attributes", "amount"]` for a record, `["meta", "page", "total"]` for a count. Each
 attribute a path reads must be in the source's `select`.
 
+A source's `filter` writes `in`, `containsAny` and `containsAll` with an array
+(`{"stage": {"in": ["open", "won"]}}`, 1 to 500 strings, numbers or booleans; an `in` item holds
+no comma); any other operator takes one value or a binding.
+
 ```json
 {
   "schemaVersion": 1,
@@ -88,6 +92,14 @@ input, and `visible` take a binding in place of a literal. The five forms:
   ]
 }
 ```
+
+Inside a map-typed prop (such as `kn.record-form`'s `fieldControls`) a binding stands only where
+the block's schema marks the member bindable.
+
+A tree's levels (`ui-hierarchies`) and `kn.record-list`'s `fixedFilters` take the same relative
+values as a list view's filters (kn://docs/list-views): `{"$user": "id"}`, `{"$today": "P0D"}`,
+`{"$now": "-PT1H"}`, bound for each reader when the page loads. They are not bindings, and a
+plain string such as `"$today"` is a literal.
 
 ## 4. Events and actions
 

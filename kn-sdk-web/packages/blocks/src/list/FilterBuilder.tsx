@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useBlocks } from '../context.tsx';
 import { fieldLabel, isQueryable, readableFields } from '../fields.ts';
 import { useRenderers } from '../hooks.ts';
+import { daysOf, fieldKind, isTagged, parse, type RelativeValue, takesRelative, todayPlus } from '../relative.ts';
 import { isComplete, operatorsOf, takesList } from './query.ts';
 import type { Condition } from './state.ts';
 
@@ -23,13 +24,49 @@ interface Row {
   readonly field: string;
   readonly op: string;
   readonly text: string;
+  /** A relative value in place of `text` (kn-dev spec p8/18 Q1). */
+  readonly relative?: RelativeValue | undefined;
 }
 
 const NUMERIC = new Set(['integer', 'number', 'currency', 'percent']);
 const NO_CONDITIONS: readonly Condition[] = [];
 
 function textOf(condition: Condition): string {
+  if (isTagged(condition.value)) {
+    return '';
+  }
   return Array.isArray(condition.value) ? condition.value.join(', ') : String(condition.value);
+}
+
+/** The relative value a field takes besides a literal, if any (kn-dev spec p8/18 R11, Q1). */
+export function relativeOf(field: CollectionSchemaField): 'date' | 'datetime' | 'user' | undefined {
+  const kind = fieldKind(field.type, field.reference?.target);
+  return kind === 'other' ? undefined : kind;
+}
+
+type Translate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
+
+/** A relative value in words, for a chip: "Me", "today", "today + 14 d", "now -PT6H". */
+export function relativeText(value: unknown, t: Translate): string {
+  const token = parse(value);
+  if (token === null) {
+    return JSON.stringify(value);
+  }
+  if (token.kind === 'user') {
+    return t('blocks.filterBuilder.relative.me');
+  }
+  const days = daysOf(value);
+  if (days !== null) {
+    if (days === 0) return t('blocks.filterBuilder.relative.todayText');
+    return days > 0
+      ? t('blocks.filterBuilder.relative.after', { days })
+      : t('blocks.filterBuilder.relative.before', { days: -days });
+  }
+  const base = t(
+    token.kind === 'today' ? 'blocks.filterBuilder.relative.todayText' : 'blocks.filterBuilder.relative.nowText',
+  );
+  const duration = Object.values(value as Readonly<Record<string, string>>)[0] ?? '';
+  return t('blocks.filterBuilder.relative.duration', { base, duration });
 }
 
 function same(a: readonly Condition[], b: readonly Condition[]): boolean {
@@ -59,7 +96,13 @@ export function FilterBuilder({
   const toRows = (conditions: readonly Condition[]): Row[] =>
     conditions.map((condition) => {
       next.current += 1;
-      return { key: next.current, field: condition.field, op: condition.op, text: textOf(condition) };
+      return {
+        key: next.current,
+        field: condition.field,
+        op: condition.op,
+        text: textOf(condition),
+        relative: isTagged(condition.value) ? (condition.value as RelativeValue) : undefined,
+      };
     });
   const [rows, setRows] = useState<Row[]>(() => toRows(value));
   const emitted = useRef<readonly Condition[]>(value);
@@ -85,6 +128,9 @@ export function FilterBuilder({
     const field = fields.find((candidate) => candidate.name === row.field);
     if (field === undefined || row.op === '') {
       return null;
+    }
+    if (row.relative !== undefined) {
+      return takesRelative(relativeOf(field), row.op) ? { field: field.name, op: row.op, value: row.relative } : null;
     }
     const text = row.text.trim();
     let operand: Condition['value'] = text;
@@ -128,6 +174,7 @@ export function FilterBuilder({
     options: (field.picklist?.values ?? [])
       .filter((option) => option.active !== false)
       .map((option) => ({ value: option.value, label: option.label ?? option.value })),
+    relative: relativeOf(field),
   }));
   const set = (key: number, change: (row: Row) => Row): void =>
     update(rows.map((item) => (item.key === key ? change(item) : item)));
@@ -145,10 +192,17 @@ export function FilterBuilder({
       onRemove={(key) => update(rows.filter((item) => item.key !== key))}
       onField={(key, name) => {
         const field = fields.find((candidate) => candidate.name === name);
-        set(key, (item) => ({ ...item, field: name, op: defaultOperator(field) }));
+        set(key, (item) => ({ ...item, field: name, op: defaultOperator(field), relative: undefined }));
       }}
-      onOperator={(key, op) => set(key, (item) => ({ ...item, op }))}
+      onOperator={(key, op) =>
+        set(key, (item) => {
+          const field = fields.find((candidate) => candidate.name === item.field);
+          const keep = field !== undefined && takesRelative(relativeOf(field), op);
+          return { ...item, op, relative: keep ? item.relative : undefined };
+        })
+      }
       onText={(key, text) => set(key, (item) => ({ ...item, text }))}
+      onRelative={(key, relative) => set(key, (item) => ({ ...item, relative: relative ?? undefined }))}
     />
   );
 }
@@ -162,6 +216,11 @@ export interface FilterFieldOption {
   readonly boolean: boolean;
   /** A picklist's active values, suggested for the value. */
   readonly options: ReadonlyArray<{ readonly value: unknown; readonly label: unknown }>;
+  /**
+   * The relative value it takes besides a literal (kn-dev spec p8/18 Q1): `date` and `datetime`
+   * today plus or minus days, `user` Me. Absent when it takes none.
+   */
+  readonly relative?: 'date' | 'datetime' | 'user' | undefined;
 }
 
 /** One row being written. */
@@ -170,6 +229,8 @@ export interface FilterRowState {
   readonly field: string;
   readonly op: string;
   readonly text: string;
+  /** The row's relative value; while it is set, the condition sends it and `text` is not used. */
+  readonly relative?: unknown;
 }
 
 export interface FilterBuilderPanelProps {
@@ -181,6 +242,8 @@ export interface FilterBuilderPanelProps {
   readonly onField: (key: number, field: string) => void;
   readonly onOperator: (key: number, op: string) => void;
   readonly onText: (key: number, text: string) => void;
+  /** A relative value for the row, or null to go back to its text (kn-dev spec p8/18 Q1). */
+  readonly onRelative?: ((key: number, value: RelativeValue | null) => void) | undefined;
   readonly testId?: string | undefined;
 }
 
@@ -194,6 +257,7 @@ export function FilterBuilderPanel({
   onField,
   onOperator,
   onText,
+  onRelative,
   testId = 'filter-builder',
 }: FilterBuilderPanelProps): ReactNode {
   const t = useT();
@@ -212,6 +276,7 @@ export function FilterBuilderPanel({
             onField={(name) => onField(row.key, name)}
             onOperator={(op) => onOperator(row.key, op)}
             onText={(text) => onText(row.key, text)}
+            onRelative={onRelative === undefined ? undefined : (value) => onRelative(row.key, value)}
             onRemove={() => onRemove(row.key)}
           />
         );
@@ -234,6 +299,7 @@ interface FilterRowProps {
   readonly onField: (name: string) => void;
   readonly onOperator: (op: string) => void;
   readonly onText: (text: string) => void;
+  readonly onRelative?: ((value: RelativeValue | null) => void) | undefined;
   readonly onRemove: () => void;
 }
 
@@ -245,12 +311,15 @@ function FilterRow({
   onField,
   onOperator,
   onText,
+  onRelative,
   onRemove,
 }: FilterRowProps): ReactNode {
   const t = useT();
   const id = useId();
   const field = fields.find((candidate) => candidate.value === row.field);
   const options = field?.options ?? [];
+  const relativeKind = onRelative !== undefined && takesRelative(field?.relative, row.op) ? field?.relative : undefined;
+  const relative = relativeKind === undefined || !isTagged(row.relative) ? undefined : row.relative;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of one condition's three controls
     <div data-testid={`filter-row-${index}`} role="group" className="flex flex-wrap items-end gap-2">
@@ -281,35 +350,40 @@ function FilterRow({
           ))}
         </NativeSelect>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-value`}>{t('blocks.filterBuilder.value')}</Label>
-        {booleanValue ? (
-          <NativeSelect id={`${id}-value`} value={row.text} onChange={(event) => onText(event.target.value)}>
-            <option value="" />
-            <option value="true">{t('blocks.filterBuilder.true')}</option>
-            <option value="false">{t('blocks.filterBuilder.false')}</option>
-          </NativeSelect>
-        ) : (
-          <>
-            <Input
-              id={`${id}-value`}
-              value={row.text}
-              disabled={field === undefined}
-              list={options.length === 0 ? undefined : `${id}-options`}
-              onChange={(event) => onText(event.target.value)}
-            />
-            {options.length === 0 ? null : (
-              <datalist id={`${id}-options`}>
-                {options.map((option) => (
-                  <option key={String(option.value)} value={String(option.value)}>
-                    {String(option.label ?? option.value)}
-                  </option>
-                ))}
-              </datalist>
-            )}
-          </>
-        )}
-      </div>
+      {relativeKind === undefined || onRelative === undefined ? null : (
+        <RelativeMode id={id} kind={relativeKind} value={relative} onChange={onRelative} />
+      )}
+      {relative !== undefined ? null : (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-value`}>{t('blocks.filterBuilder.value')}</Label>
+          {booleanValue ? (
+            <NativeSelect id={`${id}-value`} value={row.text} onChange={(event) => onText(event.target.value)}>
+              <option value="" />
+              <option value="true">{t('blocks.filterBuilder.true')}</option>
+              <option value="false">{t('blocks.filterBuilder.false')}</option>
+            </NativeSelect>
+          ) : (
+            <>
+              <Input
+                id={`${id}-value`}
+                value={row.text}
+                disabled={field === undefined}
+                list={options.length === 0 ? undefined : `${id}-options`}
+                onChange={(event) => onText(event.target.value)}
+              />
+              {options.length === 0 ? null : (
+                <datalist id={`${id}-options`}>
+                  {options.map((option) => (
+                    <option key={String(option.value)} value={String(option.value)}>
+                      {String(option.label ?? option.value)}
+                    </option>
+                  ))}
+                </datalist>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <Button
         variant="ghost"
         size="icon"
@@ -320,5 +394,79 @@ function FilterRow({
         <Icon name="x" />
       </Button>
     </div>
+  );
+}
+
+/**
+ * A row's relative mode (kn-dev spec p8/18 Q1): on a date field, today plus or minus a number of
+ * days (`{"$today": "P<n>D"}`); on a lookup to users, Me (`{"$user": "id"}`). People never type a
+ * duration. Test ids: `filter-relative-mode`, `filter-relative-days`.
+ */
+function RelativeMode({
+  id,
+  kind,
+  value,
+  onChange,
+}: {
+  readonly id: string;
+  readonly kind: 'date' | 'datetime' | 'user';
+  readonly value: unknown;
+  readonly onChange: (value: RelativeValue | null) => void;
+}): ReactNode {
+  const t = useT();
+  const mode = value === undefined ? '' : kind === 'user' ? 'me' : 'today';
+  const days = daysOf(value);
+  const [draft, setDraft] = useState(days === null ? '' : String(days));
+  // A value from outside (another view, the core's model) replaces the draft; typing does not.
+  const shown = useRef(days);
+  useEffect(() => {
+    if (days !== shown.current) {
+      shown.current = days;
+      setDraft(days === null ? '' : String(days));
+    }
+  }, [days]);
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-relative`}>{t('blocks.filterBuilder.relative.mode')}</Label>
+        <NativeSelect
+          id={`${id}-relative`}
+          testId="filter-relative-mode"
+          value={mode}
+          onChange={(event) => {
+            const chosen = event.target.value;
+            onChange(chosen === 'me' ? { $user: 'id' } : chosen === 'today' ? todayPlus(0) : null);
+          }}
+        >
+          <option value="">{t('blocks.filterBuilder.relative.literal')}</option>
+          {kind === 'user' ? (
+            <option value="me">{t('blocks.filterBuilder.relative.me')}</option>
+          ) : (
+            <option value="today">{t('blocks.filterBuilder.relative.today')}</option>
+          )}
+        </NativeSelect>
+      </div>
+      {mode !== 'today' ? null : (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-days`}>{t('blocks.filterBuilder.relative.days')}</Label>
+          <Input
+            id={`${id}-days`}
+            testId="filter-relative-days"
+            type="number"
+            step={1}
+            className="w-24"
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              const parsed = Number(event.target.value);
+              if (event.target.value.trim() !== '' && Number.isInteger(parsed) && Math.abs(parsed) <= 36_500) {
+                shown.current = parsed;
+                onChange(todayPlus(parsed));
+              }
+            }}
+          />
+        </div>
+      )}
+    </>
   );
 }

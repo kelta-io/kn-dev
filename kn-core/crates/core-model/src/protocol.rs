@@ -24,7 +24,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 43] = [
+const FILES: [(&str, &str); 44] = [
     (
         "metadata/derive.v1.schema.json",
         include_str!("../../../schemas/metadata/derive.v1.schema.json"),
@@ -72,6 +72,10 @@ const FILES: [(&str, &str); 43] = [
     (
         "ui/list-view-columns.v1.schema.json",
         include_str!("../../../schemas/ui/list-view-columns.v1.schema.json"),
+    ),
+    (
+        "ui/relative-value.v1.schema.json",
+        include_str!("../../../schemas/ui/relative-value.v1.schema.json"),
     ),
     (
         "ui/list-view-filters.v1.schema.json",

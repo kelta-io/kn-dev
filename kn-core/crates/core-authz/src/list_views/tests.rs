@@ -182,4 +182,102 @@ fn shapes_follow_the_schemas() {
         shapes(&row(json!({"columns": ["title", "title"]}))).is_empty(),
         "the index check reports it"
     );
+    // Kn-dev spec p8/18 R12: `relative-value.v1` is part of the filters' shape, and a malformed
+    // token is the token check's alone.
+    let tokens = json!({"filters": [
+        {"field": "closesOn", "op": "gte", "value": {"$today": "P0D"}},
+        {"field": "rep", "op": "eq", "value": {"$user": "id"}},
+        {"field": "closesOn", "op": "gte", "value": {"$today": "soon"}},
+        {"field": "closesOn", "op": "gte", "value": {"$soon": 1, "$later": 2}}
+    ]});
+    assert_eq!(pointers(&shapes(&row(tokens))), Vec::<String>::new());
+    let other = shapes(&row(
+        json!({"filters": [{"field": "a", "op": "eq", "value": {"plain": 1}}]}),
+    ));
+    assert_eq!(pointers(&other), vec!["/data/attributes/filters/0/value"]);
+}
+
+/// A collection with the field kinds a relative value names (kn-dev spec p8/18 R11).
+fn dated(registry: &SystemCollectionRegistry) -> Collection {
+    let spec: core_model::CollectionSpec = serde_json::from_value(json!({
+        "name": "deals", "displayName": "Deals", "table": "deals", "kind": "data",
+        "fields": [
+            {"name": "status", "type": "STRING"},
+            {"name": "closesOn", "type": "DATE"},
+            {"name": "updated", "type": "DATETIME"},
+            {"name": "rep", "type": "LOOKUP", "reference": {"collection": "users"}}
+        ]
+    }))
+    .unwrap();
+    registry.resolve_user(&spec).unwrap()
+}
+
+/// Kn-dev spec p8/18 R10–R12: kn-protocol `ui/conformance/relative-value/tokens.json` through a
+/// list view's filter: a valid token passes exactly where a literal of its field's type would, an
+/// invalid one is `invalidToken` at the value.
+#[test]
+fn relative_values_follow_the_conformance_file() {
+    let registry = registry();
+    let deals = dated(&registry);
+    let file: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../kn-protocol/ui/conformance/relative-value/tokens.json"
+    ))
+    .unwrap();
+    for case in file["cases"].as_array().unwrap() {
+        let field = match case["field"].as_str() {
+            Some("DATE") => "closesOn",
+            Some("DATETIME") => "updated",
+            Some("USER") => "rep",
+            _ => "status",
+        };
+        let errors = problems(
+            &deals,
+            &row(json!({"filters": [{"field": field, "op": case["op"], "value": case["value"]}]})),
+            &LIMITS,
+        );
+        // An operator the field's type does not take is refused at `op` first.
+        let at_op = errors.iter().any(|error| error.pointer().ends_with("/op"));
+        if case["valid"] == json!(true) {
+            assert_eq!(pointers(&errors), Vec::<String>::new(), "{}", case["name"]);
+        } else if !at_op {
+            assert_eq!(
+                pointers(&errors),
+                vec!["/data/attributes/filters/0/value"],
+                "{}",
+                case["name"]
+            );
+            assert_eq!(errors[0].code(), "invalidToken", "{}", case["name"]);
+        }
+    }
+}
+
+/// Kn-dev spec p8/18 R11, R12: a token is never an item of a list, and the acceptance cases'
+/// refusals are `invalidToken` at the value.
+#[test]
+fn a_token_in_a_list_or_on_the_wrong_field_is_invalid_token() {
+    let registry = registry();
+    let deals = dated(&registry);
+    for filter in [
+        json!({"field": "rep", "op": "in", "value": [{"$user": "id"}]}),
+        json!({"field": "status", "op": "eq", "value": {"$today": "P0D"}}),
+        json!({"field": "closesOn", "op": "gte", "value": {"$now": "PT0S"}}),
+        json!({"field": "status", "op": "eq", "value": {"$user": "id"}}),
+        json!({"field": "closesOn", "op": "gte", "value": {"$today": "PT6H"}}),
+        json!({"field": "closesOn", "op": "gte", "value": {"$today": "soon"}}),
+        json!({"field": "rep", "op": "gt", "value": {"$user": "id"}}),
+    ] {
+        let errors = problems(&deals, &row(json!({"filters": [filter]})), &LIMITS);
+        assert_eq!(pointers(&errors), vec!["/data/attributes/filters/0/value"], "{filter}");
+        assert_eq!(errors[0].code(), "invalidToken", "{filter}");
+    }
+    let fine = json!([
+        {"field": "closesOn", "op": "gte", "value": {"$today": "P0D"}},
+        {"field": "closesOn", "op": "lte", "value": {"$today": "P14D"}},
+        {"field": "updated", "op": "gte", "value": {"$now": "-PT6H"}},
+        {"field": "rep", "op": "eq", "value": {"$user": "id"}}
+    ]);
+    assert_eq!(
+        pointers(&problems(&deals, &row(json!({"filters": fine})), &LIMITS)),
+        Vec::<String>::new()
+    );
 }

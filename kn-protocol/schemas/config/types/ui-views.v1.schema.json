@@ -331,13 +331,24 @@
               "$ref": "#/$defs/literalOrBinding"
             },
             "minProperties": 1,
+            "properties": {
+              "containsAll": {
+                "$ref": "#/$defs/listOperand"
+              },
+              "containsAny": {
+                "$ref": "#/$defs/listOperand"
+              },
+              "in": {
+                "$ref": "#/$defs/listOperand"
+              }
+            },
             "propertyNames": {
               "maxLength": 32,
               "pattern": "^[a-z][a-zA-Z]*$"
             },
             "type": "object"
           },
-          "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string.",
+          "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string. The operand of `in`, `containsAny` or `containsAll` may also be a literal array (kn-dev spec p8/18 R1): `{\"status\": {\"in\": [\"open\", \"won\"]}}`. Every other operator takes a scalar literal or a binding; an array there is `VIEW_SOURCE_INVALID` at the operand.",
           "propertyNames": {
             "$ref": "#/$defs/fieldName"
           },
@@ -407,6 +418,26 @@
           "maxLength": 100,
           "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
           "type": "string"
+        },
+        "listOperand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/literalOrBinding"
+            },
+            {
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "description": "A list operator's operand (kn-dev spec p8/18 R1–R3): a literal or a binding, or a literal array of 1 to 500 strings, numbers or booleans. An `in` item holds no comma, since the wire form joins the items with commas (`VIEW_SOURCE_INVALID` at the item); the comma-separated string stays valid."
         },
         "literalOrBinding": {
           "description": "A JSON literal or a binding; an object with a `$` member is always read as a binding.",

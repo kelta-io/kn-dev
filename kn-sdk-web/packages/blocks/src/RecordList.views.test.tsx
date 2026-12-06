@@ -115,6 +115,29 @@ describe('RecordList with views', () => {
     expect(server.requests[views]?.url.searchParams.get('filter[collectionId][eq]')).toBe('deals');
   });
 
+  it('binds a shared view’s relative value for the reader, and refuses one on the wrong field (kn-dev spec p8/18 R12)', async () => {
+    const view = (filters: unknown) =>
+      dealsServer({
+        listViews: {
+          shared: [
+            listView(id(901), 'deals', {
+              name: 'due',
+              displayName: 'Due',
+              isDefault: true,
+              columns: ['title'],
+              filters,
+            }),
+          ],
+        },
+      });
+    const server = view([{ field: 'dueAt', op: 'gte', value: { $today: 'P0D' } }]);
+    renderBlock(<RecordList collection="deals" routes={ROUTES} views />, { server });
+    await waitFor(() => expect(listRequests(server).length).toBeGreaterThan(0));
+    // The instant today starts in the reader's zone, in whole seconds.
+    expect(lastList(server).get('filter[dueAt][gte]')).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+    expect(screen.getByTestId('filter-chip-0')).toHaveTextContent('today');
+  });
+
   it('lets the URL win: a view by id, then its filter, sort and page size', async () => {
     const server = dealsServer({
       listViews: {

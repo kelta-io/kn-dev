@@ -1,5 +1,5 @@
 {
-  "description": "kn.record-list: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53).",
+  "description": "kn.record-list: pending (its visible rule waits on a control source that a click starts), error (an unknown prop: a node-local VIEW_PROPS_INVALID) and unsupported (another major), side by side; a sibling is never affected (R26, R53). The catalog holds kn.record-list 1.11.0 and the nodes pin 1.8.0: a newer minor draws a view pinned at the older one (kn-dev spec p8/18 C4).",
   "catalog": [
     {
       "bundle": null,
@@ -213,6 +213,12 @@
             },
             "type": "object"
           },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
           "slots": {
             "type": "boolean"
           },
@@ -242,11 +248,12 @@
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [],
       "surface": "runtime",
-      "version": "1.8.0",
+      "version": "1.11.0",
       "a11y": {
         "pattern": "table"
       }

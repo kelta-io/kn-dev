@@ -4,6 +4,8 @@
  * of the URL over a view over the block's own defaults.
  */
 
+import { isTagged, type RelativeValue } from '../relative.ts';
+
 export const LIST_MODES = ['table', 'kanban', 'calendar', 'gallery'] as const;
 export type ListMode = (typeof LIST_MODES)[number];
 
@@ -15,7 +17,8 @@ export function isListMode(value: unknown): value is ListMode {
 export interface Condition {
   readonly field: string;
   readonly op: string;
-  readonly value: string | number | boolean | readonly string[];
+  /** A literal, or a relative value bound for each reader at each load (kn-dev spec p8/18 R12). */
+  readonly value: string | number | boolean | readonly string[] | RelativeValue;
 }
 
 export interface SortLevel {
@@ -77,7 +80,8 @@ export function conditionsOf(value: unknown): Condition[] | null {
     }
     const { field, op, value: operand } = item as Record<string, unknown>;
     const list = Array.isArray(operand) && operand.every((entry) => typeof entry === 'string');
-    if (typeof field !== 'string' || typeof op !== 'string' || !(isScalar(operand) || list)) {
+    // A relative value is kept as it is; the criteria bind or refuse it (kn-dev spec p8/18 R12).
+    if (typeof field !== 'string' || typeof op !== 'string' || !(isScalar(operand) || list || isTagged(operand))) {
       return null;
     }
     found.push({ field, op, value: operand as Condition['value'] });

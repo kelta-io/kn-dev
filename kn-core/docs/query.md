@@ -121,6 +121,24 @@ the expected form otherwise, C12); a non-UUID value for `id` or a reference matc
 (C17). Every value is a bound parameter: no request byte reaches the SQL string (C19a; the
 `clippy.toml` `disallowed-methods` entry for `Expr::cust*` keeps it so).
 
+### Relative values (kn-dev spec p8/18)
+
+The list grammar takes literals only. A stored filter (a `list-views` row's `filters`, a
+`ui-hierarchies` level's `filter`, `kn.record-list`'s `fixedFilters`) may also hold a
+`relative-value.v1` token: `{"$user": "id"}`, `{"$today": "<duration>"}` or
+`{"$now": "<duration>"}`. The server checks where it stands (`core_views::relative`, shared by
+core-authz `list_views` and core-metadata `hierarchies`): `$user` on a lookup to users with `eq` or
+`neq`, `$today` on a date or date-time field and `$now` on a date-time field with `eq`, `neq`,
+`gt`, `gte`, `lt` or `lte`; never as an `in` item; a duration of at most 100 years with no
+fractions (no time units in `$today`). Anything else is `400 invalidToken` at the value. A list
+view's token is checked with a stand-in literal through the list grammar, so its operator and
+field are judged as any filter's.
+
+The client binds a token when it reads (kn-ui-core `relative`, mirrored by `@kn/blocks`
+`relative.ts`): `$today` on a date field is the reader's date in their zone (`YYYY-MM-DD`), on a
+date-time field the instant that date starts, in UTC; `$now` the instant in whole seconds. So the
+server never sees a token in `filter[…]`; a request that sends one is an ordinary invalid value.
+
 ### Clamps (settings)
 
 | Setting | Default | Does |

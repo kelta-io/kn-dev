@@ -5,7 +5,8 @@
  */
 import { type CollectionQuery, type CollectionSchema, type CollectionSchemaField, isFilterOperator } from '@kn/sdk';
 import { isQueryable } from '../fields.ts';
-import { isUserToken, type UserToken, withUser } from '../userToken.ts';
+import { type BindingMoment, bind, fieldKind, isTagged, type RelativeValue } from '../relative.ts';
+import { isUserToken, withUser } from '../userToken.ts';
 
 type Criteria = NonNullable<CollectionQuery['filter']>;
 
@@ -33,12 +34,13 @@ export interface FixedFilter {
   /** A spec p1/08 operator the field's type accepts. */
   readonly op: string;
   /**
-   * A list for `in`, `containsAny`, `containsAll` and a string-array operand; else a scalar, or
-   * `{"$user": "id"}`, the signed-in user's id (kn-dev spec p3/12 C11), or `{"$route": "<param>"}`,
-   * the current route's parameter (kn-dev spec p4/09 C13). A view resolves the route token before
+   * A list for `in`, `containsAny`, `containsAll` and a string-array operand; else a scalar, a
+   * relative value (`{"$user": "id"}`, the signed-in user's id, kn-dev spec p3/12 C11;
+   * `{"$today": …}` or `{"$now": …}`, kn-dev spec p8/18 R14), or `{"$route": "<param>"}`, the
+   * current route's parameter (kn-dev spec p4/09 C13). A view resolves the route token before
    * the list sees it, and one without its parameter arrives as no value at all.
    */
-  readonly value: string | number | boolean | readonly string[] | UserToken | RouteToken | undefined;
+  readonly value: string | number | boolean | readonly string[] | RelativeValue | RouteToken | undefined;
 }
 
 /**
@@ -78,12 +80,47 @@ export function userFilters(filters: readonly FixedFilter[], userId: string | nu
   return filled;
 }
 
+/**
+ * The fixed filters with each `$today` and `$now` value bound by its field's kind (R15). A token
+ * that cannot be bound (malformed, or on a field R11 refuses it) keeps no value, so the list
+ * shows `list-misconfigured`; null when one needs a user and there is none.
+ */
+export function relativeFilters(
+  filters: readonly FixedFilter[],
+  schema: CollectionSchema,
+  moment: BindingMoment,
+): readonly FixedFilter[] | null {
+  if (!filters.some((filter) => isTagged(filter.value))) {
+    return filters;
+  }
+  const bound: FixedFilter[] = [];
+  for (const filter of filters) {
+    if (!isTagged(filter.value)) {
+      bound.push(filter);
+      continue;
+    }
+    const field = schema.fields.find((candidate) => candidate.name === filter.field);
+    const kind = fieldKind(field?.type, field?.reference?.target);
+    const value = bind(filter.value, kind, moment.now, moment.timeZone, moment.userId);
+    if ('nothing' in value) {
+      return null;
+    }
+    bound.push({ ...filter, value: 'value' in value ? value.value : undefined });
+  }
+  return bound;
+}
+
+/** A value meant as a relative value, bound or not: never sent as it stands. */
+function isRelative(value: FixedFilter['value']): value is RelativeValue {
+  return isTagged(value);
+}
+
 /** The operand a fixed filter sends, or null when the operator cannot take its value. */
 function fixedOperand(
   filter: FixedFilter,
   field: CollectionSchemaField | undefined,
-): Exclude<FixedFilter['value'], UserToken | RouteToken | undefined> | null {
-  if (filter.value === undefined || isUserToken(filter.value) || isRouteToken(filter.value)) {
+): Exclude<FixedFilter['value'], RelativeValue | RouteToken | undefined> | null {
+  if (filter.value === undefined || isRelative(filter.value) || isRouteToken(filter.value)) {
     return null;
   }
   const operand = field?.operators?.find((operator) => operator.name === filter.op)?.operand;

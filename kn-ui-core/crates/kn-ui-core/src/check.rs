@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use crate::json::{is_binding, is_safe_integer, is_user_token, members};
+use crate::json::{is_binding, is_safe_integer, is_token, members};
 use crate::values::value_problem;
 
 /// A nesting no bounded view has, refused before a recursive walk could exhaust the stack.
@@ -276,7 +276,7 @@ pub(crate) fn compatible(version: &str, component_version: Option<&Value>) -> bo
 
 /// Whether a binding sits where the props schema does not mark the value bindable.
 fn binding_misplaced(schema: &Value, value: &Value) -> bool {
-    if is_user_token(value) {
+    if is_token(value) {
         return false;
     }
     if is_binding(value) {
@@ -302,7 +302,7 @@ fn binding_misplaced(schema: &Value, value: &Value) -> bool {
 }
 
 fn has_binding(value: &Value) -> bool {
-    if is_user_token(value) {
+    if is_token(value) {
         return false;
     }
     if is_binding(value) {

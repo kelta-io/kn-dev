@@ -1,4 +1,8 @@
-/** P2/28 cases (specs/p2/28-list-views.md): saved views and list modes. They passed on a local all-in-one stack (spec §9). */
+/**
+ * P2/28 cases (specs/p2/28-list-views.md): saved views and list modes. They passed on a local all-in-one stack (spec §9).
+ * P8/18's case (specs/p8/18-view-rough-edges.md R12, R15) is at the end: a shared view's relative
+ * values bind for each reader. It was written with the spec and has not run.
+ */
 import type { APIRequestContext, Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { api, expect, object, resource, signIn, test, type Json } from '../support/runtime';
@@ -392,5 +396,60 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
         await expect(page.getByTestId('view-actions'), 'no rename or delete of a shared view').toHaveCount(0);
       });
     } finally { await dropRow(request, `/api/list-views/${id}`); }
+  });
+});
+
+/** The id the shell binds `{"$user": "id"}` to: its boot read of `/api/me` for this page's sign-in. */
+async function signedInUser(page: Page, member: boolean): Promise<string> {
+  const me = page.waitForResponse(reply => reply.request().method() === 'GET' && reply.ok() &&
+    new URL(reply.url()).pathname.endsWith('/api/me'), { timeout: 60_000 });
+  await signIn(page, member);
+  return String(resource((await (await me).json()) as Json).id);
+}
+
+test.describe('P8.18 relative values in a shared view', forSlice('p8/18'), () => {
+  test('a shared view with $today and $user shows each reader their own rows', async ({ browser, page, request }) => {
+    const users = rows((await api(request, 'GET', '/api/collections?filter[name][eq]=users')).body)[0];
+    expect(users, 'the users collection').toBeDefined();
+    const collection = await createCollection(request, [
+      { name: 'title', type: 'STRING' },
+      { name: 'dueAt', type: 'DATETIME' },
+      { name: 'owner', type: 'LOOKUP', referenceCollectionId: String(users?.id) },
+    ], access, access);
+    const context = await browser.newContext();
+    try {
+      const admin = await context.newPage();
+      const memberId = await signedInUser(page, true);
+      const adminId = await signedInUser(admin, false);
+      expect(adminId, 'two readers').not.toBe(memberId);
+      const soon = new Date(Date.now() + 3_600_000).toISOString();
+      const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      const owner = (id: string) => ({ owner: { data: { type: 'users', id } } });
+      for (const [title, dueAt, id] of [
+        ['Member soon', soon, memberId], ['Member old', old, memberId],
+        ['Admin soon', soon, adminId], ['Admin old', old, adminId],
+      ] as const) {
+        await createRecord(request, collection.name, { title, dueAt }, owner(id));
+      }
+      // Due from the start of yesterday in the reader's zone, and the reader's own.
+      const filters = [
+        { field: 'owner', op: 'eq', value: { $user: 'id' } },
+        { field: 'dueAt', op: 'gte', value: { $today: '-P1D' } },
+      ];
+      const id = await shared(request, collection, view({ columns: ['title', 'dueAt'], filters }));
+      expect(attrs(resource((await api(request, 'GET', `/api/list-views/${id}`)).body)).filters, 'stored as tokens, never bound').toEqual(filters);
+      for (const [reader, mine, others] of [
+        [page, 'Member soon', ['Member old', 'Admin soon', 'Admin old']],
+        [admin, 'Admin soon', ['Admin old', 'Member soon', 'Member old']],
+      ] as const) {
+        await reader.goto(listPath(collection, `?view=${id}`));
+        await expect(reader.getByRole('row').filter({ hasText: mine })).toBeVisible();
+        for (const other of others) await expect(reader.getByRole('row').filter({ hasText: other }), other).toHaveCount(0);
+      }
+    } finally {
+      await context.close();
+      // The shared view goes with its collection.
+      await dropCollection(request, collection);
+    }
   });
 });

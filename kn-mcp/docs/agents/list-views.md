@@ -8,7 +8,20 @@ sort, and how the records are shown. It belongs to one user collection (`collect
 collection's name) and its natural key is `<collection>:<name>`.
 
 - `columns`: field names of the collection, in order.
-- `filters`: `[{field, operator, value}]`, the record API's operators (kn://docs/api).
+- `filters`: `[{field, op, value}]`, the record API's operators (kn://docs/api). Write
+  `in`, `containsAny` and `containsAll` with an array (`["open", "won"]`, 1 to 500 items; an `in`
+  item holds no comma). The comma string `"open,won"` still works for `in`.
+- A filter's `value` may be a relative value, bound for each reader when the list loads:
+  - `{"$user": "id"}`: the reader, on a lookup to users with `eq` or `neq`
+    (`{"field": "owner", "op": "eq", "value": {"$user": "id"}}`);
+  - `{"$today": "<duration>"}`: the reader's today, moved by a signed ISO 8601 duration of
+    years, months, weeks and days, on a date or date-time field with `eq`, `neq`, `gt`, `gte`,
+    `lt` or `lte` (`{"field": "closesOn", "op": "lte", "value": {"$today": "P14D"}}`);
+  - `{"$now": "<duration>"}`: the current instant, moved, on a date-time field with the same
+    operators (`{"field": "updatedAt", "op": "gte", "value": {"$now": "-PT6H"}}`).
+
+  A duration is at most 100 years, with no fractions. A token anywhere else, or inside an `in`
+  list, is refused as `invalidToken` at the value.
 - `sort`: `[{field, direction}]`; `groupBy`: one field.
 - the display mode and its fields (a board's lane field is a picklist, a calendar's date field is
   a date or a date-time, a gallery's image field is a URL).

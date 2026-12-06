@@ -6,6 +6,10 @@
  * kn-protocol's `ui-hierarchy-levels.v1`, and a level holds no join chain, read-model field or
  * status history. The change broadcast (rule 3) is every config type's: kn-core
  * `core_metadata::config::tests::phase1_types` lists it as a config type.
+ *
+ * P8.18 (kn-dev spec specs/p8/18-view-rough-edges.md → R13): a level filter's value takes a
+ * relative value (`{"$today": "P0D"}`, `{"$now": "-PT6H"}`, `{"$user": "id"}`), checked against the
+ * level's field (`invalidToken` at the value), and a string such as `"$today"` is a literal.
  */
 import { expect, test } from '@playwright/test';
 import { call, errorWithCode, isRecord, show, uniqueName } from '../support/api';
@@ -82,5 +86,60 @@ test.describe('ui-hierarchies', forSlice('p2/42'), () => {
     });
     expect(reply.status, show(reply)).toBe(400);
     expect(isRecord(reply.body) && JSON.stringify(reply.body.errors)).toContain('joins');
+  });
+});
+
+test.describe('ui-hierarchies relative values', forSlice('p8/18'), () => {
+  let tasks: Built;
+
+  test.beforeAll(async ({ request }) => {
+    tasks = await createCollection(request, ['title']);
+    await createField(request, tasks, 'dueOn', 'DATE');
+  });
+  test.afterAll(async ({ request }) => {
+    await dropCollection(request, tasks);
+  });
+
+  const write = (request: Parameters<typeof call>[0], filter: unknown[]) =>
+    call(request, 'POST', `/api/${TYPE}`, {
+      data: {
+        type: TYPE,
+        attributes: {
+          name: uniqueName('acc-tree').replace(/_/g, '-'),
+          displayName: 'Due',
+          levels: [{ key: 'task', collection: tasks.name, label: 'title', filter }],
+        },
+      },
+    });
+
+  test('a level filter takes a relative token, and a $ string is a literal', async ({ request }) => {
+    const filter = [
+      { field: 'dueOn', op: 'gte', value: { $today: 'P0D' } },
+      { field: 'dueOn', op: 'lt', value: { $today: 'P2W' } },
+      // A string is a literal (R13): the retired string tokens are text like any other.
+      { field: 'title', op: 'neq', value: '$today' },
+      { field: 'title', op: 'neq', value: '$user' },
+    ];
+    const created = await write(request, filter);
+    expect(created.status, show(created)).toBe(201);
+    const id = isRecord(created.body.data) ? String(created.body.data.id) : '';
+    try {
+      const read = await call(request, 'GET', `/api/${TYPE}/${id}`);
+      expect(read.status, show(read)).toBe(200);
+      const attributes = isRecord(read.body.data) && isRecord(read.body.data.attributes) ? read.body.data.attributes : {};
+      expect(attributes.levels).toEqual([{ key: 'task', collection: tasks.name, label: 'title', filter }]);
+    } finally {
+      await call(request, 'DELETE', `/api/${TYPE}/${id}`);
+    }
+
+    // R11: a token on a field it cannot stand on is refused at its value, by the level's collection.
+    for (const bad of [
+      { field: 'title', op: 'eq', value: { $today: 'P0D' } },
+      { field: 'dueOn', op: 'gte', value: { $now: 'PT0S' } },
+      { field: 'title', op: 'eq', value: { $user: 'id' } },
+    ]) {
+      const error = errorWithCode(await write(request, [bad]), 400, 'invalidToken');
+      expect(error.source?.pointer, JSON.stringify(bad)).toBe('/data/attributes/levels/0/filter/0/value');
+    }
   });
 });

@@ -304,7 +304,7 @@ export type ListViewColumns = string[];
 /**
  * List view filters v1 (the filters of a list-views row)
  *
- * A list view's filter conditions (kn-dev spec p2/28), all ANDed, at most 20. Each is one condition of the list grammar (kn-dev spec p1/08, p2/03): `field` a field of the view's collection, `op` an operator its type accepts, `value` the operand as the list request sends it (a scalar, or an array for `in` and the many-string operators). kn-core runs each through the list grammar's own parser at write, with a `source.pointer` per failure, so a saved view holds only what a list request can send. A value is config text, readable by everyone who can read a shared view: never a place for a secret.
+ * A list view's filter conditions (kn-dev spec p2/28), all ANDed, at most 20. Each is one condition of the list grammar (kn-dev spec p1/08, p2/03): `field` a field of the view's collection, `op` an operator its type accepts, `value` the operand as the list request sends it (a scalar, or an array for `in` and the many-string operators), or a `relative-value.v1` token (`{"$today": "P14D"}`, `{"$now": "-PT6H"}`, `{"$user": "id"}`) that each reader's client binds when the list loads (kn-dev spec p8/18 R12). kn-core checks where a token may stand (R11, `invalidToken` at the value). kn-core runs each through the list grammar's own parser at write, with a `source.pointer` per failure, so a saved view holds only what a list request can send. A value is config text, readable by everyone who can read a shared view: never a place for a secret.
  *
  * Source: `schemas/ui/list-view-filters.v1.schema.json`.
  */
@@ -312,9 +312,18 @@ export type ListViewFilters = ({
   field: string;
   /** A list grammar operator (eq, neq, gt, gte, lt, lte, in, contains, startsWith, isnull, …). */
   op: string;
-  /** The operand: a string, number or boolean, or an array of strings for a list operator. */
-  value: (string | number | boolean | (string | number | boolean)[]);
+  /** The operand: a string, number or boolean, an array of strings for a list operator, or a relative value bound for each reader (kn-dev spec p8/18 R10–R12). */
+  value: (string | number | boolean | (string | number | boolean)[] | RelativeValue);
 })[];
+
+/**
+ * Relative value v1 (a stored filter's value bound for each reader)
+ *
+ * One closed grammar for the stored filters that have no binding language: a list view's filters (`list-view-filters.v1`), a tree level's filter (`ui-hierarchy-levels.v1`) and `kn.record-list`'s `fixedFilters` (kn-dev spec p8/18 R10–R16). Each value is an object with one member, bound by the client when the list or level is read: `{"$user": "id"}` the signed-in user's id; `{"$today": "<duration>"}` today in the user's time zone moved by a signed ISO 8601 duration of years, months, weeks and days; `{"$now": "<duration>"}` the current instant moved by a signed ISO 8601 duration that may also have hours, minutes and seconds. A duration is at most 100 years and has no fractions. Where each may stand (R11): `$user` on a LOOKUP to `users` with `eq` or `neq`; `$today` on a DATE or DATETIME field and `$now` on a DATETIME field, with `eq`, `neq`, `gt`, `gte`, `lt` or `lte`; never an item of an `in` array. Anything else is `invalidToken` at the value's pointer. Binding (R15): `$today` on a DATE field is the date `YYYY-MM-DD`; on a DATETIME field the instant that date starts in the user's zone, in RFC 3339 UTC; `$now` an RFC 3339 UTC instant; calendar steps in the user's zone (`P1M` from 31 January is the last day of February). A token that needs a user, with no one signed in, makes the read return nothing. A list binds its tokens once per load (R16).
+ *
+ * Source: `schemas/ui/relative-value.v1.schema.json`.
+ */
+export type RelativeValue = (RelativeValueUser | RelativeValueToday | RelativeValueNow);
 
 /**
  * List view sort v1 (the sort of a list-views row)
@@ -2417,7 +2426,7 @@ export type RenderModelRecordInput = {
 /**
  * kn.record-list render model v1
  *
- * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`: the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.
+ * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json`.
  */
@@ -2524,7 +2533,7 @@ export type RenderModelRecordList = {
   };
   filterBuilder?: {
     label: string;
-    fields: {
+    fields: ({
       value: string;
       label: string;
       operators: RenderModelRecordListOption[];
@@ -2534,12 +2543,16 @@ export type RenderModelRecordList = {
         label: unknown;
         [key: string]: unknown;
       }[];
-    }[];
+      /** The relative value the field takes besides a literal (kn-dev spec p8/18 Q1): `date` and `datetime` today moved by a signed number of days, `user` the signed-in user (Me). Absent when it takes none. */
+      relative?: "date" | "datetime" | "user";
+    })[];
     rows: {
       key: number;
       field: string;
       op: string;
       text: string;
+      /** The row's relative value (kn-dev spec p8/18 Q1), set by the `filterRelative` event; while it is set, the condition sends it and `text` is not used. */
+      relative?: RelativeValue;
     }[];
   };
   notice?: string;
@@ -3911,6 +3924,33 @@ export type UiMenuItemsItem = {
   /** Shell mechanism with a stable name. The catalog is closed: a new action is a schema change. */
   action?: "shell.switch-workspace" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
 } & (unknown | unknown | unknown | unknown);
+
+/**
+ * The signed-in user's id (kn-dev spec p3/12 D4).
+ *
+ * Source: `schemas/ui/relative-value.v1.schema.json#/$defs/user`.
+ */
+export type RelativeValueUser = {
+  $user: "id";
+};
+
+/**
+ * Today in the user's time zone, moved by years, months, weeks and days: `P0D` today, `P14D` in two weeks, `-P1M` a month ago.
+ *
+ * Source: `schemas/ui/relative-value.v1.schema.json#/$defs/today`.
+ */
+export type RelativeValueToday = {
+  $today: string;
+};
+
+/**
+ * The current instant, moved by a duration that may also have hours, minutes and seconds: `PT0S` now, `-PT6H` six hours ago, `P1DT12H`.
+ *
+ * Source: `schemas/ui/relative-value.v1.schema.json#/$defs/now`.
+ */
+export type RelativeValueNow = {
+  $now: string;
+};
 
 /**
  * A lower-case #rrggbb color.
@@ -5320,11 +5360,23 @@ export type ViewDefinitionFlowLaunchInput = {
 export type ViewDefinitionLiteralOrBinding = (string | number | boolean | null | ViewDefinitionBinding);
 
 /**
- * The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string.
+ * The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string. The operand of `in`, `containsAny` or `containsAll` may also be a literal array (kn-dev spec p8/18 R1): `{"status": {"in": ["open", "won"]}}`. Every other operator takes a scalar literal or a binding; an array there is `VIEW_SOURCE_INVALID` at the operand.
  *
  * Source: `schemas/ui/view.v1.schema.json#/$defs/filter`.
  */
-export type ViewDefinitionFilter = { [key: string]: { [key: string]: ViewDefinitionLiteralOrBinding } };
+export type ViewDefinitionFilter = { [key: string]: {
+  in?: ViewDefinitionListOperand;
+  containsAny?: ViewDefinitionListOperand;
+  containsAll?: ViewDefinitionListOperand;
+  [key: string]: unknown;
+} };
+
+/**
+ * A list operator's operand (kn-dev spec p8/18 R1–R3): a literal or a binding, or a literal array of 1 to 500 strings, numbers or booleans. An `in` item holds no comma, since the wire form joins the items with commas (`VIEW_SOURCE_INVALID` at the item); the comma-separated string stays valid.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/listOperand`.
+ */
+export type ViewDefinitionListOperand = (ViewDefinitionLiteralOrBinding | (string | number | boolean)[]);
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/source`. */
 export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource | ViewDefinitionMetricSource);

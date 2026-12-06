@@ -1,6 +1,6 @@
 //! Checks a value against a schema in the props or state dialect: `type`, `enum`, `const`,
-//! bounds, `pattern`, `items`, `properties`, `required`, `additionalProperties` and `x-kn-icon`
-//! (kn-dev spec p8/14 R5).
+//! bounds, `pattern`, `items`, `properties`, `required`, `additionalProperties` (`false`, or a
+//! schema each undeclared member meets, kn-dev spec p8/18 R5) and `x-kn-icon` (kn-dev spec p8/14 R5).
 
 use regex::Regex;
 use serde_json::Value;
@@ -102,9 +102,14 @@ pub(crate) fn check(
                     }
                 }
             }
-            let closed = schema.get("additionalProperties") == Some(&Value::Bool(false));
+            let additional = schema.get("additionalProperties");
+            let closed = additional == Some(&Value::Bool(false));
+            // Kn-dev spec p8/18 R5: a member `properties` does not name is checked against an
+            // `additionalProperties` schema, so a map-typed prop's members are walked like any
+            // other position (the client checks `check.rs` and `check.ts` already do).
+            let rest = additional.filter(|rest| rest.is_object());
             for (name, entry) in members {
-                match properties.and_then(|known| known.get(name)) {
+                match properties.and_then(|known| known.get(name)).or(rest) {
                     Some(sub) => check(sub, entry, &child(pointer, name), skip, out),
                     None if closed => out.push(Mismatch {
                         pointer: child(pointer, name),

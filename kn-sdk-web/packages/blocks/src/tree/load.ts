@@ -6,6 +6,7 @@
  */
 import {
   type ApiClient,
+  fetchCollectionDefinition,
   fieldValue,
   filterParam,
   isApiError,
@@ -16,7 +17,16 @@ import {
   recordPath,
 } from '@kn/sdk';
 import { fieldVisibility } from '../fields.ts';
-import { idOfKey, isLeafLevel, type LevelRead, levelOfKey, listReads, type TreeLevel } from './levels.ts';
+import { bind, type FieldKind, fieldKind, isTagged, parse } from '../relative.ts';
+import {
+  idOfKey,
+  isLeafLevel,
+  type LevelRead,
+  levelOfKey,
+  listReads,
+  type TreeLevel,
+  type TreeLevelFilter,
+} from './levels.ts';
 import { nodeKey, ROOT, type TreeNode } from './model.ts';
 
 export interface ReadContext {
@@ -24,21 +34,87 @@ export interface ReadContext {
   readonly levels: readonly TreeLevel[];
   readonly permissions: PrincipalPermissions;
   readonly userId: string | null;
+  /**
+   * The instant a load binds its relative values at (RFC 3339; kn-dev spec p8/18 R16): a list
+   * page and its child counts share one. Default: when the read starts.
+   */
+  readonly now?: string | undefined;
+  /** The user's IANA zone `$today` is read in (R15). Default: the runtime's. */
+  readonly timeZone?: string | undefined;
+  /** The kind of each `<collection>.<field>` a `$today` token stands on (`levelFieldKinds`). */
+  readonly kinds?: ReadonlyMap<string, FieldKind> | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
-/** `$today`, `$now` and `$user` in a level's fixed filter (ui-hierarchy-levels.v1). */
-function boundValue(value: string | number | boolean | undefined, userId: string | null): string | null {
-  if (value === '$today') {
-    return new Date().toISOString().slice(0, 10);
+/** The runtime's own zone: the standalone tree's stand-in for the user's. */
+function runtimeZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * The `<collection>.<field>` pairs whose kind the levels' relative values need: a `$today`
+ * token binds to a date on a DATE field and to an instant on a DATETIME one (R15). `$user` and
+ * `$now` need no definition: the hierarchy's save check put them on a user lookup and a
+ * DATETIME field (R13).
+ */
+export function kindsWanted(levels: readonly TreeLevel[]): readonly { collection: string; field: string }[] {
+  const wanted = new Map<string, { collection: string; field: string }>();
+  for (const level of levels) {
+    for (const filter of level.filter ?? []) {
+      if (parse(filter.value)?.kind === 'today') {
+        wanted.set(`${level.collection}.${filter.field}`, { collection: level.collection, field: filter.field });
+      }
+    }
   }
-  if (value === '$now') {
-    return new Date().toISOString();
+  return [...wanted.values()];
+}
+
+/** The kinds `kindsWanted` names, from each collection's definition. */
+export async function levelFieldKinds(
+  client: ApiClient,
+  levels: readonly TreeLevel[],
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<string, FieldKind>> {
+  const wanted = kindsWanted(levels);
+  const kinds = new Map<string, FieldKind>();
+  const collections = [...new Set(wanted.map((pair) => pair.collection))];
+  await Promise.all(
+    collections.map(async (collection) => {
+      const schema = await fetchCollectionDefinition(client, collection, signal === undefined ? {} : { signal });
+      for (const pair of wanted.filter((each) => each.collection === collection)) {
+        const field = schema.fields.find((each) => each.name === pair.field);
+        kinds.set(`${collection}.${pair.field}`, fieldKind(field?.type, field?.reference?.target));
+      }
+    }),
+  );
+  return kinds;
+}
+
+/**
+ * A level filter's operand (ui-hierarchy-levels.v1): a literal as written (a `$` string too, R13),
+ * or a relative value bound for the user (R15). Null: the level reads nothing (a token that needs
+ * a user with no one signed in, or one that cannot be bound).
+ */
+function boundValue(level: TreeLevel, filter: TreeLevelFilter, context: ReadContext): string | null {
+  const value = filter.value;
+  if (!isTagged(value)) {
+    return value === undefined ? 'true' : String(value);
   }
-  if (value === '$user') {
-    return userId;
-  }
-  return value === undefined ? 'true' : String(value);
+  const token = parse(value);
+  const kind: FieldKind =
+    token?.kind === 'user'
+      ? 'user'
+      : token?.kind === 'now'
+        ? 'datetime'
+        : (context.kinds?.get(`${level.collection}.${filter.field}`) ?? 'other');
+  const bound = bind(
+    value,
+    kind,
+    context.now ?? new Date().toISOString(),
+    context.timeZone ?? runtimeZone(),
+    context.userId,
+  );
+  return 'value' in bound ? bound.value : null;
 }
 
 /** The fields one level asks for: the label and what the tree needs, never a hidden one (R7). */
@@ -53,7 +129,7 @@ export function levelFields(level: TreeLevel, permissions: PrincipalPermissions)
 function baseQuery(level: TreeLevel, context: ReadContext): QueryPair[] | null {
   const pairs: QueryPair[] = [[`fields[${level.collection}]`, levelFields(level, context.permissions).join(',')]];
   for (const filter of level.filter ?? []) {
-    const value = boundValue(filter.value, context.userId);
+    const value = boundValue(level, filter, context);
     if (value === null) {
       // A `$user` filter with no user matches nothing: read nothing (spec p3/12's rule).
       return null;

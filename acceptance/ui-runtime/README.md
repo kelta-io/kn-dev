@@ -98,7 +98,8 @@ member's own values. They are outside the closed cohort like the rest of this su
 holds their helpers.
 
 `tests/list-views.spec.ts` (spec 28, built) passed 21 of 21 on a local all-in-one stack with one worker
-(2026-11-07, spec §9).
+(2026-11-07, spec §9). Its `P8.18 relative values in a shared view` case (kn-dev spec p8/18,
+`forSlice('p8/18')`) is new with that slice and was not run on a local stack.
 
 They read the environment above. `UI_NO_LISTVIEWS_TOKEN` is optional: a member without
 `MANAGE_LISTVIEWS`; without it the case makes a user on a profile without it (Standard User holds
@@ -142,7 +143,7 @@ local run used its own (spec §9).
 | `tests/runtime.spec.ts` | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app` | @p2-29 |
 | `tests/menus.spec.ts` | `core.ui-meta.menus`, `core.ui-meta.saved-views-favorites` | @p2-22 |
 | `tests/themes.spec.ts` | `core.ui-meta.saved-views-favorites` | @p2-23 |
-| `tests/list-views.spec.ts` | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | @p2-28 |
+| `tests/list-views.spec.ts` | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | @p2-28, @p8-18 |
 | `tests/routes.spec.ts` | `shell.routing` | @p2-33 |
 | `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments` | @p2-34 |
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35 |
