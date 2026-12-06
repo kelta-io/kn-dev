@@ -1,4 +1,4 @@
-# P8.15 — Reactive record forms (security): derived values and the form's `saved` event
+# P8.16 — Reactive record forms (security): derived values and the form's `saved` event
 
 > **Status:** ⚪ Draft (extractor, 2026-12-05). Craig reviews this spec; §5 holds the product
 > questions. This is a **security slice**: the field gate's new refusal (R14) lives in
@@ -280,7 +280,7 @@ Design calls made here, not product questions:
   (R2's shape), so a draft with lookups checks.
 - `kn-protocol/errors.yaml`: `DERIVED_VALUE_ERROR` (`422`, `meta.field?`, `meta.diagnostic`);
   `computed`, `FORMULA_INVALID`, `VALIDATION_FAILED`, `IN_USE`, `FORBIDDEN`
-  (`meta.reason: derivedSourceHidden`) and `ROLLUP_INVALID` gain a p8/15 sentence.
+  (`meta.reason: derivedSourceHidden`) and `ROLLUP_INVALID` gain a p8/16 sentence.
 - `kn-sdk-web/packages/blocks/catalog.json` (`kn.record-form` 1.4.0): event `saved` with its
   payload schema, prop `savedState`, `x-kn-bindable` on `fieldControls.*.value`.
 - `kn-protocol/schemas/ui/render-models/kn.record-control.v1.schema.json`: `readOnly`'s
@@ -299,4 +299,4 @@ Design calls made here, not product questions:
 - `inventory/features.yaml`: `core.metadata.derived-values` (new, `complete` when built); a note
   on `core.formula.rollup-summary`.
 - `acceptance/api/README.md` and `acceptance/ui/README.md` inventory tables; `specs/p8/README.md`
-  row 15; this status line.
+  row 16; this status line.
