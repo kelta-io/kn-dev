@@ -69,7 +69,13 @@ fn instant(at: &Timestamp) -> Option<String> {
 
 /// `value` bound for a field of `kind`, at `now` (RFC 3339), for a user in `zone` (an IANA name;
 /// an unknown one is UTC) whose id is `user`.
-pub(crate) fn bind(value: &Value, kind: FieldKind, now: &str, zone: &str, user: Option<&str>) -> Bound {
+pub(crate) fn bind(
+    value: &Value,
+    kind: FieldKind,
+    now: &str,
+    zone: &str,
+    user: Option<&str>,
+) -> Bound {
     // R11's field rule; the operator is the read's, already checked where it was saved.
     if relative::problem(value, kind, "eq").is_some() {
         return Bound::Invalid;
@@ -106,17 +112,57 @@ pub(crate) fn bind(value: &Value, kind: FieldKind, now: &str, zone: &str, user: 
     bound.map_or(Bound::Invalid, Bound::Value)
 }
 
+/// Every token in `filters` (`{field, op, value}`, the route's values already in) bound: a
+/// field's kind from `kind`, the operator from the filter. `Err(Bound::Nothing)` when one needs a
+/// user and nobody is signed in, `Err(Bound::Invalid)` when one cannot be bound. A literal stays.
+pub(crate) fn bind_filters(
+    filters: Vec<Value>,
+    kind: impl Fn(&str) -> FieldKind,
+    now: &str,
+    zone: &str,
+    user: Option<&str>,
+) -> Result<Vec<Value>, Bound> {
+    filters
+        .into_iter()
+        .map(|mut filter| {
+            let Some(value) = filter.get("value").filter(|value| is_tagged(value)) else {
+                return Ok(filter);
+            };
+            let field_kind = kind(
+                filter
+                    .get("field")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            let op = filter.get("op").and_then(Value::as_str).unwrap_or_default();
+            if relative::problem(value, field_kind, op).is_some() {
+                return Err(Bound::Invalid);
+            }
+            match bind(value, field_kind, now, zone, user) {
+                Bound::Value(text) => {
+                    if let Some(map) = filter.as_object_mut() {
+                        map.insert("value".into(), Value::from(text));
+                    }
+                    Ok(filter)
+                }
+                other => Err(other),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use core_views::relative::FieldKind;
     use serde_json::Value;
 
-    use super::{Bound, bind};
+    use super::{Bound, bind, bind_filters};
 
     /// kn-protocol `ui/conformance/relative-value/binding.json` (kn-dev spec p8/18 R15).
     #[test]
     fn binding_conformance() {
-        let text = include_str!("../../../../kn-protocol/ui/conformance/relative-value/binding.json");
+        let text =
+            include_str!("../../../../kn-protocol/ui/conformance/relative-value/binding.json");
         let file: Value = serde_json::from_str(text).expect("binding.json parses");
         for case in file["cases"].as_array().expect("cases") {
             let kind = match case["field"].as_str() {
@@ -139,5 +185,43 @@ mod tests {
             };
             assert_eq!(found, expected, "{}", case["name"]);
         }
+    }
+
+    /// A record list's fixed filters (R14): every token bound by its field's kind and the
+    /// filter's operator; a literal stays; no user is `Nothing`; a wrong field is `Invalid`.
+    #[test]
+    fn fixed_filters_bind_by_kind_and_operator() {
+        let kind = |name: &str| match name {
+            "closesOn" => FieldKind::Date,
+            "rep" => FieldKind::UserLookup,
+            _ => FieldKind::Other,
+        };
+        let filters = || {
+            vec![
+                serde_json::json!({"field": "status", "op": "eq", "value": "open"}),
+                serde_json::json!({"field": "closesOn", "op": "lt", "value": {"$today": "P1M"}}),
+                serde_json::json!({"field": "rep", "op": "eq", "value": {"$user": "id"}}),
+            ]
+        };
+        let now = "2027-01-31T10:00:00Z";
+        let bound = bind_filters(filters(), kind, now, "UTC", Some("u7")).expect("bound");
+        assert_eq!(bound[0]["value"], "open");
+        assert_eq!(bound[1]["value"], "2027-02-28");
+        assert_eq!(bound[2]["value"], "u7");
+        assert_eq!(
+            bind_filters(filters(), kind, now, "UTC", None),
+            Err(Bound::Nothing)
+        );
+        let wrong = vec![serde_json::json!({"field": "rep", "op": "gt", "value": {"$user": "id"}})];
+        assert_eq!(
+            bind_filters(wrong, kind, now, "UTC", Some("u7")),
+            Err(Bound::Invalid)
+        );
+        let wrong =
+            vec![serde_json::json!({"field": "status", "op": "eq", "value": {"$today": "P0D"}})];
+        assert_eq!(
+            bind_filters(wrong, kind, now, "UTC", Some("u7")),
+            Err(Bound::Invalid)
+        );
     }
 }

@@ -49,6 +49,9 @@ const LIST_OPERATORS: [&str; 3] = ["in", "containsAny", "containsAll"];
 const FALLBACK_PAGE_SIZES: [u64; 4] = [10, 25, 50, 100];
 const FALLBACK_MAX_HTTP: u64 = 200;
 
+/// The node local holding the instant a load bound its relative tokens at (kn-dev spec p8/18 R16).
+const BOUND_AT: &str = "boundAt";
+
 fn needs(mode: &str) -> &'static [&'static str] {
     match mode {
         "kanban" => &["picklist"],
@@ -366,10 +369,28 @@ fn effective(
         }
     }
     let query_fields: Vec<QueryField> = readable.iter().filter_map(QueryField::from_json).collect();
-    let criteria = match state["filters"].as_array() {
-        Some(conditions) => condition_criteria(conditions, &query_fields, &with_fixed),
-        None => None,
+    // Kn-dev spec p8/18 R12, R15, R16: the view's relative tokens bound for this user, at the
+    // instant of the list's first page read, so later pages and totals keep the same values.
+    let at = controller
+        .local(node, BOUND_AT)
+        .and_then(Value::as_str)
+        .unwrap_or(env.now)
+        .to_owned();
+    let user = env
+        .manifest
+        .get("principal")
+        .and_then(|principal| str_of(principal, "id"));
+    let kind = |name: &str| {
+        by_name(Some(name)).map_or(
+            core_views::relative::FieldKind::Other,
+            crate::relative::kind_of,
+        )
     };
+    let criteria = state["filters"].as_array().and_then(|conditions| {
+        crate::relative::bind_filters(conditions.clone(), kind, &at, env.time_zone, user)
+            .ok()
+            .and_then(|bound| condition_criteria(&bound, &query_fields, &with_fixed))
+    });
     let unavailable = matches!(base, Base::Missing) || criteria.is_none();
     let display = str_of(schema, "displayField");
     let searchable = display.is_none()
@@ -677,7 +698,12 @@ pub(crate) fn read(
     let Some((collection, schema, types)) = schema_and_types(controller, props) else {
         return;
     };
-    let eff = effective(controller, env, node, props, &schema, &types);
+    let mut eff = effective(controller, env, node, props, &schema, &types);
+    // R16: a load binds its tokens at its first page read; later pages keep that instant.
+    if eff.page <= 1 || controller.local(node, BOUND_AT).is_none() {
+        controller.set_local(io, node, BOUND_AT, Value::from(env.now));
+        eff = effective(controller, env, node, props, &schema, &types);
+    }
     sync_builder(controller, io, node, &eff);
     for step in ["list", "groups", "lanes", "calendar"] {
         controller.block_cancel(io, node, step);

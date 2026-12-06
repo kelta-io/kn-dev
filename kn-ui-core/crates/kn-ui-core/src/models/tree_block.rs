@@ -11,14 +11,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
-use crate::controller::{Controller, Env};
+use core_views::relative::{FieldKind, Token};
+
+use crate::controller::{Catalog, Controller, Env};
 use crate::egress::Request;
+use crate::fields::field_named;
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{js_number, object, str_of};
 use crate::models::tree::{
     ChildList, KeyEffect, ROOT, RowKind, TreeData, TreeNode, TreeRow, key_effect, node_key,
     row_window, type_ahead,
 };
+use crate::relative;
 
 const ROW_HEIGHT: f64 = 32.0;
 const OVERSCAN: usize = 10;
@@ -59,6 +63,9 @@ pub(crate) struct Level {
     pub(crate) label: String,
     pub(crate) sort: Option<String>,
     pub(crate) filter: Vec<(String, String, Value)>,
+    /// The kind of each filter field a `{"$today": …}` stands on, from the collection's
+    /// definition (kn-dev spec p8/18 R13): DATE binds a date, DATETIME the day's first instant.
+    pub(crate) kinds: BTreeMap<String, FieldKind>,
     pub(crate) badge: Option<String>,
     pub(crate) status: Option<String>,
     pub(crate) search_fields: Vec<String>,
@@ -92,6 +99,7 @@ impl Level {
                     ))
                 })
                 .collect(),
+            kinds: BTreeMap::new(),
             badge: text("badge"),
             status: text("status"),
             search_fields: value
@@ -216,19 +224,114 @@ pub(crate) fn level_fields(level: &Level, env: &Env<'_>) -> Vec<String> {
     out
 }
 
-/// `$today`, `$now` and `$user` in a level's fixed filter; `None` for `$user` with no user (the
-/// level reads nothing, spec p3/12's rule).
-fn bound_value(value: &Value, env: &Env<'_>) -> Option<String> {
+/// A level's fixed filter value as the read sends it. A relative token (kn-dev spec p8/18 R13,
+/// R15) binds through `relative::bind`; `None` when it needs a user and nobody is signed in, or
+/// cannot be bound: the level reads nothing (spec p3/12's rule). A string, `"$today"` included,
+/// is a literal.
+fn bound_value(level: &Level, field: &str, value: &Value, env: &Env<'_>) -> Option<String> {
+    if relative::is_tagged(value) {
+        let kind = level.kinds.get(field).copied().unwrap_or_else(|| {
+            match core_views::relative::parse(value) {
+                Ok(Token::User) => FieldKind::UserLookup,
+                Ok(Token::Now(_)) => FieldKind::DateTime,
+                _ => FieldKind::Other,
+            }
+        });
+        return match relative::bind(value, kind, env.now, env.time_zone, user_id(env)) {
+            relative::Bound::Value(text) => Some(text),
+            relative::Bound::Nothing | relative::Bound::Invalid => None,
+        };
+    }
     match value {
-        Value::String(text) if text == "$today" => Some(env.now.chars().take(10).collect()),
-        Value::String(text) if text == "$now" => Some(env.now.to_owned()),
-        Value::String(text) if text == "$user" => user_id(env).map(str::to_owned),
         Value::Null => Some("true".to_owned()),
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(js_number(number)),
         Value::Bool(flag) => Some(flag.to_string()),
         other => Some(other.to_string()),
     }
+}
+
+/// The collections whose definitions the levels' `$today` filters need.
+fn kind_collections(levels: &[Level]) -> BTreeSet<String> {
+    levels
+        .iter()
+        .filter(|level| {
+            level.filter.iter().any(|(_, _, value)| {
+                matches!(core_views::relative::parse(value), Ok(Token::Today(_)))
+            })
+        })
+        .map(|level| level.collection.clone())
+        .collect()
+}
+
+/// Each `$today` filter field's kind, from the definitions read; `false` while one is read. A
+/// definition that cannot be read leaves the field's kind unknown, so its level reads nothing.
+fn fill_kinds(controller: &mut Controller, io: &mut Io, node: &str, levels: &mut [Level]) -> bool {
+    let wanted = kind_collections(levels);
+    controller.collection_schemas(io, wanted.iter().map(String::as_str));
+    let mut ready = true;
+    for level in levels.iter_mut() {
+        if !wanted.contains(&level.collection) {
+            continue;
+        }
+        match controller.collection_schema(io, node, &level.collection) {
+            Catalog::Pending => ready = false,
+            Catalog::Error(_) => {}
+            Catalog::Ready(schema) => {
+                for (field, _, value) in &level.filter {
+                    if matches!(core_views::relative::parse(value), Ok(Token::Today(_))) {
+                        let kind =
+                            field_named(&schema, field).map_or(FieldKind::Other, relative::kind_of);
+                        level.kinds.insert(field.clone(), kind);
+                    }
+                }
+            }
+        }
+    }
+    ready
+}
+
+/// A tree waiting on definitions for its `$today` filters comes back here.
+pub(crate) fn resume(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    let Some(mut state) = controller.take_tree(node) else {
+        return;
+    };
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    if let Some((mut levels, label)) = state.awaiting_kinds.take() {
+        if fill_kinds(controller, io, node, &mut levels) {
+            ready(controller, io, env, node, &props, &mut state, levels, label);
+        } else {
+            state.awaiting_kinds = Some((levels, label));
+        }
+    }
+    controller.put_tree(io, node, state);
+}
+
+/// The hierarchy's levels known: what moves, the collections held, then the roots.
+#[allow(clippy::too_many_arguments)]
+fn ready(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    state: &mut TreeState,
+    levels: Vec<Level>,
+    label: String,
+) {
+    state.movable = levels
+        .iter()
+        .filter(|level| movable(env, props, state, level))
+        .map(|level| level.key.clone())
+        .collect();
+    // R23: the tree follows its levels' collections live.
+    let held = levels
+        .iter()
+        .map(|level| level.collection.clone())
+        .collect();
+    controller.hold_collections(io, node, held);
+    state.hierarchy = Hierarchy::Ready { levels, label };
+    load(controller, io, env, node, props, state, ROOT, Mode::First);
 }
 
 type Pairs = Vec<(String, String)>;
@@ -239,7 +342,10 @@ fn base_query(level: &Level, env: &Env<'_>) -> Option<Pairs> {
         level_fields(level, env).join(","),
     )];
     for (field, op, value) in &level.filter {
-        pairs.push((format!("filter[{field}][{op}]"), bound_value(value, env)?));
+        pairs.push((
+            format!("filter[{field}][{op}]"),
+            bound_value(level, field, value, env)?,
+        ));
     }
     Some(pairs)
 }
@@ -432,6 +538,8 @@ enum SearchPhase {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TreeState {
     hierarchy: Hierarchy,
+    /// The levels and label read, while the definitions their `$today` filters need are read.
+    awaiting_kinds: Option<(Vec<Level>, String)>,
     data: TreeData,
     expanded: BTreeSet<String>,
     pages: BTreeMap<String, Vec<u64>>,
@@ -1917,7 +2025,7 @@ fn answer(
                 .get("data")
                 .and_then(Value::as_array)
                 .and_then(|rows| rows.first());
-            let levels: Vec<Level> = row
+            let mut levels: Vec<Level> = row
                 .and_then(|row| field_value(row, "levels"))
                 .and_then(Value::as_array)
                 .into_iter()
@@ -1935,19 +2043,12 @@ fn answer(
                 .or_else(|| props_str(props, "hierarchy"))
                 .unwrap_or_default()
                 .to_owned();
-            state.movable = levels
-                .iter()
-                .filter(|level| movable(env, props, state, level))
-                .map(|level| level.key.clone())
-                .collect();
-            // R23: the tree follows its levels' collections live.
-            let held = levels
-                .iter()
-                .map(|level| level.collection.clone())
-                .collect();
-            controller.hold_collections(io, node, held);
-            state.hierarchy = Hierarchy::Ready { levels, label };
-            load(controller, io, env, node, props, state, ROOT, Mode::First);
+            // Kn-dev spec p8/18 R13: a `$today` filter waits on its collection's definition.
+            if fill_kinds(controller, io, node, &mut levels) {
+                ready(controller, io, env, node, props, state, levels, label);
+            } else {
+                state.awaiting_kinds = Some((levels, label));
+            }
         }
         Step::List { parent, index } => {
             if !state.loads.contains_key(&parent) {

@@ -9,7 +9,7 @@ use crate::check::{
     compatible, contract_broken, is_authoring, source_refs, source_refs_broken, state_refs_broken,
 };
 use crate::controller::{Controller, Env, Resolved};
-use crate::json::{is_binding, is_user_token, members, object, str_of, text_of};
+use crate::json::{is_binding, is_token, members, object, str_of, text_of};
 use crate::models::chart::{SourceData, chart_model};
 use crate::models::data_table::{PagingState, data_table_model};
 use crate::models::date_range::date_range_model;
@@ -217,7 +217,7 @@ enum Value3 {
 
 /// `resolveValue`: every binding a prop schema allows, resolved.
 fn resolve_value(context: &Context<'_, '_>, schema: &Value, value: &Value) -> Value3 {
-    if is_user_token(value) {
+    if is_token(value) {
         return Value3::Value(Some(value.clone()));
     }
     if is_binding(value) {

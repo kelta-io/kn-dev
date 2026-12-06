@@ -27,6 +27,7 @@ use crate::query::{
     Criteria, QueryField, criteria_json, criteria_of, filter_pairs, fixed_criteria,
     is_filter_operator, route_filters, user_filters,
 };
+use crate::relative;
 
 /// The delay before a filter's typed text is applied (`TextFilter`'s 300 ms).
 const FILTER_DELAY_MS: u64 = 300;
@@ -138,11 +139,35 @@ pub(crate) fn fixed_filters(
         .map_or(&[][..], Vec::as_slice);
     let params = Value::Object(controller.route_params().clone());
     let routed = route_filters(filters, Some(&params));
-    let user = env
-        .manifest
+    user_filters(routed, user_of(env))
+}
+
+fn user_of<'a>(env: &'a Env<'_>) -> Option<&'a str> {
+    env.manifest
         .get("principal")
-        .and_then(|principal| str_of(principal, "id"));
-    user_filters(routed, user)
+        .and_then(|principal| str_of(principal, "id"))
+}
+
+/// The fixed filters with the route's values and every relative token bound for the user, by
+/// each field's kind in `schema` (kn-dev spec p8/18 R14, R15). Bound once per load, so its later
+/// pages and totals reuse the load's instant (R16).
+fn bound_fixed(
+    controller: &Controller,
+    env: &Env<'_>,
+    props: &Map<String, Value>,
+    schema: &Value,
+) -> Result<Vec<Value>, relative::Bound> {
+    let filters = props
+        .get("fixedFilters")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let params = Value::Object(controller.route_params().clone());
+    let routed = route_filters(filters, Some(&params));
+    let kind = |name: &str| {
+        crate::fields::field_named(schema, name)
+            .map_or(core_views::relative::FieldKind::Other, relative::kind_of)
+    };
+    relative::bind_filters(routed, kind, env.now, env.time_zone, user_of(env))
 }
 
 /// The related columns (`relationship.field` on a to-one reference): path → (relationship, target
@@ -207,10 +232,10 @@ pub(crate) fn resume(
     let Some(collection) = collection_of(props).map(str::to_owned) else {
         return;
     };
-    let Some(fixed) = fixed_filters(controller, env, props) else {
+    if fixed_filters(controller, env, props).is_none() {
         controller.set_local(io, node, "phase", Value::from("noUser"));
         return;
-    };
+    }
     let schema = controller.collection_schema(io, node, &collection);
     let types = controller.field_types(io, node);
     let schema = match schema {
@@ -238,6 +263,17 @@ pub(crate) fn resume(
         .iter()
         .filter_map(QueryField::from_json)
         .collect();
+    let fixed = match bound_fixed(controller, env, props, &schema) {
+        Ok(fixed) => fixed,
+        Err(relative::Bound::Nothing) => {
+            controller.set_local(io, node, "phase", Value::from("noUser"));
+            return;
+        }
+        Err(_) => {
+            controller.set_local(io, node, "phase", Value::from("misconfigured"));
+            return;
+        }
+    };
     let Some(criteria) = fixed_criteria(&fixed, &fields) else {
         controller.set_local(io, node, "phase", Value::from("misconfigured"));
         return;

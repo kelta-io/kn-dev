@@ -190,6 +190,7 @@ pub(crate) fn resume(
         "kn.related-list" => record_page::related_resume(controller, io, env, node),
         "kn.record-form" => record_form::resume(controller, io, env, node, &props),
         "kn.stage-path" => stage_path::resume(controller, io, env, node, &props),
+        "kn.tree" => tree_block::resume(controller, io, env, node),
         _ => {}
     }
 }

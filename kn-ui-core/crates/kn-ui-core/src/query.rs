@@ -10,7 +10,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::json::{is_forbidden, is_user_token, js_number, object};
+use crate::json::{is_forbidden, is_token, js_number, object};
 
 pub(crate) type Pair = (String, String);
 
@@ -374,13 +374,16 @@ pub(crate) fn route_filters(filters: &[Value], params: Option<&Value>) -> Vec<Va
         .collect()
 }
 
-/// User tokens filled with `user_id`; `None` when one needs a user and nobody is signed in.
+/// `{"$user": "id"}` filled with `user_id`; `None` when one needs a user and nobody is signed in.
+/// A date token stays for `relative::bind_filters`, which needs the field's kind.
 pub(crate) fn user_filters(filters: Vec<Value>, user_id: Option<&str>) -> Option<Vec<Value>> {
     let user = user_id.filter(|id| !id.is_empty());
     filters
         .into_iter()
         .map(|mut filter| {
-            if filter.get("value").is_some_and(is_user_token) {
+            if filter.get("value").is_some_and(|value| {
+                core_views::relative::parse(value) == Ok(core_views::relative::Token::User)
+            }) {
                 let id = user?;
                 if let Some(map) = filter.as_object_mut() {
                     map.insert("value".into(), Value::from(id));
@@ -402,7 +405,7 @@ pub(crate) fn fixed_criteria(filters: &[Value], fields: &[QueryField]) -> Option
         let value = filter.get("value")?;
         if !is_filter_operator(operator)
             || !queryable
-            || is_user_token(value)
+            || is_token(value)
             || route_token(value).is_some()
         {
             return None;
@@ -462,12 +465,14 @@ pub(crate) fn conditions_of(value: &Value) -> Option<Vec<Value>> {
             let field = item.get("field")?.as_str()?;
             let op = item.get("op")?.as_str()?;
             let operand = item.get("value")?;
+            // A relative token (kn-dev spec p8/18 R12) is kept; `relative::bind_filters` binds it.
             let ok = matches!(
                 operand,
                 Value::String(_) | Value::Number(_) | Value::Bool(_)
-            ) || operand
-                .as_array()
-                .is_some_and(|items| items.iter().all(Value::is_string));
+            ) || crate::relative::is_tagged(operand)
+                || operand
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string));
             ok.then(|| serde_json::json!({"field": field, "op": op, "value": operand}))
         })
         .collect()
