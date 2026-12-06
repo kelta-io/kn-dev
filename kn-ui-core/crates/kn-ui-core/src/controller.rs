@@ -294,6 +294,12 @@ pub(crate) struct Controller {
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
     runs: BTreeMap<u64, Run>,
+    /// Events a block raised while a run was out, each `(run, node, event)`: they wait for that
+    /// run to end (kn-dev spec p8/16 R24: a form saved by a `submitForm` raises `saved` after it).
+    after_runs: Vec<(u64, String, String)>,
+    /// Events whose run ended, `(node, event)`, dispatched once no run is out, so two lists never
+    /// run interleaved (a wizard's `done`, then the form's `saved`).
+    raised: Vec<(String, String)>,
     route: Map<String, Value>,
     active: u64,
     live: bool,
@@ -458,6 +464,8 @@ impl Controller {
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
             runs: BTreeMap::new(),
+            after_runs: Vec::new(),
+            raised: Vec::new(),
             route,
             active: 0,
             live: false,
@@ -592,6 +600,8 @@ impl Controller {
             entry.blocked = Blocked::Idle;
         }
         self.running.clear();
+        self.after_runs.clear();
+        self.raised.clear();
     }
 
     /// The host's values changed (context, manifest): every binding resolves again.
@@ -1564,7 +1574,7 @@ impl Controller {
         }
         for (node, (key, props)) in shown {
             let before = self.block_props.insert(node.clone(), props.clone());
-            if before.is_some_and(|before| &before != props) && crate::models::blocks::restarts(key)
+            if before.is_some_and(|before| crate::models::blocks::restarts_on(key, &before, props))
             {
                 self.restart_block(io, env, node, key);
                 moved = true;
@@ -2394,6 +2404,33 @@ impl Controller {
         self.run_from(io, env, node, event, 0);
     }
 
+    /// A block's own event (one the core raises, never a renderer): its wired list runs now, or,
+    /// when `after` names a run that is still out, once that run and every run its end started
+    /// have ended (kn-dev spec p8/16 R24).
+    pub(crate) fn raise(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        event: &str,
+        after: Option<u64>,
+    ) {
+        match after.filter(|run| self.runs.contains_key(run)) {
+            Some(run) => self
+                .after_runs
+                .push((run, node.to_owned(), event.to_owned())),
+            None => self.dispatch(io, env, node, event),
+        }
+    }
+
+    /// The raised events that waited, once no run is out.
+    fn run_raised(&mut self, io: &mut Io, env: &Env<'_>) {
+        while self.runs.is_empty() && !self.raised.is_empty() {
+            let (node, event) = self.raised.remove(0);
+            self.dispatch(io, env, &node, &event);
+        }
+    }
+
     /// The user's Retry: the failed action once more, then the rest of the event.
     pub(crate) fn retry_action(&mut self, io: &mut Io, env: &Env<'_>, node: &str) {
         let Some(entry) = self.failures.get(node) else {
@@ -2504,6 +2541,13 @@ impl Controller {
             {
                 crate::models::wizard::finished(self, io, env, &done.node, &done.event, ok);
             }
+            let (ended, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.after_runs)
+                .into_iter()
+                .partition(|(waited, _, _)| *waited == run);
+            self.after_runs = waiting;
+            self.raised
+                .extend(ended.into_iter().map(|(_, node, event)| (node, event)));
+            self.run_raised(io, env);
         }
     }
 

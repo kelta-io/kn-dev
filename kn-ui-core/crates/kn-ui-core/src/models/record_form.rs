@@ -12,11 +12,27 @@
 //! not drawn (`notApplicable`), is skipped by the checks, is left out of a create, and on an edit
 //! is sent as `null` when the stored record holds a value for it, with a notice shown first.
 //!
+//! Derived values (kn-dev spec p8/16 R19, R20): each served `derive` is compiled on `core-formula`
+//! with its lookups as named inputs, typed as their target fields (the targets' definitions are
+//! read before the form is ready). A create's start derives every derived field the view gave no
+//! starting value; a change derives, in dependency order, each derived field the changed field is
+//! a source of. A lookup is one `GET /api/{target}/{id}?fields[{target}]=…` per reference value,
+//! the latest winning. A non-editable derived field is never sent and shows read-only; a field
+//! whose value is the derivation's own (`derived`) is left to the server too.
+//!
+//! The `saved` event (kn-dev spec p8/16 R21–R25): a `2xx` of the form's own save writes the id to
+//! `savedState` and, wired, runs `saved` in place of the navigation to `routes.detail`; a save of
+//! another node's `submitForm` runs it after that run ends. A renderer never sends it.
+//!
 //! Kept per node: `phase`, `record`, `etag`, `recordStatus`, `recordError`, `plain`, `values`
 //! (control values by field), `dirty`, `errors` (`{field: {type, message}}`), `summary`,
 //! `failure`, `conflict`, `submits`, `run` (the `submitForm` run that waits), `shown` (the client
 //! rules already shown), `search:<field>` (a reference control's options), `notApplicable` (the
-//! fields that do not apply) and `clears` (those an edit sends as `null`).
+//! fields that do not apply), `clears` (those an edit sends as `null`), `derived` (the fields
+//! whose value is the derivation's own), `lookups` (by reference: the `id` read, its `status` and
+//! the target's `values`) and `deriveWaiting` (the derived fields waiting on a lookup).
+
+use std::collections::BTreeSet;
 
 use core_formula::{
     CompiledFormula, Engine, Environment, FieldSchema, FieldType, Limits, ValueType,
@@ -52,6 +68,9 @@ pub(crate) const FIELD_CONTROLS: [&str; 5] = [
 const RECORD_STEP: &str = "record";
 const SAVE_STEP: &str = "save";
 const SEARCH_STEP: &str = "search:";
+const LOOKUP_STEP: &str = "lookup:";
+/// The event the form raises once it saved (kn-dev spec p8/16 R21).
+pub(crate) const SAVED: &str = "saved";
 const MAX_INCLUDE: usize = 10;
 const REFERENCE_OPTIONS: u64 = 10;
 
@@ -116,6 +135,9 @@ pub(crate) fn start(
         "shown",
         "notApplicable",
         "clears",
+        "derived",
+        "lookups",
+        "deriveWaiting",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -178,7 +200,21 @@ pub(crate) fn resume(
             );
             controller.set_local(io, node, "phase", Value::from("error"));
         }
-        Catalog::Ready(_) if types.is_some() => {
+        Catalog::Ready(ref schema) if types.is_some() => {
+            // R19: a lookup is typed as its target field, so the targets' definitions come first.
+            // One that fails leaves its derivations to the server.
+            let targets = lookup_targets(schema);
+            controller.collection_schemas(io, targets.iter().map(String::as_str));
+            let mut waiting = false;
+            for target in &targets {
+                waiting |= matches!(
+                    controller.collection_schema(io, node, target),
+                    Catalog::Pending
+                );
+            }
+            if waiting {
+                return;
+            }
             controller.set_local(io, node, "phase", Value::from("ready"));
             if id_of(props).is_some() {
                 read(controller, io, env, node, props);
@@ -237,7 +273,8 @@ fn read(
     }
 }
 
-/// The fields the caller may change on this form, in definition order.
+/// The fields the caller may change on this form, in definition order. A non-editable derived
+/// field is the server's (kn-dev spec p8/16 R20).
 fn editable_fields(
     controller: &Controller,
     env: &Env<'_>,
@@ -248,9 +285,48 @@ fn editable_fields(
     let update = !creating(controller, node, props);
     visible_fields(schema, env)
         .into_iter()
-        .filter(|field| is_editable(field, schema, env, update))
+        .filter(|field| !is_fixed(field) && is_editable(field, schema, env, update))
         .cloned()
         .collect()
+}
+
+/// The fields whose value the form holds: the editable ones and the non-editable derived ones it
+/// previews (kn-dev spec p8/16 R20), in definition order.
+fn form_fields(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    schema: &Value,
+    props: &Map<String, Value>,
+) -> Vec<Value> {
+    let update = !creating(controller, node, props);
+    visible_fields(schema, env)
+        .into_iter()
+        .filter(|field| is_fixed(field) || is_editable(field, schema, env, update))
+        .cloned()
+        .collect()
+}
+
+/// `props` without each `fieldControls.<field>.value`: the starting values a create reads once
+/// (kn-dev spec p8/16 R26), so a change of their bindings alone does not start the form again.
+pub(crate) fn without_values(props: &Map<String, Value>) -> Map<String, Value> {
+    let mut props = props.clone();
+    if let Some(Value::Object(controls)) = props.get_mut("fieldControls") {
+        for control in controls.values_mut() {
+            if let Value::Object(members) = control {
+                members.remove("value");
+            }
+        }
+    }
+    props
+}
+
+/// The view's starting value of `field` on a create (`fieldControls.<field>.value`, R26).
+fn start_value<'a>(props: &'a Map<String, Value>, field: &str) -> Option<&'a Value> {
+    props
+        .get("fieldControls")
+        .and_then(|controls| controls.get(field))
+        .and_then(|control| control.get("value"))
 }
 
 /// `valuesOf`: each editable field's control value, from the record or, on a create, the
@@ -267,7 +343,7 @@ fn reset_values(
     };
     let record = record_of(controller, node);
     let mut values = Map::new();
-    for field in editable_fields(controller, env, node, &schema, props) {
+    for field in form_fields(controller, env, node, &schema, props) {
         let name = name_of(&field).to_owned();
         let renderer = renderer_of(&field, &types);
         let (value, companions) = match &record {
@@ -276,11 +352,10 @@ fn reset_values(
                 companion_values(&field, companions_of(&field, &types), record),
             ),
             None => (
-                props
-                    .get("fieldControls")
-                    .and_then(|controls| controls.get(&name))
-                    .and_then(|control| control.get("value"))
-                    .or_else(|| field.get("default"))
+                // A non-editable derived field takes no starting value (R26): it is derived.
+                (!is_fixed(&field))
+                    .then(|| start_value(props, &name).or_else(|| field.get("default")))
+                    .flatten()
                     .cloned()
                     .unwrap_or(Value::Null),
                 // Every companion part starts empty, so each has its control (`field-<name>-<suffix>`).
@@ -295,6 +370,25 @@ fn reset_values(
     controller.set_local(io, node, "values", Value::Object(values));
     controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
     controller.set_local(io, node, "errors", Value::Null);
+    controller.set_local(io, node, "derived", Value::Array(Vec::new()));
+    controller.set_local(io, node, "deriveWaiting", Value::Null);
+    // R19: a create derives every derived field the view gave no starting value (R26: a given one
+    // is the user's). An edit derives only on a change.
+    if record.is_none() {
+        let given: Vec<String> = fields_of(&schema)
+            .iter()
+            .map(name_of)
+            .filter(|name| start_value(props, name).is_some())
+            .map(str::to_owned)
+            .collect();
+        let every: Vec<String> = fields_of(&schema)
+            .iter()
+            .filter(|field| derive_of(field).is_some())
+            .map(|field| name_of(field).to_owned())
+            .filter(|name| !given.contains(name))
+            .collect();
+        derive(controller, io, env, node, props, &[], &every, &given);
+    }
     refresh_applicability(controller, io, env, node, props);
 }
 
@@ -353,6 +447,9 @@ pub(crate) fn answered(
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         _ if step.starts_with(SEARCH_STEP) => search_answered(controller, io, node, step, reply),
+        _ if step.starts_with(LOOKUP_STEP) => {
+            lookup_answered(controller, io, env, node, &props, step, reply);
+        }
         _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
     }
 }
@@ -832,6 +929,465 @@ fn checked_values(
     merged
 }
 
+// ---- derived values (kn-dev spec p8/16 R19, R20) ----
+
+/// A field's served `derive`, when it has one (R18: a caller who cannot read a source gets only
+/// `editable`).
+fn derive_of(field: &Value) -> Option<&Map<String, Value>> {
+    field.get("derive").and_then(Value::as_object)
+}
+
+/// A non-editable derived field (`editable` false or absent, R10): the server's alone.
+pub(crate) fn is_fixed(field: &Value) -> bool {
+    derive_of(field).is_some_and(|derive| derive.get("editable") != Some(&Value::Bool(true)))
+}
+
+/// One lookup of a derivation: its input `name`, the `reference` field it reads through and the
+/// target's `field`.
+struct LookupRef {
+    name: String,
+    reference: String,
+    field: String,
+}
+
+fn lookups_of(field: &Value) -> Vec<LookupRef> {
+    derive_of(field)
+        .and_then(|derive| derive.get("lookups"))
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, lookup)| {
+            Some(LookupRef {
+                name: name.clone(),
+                reference: str_of(lookup, "reference")?.to_owned(),
+                field: str_of(lookup, "field")?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The collection a reference field of `schema` points to.
+fn reference_target(schema: &Value, reference: &str) -> Option<String> {
+    let field = field_named(schema, reference)?;
+    str_of(&field["reference"], "target")
+        .or_else(|| str_of(field, "referenceTarget"))
+        .filter(|target| !target.is_empty())
+        .map(str::to_owned)
+}
+
+/// The collections the schema's lookups read (R19), whose definitions type them.
+fn lookup_targets(schema: &Value) -> BTreeSet<String> {
+    fields_of(schema)
+        .iter()
+        .filter(|field| derive_of(field).is_some_and(|derive| derive.contains_key("expression")))
+        .flat_map(lookups_of)
+        .filter_map(|lookup| reference_target(schema, &lookup.reference))
+        .collect()
+}
+
+/// One derivation the client can preview.
+struct Derivation {
+    field: String,
+    compiled: CompiledFormula,
+    /// What it reads: the fields of its expression and its lookups' references.
+    sources: Vec<String>,
+    lookups: Vec<LookupRef>,
+}
+
+/// The schema's derivations that compile here (R19): each expression over the schema plus its
+/// lookups, typed as their target fields. One without an expression (R18), with a lookup whose
+/// target is unknown, that does not compile, or that reads a formula field (the definition
+/// serves no formula's expression, so the client cannot follow it) is the server's alone.
+fn derivations(controller: &Controller, schema: &Value, types: &FieldTypes) -> Vec<Derivation> {
+    let base = formula_schema(schema, types);
+    let engine = Engine::default();
+    let mut out = Vec::new();
+    for field in fields_of(schema) {
+        let Some(expression) = derive_of(field)
+            .and_then(|derive| derive.get("expression"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|expression| !expression.is_empty())
+        else {
+            continue;
+        };
+        let lookups = lookups_of(field);
+        let mut typed = base.clone();
+        let mut known = true;
+        for lookup in &lookups {
+            let target = reference_target(schema, &lookup.reference)
+                .and_then(|target| controller.schema_of(&target))
+                .and_then(|target| field_named(target, &lookup.field));
+            match target {
+                Some(target) => {
+                    typed.insert(
+                        lookup.name.clone(),
+                        FieldType {
+                            value_type: formula_type(target, types),
+                            nullable: true,
+                        },
+                    );
+                }
+                None => known = false,
+            }
+        }
+        if !known {
+            continue;
+        }
+        let Ok(compiled) = engine.compile(expression, Some(&typed), Limits::default()) else {
+            continue;
+        };
+        let reads_formula = compiled.field_refs().iter().any(|name| {
+            field_named(schema, name).is_some_and(|read| read["computed"] == Value::Bool(true))
+        });
+        if reads_formula {
+            continue;
+        }
+        let mut sources: Vec<String> = compiled
+            .field_refs()
+            .iter()
+            .filter(|name| !lookups.iter().any(|lookup| &lookup.name == *name))
+            .cloned()
+            .collect();
+        for lookup in &lookups {
+            if !sources.contains(&lookup.reference) {
+                sources.push(lookup.reference.clone());
+            }
+        }
+        out.push(Derivation {
+            field: name_of(field).to_owned(),
+            compiled,
+            sources,
+            lookups,
+        });
+    }
+    out
+}
+
+/// The derivations to run, in dependency order: those `changed` is a source of and those named
+/// in `include`, then every one an earlier one is a source of (R8's "supplies"), never one in
+/// `skip`.
+fn affected<'a>(
+    all: &'a [Derivation],
+    changed: &[String],
+    include: &[String],
+    skip: &[String],
+) -> Vec<&'a Derivation> {
+    let mut hit: BTreeSet<&str> = changed.iter().map(String::as_str).collect();
+    let mut chosen: Vec<&Derivation> = Vec::new();
+    loop {
+        let next: Vec<&Derivation> = all
+            .iter()
+            .filter(|each| !chosen.iter().any(|done| done.field == each.field))
+            .filter(|each| !skip.contains(&each.field))
+            .filter(|each| {
+                include.contains(&each.field)
+                    || each
+                        .sources
+                        .iter()
+                        .any(|source| hit.contains(source.as_str()))
+            })
+            .collect();
+        if next.is_empty() {
+            break;
+        }
+        for each in next {
+            hit.insert(each.field.as_str());
+            chosen.push(each);
+        }
+    }
+    // A derivation runs after every chosen one it reads; a cycle is refused at save (R4).
+    let mut ordered: Vec<&Derivation> = Vec::new();
+    while ordered.len() < chosen.len() {
+        let ready = chosen.iter().find(|each| {
+            !ordered.iter().any(|done| done.field == each.field)
+                && !chosen.iter().any(|other| {
+                    other.field != each.field
+                        && each.sources.contains(&other.field)
+                        && !ordered.iter().any(|done| done.field == other.field)
+                })
+        });
+        match ready {
+            Some(each) => ordered.push(each),
+            None => {
+                for each in &chosen {
+                    if !ordered.iter().any(|done| done.field == each.field) {
+                        ordered.push(each);
+                    }
+                }
+            }
+        }
+    }
+    ordered
+}
+
+/// A lookup's target values for the reference's current id.
+enum Lookup {
+    Ready(Map<String, Value>),
+    Waiting,
+    Failed,
+}
+
+/// The target values a reference's lookups read for `id`: kept, or read now with one
+/// `GET /api/{target}/{id}?fields[{target}]=…` (R19). A request of the same reference still out
+/// is cancelled, so the latest answer wins. A blank reference reads nothing: its lookups are null.
+#[allow(clippy::too_many_arguments)]
+fn lookup(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    schema: &Value,
+    all: &[Derivation],
+    reference: &str,
+    id: Option<&str>,
+) -> Lookup {
+    let mut lookups = local_object(controller, node, "lookups");
+    let wanted = id.map_or(Value::Null, Value::from);
+    if let Some(kept) = lookups.get(reference).filter(|kept| kept["id"] == wanted) {
+        return match str_of(kept, "status") {
+            Some("ready") => Lookup::Ready(kept["values"].as_object().cloned().unwrap_or_default()),
+            Some("loading") => Lookup::Waiting,
+            _ => Lookup::Failed,
+        };
+    }
+    let step = format!("{LOOKUP_STEP}{reference}");
+    let Some(id) = id else {
+        controller.block_cancel(io, node, &step);
+        lookups.insert(
+            reference.to_owned(),
+            object([
+                ("id", Value::Null),
+                ("status", Value::from("ready")),
+                ("values", object([])),
+            ]),
+        );
+        controller.set_local(io, node, "lookups", Value::Object(lookups));
+        return Lookup::Ready(Map::new());
+    };
+    let Some(target) = reference_target(schema, reference) else {
+        return Lookup::Failed;
+    };
+    let fields: BTreeSet<&str> = all
+        .iter()
+        .flat_map(|each| each.lookups.iter())
+        .filter(|each| each.reference == reference)
+        .map(|each| each.field.as_str())
+        .collect();
+    let path = format!(
+        "/api/{}/{}",
+        encode_component(&target),
+        encode_component(id)
+    );
+    let query = vec![(
+        format!("fields[{target}]"),
+        fields.into_iter().collect::<Vec<_>>().join(","),
+    )];
+    let sent = controller.block_http(
+        io,
+        node,
+        &step,
+        Request::get(path, query, REQUEST_TIMEOUT_MS),
+    );
+    lookups.insert(
+        reference.to_owned(),
+        object([
+            ("id", Value::from(id)),
+            (
+                "status",
+                Value::from(if sent { "loading" } else { "error" }),
+            ),
+            ("values", object([])),
+        ]),
+    );
+    controller.set_local(io, node, "lookups", Value::Object(lookups));
+    if sent {
+        Lookup::Waiting
+    } else {
+        Lookup::Failed
+    }
+}
+
+/// A lookup's answer: the target's values, then the derivations that waited on it (R19). A
+/// failed read leaves their values as they are.
+fn lookup_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    step: &str,
+    reply: &Reply,
+) {
+    let reference = step.trim_start_matches(LOOKUP_STEP);
+    let mut lookups = local_object(controller, node, "lookups");
+    let Some(kept) = lookups.get_mut(reference) else {
+        return;
+    };
+    match reply.ok_body() {
+        Some(document) if document["data"].is_object() => {
+            let mut values = Map::new();
+            let names: Vec<String> = schema_types(controller, props)
+                .map(|(schema, _)| {
+                    fields_of(&schema)
+                        .iter()
+                        .flat_map(lookups_of)
+                        .filter(|each| each.reference == reference)
+                        .map(|each| each.field)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for name in names {
+                values.insert(
+                    name.clone(),
+                    field_value(&document["data"], &name)
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                );
+            }
+            kept["status"] = Value::from("ready");
+            kept["values"] = Value::Object(values);
+        }
+        _ => kept["status"] = Value::from("error"),
+    }
+    controller.set_local(io, node, "lookups", Value::Object(lookups));
+    let waiting = local_strings(controller, node, "deriveWaiting");
+    derive(controller, io, env, node, props, &[], &waiting, &[]);
+    refresh_applicability(controller, io, env, node, props);
+}
+
+/// Derives, over the form's live values, each derived field `changed` is a source of and each
+/// in `include`, in dependency order (R19). Each result becomes the field's control value and
+/// the field joins `derived`; one that waits on a lookup joins `deriveWaiting`. One that does not
+/// evaluate, or whose lookup failed, keeps its value: the server decides.
+#[allow(clippy::too_many_arguments)]
+fn derive(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    changed: &[String],
+    include: &[String],
+    skip: &[String],
+) {
+    let Some((schema, types)) = schema_types(controller, props) else {
+        return;
+    };
+    if !fields_of(&schema)
+        .iter()
+        .any(|field| derive_of(field).is_some())
+    {
+        return;
+    }
+    let all = derivations(controller, &schema, &types);
+    let chosen = affected(&all, changed, include, skip);
+    if chosen.is_empty() {
+        return;
+    }
+    let zone = str_of(&schema, "formulaTimeZone").unwrap_or("UTC");
+    let Ok(environment) = Environment::new(env.now, zone) else {
+        return;
+    };
+    let record = record_of(controller, node);
+    let fields = form_fields(controller, env, node, &schema, props);
+    let mut values = local_object(controller, node, "values");
+    let mut live = rule_values(env, &schema, &types, record.as_ref(), &fields, &values);
+    let mut derived = local_strings(controller, node, "derived");
+    let mut waiting = local_strings(controller, node, "deriveWaiting");
+    let engine = Engine::default();
+    for each in chosen {
+        waiting.retain(|name| name != &each.field);
+        let mut inputs = live.clone();
+        let mut ready = true;
+        let mut failed = false;
+        let references: BTreeSet<&str> =
+            each.lookups.iter().map(|l| l.reference.as_str()).collect();
+        for reference in references {
+            let id = live
+                .get(reference)
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned);
+            match lookup(
+                controller,
+                io,
+                node,
+                &schema,
+                &all,
+                reference,
+                id.as_deref(),
+            ) {
+                Lookup::Ready(found) => {
+                    for input in each.lookups.iter().filter(|l| l.reference == reference) {
+                        inputs.insert(
+                            input.name.clone(),
+                            found.get(&input.field).cloned().unwrap_or(Value::Null),
+                        );
+                    }
+                }
+                Lookup::Waiting => ready = false,
+                Lookup::Failed => failed = true,
+            }
+        }
+        if failed {
+            continue;
+        }
+        // One that reads a derivation still waiting waits too, so it never runs on a stale value.
+        if !ready || each.sources.iter().any(|source| waiting.contains(source)) {
+            waiting.push(each.field.clone());
+            continue;
+        }
+        let Ok(result) = engine.evaluate(&each.compiled, &inputs, &environment, Limits::default())
+        else {
+            continue;
+        };
+        let Some(field) = fields.iter().find(|field| name_of(field) == each.field) else {
+            // A field the form does not hold (hidden): the server derives it.
+            continue;
+        };
+        let control = to_control_value(
+            renderer_of(field, &types),
+            &result,
+            &Map::new(),
+            env.time_zone,
+        );
+        let control = match (values.get(&each.field), control) {
+            // A currency's parts other than the amount stay as they were.
+            (Some(Value::Object(kept)), Value::Object(parts)) => {
+                let mut merged = kept.clone();
+                merged.extend(parts);
+                Value::Object(merged)
+            }
+            (_, control) => control,
+        };
+        values.insert(each.field.clone(), control);
+        live.insert(each.field.clone(), result);
+        if !derived.contains(&each.field) {
+            derived.push(each.field.clone());
+        }
+    }
+    controller.set_local(io, node, "values", Value::Object(values));
+    controller.set_local(io, node, "derived", Value::from(derived));
+    controller.set_local(
+        io,
+        node,
+        "deriveWaiting",
+        if waiting.is_empty() {
+            Value::Null
+        } else {
+            Value::from(waiting)
+        },
+    );
+}
+
+/// The attributes of a field and its companions (`<field>_<suffix>`).
+fn without_field(attributes: &mut Map<String, Value>, field: &Value, types: &FieldTypes) {
+    attributes.remove(name_of(field));
+    for suffix in companions_of(field, types) {
+        attributes.remove(&crate::fields::companion_attribute(field, suffix));
+    }
+}
+
 /// The write of the form (`writeOf`): create sends every non-null value and companion; an edit
 /// the changed fields only, but a blank write-only field.
 pub(crate) fn write_of(
@@ -928,6 +1484,11 @@ pub(crate) fn submit(
     run: Option<u64>,
 ) -> Option<StepOutcome> {
     let props = controller.block_props(node).cloned().unwrap_or_default();
+    // R25: a preview's save is inert, so it raises no `saved`.
+    if controller.preview() {
+        controller.inert(io, "submitForm");
+        return Some(StepOutcome::Done);
+    }
     let Some((schema, types)) = schema_types(controller, &props) else {
         return Some(StepOutcome::Stop);
     };
@@ -1018,6 +1579,15 @@ pub(crate) fn submit(
     let collection = collection_of(&props).unwrap_or_default().to_owned();
     let dirty = local_strings(controller, node, "dirty");
     let mut attributes = write_of(env, &types, &fields, &values, &dirty, update);
+    // R20: a value that is the derivation's own is the server's to derive (a non-editable derived
+    // field is never among `fields`).
+    let derived = local_strings(controller, node, "derived");
+    for field in fields
+        .iter()
+        .filter(|field| derived.iter().any(|name| name == name_of(field)))
+    {
+        without_field(&mut attributes, field, &types);
+    }
     if update {
         for name in local_strings(controller, node, "clears") {
             attributes.insert(name, Value::Null);
@@ -1028,12 +1598,16 @@ pub(crate) fn submit(
         .and_then(|record| str_of(record, "id"))
         .map(str::to_owned);
     if update && attributes.is_empty() {
-        after_save(
+        controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
+        saved(
+            controller,
             io,
             env,
+            node,
             &props,
             &collection,
             id.as_deref().unwrap_or_default(),
+            run,
         );
         return Some(StepOutcome::Done);
     }
@@ -1145,6 +1719,39 @@ pub(crate) fn check_fields(
     Some(invalid)
 }
 
+/// The form saved `id` (R21–R24): the id goes to `savedState`, then a wired `saved` runs in place
+/// of the navigation to `routes.detail`, after `run` (the `submitForm` that saved it) ends.
+#[allow(clippy::too_many_arguments)]
+fn saved(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    collection: &str,
+    id: &str,
+    run: Option<u64>,
+) {
+    if let Some(state) = props
+        .get("savedState")
+        .and_then(Value::as_str)
+        .filter(|state| !state.is_empty())
+    {
+        controller.write_state(io, state, Value::from(id));
+    }
+    let wired = controller
+        .node(node)
+        .and_then(|definition| definition.get("events"))
+        .and_then(|events| events.get(SAVED))
+        .is_some();
+    if wired {
+        toast(io, "success", message(env, "blocks.form.saved", &[]));
+        controller.raise(io, env, node, SAVED, run);
+    } else {
+        after_save(io, env, props, collection, id);
+    }
+}
+
 fn after_save(io: &mut Io, env: &Env<'_>, props: &Map<String, Value>, collection: &str, id: &str) {
     if let Some(detail) = route_name(props, "detail") {
         io.navigate(
@@ -1207,8 +1814,9 @@ fn save_answered(
             })
             .unwrap_or_default();
         controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
-        after_save(io, env, props, &collection, &id);
+        let run = controller.local(node, "run").and_then(Value::as_u64);
         resume_run(controller, io, node, StepOutcome::Done);
+        saved(controller, io, env, node, props, &collection, &id, run);
         return;
     }
     let mut errors = local_object(controller, node, "errors");
@@ -1294,6 +1902,23 @@ fn change(
         dirty.push(field.to_owned());
         controller.set_local(io, node, "dirty", Value::from(dirty));
     }
+    // Kn-dev spec p8/16 R20: the user's own value is no longer the derivation's; R19: the change
+    // derives what it is a source of.
+    let mut derived = local_strings(controller, node, "derived");
+    if derived.iter().any(|each| each == field) {
+        derived.retain(|each| each != field);
+        controller.set_local(io, node, "derived", Value::from(derived));
+    }
+    derive(
+        controller,
+        io,
+        env,
+        node,
+        props,
+        &[field.to_owned()],
+        &[],
+        &[],
+    );
     // R17: every change may move a field in or out of applying.
     refresh_applicability(controller, io, env, node, props);
     // After a submit (or a wizard step's check) a change checks its field again
@@ -1849,10 +2474,27 @@ pub(crate) fn model(
         .and_then(|definition| definition["slots"]["sections"].as_array())
         .is_some_and(|nodes| !nodes.is_empty());
     if !has_sections {
+        // Kn-dev spec p8/16 R20: a non-editable derived field shows its live value, read-only.
+        let shown = applying(
+            &checked_fields(
+                controller,
+                node,
+                &form_fields(controller, env, node, &schema, props),
+            ),
+            &off_fields(controller, node),
+        );
         model["fields"] = Value::Array(
-            editable
+            shown
                 .iter()
-                .map(|field| control_model(controller, env, node, field, &types))
+                .map(|field| {
+                    let mut control = control_model(controller, env, node, field, &types);
+                    if is_fixed(field) {
+                        control["readOnly"] = Value::Bool(true);
+                        control["disabled"] = Value::Bool(true);
+                        control["required"] = Value::Bool(false);
+                    }
+                    control
+                })
                 .collect(),
         );
     }
@@ -2037,6 +2679,47 @@ pub(crate) fn control(
         return object([("status", Value::from("notApplicable"))]);
     }
     let field = shown(field, props);
+    // Kn-dev spec p8/16 R20: a non-editable derived field shows the live preview, read-only, on a
+    // create and on an edit.
+    if is_fixed(&field) {
+        let control = local_object(controller, &form, "values")
+            .get(name)
+            .cloned()
+            .unwrap_or(Value::Null);
+        let value = match from_control_value(
+            env,
+            &field,
+            renderer_of(&field, &types),
+            &control,
+            storage_of(&field, &types),
+        ) {
+            Converted::Ok { value, .. } => value,
+            Converted::Failed(_) => Value::Null,
+        };
+        let mut record = record_of(controller, &form)
+            .unwrap_or_else(|| object([("id", Value::Null), ("attributes", object([]))]));
+        record["attributes"][name] = value;
+        let references = references_of(controller, &form);
+        return object([
+            ("status", Value::from("readOnly")),
+            ("field", Value::from(name)),
+            ("label", Value::from(field_label(&field))),
+            ("span", span),
+            (
+                "value",
+                field_display(
+                    env,
+                    controller.area,
+                    &field,
+                    &record,
+                    &types,
+                    &references,
+                    false,
+                    true,
+                ),
+            ),
+        ]);
+    }
     let editable = props.get("readOnly") != Some(&Value::Bool(true))
         && editable_fields(controller, env, &form, &schema, &form_props)
             .iter()
@@ -2115,8 +2798,13 @@ mod tests {
 
     /// The conditional fixture with `edit` applied to it, and its `now`.
     fn conditional(edit: impl FnOnce(&mut Value)) -> (Value, String) {
+        load("conditional", edit)
+    }
+
+    /// The fixture `kn.record-form.<part>.json` with `edit` applied to it, and its `now`.
+    fn load(part: &str, edit: impl FnOnce(&mut Value)) -> (Value, String) {
         let path = format!(
-            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-form.conditional.json",
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-form.{part}.json",
             env!("CARGO_MANIFEST_DIR")
         );
         let mut fixture: Value =
@@ -2344,6 +3032,328 @@ mod tests {
         assert_eq!(
             not_applying(&env, &schema, &types, &values("GB")),
             ["ssn", "ssnNote"]
+        );
+    }
+
+    // ---- derived values and the saved event (kn-dev spec p8/16 R19–R26) ----
+
+    /// Steps of `kn.record-form.derived.json`.
+    const DERIVED_READY: usize = 5;
+    const DERIVED_QUANTITY: usize = 7;
+    const DERIVED_STALE: usize = 9;
+    const DERIVED_LOOKUP: usize = 10;
+    const DERIVED_NAME: usize = 11;
+    const DERIVED_SUBMIT: usize = 12;
+    /// Steps of `kn.record-form.saved.json`.
+    const SAVED_READY: usize = 4;
+    const SAVED_FORGED: usize = 5;
+    const SAVED_NAME: usize = 6;
+    const SAVED_SUBMIT: usize = 7;
+    const SAVED_ANSWER: usize = 8;
+
+    /// The render answer's view definition of a fixture.
+    fn definition_of(fixture: &mut Value) -> &mut Value {
+        &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+    }
+
+    /// The flat control of `field` in the node `id`'s model.
+    fn control_of(core: &crate::UiCore, id: &str, field: &str) -> Value {
+        model(core, id)["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|control| control["field"] == field)
+            .cloned()
+            .unwrap_or_else(|| panic!("no control {field}"))
+    }
+
+    fn event_input(node: &str, name: &str, payload: Value) -> Value {
+        json!({"kind": "event", "session": "s1", "generation": "2", "node": node,
+            "name": name, "payload": payload})
+    }
+
+    fn kinds(effects: &[Value]) -> Vec<String> {
+        effects
+            .iter()
+            .filter(|effect| effect["kind"] != "timer")
+            .map(|effect| match effect["kind"].as_str() {
+                Some("toast") => format!("toast {}", effect["text"].as_str().unwrap_or_default()),
+                Some("navigate") => {
+                    format!("navigate {}", effect["route"].as_str().unwrap_or_default())
+                }
+                Some("http") => format!("http {}", effect["method"].as_str().unwrap_or_default()),
+                other => other.unwrap_or_default().to_owned(),
+            })
+            .collect()
+    }
+
+    /// The text node `id`'s text in the session's tree.
+    fn text_of(core: &crate::UiCore, id: &str) -> Value {
+        fn find(value: &Value, id: &str) -> Option<Value> {
+            match value {
+                Value::Object(map) if map.get("id") == Some(&Value::from(id)) => {
+                    map.get("text").cloned()
+                }
+                Value::Object(map) => map.values().find_map(|each| find(each, id)),
+                Value::Array(items) => items.iter().find_map(|each| find(each, id)),
+                _ => None,
+            }
+        }
+        find(core.tree("s1").expect("the session"), id).unwrap_or(Value::Null)
+    }
+
+    #[test]
+    fn derivation_follows_live_values() {
+        let (fixture, now) = load("derived", |_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=DERIVED_READY);
+        // No price yet: the lookup reads nothing, so listPrice is blank and netTotal is 0.
+        assert_eq!(control_of(&core, "create", "listPrice")["value"], "");
+        let net = control_of(&core, "create", "netTotal");
+        assert_eq!(
+            (&net["value"], &net["readOnly"]),
+            (&json!("0"), &json!(true))
+        );
+        assert_eq!(
+            control_of(&core, "create", "listPrice").get("readOnly"),
+            None
+        );
+
+        // The quantity while the lookup is out: netTotal reads listPrice, which waits.
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            DERIVED_READY + 1..=DERIVED_QUANTITY,
+        );
+        assert_eq!(control_of(&core, "create", "netTotal")["value"], "0");
+        // The stale answer of the first price changes nothing.
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            DERIVED_QUANTITY + 1..=DERIVED_STALE,
+        );
+        assert_eq!(control_of(&core, "create", "listPrice")["value"], "");
+        // The latest answer: listPrice, then netTotal from it.
+        replay(&mut core, &fixture, &now, DERIVED_LOOKUP..=DERIVED_LOOKUP);
+        assert_eq!(control_of(&core, "create", "listPrice")["value"], "12.5");
+        assert_eq!(control_of(&core, "create", "netTotal")["value"], "37.5");
+        // Another quantity derives netTotal at once: the lookup has answered.
+        core.handle(
+            &event_input(
+                "create",
+                "change",
+                json!({"field": "quantity", "value": "4"}),
+            ),
+            Some(&now),
+        );
+        assert_eq!(control_of(&core, "create", "netTotal")["value"], "50");
+        // An expression that does not compile leaves its value: the server decides.
+        replay(&mut core, &fixture, &now, DERIVED_NAME..=DERIVED_NAME);
+        assert_eq!(control_of(&core, "create", "code")["value"], "");
+    }
+
+    #[test]
+    fn submit_leaves_derived_fields_to_the_server() {
+        let (fixture, now) = load("derived", |_| {});
+        let mut core = core_of(&fixture);
+        let effects = replay(&mut core, &fixture, &now, 0..=DERIVED_SUBMIT);
+        // listPrice is the derivation's own, netTotal and code are not editable.
+        assert_eq!(
+            sent(&effects, "POST"),
+            json!({"name": "Widget", "quantity": 3})
+        );
+    }
+
+    #[test]
+    fn an_edit_of_an_editable_derived_field_is_sent() {
+        let (fixture, now) = load("derived", |_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=DERIVED_NAME);
+        core.handle(
+            &event_input(
+                "create",
+                "change",
+                json!({"field": "listPrice", "value": "10"}),
+            ),
+            Some(&now),
+        );
+        // The user's own listPrice is sent; netTotal follows it in the preview, and is left out.
+        assert_eq!(control_of(&core, "create", "netTotal")["value"], "30");
+        let effects = replay(&mut core, &fixture, &now, DERIVED_SUBMIT..=DERIVED_SUBMIT);
+        assert_eq!(
+            sent(&effects, "POST"),
+            json!({"listPrice": 10, "name": "Widget", "quantity": 3})
+        );
+
+        // A later derivation of it puts it back to the derivation's own.
+        let (fixture, now) = load("derived", |_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=DERIVED_READY);
+        core.handle(
+            &event_input(
+                "create",
+                "change",
+                json!({"field": "listPrice", "value": "10"}),
+            ),
+            Some(&now),
+        );
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            DERIVED_READY + 1..=DERIVED_SUBMIT,
+        );
+        assert_eq!(control_of(&core, "create", "listPrice")["value"], "12.5");
+    }
+
+    #[test]
+    fn a_renderer_saved_is_dropped() {
+        let (fixture, now) = load("saved", |_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=SAVED_READY);
+        let before = core.tree("s1").cloned();
+        let effects = replay(&mut core, &fixture, &now, SAVED_FORGED..=SAVED_FORGED);
+        assert!(effects.is_empty(), "{effects:?}");
+        assert_eq!(core.tree("s1").cloned(), before, "no state written");
+        assert_eq!(text_of(&core, "shown"), "");
+    }
+
+    #[test]
+    fn wired_saved_replaces_detail_navigation() {
+        let (fixture, now) = load("saved", |_| {});
+        let mut core = core_of(&fixture);
+        let effects = replay(&mut core, &fixture, &now, 0..=SAVED_ANSWER);
+        // The saved toast, then saved's own navigate with the id written first; no
+        // records.detail.
+        assert_eq!(kinds(&effects), ["toast Saved.", "navigate items.detail"]);
+        assert_eq!(effects[1]["params"], json!({"id": "r9"}));
+        assert_eq!(text_of(&core, "shown"), "r9");
+
+        // Not wired: the form follows routes.detail, and savedState is still written.
+        let (fixture, now) = load("saved", |fixture| {
+            definition_of(fixture)["nodes"][0]["events"] = json!({});
+        });
+        let mut core = core_of(&fixture);
+        let effects = replay(&mut core, &fixture, &now, 0..=SAVED_ANSWER);
+        assert_eq!(kinds(&effects), ["navigate records.detail"]);
+        assert_eq!(text_of(&core, "shown"), "r9");
+    }
+
+    #[test]
+    fn saved_runs_after_the_submitting_run() {
+        let (page, _) = load("page", |_| {});
+        let button = page["catalog"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|entry| entry["key"] == "kn.button")
+            .cloned()
+            .expect("kn.button");
+        let (fixture, now) = load("saved", |fixture| {
+            fixture["catalog"]
+                .as_array_mut()
+                .expect("catalog")
+                .push(button);
+            let definition = definition_of(fixture);
+            definition["actions"]["save"] = json!({"kind": "submitForm", "nodeId": "create"});
+            definition["actions"]["done"] =
+                json!({"kind": "toast", "severity": "success", "message": "Done."});
+            definition["nodes"].as_array_mut().expect("nodes").push(
+                json!({"kind": "component", "id": "go", "type": "kn.button",
+                    "componentVersion": "1.1.0", "props": {}, "slots": {},
+                    "events": {"click": ["save", "done"]}}),
+            );
+        });
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=SAVED_NAME);
+        let effects = core
+            .handle(&event_input("go", "click", Value::Null), Some(&now))
+            .effects;
+        assert_eq!(kinds(&effects), ["http POST"]);
+        // The submitting run ends (its toast), then saved runs.
+        let effects = replay(&mut core, &fixture, &now, SAVED_ANSWER..=SAVED_ANSWER);
+        assert_eq!(
+            kinds(&effects),
+            ["toast Saved.", "toast Done.", "navigate items.detail"]
+        );
+    }
+
+    #[test]
+    fn preview_raises_no_saved() {
+        let (fixture, now) = load("saved", |fixture| {
+            fixture["steps"][0]["input"]["preview"] = Value::Bool(true);
+        });
+        let mut core = core_of(&fixture);
+        let effects = replay(&mut core, &fixture, &now, 0..=SAVED_SUBMIT);
+        // The save is inert: no POST, so no saved and no state.
+        assert_eq!(kinds(&effects), ["inert"]);
+        assert_eq!(effects[0]["action"], "submitForm");
+        assert_eq!(text_of(&core, "shown"), "");
+    }
+
+    #[test]
+    fn bound_value_starts_a_create() {
+        let (page, _) = load("page", |_| {});
+        let button = page["catalog"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|entry| entry["key"] == "kn.button")
+            .cloned()
+            .expect("kn.button");
+        let (fixture, now) = load("saved", |fixture| {
+            fixture["catalog"]
+                .as_array_mut()
+                .expect("catalog")
+                .push(button);
+            let definition = definition_of(fixture);
+            definition["state"]["draft"] =
+                json!({"schema": {"type": "string", "maxLength": 40}, "default": "Preset"});
+            definition["actions"]["other"] =
+                json!({"kind": "setState", "name": "draft", "value": "Other"});
+            definition["nodes"][0]["props"]["fieldControls"] =
+                json!({"name": {"value": {"$state": "draft"}}});
+            definition["nodes"].as_array_mut().expect("nodes").push(
+                json!({"kind": "component", "id": "go", "type": "kn.button",
+                    "componentVersion": "1.1.0", "props": {}, "slots": {},
+                    "events": {"click": ["other"]}}),
+            );
+        });
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=SAVED_READY);
+        assert_eq!(control_of(&core, "create", "name")["value"], "Preset");
+        // A later change of the binding does not touch the form, nor restart it.
+        let effects = core
+            .handle(&event_input("go", "click", Value::Null), Some(&now))
+            .effects;
+        assert!(kinds(&effects).is_empty(), "{effects:?}");
+        assert_eq!(control_of(&core, "create", "name")["value"], "Preset");
+        let effects = replay(&mut core, &fixture, &now, SAVED_SUBMIT..=SAVED_SUBMIT);
+        assert_eq!(sent(&effects, "POST"), json!({"name": "Preset"}));
+
+        // A value counts as the user's (R20): the create's start does not derive it, a
+        // derivation reading it does, and it is sent.
+        let (fixture, now) = load("derived", |fixture| {
+            definition_of(fixture)["nodes"][0]["props"]["fieldControls"] =
+                json!({"listPrice": {"value": "7"}});
+        });
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=DERIVED_READY);
+        assert_eq!(control_of(&core, "create", "listPrice")["value"], "7");
+        assert_eq!(control_of(&core, "create", "netTotal")["value"], "0");
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            DERIVED_QUANTITY..=DERIVED_QUANTITY,
+        );
+        assert_eq!(control_of(&core, "create", "netTotal")["value"], "21");
+        let effects = replay(&mut core, &fixture, &now, DERIVED_NAME..=DERIVED_SUBMIT);
+        assert_eq!(
+            sent(&effects, "POST"),
+            json!({"listPrice": 7, "name": "Widget", "quantity": 3})
         );
     }
 }

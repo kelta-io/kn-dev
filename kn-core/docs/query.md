@@ -424,6 +424,18 @@ A filter takes the list grammar's operators on stored single-valued child fields
 rollup only with READ on the child and on every field it reads; the check is static, so the stored
 value still counts rows an owner scope would hide from that reader.
 
+## Derived values (kn-dev spec p8/16)
+
+A derived field (`fields.derive`) is a stored column. Write stage 6c sets it on create, and on an
+update when the body (after the module before-save hooks) supplies one of its sources: a field its
+expression reads through formula fields, a lookup's `reference`, or a derived field this write
+derived first. It is evaluated on the merged record in the tenant's `formula.time-zone` with the
+request's one instant. A lookup reads its target record by id in the write's transaction with the
+writer's read decision (a flow's run identity), once per (reference, id). Because the value is
+stored, a derived field filters, sorts, aggregates and rolls up like any field; a FORMULA field
+still does not roll up. Imports and migrations (`Actor::Platform` but the approvals writer) and the
+cascade's lookup clear derive nothing.
+
 ## Relationship pointers (spec p1/07 C22)
 
 An error about an attribute the body sent under `data.relationships` points at

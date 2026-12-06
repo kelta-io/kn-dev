@@ -17,6 +17,7 @@ pub mod conditions;
 pub mod config;
 pub mod define;
 pub mod definitions;
+pub mod derive;
 pub mod egress_hosts;
 pub mod entitlements;
 pub mod error;
@@ -70,7 +71,7 @@ mod tests;
 
 pub use actor::{Actor, Amr, AuthSubject, PlatformWriter, UserAuthorization, ViewCeilings};
 pub use admission::{AdmissionFacts, AdmissionSource, Admissions, CreateScope, OwnerAdmission, WriteAdmission};
-pub use error::{FieldError, WriteError};
+pub use error::{DerivedError, FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
 pub use input::InputOnly;
 pub use pipeline::{Pipeline, Precondition, Request, Written};

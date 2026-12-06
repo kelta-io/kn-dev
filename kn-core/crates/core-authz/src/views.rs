@@ -1250,6 +1250,8 @@ struct TenantCatalog<'a> {
     components: BTreeMap<String, Descriptor>,
     routes: BTreeSet<String>,
     collections: BTreeMap<String, Vec<CollectionField>>,
+    /// Per collection, its derived fields the user cannot edit (kn-dev spec p8/16 R26).
+    fixed: BTreeMap<String, BTreeSet<String>>,
     /// The flows the definition names that exist; `None` when the caller may not learn flow
     /// names, so every name answers as found (C13: no name oracle).
     flows: Option<BTreeSet<String>>,
@@ -1351,6 +1353,7 @@ impl<'a> TenantCatalog<'a> {
         let routes = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
         let routes = laid_over(end, "ui-routes", routes.into_iter().collect());
         let mut collections = BTreeMap::new();
+        let mut fixed = BTreeMap::new();
         for name in record_collections(definition) {
             if let Some(end) = end {
                 if let Some(user) = end.state.collection(&name, end.stored) {
@@ -1362,7 +1365,8 @@ impl<'a> TenantCatalog<'a> {
                 }
             }
             if let Some(schema) = collection_schema::schema(tx, registry, &name).await? {
-                collections.insert(name, collection_fields(&schema));
+                collections.insert(name.clone(), collection_fields(&schema));
+                fixed.insert(name, fixed_fields(&schema));
             }
         }
         let named: Vec<String> = core_views::flow_launches(definition)
@@ -1413,6 +1417,7 @@ impl<'a> TenantCatalog<'a> {
             components,
             routes,
             collections,
+            fixed,
             flows,
             operations,
             module_routes,
@@ -1611,8 +1616,11 @@ fn end_fields(
             let storage = entry.and_then(|entry| entry.storage_type);
             let many = entry.is_some_and(|entry| entry.storage_config.as_ref().is_some_and(|config| config.many));
             let codec = entry.and_then(|entry| entry.codec);
-            let derived =
-                attributes.system_maintained || attributes.rollup.is_some() || attributes.auto_number.is_some();
+            // Kn-dev spec p8/16 R20: the server fills a derived field the user cannot edit.
+            let derived = attributes.system_maintained
+                || attributes.rollup.is_some()
+                || attributes.auto_number.is_some()
+                || attributes.derive.as_ref().is_some_and(|derive| !derive.editable);
             CollectionField {
                 name: field.name.clone(),
                 must_supply: field.required && !derived && attributes.default.is_none() && !formula,
@@ -1636,7 +1644,8 @@ fn end_fields(
 }
 
 /// The facts of `schema`'s fields (spec p2/34 R6, R11). A system-maintained or defaulted field
-/// needs no control for a form to save. Kn-dev spec p8/15 R1: the storage facts come from the
+/// needs no control for a form to save, nor does a derived field the user cannot edit: the server
+/// fills it (kn-dev spec p8/16 R20). Kn-dev spec p8/15 R1: the storage facts come from the
 /// served definition too: its JSON Schema property's `type` (`integer` or `number` for integer,
 /// float and decimal storage, a catalog entry over them included; a formula's is an `anyOf`) and
 /// `readOnly` (a rollup's and an auto-number's, which resolve as system-maintained), and the
@@ -1661,6 +1670,7 @@ fn collection_fields(schema: &Value) -> Vec<CollectionField> {
                 must_supply: flag("required")
                     && !flag("systemMaintained")
                     && !flag("readOnly")
+                    && !derived_fixed(field)
                     && field.get("default").is_none(),
                 references: field["reference"]["target"].as_str().map(str::to_owned),
                 numeric: !formula && types.iter().any(|kind| matches!(*kind, "integer" | "number")),
@@ -1675,6 +1685,23 @@ fn collection_fields(schema: &Value) -> Vec<CollectionField> {
                 formula,
             })
         })
+        .collect()
+}
+
+/// Whether `field` is derived and not editable (kn-dev spec p8/16 R20): its served `derive` is an
+/// object, as a caller who may not read its sources is still served `{editable}` (R18).
+fn derived_fixed(field: &Value) -> bool {
+    let derive = &field[core_metadata::derive::ATTRIBUTE];
+    derive.is_object() && derive["editable"] != Value::Bool(true)
+}
+
+/// The names of `schema`'s derived fields the user cannot edit (kn-dev spec p8/16 R26).
+fn fixed_fields(schema: &Value) -> BTreeSet<String> {
+    let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
+    fields
+        .iter()
+        .filter(|field| derived_fixed(field))
+        .filter_map(|field| field["name"].as_str().map(str::to_owned))
         .collect()
 }
 
@@ -1728,6 +1755,10 @@ impl Catalog for TenantCatalog<'_> {
 
     fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
         self.collections.get(collection).map(Vec::as_slice)
+    }
+
+    fn derived_fixed(&self, collection: &str, field: &str) -> bool {
+        self.fixed.get(collection).is_some_and(|fixed| fixed.contains(field))
     }
 }
 
@@ -2431,6 +2462,26 @@ mod tests {
         let fields = collection_fields(&schema);
         assert!(fields[0].must_supply);
         assert!(!fields[1].must_supply);
+    }
+
+    /// Kn-dev spec p8/16 R20: the server fills a derived field the user cannot edit, so a
+    /// published form need not place it even when it is required; an editable one it must. A
+    /// caller served only `{editable}` (R18) learns the same.
+    #[test]
+    fn non_editable_derived_field_need_not_be_placed() {
+        let schema = json!({"fields": [
+            {"name": "netTotal", "required": true, "derive": {"expression": "listPrice * quantity"}},
+            {"name": "hidden", "required": true, "derive": {"editable": false}},
+            {"name": "listPrice", "required": true, "derive": {"expression": "1", "editable": true}},
+        ]});
+        let fields = collection_fields(&schema);
+        assert!(!fields[0].must_supply);
+        assert!(!fields[1].must_supply);
+        assert!(fields[2].must_supply);
+        assert_eq!(
+            fixed_fields(&schema),
+            BTreeSet::from(["netTotal".to_owned(), "hidden".to_owned()])
+        );
     }
 
     /// Kn-dev spec p8/15 R1: a field's storage facts from the served definition. A decimal is

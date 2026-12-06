@@ -114,6 +114,8 @@ form, so it is an entry too.
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/end-user/derived-values.spec.ts` | `core.metadata.derived-values` |
+| `tests/end-user/record-form-saved.spec.ts` | `core.metadata.derived-values` |
 | `tests/end-user/related-list-grid.spec.ts` | `shell.related-list-editing` |
 | `tests/end-user/data-table-references.spec.ts` | `shell.related-list-editing` |
 | `tests/end-user/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
@@ -350,6 +352,15 @@ treegrid closed, with a row open and with the delete confirmation (R24). Not yet
 cleared on an update's save after a notice. **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8
 KN_SLICES=p8/13` on a local all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the
 slice's branch: both cases passed.
+
+## P8/16 derived values and the saved event UI cases
+
+`tests/end-user/derived-values.spec.ts` covers spec p8/16 R19 and R20 (`forSlice('p8/16')`, tag
+`@p8-16`): picking a reference fills a lookup's derived value and the chain after it in the form,
+a non-editable derived field is read-only, and the create leaves both to the server.
+`tests/end-user/record-form-saved.spec.ts` covers R21–R23 and R26: a published view's
+`kn.record-form` presets the parent from a bound `fieldControls.<field>.value`, and its wired
+`saved` action returns to the parent instead of `routes.detail`.
 
 ## P2/16 formula UI acceptance
 

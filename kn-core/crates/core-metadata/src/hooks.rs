@@ -261,6 +261,28 @@ pub trait ApplicabilityHook: Send + Sync {
     ) -> BoxFuture<'a, Result<BTreeSet<String>, WriteError>>;
 }
 
+/// Stage 6c (kn-dev spec p8/16): after the module before-save hooks, before validation. It sets
+/// the derived values in `body` as if the caller had sent them.
+pub trait DeriveHook: Send + Sync {
+    /// The derived values of the write of `body` (`before` the stored record of an update).
+    fn derive<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        request: &'a crate::pipeline::Request<'a>,
+        before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// R10: the values of `body` the writer may not supply, refused at stage 1 to 5.
+    fn refused(
+        &self,
+        request: &crate::pipeline::Request<'_>,
+        collection: &Collection,
+        body: &Record,
+    ) -> Vec<FieldError>;
+}
+
 /// Stage 10b: runs after the store, in the same transaction. The events it enqueues (through
 /// [`HookContext::emitter`]) commit with the write.
 pub trait EffectHook: Send + Sync {
@@ -385,6 +407,8 @@ pub struct Hooks {
     every_rules: Vec<(String, Arc<dyn RuleHook>)>,
     /// Stage 8a′ hooks of every collection (kn-dev spec p8/13), after the rules.
     every_applicability: Vec<(String, Arc<dyn ApplicabilityHook>)>,
+    /// Stage 6c hooks of every collection (kn-dev spec p8/16).
+    every_derive: Vec<(String, Arc<dyn DeriveHook>)>,
     /// Delete guards of every collection (kn-dev spec p6/12 C28: a record's documents go with
     /// it), run before each collection's own; a cascade's deletes run them too.
     every_delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
@@ -420,6 +444,11 @@ impl Hooks {
     /// The stage 8a′ hooks bound to every collection, in registration order.
     pub fn every_applicability(&self) -> &[(String, Arc<dyn ApplicabilityHook>)] {
         &self.every_applicability
+    }
+
+    /// The stage 6c hooks bound to every collection, in registration order.
+    pub fn every_derive(&self) -> &[(String, Arc<dyn DeriveHook>)] {
+        &self.every_derive
     }
 
     /// The delete guards bound to every collection, in registration order.
@@ -472,6 +501,7 @@ impl Hooks {
                 .iter()
                 .map(|(n, _)| format!("* applicability {n}")),
         );
+        lines.extend(self.every_derive.iter().map(|(n, _)| format!("* derive {n}")));
         lines.extend(
             self.every_delete_guards
                 .iter()
@@ -543,6 +573,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn applicability_every(mut self, name: &str, hook: Arc<dyn ApplicabilityHook>) -> Self {
         self.hooks.every_applicability.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a stage 6c hook named `name` to every collection (kn-dev spec p8/16).
+    #[must_use]
+    pub fn derive_every(mut self, name: &str, hook: Arc<dyn DeriveHook>) -> Self {
+        self.hooks.every_derive.push((name.to_owned(), hook));
         self
     }
 

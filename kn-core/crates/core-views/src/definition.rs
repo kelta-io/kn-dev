@@ -1193,7 +1193,9 @@ const DATE_RANGE_ENTRIES: [&str; 5] = [
 /// reports the same codes at the same pointers):
 /// - a `date-range` initializer's entries are written by no other initializer of the view
 ///   (`VIEW_STATE_ASSIGNMENT`, R31), and its `defaultPreset` is one of its `presets` (R29);
-/// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13).
+/// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13);
+/// - `kn.record-form`'s `fieldControls` give no `value` to a derived field the user cannot edit
+///   (`VIEW_PROP_INVALID`, kn-dev spec p8/16 R26; server-only: the client lacks the fields).
 fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
     let Some(props) = props.and_then(Value::as_object) else {
         return;
@@ -1244,6 +1246,9 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
         );
     }
     media_rules(&descriptor.key, props, at, walk);
+    if descriptor.key == crate::record::RECORD_FORM {
+        derived_values(props, at, walk);
+    }
     if descriptor.key == "kn.data-table" {
         table_columns(props, at, walk);
     }
@@ -1295,6 +1300,27 @@ fn table_columns(props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
         let label = reference || (relationship && segment(2) == Some("meta") && segment(3) == Some("label"));
         if label && segment(1).is_some_and(|name| !included(source, name)) {
             walk.report.error(CODE, format!("{path_at}/1"), LABEL);
+        }
+    }
+}
+
+/// Kn-dev spec p8/16 R26: a form's start value for a derived field the user cannot edit is
+/// refused at `fieldControls/<field>/value`: the server derives that field, so it takes none. A
+/// form whose `collection` is a binding has no fields to check until it renders.
+fn derived_values(props: &serde_json::Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let (Some(collection), Some(controls)) = (
+        props.get("collection").and_then(Value::as_str),
+        props.get("fieldControls").and_then(Value::as_object),
+    ) else {
+        return;
+    };
+    for (field, control) in controls {
+        if control.get("value").is_some() && walk.input.catalog.derived_fixed(collection, field) {
+            walk.report.error(
+                "VIEW_PROP_INVALID",
+                child(&child(&child(at, "fieldControls"), field), "value"),
+                "The server derives this field, so a form gives it no value",
+            );
         }
     }
 }
@@ -1831,5 +1857,114 @@ fn invoke(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
                 walk,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use core_formula::ValueType;
+    use serde_json::{Value, json};
+
+    use crate::{Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, validate};
+
+    /// The seeded catalog and one collection, `lines`, whose `netTotal` is derived and not
+    /// editable and whose `listPrice` is derived and editable.
+    struct Lines {
+        components: BTreeMap<String, Descriptor>,
+        fields: Vec<CollectionField>,
+        fixed: BTreeSet<&'static str>,
+    }
+
+    impl Catalog for Lines {
+        fn component(&self, key: &str) -> Option<&Descriptor> {
+            self.components.get(key)
+        }
+        fn route(&self, _name: &str) -> bool {
+            true
+        }
+        fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
+            false
+        }
+        fn flow(&self, _name: &str) -> bool {
+            true
+        }
+        fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
+            None
+        }
+        fn metric(&self, _name: &str) -> Option<Metric> {
+            None
+        }
+        fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
+            None
+        }
+        fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+            (collection == "lines").then_some(self.fields.as_slice())
+        }
+        fn derived_fixed(&self, collection: &str, field: &str) -> bool {
+            collection == "lines" && self.fixed.contains(field)
+        }
+    }
+
+    fn lines() -> Lines {
+        let records: Value =
+            serde_json::from_str(include_str!("../../../metadata/system/records/components.json")).unwrap();
+        let components = records["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| {
+                let descriptor = Descriptor::from_record(record).unwrap();
+                (descriptor.key.clone(), descriptor)
+            })
+            .collect();
+        let fields = ["name", "listPrice", "netTotal"]
+            .map(|name| CollectionField {
+                name: name.to_owned(),
+                ..CollectionField::default()
+            })
+            .to_vec();
+        Lines {
+            components,
+            fields,
+            fixed: BTreeSet::from(["netTotal"]),
+        }
+    }
+
+    fn problems(field_controls: &Value) -> Vec<String> {
+        let version = lines().components["kn.record-form"].version.clone();
+        let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [
+            {"kind": "component", "id": "form", "type": "kn.record-form", "componentVersion": version,
+             "props": {"collection": "lines", "fieldControls": field_controls}, "slots": {}, "events": {}}]});
+        let catalog = lines();
+        let report = validate(&Input {
+            definition: &definition,
+            published: true,
+            area: Area::App,
+            catalog: &catalog,
+            limits: Limits::default(),
+            required_renderers: &["web".to_owned()],
+        });
+        report
+            .diagnostics
+            .iter()
+            .map(|item| format!("{} {}", item.code, item.pointer))
+            .collect()
+    }
+
+    /// Kn-dev spec p8/16 R26: a `value` for a derived field the user cannot edit is refused; one
+    /// for an editable derived field, or a non-editable one's other settings, is not.
+    #[test]
+    fn value_on_non_editable_derived_field_is_invalid() {
+        assert_eq!(
+            problems(&json!({"netTotal": {"value": "5"}, "listPrice": {"value": "7"}})),
+            ["VIEW_PROP_INVALID /nodes/0/props/fieldControls/netTotal/value"]
+        );
+        assert_eq!(
+            problems(&json!({"netTotal": {"value": {"$route": "total"}}})),
+            ["VIEW_PROP_INVALID /nodes/0/props/fieldControls/netTotal/value"]
+        );
+        assert!(problems(&json!({"listPrice": {"value": "7"}, "netTotal": {"filter": {}}})).is_empty());
     }
 }

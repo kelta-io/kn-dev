@@ -153,6 +153,27 @@ page.
 }
 ```
 
+### Record forms
+
+`kn.record-form` creates or edits one record of `collection`. A derived field (kn://docs/collections)
+fills in as the person types, and the form leaves it to the server. `fieldControls.<field>.value`
+presets a field on a create and may be bound (`$route`, `$state`, `$source`, `$formula`). The
+`saved` event runs its actions after a save in place of opening the saved record, and
+`savedState` names a string state entry that holds the saved record's id when they run. A quote
+page's "New line" form that returns to the quote:
+
+```json
+{"id": "newLine", "kind": "component", "type": "kn.record-form", "componentVersion": "1.4.0",
+ "props": {"collection": "quote-lines", "routes": {"list": "core.app.records"},
+           "fieldControls": {"quote": {"value": {"$route": "id"}}}},
+ "slots": {}, "events": {"saved": ["backToQuote"]}}
+```
+
+with the action `"backToQuote": {"kind": "navigate", "routeId": "core.app.record", "params":
+{"collection": "quotes", "id": {"$route": "id"}}}`. To open the new line instead, set
+`"savedState": "newLine"` (declared in `state` as a string) and navigate with
+`{"id": {"$state": "newLine"}}`.
+
 ## 7. The loop
 
 1. `describe_view_components` for the index, then with `keys` for the blocks you use.

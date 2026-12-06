@@ -11163,7 +11163,30 @@
       },
       "description": "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
       "displayName": "Record form",
-      "events": [],
+      "events": [
+        {
+          "description": "The form saved a record (its own create or update answered 2xx). Wired, its actions replace the navigation to `routes.detail`; they run after the run of a `submitForm` that saved the form ends.",
+          "name": "saved",
+          "payloadSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "created": {
+                "description": "True for a create, false for an update.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The saved record's id.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "created"
+            ],
+            "type": "object"
+          }
+        }
+      ],
       "icon": "pencil",
       "key": "kn.record-form",
       "placements": [
@@ -11201,12 +11224,13 @@
                     "string",
                     "number",
                     "boolean"
-                  ]
+                  ],
+                  "x-kn-bindable": true
                 }
               },
               "type": "object"
             },
-            "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default.",
+            "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default: it may be bound, is resolved when the create starts (a later change of the binding does not touch the form) and counts as the user's: the start does not derive over it. A field whose `derive` is not editable takes no `value`.",
             "title": "Field controls",
             "type": "object",
             "x-kn-order": 3
@@ -11266,6 +11290,15 @@
             "type": "object",
             "x-kn-order": 2
           },
+          "savedState": {
+            "description": "A string state entry: each save writes the saved record's id to it before the `saved` event's actions run.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Saved record entry",
+            "type": "string",
+            "x-kn-order": 5,
+            "x-kn-state": "string"
+          },
           "slots": {
             "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
             "title": "Slot assignments",
@@ -11315,7 +11348,7 @@
         ],
         "root": "record-form"
       },
-      "version": "1.3.0"
+      "version": "1.4.0"
     },
     {
       "a11y": {

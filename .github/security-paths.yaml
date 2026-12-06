@@ -177,6 +177,9 @@ paths:
   - path: /kn-core/crates/core-metadata/src/extensions.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/derive.rs
+    spec: p8/16
+    reason: "a derivation's lookups read other records on the writer's behalf, after its read decision (R12, R14)"
   - path: /kn-core/crates/core-modules/src/contributors/wasm.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"

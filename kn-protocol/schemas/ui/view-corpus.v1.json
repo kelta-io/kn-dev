@@ -1034,10 +1034,36 @@
           "id": {
             "type": "string",
             "x-kn-bindable": true
+          },
+          "savedState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
           }
         }
       },
-      "events": [],
+      "events": [
+        {
+          "name": "saved",
+          "payloadSchema": {
+            "type": "object",
+            "required": [
+              "id",
+              "created"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      ],
       "slots": [
         {
           "name": "sections",
@@ -2700,6 +2726,83 @@
         {
           "code": "VIEW_STATE_UNRESOLVED",
           "pointer": "/nodes/0/props/state"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "record-form-saved-state",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "newTicket": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {
+          "open": {
+            "kind": "navigate",
+            "routeId": "core.app.home"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "savedState": "newTicket"
+            },
+            "slots": {},
+            "events": {
+              "saved": [
+                "open"
+              ]
+            }
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "record-form-saved-state-undeclared",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "savedState": "newTicket"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_STATE_UNRESOLVED",
+          "pointer": "/nodes/0/props/savedState"
         }
       ],
       "schemaValid": true

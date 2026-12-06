@@ -969,12 +969,38 @@ impl TenantAuthorization {
                 let access = fields.map(|fields| fields.access(kind)).unwrap_or_default();
                 Some(access.readable(collection))
             };
+            // Kn-dev spec p8/16 R18: what the caller may not read elsewhere, for the sources of
+            // a derivation's lookups.
+            let elsewhere = fields
+                .filter(|_| !complete)
+                .map(|fields| {
+                    bundle
+                        .served
+                        .keys()
+                        .filter(|kind| kind.as_str() != name)
+                        .filter_map(|kind| {
+                            if !fields.reads(kind) {
+                                return Some((kind.clone(), None));
+                            }
+                            let hidden: std::collections::BTreeSet<String> = fields
+                                .access(kind)
+                                .restricted()
+                                .iter()
+                                .filter(|(_, visibility)| **visibility == crate::access::Visibility::Hidden)
+                                .map(|(field, _)| field.clone())
+                                .collect();
+                            (!hidden.is_empty()).then(|| (kind.clone(), Some(hidden)))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             CallerDefinitions {
                 complete,
                 view: core_metadata::collection_schema::DefinitionView {
                     hidden: named(crate::access::Visibility::Hidden),
                     read_only: named(crate::access::Visibility::ReadOnly),
                     unreadable: fields.is_some_and(|fields| !fields.reads(name)),
+                    elsewhere,
                 },
                 removed_rows: fields.map(|fields| fields.removed_rows().clone()).unwrap_or_default(),
                 collections: readable(core_model::kernel::COLLECTIONS),

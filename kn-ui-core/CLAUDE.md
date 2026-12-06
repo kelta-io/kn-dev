@@ -132,6 +132,30 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   hides a blank field that does not apply and shows one with a stored value. Fixture:
   `render/models/kn.record-form.conditional.json`. `@kn/blocks`' standalone `RecordForm` mirrors
   this through `clientRules.notApplying`.
+- **Derived values and the saved event** (kn-dev spec p8/16 R19–R26, `models/record_form.rs`).
+  `derivations` compiles each served `derive` with `core_formula`, a lookup typed as its target's
+  field. The form reads each lookup target's definition before it is ready. A derivation is
+  skipped, so the server decides, when its expression is not served, does not compile, names an
+  unknown lookup target or reads a computed field (the definition serves no formula expression).
+  A create's start derives every derived field the user did not supply. A `change` derives, in
+  dependency order (`affected`), each derived field the changed field is a source of. A lookup is
+  one `GET /api/{target}/{id}?fields[{target}]=…` per reference value (step `lookup:<ref>`), so a
+  later value cancels the read still out. Until it answers, its derivations and the ones that read
+  them wait (`deriveWaiting`); a failed read leaves the values. Three node locals: `derived` (the
+  fields whose value is the derivation's own; an edit by the user removes one, a later derivation
+  puts it back), `lookups` and `deriveWaiting`. A derived field whose `derive.editable` is not
+  true (`is_fixed`) is drawn read-only (`readOnly`, `disabled`, never `required`) and its
+  `kn.record-control` is `readOnly` with the live value. Submit leaves out every field in
+  `derived` and every fixed one. A `fieldControls.<field>.value` may be bound and counts as the
+  user's; a change of its binding does not restart the form (`blocks::restarts_on`). On a 2xx of
+  its own save the form writes the id to `savedState`. With `saved` wired it toasts
+  `blocks.form.saved` and raises `saved` (`Controller::raise`) in place of the `routes.detail`
+  navigation. A run that submitted the form (`submitForm`) ends first: the event waits in
+  `after_runs`, then `raised`. A renderer's `saved` is dropped in `core.rs` (`blocks::core_raised`).
+  In a preview the form's own Save is `inert` (`submitForm`). Fixtures:
+  `render/models/kn.record-form.derived.json` and `kn.record-form.saved.json`. `@kn/blocks`'
+  standalone `RecordForm` shows a fixed derived field read-only (`fields.isDerivedFixed`) and never
+  sends it; it has no live preview.
 - **The line grid** (kn-dev spec p8/15, `models/line_grid.rs`; the related list's own reads stay
   in `record_page.rs`). A `kn.related-list` node with `edit`, `create`, `delete`, `orderField`,
   `parentField` or `totals` is a grid: one open draft row at a time (node local `draft`, its cells

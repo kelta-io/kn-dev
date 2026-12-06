@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-control.v1.schema.json",
   "title": "kn.record-control render model v1",
-  "description": "The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.",
+  "description": "The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record; a non-editable derived field on a create and an edit, with its live preview, kn-dev spec p8/16 R20); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.",
   "oneOf": [
     {
       "type": "object",

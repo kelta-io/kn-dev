@@ -32,6 +32,7 @@ fn field(type_key: &str) -> Field {
         column: "label".to_owned(),
         audit: false,
         applicable_when: None,
+        derive: None,
     }
 }
 

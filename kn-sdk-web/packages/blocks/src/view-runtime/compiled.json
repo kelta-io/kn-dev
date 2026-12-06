@@ -2141,7 +2141,9 @@
       "pattern": "form"
     },
     "bundle": null,
-    "events": [],
+    "events": [
+      "saved"
+    ],
     "key": "kn.record-form",
     "props": {
       "additionalProperties": false,
@@ -2166,7 +2168,8 @@
                   "string",
                   "number",
                   "boolean"
-                ]
+                ],
+                "x-kn-bindable": true
               }
             },
             "type": "object"
@@ -2198,6 +2201,12 @@
           ],
           "type": "object"
         },
+        "savedState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
         "slots": {
           "type": "boolean"
         }
@@ -2218,7 +2227,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   {
     "a11y": {

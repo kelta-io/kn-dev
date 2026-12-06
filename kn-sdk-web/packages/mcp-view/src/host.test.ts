@@ -333,8 +333,8 @@ describe('the View host', () => {
         ],
       }),
     );
-    await settle();
-    await userEvent.click(screen.getByTestId('mcp-view-refresh'));
+    // The View draws once the core's WASM answers; a fixed number of rounds races it on a loaded runner.
+    await userEvent.click(await screen.findByTestId('mcp-view-refresh'));
     await settle();
     host.emit('ui/notifications/host-context-changed', { theme: 'dark' });
     await settle();

@@ -5,7 +5,7 @@ import { type ReactNode, useContext } from 'react';
 import { CoreFieldControl } from './CoreFieldControl.tsx';
 import { useBlocks } from './context.tsx';
 import { FieldValue } from './FieldValue.tsx';
-import { fieldLabel, fieldVisibility } from './fields.ts';
+import { fieldLabel, fieldVisibility, isDerivedFixed } from './fields.ts';
 import { referenceOf } from './hooks.ts';
 import { ModelValue, RecordFormContext, spanClass } from './record-page.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
@@ -29,7 +29,8 @@ export interface RecordControlProps {
 /**
  * One field of `kn.record-form` in a view (spec p2/34 R11): the control the flat form shows, with
  * its checks and server errors. A field the caller may not read renders nothing; one the caller
- * may not change shows its value on an existing record and nothing on a new one (R7).
+ * may not change shows its value on an existing record and nothing on a new one (R7). A derived
+ * field the user cannot edit shows its value on both (kn-dev spec p8/16 R20): blank on a new one.
  */
 export function RecordControl({
   field: name,
@@ -66,7 +67,7 @@ export function RecordControl({
       </div>
     );
   }
-  if (form.record === null) {
+  if (form.record === null && !isDerivedFixed(field)) {
     return null;
   }
   return (
@@ -75,9 +76,9 @@ export function RecordControl({
       <dd className="m-0 min-w-0 text-fg">
         <FieldValue
           field={shown}
-          value={fieldValue(form.record, name)}
-          reference={referenceOf(form.references, shown, form.record)}
-          attributes={form.record.attributes}
+          value={form.record === null ? null : fieldValue(form.record, name)}
+          reference={form.record === null ? undefined : referenceOf(form.references, shown, form.record)}
+          attributes={form.record?.attributes}
         />
       </dd>
     </dl>
