@@ -1,0 +1,1146 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "form"
+      },
+      "bundle": null,
+      "events": [
+        "saved"
+      ],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "fieldControls": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "filter": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ],
+                  "x-kn-bindable": true
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "savedState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.4.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-form with derived values (kn-dev spec p8/16 R19, R20): each served derive compiles on core-formula with its lookups typed as their target fields (the targets' definitions are read before the form is ready). A create's start derives every derived field; a change derives, in dependency order, the derived fields it is a source of. A lookup is one GET of the target's looked-up fields per reference value; a later value cancels the read still out, so a stale answer is dropped; until it answers the value stays, and a derivation that reads a waiting one waits too. An expression that does not compile leaves the value as it is. A non-editable derived field is drawn read-only with its live value; the create leaves it and every value that is the derivation's own out of the POST.",
+  "manifest": {
+    "messages": {
+      "blocks.check.required": "{field} is required.",
+      "blocks.conflict.description": "Someone saved this record after you opened it.",
+      "blocks.conflict.keep": "Keep editing",
+      "blocks.conflict.reload": "Reload",
+      "blocks.conflict.title": "Changed elsewhere",
+      "blocks.form.cancel": "Cancel",
+      "blocks.form.editTitle": "Edit {name}",
+      "blocks.form.loading": "Loading form",
+      "blocks.form.newTitle": "New {collection}",
+      "blocks.form.notApplicable": "{field} no longer applies and will be cleared",
+      "blocks.form.save": "Save",
+      "blocks.form.saved": "Saved.",
+      "blocks.form.summary": "Fix these to save:",
+      "blocks.record.unknownField": "This field does not exist.",
+      "blocks.reference.search": "Search {collection}",
+      "blocks.section.collapse": "Collapse {section}",
+      "blocks.section.expand": "Expand {section}"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "lines": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "prices": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "users": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.detail",
+        "path": "/items/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items",
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.edit",
+        "path": "/items/:id/edit",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items",
+            "id": {
+              "$route": "id"
+            },
+            "routes": {
+              "detail": "items.detail",
+              "list": "records.list"
+            }
+          },
+          "ref": "kn.record-form"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open: a watch first"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack: the render read goes after it"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/lines",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "form",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "create",
+                        "key": "kn.record-form",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "Loading form",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "lines",
+                          "routes": {
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-create",
+                        "version": "1.4.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.4.0",
+                      "events": {},
+                      "id": "create",
+                      "kind": "component",
+                      "props": {
+                        "collection": "lines",
+                        "routes": {
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-form"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer: one create form of lines"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number",
+                  "storageType": "float"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "reference",
+                  "renderer": "reference",
+                  "storageType": "uuid"
+                },
+                "id": "reference",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the field types"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/prices",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Lines",
+                "fields": [
+                  {
+                    "maxLength": 40,
+                    "name": "name",
+                    "required": true,
+                    "type": "string"
+                  },
+                  {
+                    "displayName": "Price",
+                    "name": "price",
+                    "reference": {
+                      "target": "prices"
+                    },
+                    "type": "reference"
+                  },
+                  {
+                    "derive": {
+                      "editable": true,
+                      "expression": "priceAmount",
+                      "lookups": {
+                        "priceAmount": {
+                          "field": "amount",
+                          "reference": "price"
+                        }
+                      }
+                    },
+                    "displayName": "List price",
+                    "name": "listPrice",
+                    "type": "number"
+                  },
+                  {
+                    "displayName": "Quantity",
+                    "name": "quantity",
+                    "type": "number"
+                  },
+                  {
+                    "derive": {
+                      "editable": false,
+                      "expression": "listPrice * quantity"
+                    },
+                    "displayName": "Net total",
+                    "name": "netTotal",
+                    "type": "number"
+                  },
+                  {
+                    "derive": {
+                      "expression": "UPPER(name"
+                    },
+                    "displayName": "Code",
+                    "name": "code",
+                    "type": "string"
+                  }
+                ],
+                "formulaTimeZone": "UTC",
+                "name": "lines",
+                "readOnly": false,
+                "validationRules": []
+              },
+              "id": "lines",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the lines definition: listPrice is derived through the price lookup (editable), netTotal from it and the quantity (not editable), code's expression does not compile; the lookup's target definition is read before the form is ready"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "add",
+                "path": "/model/cancel",
+                "value": {
+                  "label": "Cancel",
+                  "link": {
+                    "params": {
+                      "collection": "lines"
+                    },
+                    "route": "records.list"
+                  }
+                }
+              },
+              {
+                "id": "create",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "name",
+                    "help": null,
+                    "label": "name",
+                    "renderer": "text",
+                    "required": true,
+                    "value": ""
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "price",
+                    "help": null,
+                    "label": "Price",
+                    "reference": {
+                      "collection": "prices",
+                      "options": [],
+                      "placeholder": "Search Prices",
+                      "selectedLabel": null,
+                      "status": "idle"
+                    },
+                    "renderer": "reference",
+                    "required": false,
+                    "value": null
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "listPrice",
+                    "help": null,
+                    "label": "List price",
+                    "renderer": "number",
+                    "required": false,
+                    "value": ""
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "quantity",
+                    "help": null,
+                    "label": "Quantity",
+                    "renderer": "number",
+                    "required": false,
+                    "value": ""
+                  },
+                  {
+                    "disabled": true,
+                    "error": null,
+                    "field": "netTotal",
+                    "help": null,
+                    "label": "Net total",
+                    "readOnly": true,
+                    "renderer": "number",
+                    "required": false,
+                    "value": "0"
+                  },
+                  {
+                    "disabled": true,
+                    "error": null,
+                    "field": "code",
+                    "help": null,
+                    "label": "Code",
+                    "readOnly": true,
+                    "renderer": "text",
+                    "required": false,
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "id": "create",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "create",
+                "op": "add",
+                "path": "/model/saveLabel",
+                "value": "Save"
+              },
+              {
+                "id": "create",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "create",
+                "op": "add",
+                "path": "/model/title",
+                "value": "New Lines"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Prices",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "string"
+                  },
+                  {
+                    "name": "amount",
+                    "type": "number"
+                  }
+                ],
+                "formulaTimeZone": "UTC",
+                "name": "prices",
+                "readOnly": false,
+                "validationRules": []
+              },
+              "id": "prices",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the prices definition types the lookup: the form is ready; the create's start derives listPrice (no price: null) and netTotal; code stays blank"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/prices/p1",
+            "query": [
+              [
+                "fields[prices]",
+                "amount"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/1/reference/selectedLabel",
+                "value": "p1"
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/1/value",
+                "value": "p1"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "create",
+        "payload": {
+          "field": "price",
+          "value": "p1"
+        },
+        "session": "s1"
+      },
+      "note": "a price is chosen: one GET of its amount; listPrice keeps its value until it answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/3/value",
+                "value": "3"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "create",
+        "payload": {
+          "field": "quantity",
+          "value": "3"
+        },
+        "session": "s1"
+      },
+      "note": "the quantity: netTotal reads listPrice, which waits on the lookup, so it waits too"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "id": "e10",
+            "kind": "cancel"
+          },
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/prices/p2",
+            "query": [
+              [
+                "fields[prices]",
+                "amount"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/1/reference/selectedLabel",
+                "value": "p2"
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/1/value",
+                "value": "p2"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "create",
+        "payload": {
+          "field": "price",
+          "value": "p2"
+        },
+        "session": "s1"
+      },
+      "note": "another price before the first answered: the first read is cancelled"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 99
+              },
+              "id": "p1",
+              "type": "prices"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the stale answer of the first price is dropped"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/2/value",
+                "value": "12.5"
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/4/value",
+                "value": "37.5"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 12.5
+              },
+              "id": "p2",
+              "type": "prices"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the latest answer: listPrice 12.5, then netTotal 37.5"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/0/value",
+                "value": "Widget"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "create",
+        "payload": {
+          "field": "name",
+          "value": "Widget"
+        },
+        "session": "s1"
+      },
+      "note": "the name: code's expression does not compile, so its value stays and the server decides"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "name": "Widget",
+                  "quantity": 3
+                },
+                "relationships": {
+                  "price": {
+                    "data": {
+                      "id": "p2",
+                      "type": "prices"
+                    }
+                  }
+                },
+                "type": "lines"
+              }
+            },
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/lines",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/0/disabled",
+                "value": true
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/1/disabled",
+                "value": true
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/2/disabled",
+                "value": true
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/fields/3/disabled",
+                "value": true
+              },
+              {
+                "id": "create",
+                "op": "replace",
+                "path": "/model/saving",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "create",
+        "session": "s1"
+      },
+      "note": "submit: listPrice (the derivation's own), netTotal and code (not editable) are left to the server"
+    }
+  ]
+}

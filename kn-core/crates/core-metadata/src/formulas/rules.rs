@@ -99,6 +99,7 @@ pub(crate) fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Resu
             searchable: flag(record, "searchable"),
             hierarchical: flag(record, "hierarchical"),
             applicable_when: string("applicableWhen").filter(|expression| !expression.trim().is_empty()),
+            derive: crate::derive::attribute(record),
             relationship_name: string("relationshipName"),
             inverse_name: string("inverseName"),
         },

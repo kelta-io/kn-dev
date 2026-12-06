@@ -195,6 +195,7 @@ Immutable: `collectionId`, `columnName`.
 | `picklist` | `JSON` | `picklist` |  | Field-owned options or a shared global source, with optional dependency. |
 | `formula` | `JSON` | `formula` |  | Nonblank formula source and immutable logical return type; never a stored output. |
 | `rollup` | `JSON` | `rollup` |  | What a rollup field aggregates over its master-detail children. |
+| `derive` | `JSON` | `derive` |  | A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source. |
 | `autoNumber` | `JSON` | `auto_number` |  | The format of an auto-number field's numbers. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |
 | `description` | `STRING` | `description` | ≤ 500 chars | One-line explanation of the field, surfaced by the schema endpoint. |

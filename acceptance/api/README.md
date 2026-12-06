@@ -76,7 +76,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/field-protection.spec.ts` | `core.authz.field-encryption`, `core.authz.server-only-fields` |
 | `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
 | `tests/validation-rules.spec.ts` | `core.metadata.validation-rules` |
-| `tests/rollups.spec.ts` | `core.formula.rollup-summary`, `core.metadata.extended-field-types` |
+| `tests/rollups.spec.ts` | `core.formula.rollup-summary`, `core.metadata.extended-field-types`, `core.metadata.derived-values` (the p8/16 C6 case) |
 | `tests/auto-number.spec.ts` | `core.formula.auto-number`, `core.metadata.extended-field-types` |
 | `tests/tenants.spec.ts` | `core.tenancy.tenants` |
 | `tests/users.spec.ts` | `core.identity-data.users` |
@@ -100,6 +100,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
 | `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
@@ -755,6 +756,24 @@ own profile access to its collection (the fixture's grant is the admin's alone).
 all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the slice's branch,
 `API_TOKEN` a tenant admin's session token (the fixture's object grant refuses a PAT) and
 `MEMBER_TOKEN` a Standard User's PAT: 15 passed.
+
+## Derived values (slice p8/16)
+
+Spec: [`specs/p8/16-reactive-record-forms.md`](../../specs/p8/16-reactive-record-forms.md) §6. A
+field's `derive` (an expression over the record, with named lookups through single-valued
+references): derived at stage 6c on create and on an update that supplies a source, refused when
+the caller sends a non-editable one, and read like any stored field. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/derived-values.spec.ts` | Playwright `request` spec: `› P8.16 derived values` (its own products and lines collections per case) | R1–R4, R6, R8–R11, R13, R14, R17, R18 |
+| `tests/rollups.spec.ts` | `› a rollup over a formula field names the derived alternative` | C6 |
+
+The describe and the rollup case take `forSlice('p8/16')` (tag `@p8-16`). Environment as for slice
+p2/03 above. `› a caller who cannot read a source` also needs `MEMBER_TOKEN`: it hides the products'
+`listPrice` from the member's profile through `/api/profile-field-permissions`, grants the
+member's profile access to both collections, and removes the grants after. The form cases are
+[`../ui/tests/end-user/derived-values.spec.ts`](../ui/README.md) and `record-form-saved.spec.ts`.
 
 ## Icons and value display (slice p8/14)
 

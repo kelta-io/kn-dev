@@ -65,6 +65,10 @@ function Control({ aria, control, onChange, dispatch }: ControlProps): ReactNode
   const value = control.value as ControlValue;
   const testId = `field-${field}`;
   const text = typeof value === 'string' ? value : '';
+  if (control.readOnly === true && (typeof value === 'string' || value === null)) {
+    // A derived field the user cannot edit (kn-dev spec p8/16 R20): the core's live preview, read-only.
+    return <Input {...aria} testId={testId} readOnly value={text} />;
+  }
   if (control.writeOnly === true) {
     // A write-only text (spec p2/21 R12): masked, never filled by the browser; an edit's blank keeps it.
     return (

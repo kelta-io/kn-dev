@@ -63,6 +63,8 @@ pub struct FieldAttributes {
     pub inverse_name: Option<String>,
     /// `applicableWhen` (kn-dev spec p8/13): the BOOLEAN formula while which the field applies.
     pub applicable_when: Option<String>,
+    /// `derive` (kn-dev spec p8/16): the formula and lookups write stage 6c stores the value from.
+    pub derive: Option<core_model::DeriveSpec>,
 }
 
 /// One field of a user collection.
@@ -267,6 +269,8 @@ impl UserCollection {
                     .field(own)
                     .and_then(|f| f.attributes.applicable_when.clone())
                     .filter(|expression| !expression.trim().is_empty());
+                // Kn-dev spec p8/16: the derivation is the field's own too.
+                field.derive = self.field(own).and_then(|f| f.attributes.derive.clone());
             }
         }
         collection.identity = Some(core_model::CollectionIdentity {
@@ -411,7 +415,7 @@ macro_rules! field_select {
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
                 f.rollup::text, f.auto_number::text, coalesce(f.searchable, false), \
-                coalesce(f.hierarchical, false), f.applicable_when ",
+                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text ",
             $from
         )
     };
@@ -652,6 +656,10 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
             searchable: row.try_get(25)?,
             hierarchical: row.try_get(26)?,
             applicable_when: row.try_get(27)?,
+            derive: json(row.try_get(28)?, "derive")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field derive: {error}").into())))?,
         },
     };
     Ok((row.try_get(1)?, field))

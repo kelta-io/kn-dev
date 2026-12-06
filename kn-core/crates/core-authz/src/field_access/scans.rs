@@ -123,7 +123,12 @@ fn platform_writers_are_used_only_by_their_owners() {
         // the maintained fields it may set.
         (
             concat!("PlatformWriter::", "APPROVALS"),
-            &["core-approvals/src/lib.rs", "core-metadata/src/pipeline.rs"],
+            // Kn-dev spec p8/16 R16: an approval's field update derives, as a flow's does.
+            &[
+                "core-approvals/src/lib.rs",
+                "core-metadata/src/derive.rs",
+                "core-metadata/src/pipeline.rs",
+            ],
         ),
         // Kn-dev spec p4/02 C14, C15: the service principals' lifecycle, and the two guards that
         // admit only it on a SERVICE user and a service profile. Kn-dev spec p4/03 C7, C22: a
@@ -317,6 +322,10 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/config.rs",
             "core-metadata/src/define.rs",
             "core-metadata/src/definitions.rs",
+            // Kn-dev spec p8/16 R12: a lookup reads its target row after the writer's read
+            // decision on it (`LookupScope::readable`); the row feeds the derivation, never an
+            // answer, and R14 refuses a source field the writer may not read.
+            "core-metadata/src/derive.rs",
             "core-metadata/src/fields.rs",
             "core-metadata/src/flows.rs",
             "core-metadata/src/guards.rs",

@@ -1250,6 +1250,8 @@ struct TenantCatalog<'a> {
     components: BTreeMap<String, Descriptor>,
     routes: BTreeSet<String>,
     collections: BTreeMap<String, Vec<CollectionField>>,
+    /// Per collection, its derived fields the user cannot edit (kn-dev spec p8/16 R26).
+    fixed: BTreeMap<String, BTreeSet<String>>,
     /// The flows the definition names that exist; `None` when the caller may not learn flow
     /// names, so every name answers as found (C13: no name oracle).
     flows: Option<BTreeSet<String>>,
@@ -1346,9 +1348,11 @@ impl<'a> TenantCatalog<'a> {
         let query = sqlx::query_scalar::<_, String>(ROUTES).bind(tenant.as_uuid());
         let routes = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
         let mut collections = BTreeMap::new();
+        let mut fixed = BTreeMap::new();
         for name in record_collections(definition) {
             if let Some(schema) = collection_schema::schema(tx, registry, &name).await? {
-                collections.insert(name, collection_fields(&schema));
+                collections.insert(name.clone(), collection_fields(&schema));
+                fixed.insert(name, fixed_fields(&schema));
             }
         }
         let named: Vec<String> = core_views::flow_launches(definition)
@@ -1386,6 +1390,7 @@ impl<'a> TenantCatalog<'a> {
             components,
             routes: routes.into_iter().collect(),
             collections,
+            fixed,
             flows,
             operations,
             module_routes,
@@ -1544,7 +1549,8 @@ impl<'a> TenantCatalog<'a> {
 }
 
 /// The facts of `schema`'s fields (spec p2/34 R6, R11). A system-maintained or defaulted field
-/// needs no control for a form to save.
+/// needs no control for a form to save, nor does a derived field the user cannot edit: the server
+/// fills it (kn-dev spec p8/16 R20).
 fn collection_fields(schema: &Value) -> Vec<CollectionField> {
     let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
     fields
@@ -1556,10 +1562,28 @@ fn collection_fields(schema: &Value) -> Vec<CollectionField> {
                 must_supply: flag("required")
                     && !flag("systemMaintained")
                     && !flag("readOnly")
+                    && !derived_fixed(field)
                     && field.get("default").is_none(),
                 references: field["reference"]["target"].as_str().map(str::to_owned),
             })
         })
+        .collect()
+}
+
+/// Whether `field` is derived and not editable (kn-dev spec p8/16 R20): its served `derive` is an
+/// object, as a caller who may not read its sources is still served `{editable}` (R18).
+fn derived_fixed(field: &Value) -> bool {
+    let derive = &field[core_metadata::derive::ATTRIBUTE];
+    derive.is_object() && derive["editable"] != Value::Bool(true)
+}
+
+/// The names of `schema`'s derived fields the user cannot edit (kn-dev spec p8/16 R26).
+fn fixed_fields(schema: &Value) -> BTreeSet<String> {
+    let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
+    fields
+        .iter()
+        .filter(|field| derived_fixed(field))
+        .filter_map(|field| field["name"].as_str().map(str::to_owned))
         .collect()
 }
 
@@ -1613,6 +1637,10 @@ impl Catalog for TenantCatalog<'_> {
 
     fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
         self.collections.get(collection).map(Vec::as_slice)
+    }
+
+    fn derived_fixed(&self, collection: &str, field: &str) -> bool {
+        self.fixed.get(collection).is_some_and(|fixed| fixed.contains(field))
     }
 }
 
@@ -2234,5 +2262,25 @@ mod tests {
         let fields = collection_fields(&schema);
         assert!(fields[0].must_supply);
         assert!(!fields[1].must_supply);
+    }
+
+    /// Kn-dev spec p8/16 R20: the server fills a derived field the user cannot edit, so a
+    /// published form need not place it even when it is required; an editable one it must. A
+    /// caller served only `{editable}` (R18) learns the same.
+    #[test]
+    fn non_editable_derived_field_need_not_be_placed() {
+        let schema = json!({"fields": [
+            {"name": "netTotal", "required": true, "derive": {"expression": "listPrice * quantity"}},
+            {"name": "hidden", "required": true, "derive": {"editable": false}},
+            {"name": "listPrice", "required": true, "derive": {"expression": "1", "editable": true}},
+        ]});
+        let fields = collection_fields(&schema);
+        assert!(!fields[0].must_supply);
+        assert!(!fields[1].must_supply);
+        assert!(fields[2].must_supply);
+        assert_eq!(
+            fixed_fields(&schema),
+            BTreeSet::from(["netTotal".to_owned(), "hidden".to_owned()])
+        );
     }
 }

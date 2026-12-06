@@ -338,6 +338,26 @@
   notes: |
     built: slice p8/13 (spec specs/p8/13-conditional-fields.md; product decisions Q1, Q2 with Craig, 2026-12-05; a security slice for its core-authz field gate): `fields.applicableWhen`, compiled with the definition (core-metadata `conditions`), write stage 8a′ (`notApplicable`, `nullable` on the merged record), the field gate both ways (core-authz `field_access::condition_refused`), the plan's `meta.conditionViolations` (setting `config.plan.condition-check-max-records`), kn-ui-core's form and detail models, the setup field dialog's condition input.
 
+- id: core.metadata.derived-values
+  name: "Derived values: a stored field set from a formula over its record and one-hop lookups, and the record form's saved event"
+  area: core.metadata
+  decision: port
+  decisionSource: reviewed
+  why: "Kelta Next only: a field's `derive` (a line's unit price from its product, a net total) stored by the server on every write path, previewed live by the record form, which also raises `saved` so a form can return to its parent. Today's Kelta did it in client scripts and flows"
+  target: { repo: kn-core, phase: 8 }
+  status: complete
+  owns: []
+  usage: { requests30d: null, tenantsUsing: null, rowCount: null }
+  docs:
+    - "kn-dev:kn-core/docs/query.md"
+    - "kn-dev:kn-core/docs/errors.md"
+  tests:
+    - "kn-dev:acceptance/api/tests/derived-values.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/derived-values.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-form-saved.spec.ts"
+  notes: |
+    built: slice p8/16 (spec specs/p8/16-reactive-record-forms.md; a security slice): `fields.derive` (derive.v1), the save checks and write stage 6c (core-metadata `derive`), the lookup reads with the writer's read decision (core-api `records`), `derive` served and reduced in collection definitions, `kn.record-form`'s live derivation, `saved` event and bindable `fieldControls.<field>.value` (kn-ui-core).
+
 - id: core.metadata.value-display
   name: "Field value display: formats (money, compact numbers, units, dates), value icons and flags, display rules"
   area: core.metadata
@@ -1196,7 +1216,7 @@
     - "kn-dev:acceptance/api/tests/rollups.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
-    Slice p2/27 delivers rollups: stored, exact when the child's write commits.
+    Slice p2/27 delivers rollups: stored, exact when the child's write commits. A FORMULA field still does not roll up (no column); slice p8/16's derived field stores a formula's value, so a rollup sums that instead (`ROLLUP_INVALID` names it).
 
 - id: core.formula.auto-number
   name: "Auto-number fields"

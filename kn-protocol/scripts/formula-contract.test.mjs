@@ -6,7 +6,7 @@ import addFormats from 'ajv-formats'
 const read = path => JSON.parse(readFileSync(new URL(`../schemas/${path}`, import.meta.url)))
 const ajv = new Ajv({ strict: false, allErrors: true })
 addFormats(ajv)
-for (const file of ['metadata/formula.v1.schema.json', 'metadata/formula-diagnostic.v1.schema.json', 'metadata/formula-environment.v1.schema.json', 'jsonapi/document.schema.json', 'jsonapi/error-document.schema.json', 'core/formula-check.v1.schema.json']) ajv.addSchema(read(file))
+for (const file of ['metadata/formula.v1.schema.json', 'metadata/formula-diagnostic.v1.schema.json', 'metadata/formula-environment.v1.schema.json', 'jsonapi/document.schema.json', 'jsonapi/error-document.schema.json', 'metadata/derive.v1.schema.json', 'core/formula-check.v1.schema.json']) ajv.addSchema(read(file))
 test('computed entries have no physical storage type; physical entries require one', () => {
   const check = ajv.compile(read('metadata/field-type.v1.schema.json'))
   const formula = { key: 'FORMULA', displayName: 'Formula', computed: true, renderer: 'formula', search: 'none' }

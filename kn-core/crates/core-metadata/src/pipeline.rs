@@ -15,6 +15,10 @@
 //!    6b. Module before-save hooks (kn-dev spec p4/11): a user collection's bindings
 //!    ([`crate::extensions`]), each seeing the record as the earlier ones left it; a `change`
 //!    sets fields that stage 7 then validates.
+//!    6c. Derived values (kn-dev spec p8/16): every derived field on a create, and on an update
+//!    those whose sources the write supplies, on the merged record in dependency order
+//!    ([`crate::derive`]); the same writers as 8a. A non-editable derived field the writer sent
+//!    is refused with the computed ones (R10).
 //! 7. Validate (R8–R16). An error at a field a hook set last is the hook's (`MODULE_FAILED`
 //!    `invalid-change`), unless the caller's own fields fail too.
 //! 8. Validator hooks (R11, C21), then the module validators (kn-dev spec p4/11), which run only
@@ -111,6 +115,9 @@ pub struct Request<'a> {
     /// What this request's writes share (kn-dev spec p4/11 C18): one instant, one budget. A write
     /// with none gets its own.
     session: Option<&'a WriteSession>,
+    /// What a derivation's lookup may read for this writer (kn-dev spec p8/16 R12, R14): the
+    /// record entry's caller. A scoped writer without one fails closed on a lookup.
+    lookups: Option<crate::derive::LookupReader<'a>>,
 }
 
 /// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
@@ -162,6 +169,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -190,6 +198,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client: None,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: Some(Workflow {
@@ -218,6 +227,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client: None,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -253,6 +263,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client: None,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -363,6 +374,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -385,6 +397,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -442,6 +455,25 @@ impl<'a> Request<'a> {
         self.admissions
     }
 
+    /// The same request whose derivations' lookups read as `reader` (kn-dev spec p8/16 R12).
+    #[must_use]
+    pub fn with_lookups(self, reader: &'a dyn crate::derive::LookupScope) -> Self {
+        Self {
+            lookups: Some(crate::derive::LookupReader(reader)),
+            ..self
+        }
+    }
+
+    /// What a derivation's lookup may read for this writer.
+    pub fn lookups(&self) -> Option<crate::derive::LookupReader<'a>> {
+        self.lookups
+    }
+
+    /// Whether stage 8a, and with it stage 6c, skip this write (spec p2/26 C6).
+    pub(crate) fn skips_rules(&self) -> bool {
+        self.skips_rules
+    }
+
     /// A test's write by any actor, its admissions open.
     #[cfg(any(test, feature = "testing"))]
     pub fn testing(actor: &'a Actor, correlation_id: Option<&'a str>, client: Option<&'a kn_audit::Client>) -> Self {
@@ -452,6 +484,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            lookups: None,
             session: None,
             in_cascade: false,
             workflow: None,
@@ -1268,11 +1301,15 @@ impl Pipeline {
                 )));
             }
         }
-        let computed: Vec<FieldError> = body
+        let mut computed: Vec<FieldError> = body
             .keys()
             .filter(|name| collection.field(name).is_some_and(|field| field.entry.computed))
             .map(|name| FieldError::new(name, "computed", "Computed formula attributes cannot be supplied"))
             .collect();
+        // Kn-dev spec p8/16 R10: a non-editable derived field is the server's.
+        for (_, hook) in self.hooks.every_derive() {
+            computed.extend(hook.refused(request, collection, &body));
+        }
         if !computed.is_empty() {
             return Err(WriteError::Validation(computed));
         }
@@ -1587,6 +1624,11 @@ impl Pipeline {
             Some((runtime, call)) => runtime.before_save(call, tx, None, &mut body).await?,
             None => Saved::default(),
         };
+        // 6c.
+        for (_, hook) in self.hooks.every_derive() {
+            let context = self.context(collection, request);
+            hook.derive(context, tx, request, None, &mut body).await?;
+        }
         self.check(tx, request, collection, &body, Mode::Create, None)
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
@@ -1795,6 +1837,11 @@ impl Pipeline {
             Some((runtime, call)) => runtime.before_save(call, tx, Some(&before), &mut body).await?,
             None => Saved::default(),
         };
+        // 6c.
+        for (_, hook) in self.hooks.every_derive() {
+            let context = self.context(collection, request);
+            hook.derive(context, tx, request, Some(&before), &mut body).await?;
+        }
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))

@@ -519,6 +519,8 @@ export interface FieldInput {
   readonly applicableWhen?: string;
   /** p8/14: how the value shows (`field-display.v1`: format, icon, valueIcon, rules, align). */
   readonly display?: Record<string, unknown>;
+  /** p8/16: the field's derivation (`derive.v1`: expression, lookups, editable). */
+  readonly derive?: Record<string, unknown>;
 }
 
 export interface Collection {

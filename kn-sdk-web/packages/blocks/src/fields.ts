@@ -94,8 +94,18 @@ export function readableFields(schema: CollectionSchema, permissions: PrincipalP
 }
 
 /**
- * Whether the caller may change the field: not system-maintained, not on a read-only collection,
- * not `READ_ONLY` for the caller, and on an existing record not immutable.
+ * A derived field the user cannot edit (kn-dev spec p8/16 R20): its served `derive` is an object
+ * whose `editable` is not true (a caller who may not read a source is served `{editable}` alone,
+ * R18). The server fills it, so no form sends it.
+ */
+export function isDerivedFixed(field: CollectionSchemaField): boolean {
+  return typeof field.derive === 'object' && field.derive !== null && field.derive.editable !== true;
+}
+
+/**
+ * Whether the caller may change the field: not system-maintained, not computed, not a derived
+ * field the user cannot edit, not on a read-only collection, not `READ_ONLY` for the caller, and
+ * on an existing record not immutable.
  */
 export function isEditable(
   field: CollectionSchemaField,
@@ -106,6 +116,7 @@ export function isEditable(
   return (
     !field.systemMaintained &&
     !field.computed &&
+    !isDerivedFixed(field) &&
     !field.readOnly &&
     !schema.readOnly &&
     !(mode === 'update' && field.immutable) &&

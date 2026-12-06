@@ -173,6 +173,27 @@ reference (`409 IN_USE`). Stage 8a′ errors answer after stage 7 and 8 errors a
 A caller who may not read a source of the condition, or the conditional field itself, gets the field
 gate's `403 FORBIDDEN` for the other side (`core_authz::field_access::condition_refused`).
 
+## Derived values (kn-dev spec p8/16)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `computed` | 400 | A writer that derives sent a value for a non-editable derived field, at its pointer, detail `A derived field's value is the server's; it cannot be supplied` (R10). An editable one keeps the caller's value |
+| `FORBIDDEN` | 403 | The write would derive a field from a source the writer may not read (a field the expression or a lookup's reference reads, a lookup's target field or target row): `meta.reason` `derivedSourceHidden`, pointer `/data/attributes/<derived field>` unless that field is hidden too (R14). Checked for every derivation the write runs, before any is derived |
+| `DERIVED_VALUE_ERROR` | 422 | The expression failed at run time: `meta.diagnostic` the engine's code, `meta.field` and the pointer the derived field; neither when the writer may not read the derived field (R13, R15) |
+
+A derivation that does not check answers `400 FORMULA_INVALID` at `/data/attributes/derive`
+(`RETURN_TYPE`, `SELF_REFERENCE`, `PROTECTED_FIELD`, a compile diagnostic); a lookup that is not
+one `400 VALIDATION_FAILED` at `/data/attributes/derive/lookups/<name>`; derivations that form a
+cycle (through each other, formula sources and lookup references) `400 VALIDATION_FAILED` at
+`derive`; a `derive` on a system, package, computed, system-maintained, encrypted, multi-valued or
+conditional field, or on one with a `defaultValue`, `400 VALIDATION_FAILED`. A change to another
+field that would break a derivation answers at that change's attribute. A field a derivation reads,
+in its collection or as a lookup's target field, cannot be deleted or deactivated: `409 IN_USE`
+(`core_metadata::derive`). A derived value that then fails stage 7, a rule (8a) or a condition
+(8a′) answers at the derived field's pointer like a value the caller sent. A rollup over a FORMULA
+field answers `400 ROLLUP_INVALID` with `meta.reason` `A formula has no column; use a derived
+field` (C6).
+
 ## Route codes (spec p2/33)
 
 `routePathReserved`, `routePathCollision`, `routeNameReserved`, `routeTargetUnavailable`,

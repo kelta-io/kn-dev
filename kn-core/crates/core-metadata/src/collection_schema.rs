@@ -212,6 +212,10 @@ pub struct DefinitionView {
     pub read_only: std::collections::BTreeSet<String>,
     /// The caller has no read on the collection: its client rules are not for them.
     pub unreadable: bool,
+    /// Other collections the caller cannot read whole (kn-dev spec p8/16 R18): the names it may
+    /// not read of each, `None` for one it may not read at all. A collection not listed is read
+    /// whole.
+    pub elsewhere: BTreeMap<String, Option<std::collections::BTreeSet<String>>>,
 }
 
 /// `value` without `hidden` names under any `properties` or in any `required` list, and without
@@ -266,6 +270,15 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
                 .is_some_and(|name| view.hidden.contains(name))
         };
         fields.retain(|field| !hidden(field));
+        // Each reference field's target, for the lookups of a derivation.
+        let targets: BTreeMap<String, String> = fields
+            .iter()
+            .filter_map(|field| {
+                let name = field.get("name").and_then(Value::as_str)?;
+                let target = field.pointer("/reference/target").and_then(Value::as_str)?;
+                Some((name.to_owned(), target.to_owned()))
+            })
+            .collect();
         for field in fields.iter_mut() {
             let name = field.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
             let controller = field.pointer("/picklist/dependency/field").and_then(Value::as_str);
@@ -285,6 +298,14 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
             if condition_hidden && let Value::Object(field) = field {
                 field.remove(crate::conditions::ATTRIBUTE);
             }
+            // Kn-dev spec p8/16 R18: a derivation is shown only to a caller who can read every
+            // source; another caller learns only whether the field takes a value.
+            if derive_hidden(field, &targets, view)
+                && let Some(derive) = field.get_mut(crate::derive::ATTRIBUTE)
+            {
+                let editable = derive.get("editable").and_then(Value::as_bool).unwrap_or(false);
+                *derive = json!({"editable": editable});
+            }
             if view.read_only.contains(&name)
                 && let Value::Object(field) = field
             {
@@ -297,6 +318,42 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
         let hash = schema::schema_hash(schema);
         attributes["schemaHash"] = json!(hash);
     }
+}
+
+/// Whether `field`'s derivation reads a source `view` hides (R18): a field of its own collection
+/// its expression reads or a lookup's reference, or a lookup's field of the reference's target.
+/// A reference whose target is not served, or an expression that does not parse, hides it.
+fn derive_hidden(field: &Value, targets: &BTreeMap<String, String>, view: &DefinitionView) -> bool {
+    let Some(derive) = field.get(crate::derive::ATTRIBUTE).filter(|d| !d.is_null()) else {
+        return false;
+    };
+    let lookups = derive.get("lookups").and_then(Value::as_object);
+    let Some(reads) = derive
+        .get("expression")
+        .and_then(Value::as_str)
+        .and_then(crate::rules::field_refs)
+    else {
+        return true;
+    };
+    let named = |read: &String| lookups.is_some_and(|lookups| lookups.contains_key(read));
+    if reads.iter().any(|read| !named(read) && view.hidden.contains(read)) {
+        return true;
+    }
+    lookups.into_iter().flatten().any(|(_, lookup)| {
+        let reference = lookup.get("reference").and_then(Value::as_str).unwrap_or_default();
+        let target_field = lookup.get("field").and_then(Value::as_str).unwrap_or_default();
+        if view.hidden.contains(reference) {
+            return true;
+        }
+        match targets.get(reference) {
+            None => true,
+            Some(target) => match view.elsewhere.get(target) {
+                None => false,
+                Some(None) => true,
+                Some(Some(hidden)) => hidden.contains(target_field),
+            },
+        }
+    })
 }
 
 impl Definition {
@@ -655,6 +712,14 @@ fn build(
         {
             field.insert(crate::conditions::ATTRIBUTE.into(), json!(condition));
         }
+        // Kn-dev spec p8/16 R18: the field's derivation, which `project` reduces to `editable`
+        // for a caller who cannot read one of its sources; a non-editable one is the server's.
+        if let Some(derive) = row.get(crate::derive::ATTRIBUTE).filter(|v| !v.is_null()) {
+            if !derive.get("editable").and_then(Value::as_bool).unwrap_or(false) {
+                field.insert("readOnly".into(), json!(true));
+            }
+            field.insert(crate::derive::ATTRIBUTE.into(), derive.clone());
+        }
         let entry = row
             .get("fieldType")
             .and_then(Value::as_str)
@@ -829,5 +894,73 @@ mod tests {
         );
         assert_eq!(related["replies"].len(), 1);
         assert!(!related.contains_key("notes"));
+    }
+
+    /// Kn-dev spec p8/16 R18: a non-editable derived field is `readOnly` and never `required`;
+    /// an editable one stays writable. A caller who cannot read a source gets only `editable`.
+    #[test]
+    fn non_editable_derived_is_read_only() {
+        let registry = crate::testing::registry_with(crate::testing::TEST_FILES, Vec::new());
+        let mut tools = registry.get("tools").unwrap().clone();
+        for field in &mut tools.fields {
+            match field.name() {
+                "name" => {
+                    field.derive = Some(core_model::DeriveSpec {
+                        expression: "code".into(),
+                        lookups: BTreeMap::new(),
+                        editable: false,
+                    });
+                }
+                "size" => {
+                    field.derive = Some(core_model::DeriveSpec {
+                        expression: "3".into(),
+                        lookups: BTreeMap::new(),
+                        editable: true,
+                    });
+                }
+                _ => {}
+            }
+        }
+        let schema = schema::collection_schema(&tools, None);
+        assert_eq!(schema.pointer("/properties/name/readOnly"), Some(&json!(true)));
+        assert_eq!(schema.pointer("/properties/size/readOnly"), None);
+        let required = schema
+            .get("required")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert!(!required.contains(&json!("name")), "{required:?}");
+
+        let field = |name: &str, derive: Value| json!({"name": name, "derive": derive});
+        let mut attributes = json!({"fields": [
+            field("product", Value::Null),
+            json!({"name": "product", "reference": {"target": "products"}}),
+            field("net", json!({"expression": "price * qty", "editable": true,
+                "lookups": {"price": {"reference": "product", "field": "listPrice"}}})),
+            field("label", json!({"expression": "TEXT(qty)"})),
+        ]});
+        attributes["fields"].as_array_mut().unwrap().remove(0);
+        let mut shown = attributes.clone();
+        project(&mut shown, &DefinitionView::default());
+        assert_eq!(shown, attributes);
+        let hidden_qty = DefinitionView {
+            hidden: ["qty".to_owned()].into(),
+            ..DefinitionView::default()
+        };
+        let mut reduced = attributes.clone();
+        project(&mut reduced, &hidden_qty);
+        assert_eq!(reduced.pointer("/fields/1/derive"), Some(&json!({"editable": true})));
+        assert_eq!(reduced.pointer("/fields/2/derive"), Some(&json!({"editable": false})));
+        let hidden_price = DefinitionView {
+            elsewhere: [("products".to_owned(), Some(["listPrice".to_owned()].into()))].into(),
+            ..DefinitionView::default()
+        };
+        let mut reduced = attributes.clone();
+        project(&mut reduced, &hidden_price);
+        assert_eq!(reduced.pointer("/fields/1/derive"), Some(&json!({"editable": true})));
+        assert_eq!(
+            reduced.pointer("/fields/2/derive/expression"),
+            Some(&json!("TEXT(qty)"))
+        );
     }
 }

@@ -374,6 +374,9 @@ impl Pipeline {
     }
 }
 
+/// `ROLLUP_INVALID`'s reason for a FORMULA `field` (kn-dev spec p8/16 C6).
+pub const FORMULA_FIELD: &str = "A formula has no column; use a derived field";
+
 /// `400 ROLLUP_INVALID` at `rollup`, with `meta.reason`.
 fn invalid(reason: &str) -> FieldError {
     FieldError::new("rollup", "ROLLUP_INVALID", "Invalid rollup definition")
@@ -464,6 +467,10 @@ fn definition_error(key: &str, parent: &UserCollection, child: &Collection, spec
         (None, _) => return Some(invalid("field is required unless the function is COUNT")),
         (Some(name), _) => match readable_field(child, name) {
             Some(field) => Some(field.storage()),
+            // Kn-dev spec p8/16 C6: a formula's value at rest is a derived field.
+            None if child.field(name).is_some_and(|field| field.spec.formula.is_some()) => {
+                return Some(invalid(FORMULA_FIELD));
+            }
             None => return Some(invalid("field is not a stored, single-valued field of the child")),
         },
     };

@@ -19,6 +19,7 @@ import { CoreFieldControl, controlId as coreControlId } from './CoreFieldControl
 import { failedClientRules, hasConditions, notApplying } from './clientRules.ts';
 import { RouteLink, type RouteNames, useBlocks } from './context.tsx';
 import { FieldControl, KeepsWhenBlank } from './FieldControl.tsx';
+import { FieldValue } from './FieldValue.tsx';
 import {
   type ControlValue,
   collectionLabel,
@@ -27,12 +28,13 @@ import {
   fieldLabel,
   firstInvalidField,
   fromControlValue,
+  isDerivedFixed,
   isEditable,
   type Renderer,
   toControlValue,
   visibleFields,
 } from './fields.ts';
-import { useReferenceLabels, useRenderers } from './hooks.ts';
+import { referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
@@ -108,7 +110,10 @@ export interface RecordFormProps {
  * or in the summary and sends nothing; a `WARNING`, also the server's, shows as a toast. A field
  * whose `applicableWhen` is false or blank on the form's values (kn-dev spec p8/13 R17–R19) is not
  * drawn, is not checked, is left out of a create and, on an edit, is sent as `null` when the record
- * holds a value for it, with a notice in `form-fields` as soon as it stops applying.
+ * holds a value for it, with a notice in `form-fields` as soon as it stops applying. A derived
+ * field the user cannot edit (kn-dev spec p8/16 R20) is shown read-only (`field-<name>-value`) with
+ * its stored value and never sent: the server derives it. The live preview of a derivation is the
+ * shared core's (`RecordFormNode`).
  */
 export function RecordForm({ collection, id, routes, fieldControls, controls, sections }: RecordFormProps): ReactNode {
   const t = useT();
@@ -242,6 +247,8 @@ function RecordFormBody({
     () => visible.filter((field) => isEditable(field, schema, permissions, mode)),
     [visible, schema, permissions, mode],
   );
+  // Kn-dev spec p8/16 R20: drawn read-only in the flat form, never part of the write.
+  const derivedFixed = useMemo(() => visible.filter((field) => isDerivedFixed(field)), [visible]);
   const records = useMemo(() => (loaded === null ? [] : [loaded.record]), [loaded]);
   const references = useReferenceLabels(visible, records, loaded?.included, include);
   const valuesOf = (current: RecordWithEtag | null): FormValues =>
@@ -562,6 +569,23 @@ function RecordFormBody({
     focusControl(handles.current.get(name), controlId(name));
   }
 
+  /** A derived field the user cannot edit: its stored value, read-only (R20). */
+  function shownValue(field: CollectionSchemaField): ReactNode {
+    return (
+      <dl key={field.name} data-testid={`field-${field.name}-value`} className="m-0 flex min-w-0 flex-col gap-1">
+        <dt className="font-medium text-muted-fg text-xs">{fieldLabel(field)}</dt>
+        <dd className="m-0 min-w-0 text-fg">
+          <FieldValue
+            field={field}
+            value={loaded === null ? null : fieldValue(loaded.record, field.name)}
+            reference={loaded === null ? undefined : referenceOf(references, field, loaded.record)}
+            attributes={loaded?.record.attributes}
+          />
+        </dd>
+      </dl>
+    );
+  }
+
   function control(field: CollectionSchemaField, editor?: FieldEditor): ReactNode {
     const renderer = rendererOf(field);
     const Editor = editor ?? fieldControls[field.name]?.editor;
@@ -679,7 +703,13 @@ function RecordFormBody({
             {sections === undefined ? (
               <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
                 <FormNotices notices={notices} />
-                {applying.map((field) => control(field))}
+                {visible.map((field) =>
+                  applying.includes(field)
+                    ? control(field)
+                    : derivedFixed.includes(field) && !off.includes(field.name)
+                      ? shownValue(field)
+                      : null,
+                )}
               </div>
             ) : (
               <div data-testid="form-fields" className="flex flex-col gap-4">

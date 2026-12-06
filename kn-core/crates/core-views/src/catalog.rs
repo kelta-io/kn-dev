@@ -156,6 +156,12 @@ pub trait Catalog {
     /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such
     /// collection, or the caller did not load it ([`crate::record_collections`] names them).
     fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]>;
+    /// Whether `collection.field` is a derived field the user cannot edit (kn-dev spec p8/16 R20,
+    /// R26): the server derives it, so no form supplies it. A caller that does not know answers
+    /// false.
+    fn derived_fixed(&self, _collection: &str, _field: &str) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

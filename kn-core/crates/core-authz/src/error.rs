@@ -243,6 +243,17 @@ impl From<WriteError> for ApiError {
             }
             WriteError::Conflict { code, detail, meta } => Self::new(status, code, detail).with_meta(meta),
             WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
+            // Kn-dev spec p8/16 R13–R15: at the derived field's pointer, when it may be named.
+            WriteError::Derived(derived) => match derived.field.clone() {
+                Some(field) => Self::at(
+                    status,
+                    derived.code,
+                    derived.detail,
+                    &format!("/data/attributes/{field}"),
+                )
+                .with_meta(derived.meta),
+                None => Self::new(status, derived.code, derived.detail).with_meta(derived.meta),
+            },
             e if e.is_busy() => Self::busy(&e),
             e if status.is_server_error() => Self::internal(&e),
             e => Self::new(status, e.code(), e.to_string()),

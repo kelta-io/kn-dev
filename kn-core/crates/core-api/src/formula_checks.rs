@@ -23,6 +23,8 @@ struct Attributes {
     expression: String,
     return_type: FormulaReturnType,
     values: Option<Map<String, Value>>,
+    /// A derivation's lookups (kn-dev spec p8/16 R1): each name an input typed as its target field.
+    lookups: Option<BTreeMap<String, core_model::DeriveLookup>>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -237,8 +239,52 @@ pub async fn serve<G: Gate>(
     let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
         .map_err(|_| ApiError::internal(&"formula environment unavailable"))?;
     let formula = FormulaEngine::default();
-    let schema = Arc::new(CollectionFormulas::logical_schema(&collection));
+    // Kn-dev spec p8/16 R1, R2: each lookup is an input typed as its target field.
+    let mut inputs = Vec::new();
+    let mut lookup_problems = Vec::new();
+    for (name, lookup) in input.attributes.lookups.iter().flatten() {
+        let target = collection
+            .field(&lookup.reference)
+            .filter(|reference| !reference.config().many && reference.type_field().is_none())
+            .and_then(core_model::Field::target)
+            .map(str::to_owned);
+        let resolved_target = match target {
+            Some(target) if collection.field(name).is_none() => engine
+                .resolve(&mut tx, &target, Fresh::Database { lock: false })
+                .await
+                .ok()
+                .map(|resolved| resolved.collection.clone()),
+            _ => None,
+        };
+        let field = resolved_target
+            .as_ref()
+            .and_then(|target| target.field(&lookup.field))
+            .filter(|field| !field.spec.encrypted && field.companion_of.is_none());
+        match field {
+            Some(field) => inputs.push((
+                name.clone(),
+                core_formula::FieldType {
+                    value_type: CollectionFormulas::logical_type(field),
+                    nullable: true,
+                },
+            )),
+            None => lookup_problems.push(Diagnostic {
+                code: "LOOKUP".to_owned(),
+                message: format!("Lookup '{name}' does not read a field of a single-valued reference's target"),
+                position: None,
+            }),
+        }
+    }
+    let mut schema = CollectionFormulas::logical_schema(&collection);
+    for (name, field_type) in &inputs {
+        schema.entry(name.clone()).or_insert(*field_type);
+    }
+    let schema = Arc::new(schema);
     let mut report = formula.check(&input.attributes.expression, Some(schema.as_ref()), options.limits);
+    if !lookup_problems.is_empty() {
+        report.valid = false;
+        report.diagnostics.extend(lookup_problems);
+    }
     if report.valid
         && (immutable
             || report
@@ -256,7 +302,7 @@ pub async fn serve<G: Gate>(
     let mut plan = None;
     if report.valid {
         match CollectionFormulas::compile(&collection, hard) {
-            Ok(compiled) => plan = Some(compiled),
+            Ok(compiled) => plan = Some(compiled.with_inputs(inputs.clone())),
             Err(problems) => {
                 report.valid = false;
                 report
