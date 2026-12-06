@@ -80,6 +80,15 @@ impl ApiError {
         self
     }
 
+    /// Many errors under one status (kn-dev spec p8/17 R12: a refused plan's problems).
+    pub(crate) fn many(status: StatusCode, errors: Vec<Value>) -> Self {
+        Self {
+            status,
+            errors,
+            retry_after_secs: None,
+        }
+    }
+
     /// One error with a `source.pointer`.
     pub fn at(status: StatusCode, code: &str, detail: impl Into<String>, pointer: &str) -> Self {
         let mut error = Self::new(status, code, detail);

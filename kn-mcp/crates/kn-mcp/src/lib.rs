@@ -8,6 +8,7 @@ pub mod automation;
 pub mod automation_tools;
 pub mod catalog;
 pub mod cli;
+pub mod components;
 pub mod config;
 pub mod config_schema;
 pub mod config_tools;
@@ -360,6 +361,14 @@ mod tests {
         );
         let read = crate::transport::Settings::of(&defaults);
         assert_eq!(read, crate::transport::Settings::default());
+    }
+
+    /// Kn-dev spec p8/17 R7: the instructions name `describe_view_components` and the views guide.
+    #[test]
+    fn instructions_name_describe_view_components() {
+        let text = crate::transport::INSTRUCTIONS;
+        assert!(text.contains("describe_view_components"));
+        assert!(text.contains("kn://docs/views"));
     }
 
     /// C17: the largest settings object fits the signed `route.settings` bound. The widest

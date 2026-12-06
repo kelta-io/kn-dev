@@ -30,8 +30,15 @@ paths:
       x-kn-no-location: a plan is not stored
       summary: Compare a config tree with the tenant, without writing.
       description: |
-        A preview, not a proof: stage 8 validators and data checks run only at apply. Holds no
-        write lock and leaves no row, history, outbox entry or cache change. Kn-dev spec p5/20 C1:
+        A preview, not a proof: data checks and the stage 8 validators kn-dev spec p8/17 R11 lists
+        as apply-only run only at apply. The definition-only save checks of `metrics`, `ui-views`
+        and `fields` run here against the plan's end state (the stored items with the plan's items
+        laid over them and its deletes taken out); any problem is a `422` with one error per
+        problem, at most `config.plan.max-problems` (past it `meta.truncated: true`), each with the
+        code the apply would give, `meta.item` `{type, key}` and `source.pointer` under
+        `/data/attributes/items/<n>/content` (or `/data/attributes/files`, the item named in
+        `detail`). Holds no write lock and leaves no row, history, outbox entry or cache change.
+        Kn-dev spec p5/20 C1:
         in place of `files` the request may send the items form (`items`, item forms with their
         config type, and `deletes`, natural keys of tenant items): always `merge`, and the server
         derives each item's key and tree path, so a client needs no tree codec.

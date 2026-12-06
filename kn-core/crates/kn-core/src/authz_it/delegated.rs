@@ -558,6 +558,33 @@ fn view_definition(component: &str, props: Value) -> Value {
     }]})
 }
 
+/// Kn-dev spec p8/17 K4, R13: a delegated plan runs the view checks as the apply would for the
+/// meet: an invalid prop refuses the plan `422 VIEW_INVALID` at the item's pointer, and the valid
+/// view plans with nothing unwritable.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_plan_checks_views_on_the_meet(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let bad = json!({"configType": "ui-views", "content": {"name": "tenant.agent-bad", "displayName": "Bad",
+        "published": true, "definition": view_definition("kn.page-header", json!({"title": 5}))}});
+    let (status, refused) = f.agent_plan(via, json!({"items": [bad]})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(first_code(&refused), "VIEW_INVALID", "{refused}");
+    assert_eq!(
+        refused["errors"][0]["meta"]["diagnostic"], "VIEW_PROP_INVALID",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["errors"][0]["source"]["pointer"], "/data/attributes/items/0/content/definition/nodes/0/props/title",
+        "{refused}"
+    );
+    let good = json!({"configType": "ui-views", "content": {"name": "tenant.agent-good", "displayName": "Good",
+        "published": true, "definition": view_definition("kn.page-header", json!({"title": "Good"}))}});
+    let (status, plan) = f.agent_plan(via, json!({"items": [good]})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(unwritable(&plan), json!([]), "{plan}");
+}
+
 /// Kn-dev spec p5/15 C7 (b): an author limit the caller passes and the meet does not
 /// (`kn.grant-matrix` needs `MANAGE_USERS`) refuses the delegated apply; the admin's own apply of
 /// the same view passes.

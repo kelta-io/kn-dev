@@ -272,6 +272,7 @@ pub(crate) mod tests {
         assert!(
             kept.contains("kn.accordion")
                 && kept.contains("kn.record-detail")
+                && kept.contains("kn.record-list")
                 && !kept.contains("kn.record-form"),
             "{kept:?}"
         );
@@ -408,6 +409,7 @@ pub(crate) mod tests {
             "kn.chart",
             "kn.wizard",
             "kn.record-detail",
+            "kn.record-list",
         ] {
             assert!(driven.contains(key), "no fixture drew {key}: {driven:?}");
         }
@@ -638,5 +640,94 @@ pub(crate) mod tests {
         for node in &nodes {
             assert!(!editable_anywhere(&node["model"]), "{node}");
         }
+    }
+
+    /// kn-dev spec p8/17 R18: `kn.record-list` with a full page (every route, every permission,
+    /// `views: true`, `rowActions: ["edit", "delete"]`) draws no write control in a read-only
+    /// session, reads no list view and sends nothing but `GET`s, through the fixture's own steps
+    /// (a sort, filters, a delete and its confirmations, a row's link, a change).
+    #[test]
+    fn read_only_record_list_has_no_write_controls() {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-list.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        let props = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+            ["nodes"][0]["props"];
+        props["views"] = Value::Bool(true);
+        props["rowActions"] = serde_json::json!(["edit", "delete"]);
+        assert!(props["routes"]["new"].is_string() && props["routes"]["edit"].is_string());
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let mut core = crate::UiCore::new(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+        );
+        let mut effects = Vec::new();
+        let mut drawn = Value::Null;
+        for step in fixture["steps"].as_array().into_iter().flatten() {
+            let mut input = step["input"].clone();
+            if input["kind"] == "open" {
+                input["readOnly"] = Value::Bool(true);
+            }
+            effects.extend(core.handle(&input, Some(&now)).effects);
+            let tree = core.tree("s1").cloned().unwrap_or(Value::Null);
+            let mut nodes = Vec::new();
+            components(&tree["root"], &mut nodes);
+            if let Some(list) = nodes.iter().find(|node| node["key"] == "kn.record-list")
+                && list["model"]["list"]["status"] == "ready"
+                && drawn.is_null()
+            {
+                drawn = list["model"].clone();
+            }
+        }
+        let model = &drawn;
+        assert_eq!(model["status"], "ready", "{model}");
+        assert!(model["create"].is_null(), "no New: {model}");
+        assert!(model["favorite"].is_null(), "no favourite: {model}");
+        assert!(
+            model.get("actionsLabel").is_none(),
+            "no row actions: {model}"
+        );
+        assert!(model.get("deleting").is_none(), "{model}");
+        assert!(model.get("views").is_none(), "no list views: {model}");
+        let rows = model["rows"].as_array().expect("rows");
+        assert!(!rows.is_empty(), "{model}");
+        for row in rows {
+            assert!(
+                row.get("edit").is_none() && row.get("delete").is_none(),
+                "{row}"
+            );
+            // A row still links to the record's page the manifest lists.
+            assert_eq!(row["link"]["route"], "items.detail", "{row}");
+        }
+        assert!(!editable_anywhere(model), "{model}");
+        let tree = core.tree("s1").expect("the session").clone();
+        let mut nodes = Vec::new();
+        components(&tree["root"], &mut nodes);
+        for node in &nodes {
+            assert!(!editable_anywhere(&node["model"]), "{node}");
+            assert!(node["model"].get("deleting").is_none(), "{node}");
+        }
+        for effect in &effects {
+            if matches!(effect["kind"].as_str(), Some("http" | "upload")) {
+                assert_eq!(effect["method"], "GET", "{effect}");
+                let path = effect["path"].as_str().unwrap_or_default();
+                assert!(
+                    !path.starts_with("/api/list-views") && !path.starts_with("/api/me/"),
+                    "{effect}"
+                );
+            }
+        }
+        // The fixture's row link still runs: `navigate` is not a write.
+        assert!(
+            effects.iter().any(|effect| effect["kind"] == "navigate"),
+            "{effects:?}"
+        );
     }
 }

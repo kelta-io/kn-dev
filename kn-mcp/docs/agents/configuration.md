@@ -61,6 +61,15 @@ cascade) and `unwritable`: the steps the apply would refuse, each `{type, key, r
 An unwritable step makes the apply `422 ITEM_NOT_WRITABLE`: change the request, do not ask for an
 approval.
 
+**The plan checks views and fields.** Before it answers, the plan runs the save checks of every
+`ui-views`, `fields` and `metrics` item it writes, against its end state (the stored items with
+the plan's items laid over them and its deletes taken out), so a view over a collection the same
+plan creates passes. Any problem refuses the plan `422`, every problem at once, each with the code
+the apply would give (`VIEW_INVALID` with `meta.diagnostic`, `FORMULA_INVALID`, …), `meta.item`
+`{type, key}` and a pointer into its item: fix them all and plan again. The data checks (unique
+values, required fields on stored records) still run only at apply. To write a view, read
+kn://docs/views and call `describe_view_components` for the blocks' props.
+
 ## Show, then apply
 
 Show the person the plan's steps before you apply: every destructive and every unwritable step.

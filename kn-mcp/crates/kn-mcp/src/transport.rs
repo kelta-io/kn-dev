@@ -1065,6 +1065,8 @@ pub async fn answer(
                     None
                 };
                 tools.extend(crate::view::tools(&catalog, saved.as_ref()));
+                // Kn-dev spec p8/17 R4: the blocks a view may place, after the view tools.
+                tools.extend(crate::components::tools(&catalog));
                 tools.extend(automation.tools());
                 tools.extend(operations.tools());
                 Ok(json!({"tools": tools}))
@@ -1181,6 +1183,7 @@ async fn tools_call(
     let label = TOOL_NAMES
         .iter()
         .chain(crate::view::VIEW_TOOL_NAMES.iter())
+        .chain([crate::components::DESCRIBE_VIEW_COMPONENTS].iter())
         .chain(AUTOMATION_TOOL_NAMES.iter())
         .copied()
         .find(|t| *t == name)
@@ -1258,6 +1261,26 @@ async fn tools_call(
         metrics.tool_call(crate::view::SHOW_VIEW, result.outcome, started.elapsed());
         return Ok(result.to_json());
     }
+    if name == crate::components::DESCRIBE_VIEW_COMPONENTS {
+        if !crate::components::listed(&catalog) {
+            return Err(unknown());
+        }
+        let started = std::time::Instant::now();
+        let result = crate::components::call(
+            &catalog,
+            api,
+            &arguments,
+            settings.max_result_bytes,
+            metrics,
+        )
+        .await;
+        metrics.tool_call(
+            crate::components::DESCRIBE_VIEW_COMPONENTS,
+            result.outcome,
+            started.elapsed(),
+        );
+        return Ok(result.to_json());
+    }
     if name == crate::view::SHOW_RECORD {
         if !crate::view::listed(&catalog) {
             return Err(unknown());
@@ -1267,7 +1290,7 @@ async fn tools_call(
             &catalog,
             api,
             &arguments,
-            settings.max_result_bytes,
+            (settings.max_view_bytes, settings.max_result_bytes),
             &settings.workspace,
             metrics,
         )

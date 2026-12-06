@@ -38,6 +38,14 @@ describe('the view app catalog', () => {
     expect(EXCLUDED_KEYS).not.toContain('kn.record-detail');
   });
 
+  it('kn.record-list is kept', () => {
+    // Kn-dev spec p8/17 R18: the read-only session draws the list (R17).
+    expect(coreCatalog().map((entry) => entry.key)).toContain('kn.record-list');
+    expect(EXCLUDED_KEYS).not.toContain('kn.record-list');
+    const records = JSON.parse(protocol) as { key: string }[];
+    expect(records.map((record) => record.key)).toContain('kn.record-list');
+  });
+
   it('every excluded key exists', () => {
     const keys = new Set(COMPILED.map((entry) => entry.key));
     for (const key of EXCLUDED_KEYS) expect(keys.has(key), key).toBe(true);

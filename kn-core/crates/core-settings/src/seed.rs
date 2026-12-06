@@ -84,6 +84,7 @@ mod tests {
             "platform",
             false,
         ),
+        ("config.plan.max-problems", r#"200"#, "P", "platform", false),
         ("config.apply.approval-ttl-seconds", r#"3600"#, "P", "platform", false),
         ("config.apply.destructive-by-pat", r#"false"#, "N", "admin", false),
         ("config.managed-by-git", r#""off""#, "N", "client", false),

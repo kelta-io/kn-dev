@@ -134,6 +134,8 @@ pub fn list() -> Vec<Value> {
         "description": "The collections you can read, with your actions on each (the list_collections answer).",
         "mimeType": JSON,
     })];
+    // Kn-dev spec p8/17 R5: the blocks a view may place.
+    resources.push(crate::components::resources());
     resources.extend(docs().into_iter().map(|doc| {
         json!({
             "uri": format!("{DOC_PREFIX}{}", doc.topic),
@@ -170,6 +172,7 @@ pub fn templates() -> Vec<Value> {
             "description": "A flow's launch description: its trigger type and the JSON Schema of its input (the describe_flow answer).",
             "mimeType": JSON,
         }),
+        crate::components::template(),
     ]
 }
 
@@ -198,6 +201,17 @@ pub async fn read(
             .ok_or(ReadError::NotFound)?;
         let text = text_of(&doc.file).ok_or(ReadError::NotFound)?;
         return Ok(contents(uri, MARKDOWN, text.to_owned()));
+    }
+    // Kn-dev spec p8/17 R5: the components index and one block's descriptor, as the caller.
+    if let Some(read) = crate::components::read(uri, api, limits, metrics).await {
+        return match read {
+            Ok(Some(document)) => Ok(contents(uri, JSON, document.to_string())),
+            Ok(None) => Err(ReadError::NotFound),
+            Err(ApiError::Api { status, .. }) if status.is_client_error() => {
+                Err(ReadError::NotFound)
+            }
+            Err(error) => Err(ReadError::Platform(error)),
+        };
     }
     if uri == COLLECTIONS_URI {
         let catalog = Catalog::read(api, limits, metrics)
@@ -358,6 +372,7 @@ mod tests {
             uris,
             [
                 "kn://collections",
+                "kn://components",
                 "kn://docs/api",
                 "kn://docs/records",
                 "kn://docs/collections",
@@ -514,5 +529,94 @@ mod tests {
         let text = read["contents"][0]["text"].as_str().unwrap();
         assert!(text.contains("\"inputSchema\""), "{text}");
         assert!(!text.contains("definition"), "{text}");
+    }
+
+    fn doc(name: &str) -> &'static str {
+        FILES.iter().find(|(file, _)| *file == name).unwrap().1
+    }
+
+    /// The fenced `json` blocks of a doc that are view definitions.
+    fn definitions(text: &str) -> Vec<Value> {
+        text.split("```json")
+            .skip(1)
+            .filter_map(|rest| rest.split("```").next())
+            .map(|block| {
+                serde_json::from_str::<Value>(block).unwrap_or_else(|e| panic!("{e}: {block}"))
+            })
+            .filter(|value| value.get("schemaVersion").is_some())
+            .collect()
+    }
+
+    /// Kn-dev spec p8/17 R6: each example definition of `kn://docs/views` checks against the
+    /// seeded catalog, as a saved view of a reader of `orders`.
+    #[test]
+    fn views_doc_examples_check() {
+        let catalog = crate::catalog::Catalog::of(
+            &[crate::catalog::tests::definition(
+                "orders",
+                false,
+                json!({"type": "object", "required": ["name"], "properties": {
+                    "name": {"type": "string"}, "amount": {"type": "number"},
+                    "status": {"type": "string", "enum": ["open", "won"]}}}),
+            )],
+            &json!({"systemPermissions": {}, "fieldPermissions": {}, "objectPermissions": {"orders":
+                {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": false}}}),
+            500,
+        );
+        let examples = definitions(doc("views.md"));
+        assert!(examples.len() >= 5, "{} examples", examples.len());
+        for example in examples {
+            let routes = BTreeSet::from(["orders.list".to_owned()]);
+            let problems = crate::view::check_saved(&catalog, &example, routes);
+            assert!(problems.is_empty(), "{problems:?} in {example}");
+        }
+    }
+
+    /// Kn-dev spec p8/17 R6: the guide shows a button that runs a flow.
+    #[test]
+    fn views_doc_names_the_flow_button() {
+        let text = doc("views.md");
+        let button = definitions(text).into_iter().find(|example| {
+            example["actions"].as_object().is_some_and(|actions| {
+                actions
+                    .values()
+                    .any(|a| a["adapter"] == "flow" && a["operation"] == "flow.launch")
+            })
+        });
+        let button = button.expect("no flow.launch example");
+        assert_eq!(button["nodes"][0]["type"], "kn.button");
+        assert!(text.contains("MANAGE_WORKFLOWS"));
+        assert!(text.contains("describe_view_components"));
+    }
+
+    /// Kn-dev spec p8/17 R6, R9: the guide no longer says a view is checked only at apply.
+    #[test]
+    fn views_doc_has_no_apply_only_claim() {
+        let text = doc("views.md");
+        assert!(!text.contains("run on the plan's apply"), "{text}");
+        assert!(text.contains("The plan checks views and fields"));
+    }
+
+    /// Kn-dev spec p8/17 K8: no guide holds a JSON Schema object; each points to
+    /// `describe_config_type` or `describe_view_components` instead.
+    #[test]
+    fn no_doc_copies_a_schema() {
+        for (name, text) in FILES {
+            for block in text
+                .split("```json")
+                .skip(1)
+                .filter_map(|rest| rest.split("```").next())
+            {
+                assert!(!block.contains("\"$schema\""), "{name} copies a schema");
+                assert!(
+                    !block.contains("\"propsSchema\""),
+                    "{name} copies a props schema"
+                );
+                assert!(
+                    !(block.contains("\"properties\"") && block.contains("\"type\": \"object\"")),
+                    "{name} copies a schema: {block}"
+                );
+            }
+        }
     }
 }

@@ -95,6 +95,18 @@ mod tests {
     use sha2::Digest as _;
 
     /// C6: a `tenant`-tier distribution version with no `baseUrl`, pinned to its package.
+    /// Kn-dev spec p8/17 R25: the description names the component reads, so the admin sees them.
+    #[test]
+    fn description_names_the_component_reads() {
+        let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
+        let description = manifest["description"].as_str().unwrap();
+        assert!(
+            description.contains("describe_view_components"),
+            "{description}"
+        );
+        assert!(description.contains("kn://components"), "{description}");
+    }
+
     #[test]
     fn the_manifest_is_a_native_tenant_version_with_its_package() {
         let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();

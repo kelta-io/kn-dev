@@ -3321,6 +3321,7 @@ mod lifecycle_builds;
 mod member_quotas;
 mod message_templates;
 mod module_versions;
+mod plan_checks;
 
 mod identity_security;
 mod internal;

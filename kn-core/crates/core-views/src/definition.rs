@@ -1042,8 +1042,11 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
     if let Some(required) = schema.get("required").and_then(Value::as_array) {
         for name in required.iter().filter_map(Value::as_str) {
             if !props.contains_key(name) {
-                walk.report
-                    .error("VIEW_PROP_REQUIRED", child(at, name), &format!("The prop `{name}` is required"));
+                walk.report.error(
+                    "VIEW_PROP_REQUIRED",
+                    child(at, name),
+                    &format!("The prop `{name}` is required"),
+                );
             }
         }
     }
@@ -1491,11 +1494,8 @@ fn check_action(name: &str, action: &Value, walk: &mut Walk<'_>) {
         .collect();
     if !missing.is_empty() {
         for member in missing {
-            walk.report.error(
-                CODE,
-                child(&at, member),
-                &format!("The action needs `{member}`"),
-            );
+            walk.report
+                .error(CODE, child(&at, member), &format!("The action needs `{member}`"));
         }
         return;
     }

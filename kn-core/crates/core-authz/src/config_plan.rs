@@ -744,6 +744,9 @@ struct Computed {
     installed: Option<Installed>,
     /// A sandbox copy's rebound values (kn-dev spec p6/03 C11).
     rebound: Vec<core_config::copy::Rebound>,
+    /// The problems of the checks the computation runs (kn-dev spec p8/09 R5, p8/14 R4): each
+    /// caller refuses on any, the plan route with its own checks' problems (kn-dev spec p8/17 R12).
+    problems: Vec<PlanProblem>,
 }
 
 /// The sandbox's `ACTIVE` users' emails, lower-cased (kn-dev spec p6/03 C11).
@@ -946,9 +949,15 @@ async fn compute_plan(
         rebound = core_config::copy::rebind(&mut desired, types, frozen, &snapshot, &present, &copy.owner_email);
     }
     // Kn-dev spec p8/09 R5: a metric's write check runs in the plan too, so a plan shows it.
-    metric_problems(state, tx, &request.source, &desired, &snapshot).await?;
+    let mut problems = metric_problems(state, tx, &request.source, &desired, &snapshot).await?;
     // Kn-dev spec p8/14 R4: so does the icon check.
-    icon_problems(state.pipeline.registry(), types, &request.source, &desired, &snapshot)?;
+    problems.extend(icon_problems(
+        state.pipeline.registry(),
+        types,
+        &request.source,
+        &desired,
+        &snapshot,
+    ));
     let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
     let installed = match &request.bundle {
@@ -978,20 +987,20 @@ async fn compute_plan(
         desired,
         installed,
         rebound,
+        problems,
     })
 }
 
 /// Kn-dev spec p8/09 R5: the write check of each `metrics` item the plan writes (one that differs
-/// from the tenant's), against the tenant's metadata as it is. Any problem refuses the plan with
-/// `422 METRIC_INVALID`, one entry of `meta.problems` per problem: in the items form at the item's
-/// `content` pointer, in the files form at `files`, naming the item and its attribute.
+/// from the tenant's), against the tenant's metadata as it is: one `METRIC_INVALID` problem per
+/// problem, at the item's `content` pointer (kn-dev spec p8/17 R12).
 async fn metric_problems(
     state: &AuthzState,
     tx: &mut TenantTx<'_>,
     source: &Source,
     desired: &Desired,
     snapshot: &Snapshot,
-) -> Result<(), ApiError> {
+) -> Result<Vec<PlanProblem>, ApiError> {
     let written: Vec<(String, Map<String, Value>)> = desired
         .items
         .iter()
@@ -1002,55 +1011,56 @@ async fn metric_problems(
         .map(|(node, item)| (node.key.clone(), item.clone()))
         .collect();
     let found = crate::metrics::plan_problems(state.pipeline.registry(), &state.settings, tx, written).await?;
-    if found.is_empty() {
-        return Ok(());
-    }
-    let content_of = |key: &str| match source {
-        Source::Items { items, .. } => items
-            .iter()
-            .position(|entry| {
-                entry.config_type == crate::metrics::METRICS
-                    && entry.content.get("name").and_then(Value::as_str) == Some(key)
-            })
-            .map(|index| format!("/data/attributes/items/{index}/content")),
-        Source::Files(_) => None,
-    };
+    let registry = state.pipeline.registry();
     let mut problems = Vec::new();
     for (key, errors) in &found {
-        let content = content_of(key);
+        let node = NodeId::new(crate::metrics::METRICS, key);
+        let content = content_pointer(registry, source, &node);
         for error in errors {
             let field = error.field.clone().unwrap_or_default();
-            problems.push(match &content {
-                Some(content) => (format!("{content}/{field}"), error.message.clone()),
-                None => (
-                    "/data/attributes/files".to_owned(),
-                    format!("metrics '{key}' /{field}: {}", error.message),
-                ),
+            let object = json!({
+                "code": crate::metrics::METRIC_INVALID,
+                "detail": error.message,
+                "source": {"pointer": format!("/data/attributes/{field}")},
             });
+            problems.push(PlanProblem::located(&node, content.as_deref(), object));
         }
     }
-    Err(PlanError::Items {
-        code: crate::metrics::METRIC_INVALID,
-        problems,
-    }
-    .into())
+    Ok(problems)
 }
 
 /// `422 ICON_UNKNOWN` (kn-dev spec p8/14 R4).
 pub const ICON_UNKNOWN: &str = "ICON_UNKNOWN";
 
+/// The `content` pointer of `node`'s entry in the items form; `None` in the files form.
+fn content_pointer(registry: &SystemCollectionRegistry, source: &Source, node: &NodeId) -> Option<String> {
+    let Source::Items { items, .. } = source else {
+        return None;
+    };
+    items
+        .iter()
+        .position(|entry| {
+            entry.config_type == node.kind
+                && registry.get(&node.kind).is_some_and(|collection| {
+                    entry.content.as_object().is_some_and(|content| {
+                        natural_key(collection, content, &mut |_, value| value.as_str().map(str::to_owned)).as_deref()
+                            == Some(node.key.as_str())
+                    })
+                })
+        })
+        .map(|index| format!("/data/attributes/items/{index}/content"))
+}
+
 /// Kn-dev spec p8/14 R4: the icon check of each item the plan writes (one that differs from the
-/// tenant's): an icon member that names no icon of the set refuses the plan with
-/// `422 ICON_UNKNOWN`, one entry of `meta.problems` per member: in the items form at the member's
-/// pointer under the item's `content`, in the files form at `files`, naming the item and member.
-/// A name the stored item already holds at the same pointer is not judged again.
+/// tenant's): an icon member that names no icon of the set is one `ICON_UNKNOWN` problem at the
+/// member's pointer. A name the stored item already holds at the same pointer is not judged again.
 fn icon_problems(
     registry: &SystemCollectionRegistry,
     types: &ConfigTypes,
     source: &Source,
     desired: &Desired,
     snapshot: &Snapshot,
-) -> Result<(), PlanError> {
+) -> Vec<PlanProblem> {
     let mut problems = Vec::new();
     for (node, item) in &desired.items {
         let stored = snapshot.items.get(node).map(|stored| &stored.content);
@@ -1061,41 +1071,241 @@ fn icon_problems(
         if found.is_empty() {
             continue;
         }
-        let content = match source {
-            Source::Items { items, .. } => items
-                .iter()
-                .position(|entry| {
-                    entry.config_type == node.kind
-                        && registry.get(&node.kind).is_some_and(|collection| {
-                            entry.content.as_object().is_some_and(|content| {
-                                natural_key(collection, content, &mut |_, value| value.as_str().map(str::to_owned))
-                                    .as_deref()
-                                    == Some(node.key.as_str())
-                            })
-                        })
-                })
-                .map(|index| format!("/data/attributes/items/{index}/content")),
-            Source::Files(_) => None,
-        };
+        let content = content_pointer(registry, source, node);
         for error in found {
             let field = error.field.clone().unwrap_or_default();
-            problems.push(match &content {
-                Some(content) => (format!("{content}/{field}"), error.message.clone()),
-                None => (
-                    "/data/attributes/files".to_owned(),
-                    format!("{} '{}' /{field}: {}", node.kind, node.key, error.message),
-                ),
+            let object = json!({
+                "code": ICON_UNKNOWN,
+                "detail": error.message,
+                "source": {"pointer": format!("/data/attributes/{field}")},
             });
+            problems.push(PlanProblem::located(node, content.as_deref(), object));
         }
     }
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(PlanError::Items {
-            code: ICON_UNKNOWN,
-            problems,
-        })
+    problems
+}
+
+/// `config.plan.max-problems` (kn-dev spec p8/17 R12).
+const MAX_PROBLEMS: &str = "config.plan.max-problems";
+
+/// One problem of a refused plan (kn-dev spec p8/17 R12): a JSON:API error object with the code
+/// the apply would give, its `source.pointer` into the request and `meta.item`.
+#[derive(Clone, Debug)]
+pub(crate) struct PlanProblem(Value);
+
+impl PlanProblem {
+    /// `error`, an error object whose `source.pointer` is under `/data/attributes` of the item's
+    /// own row, located in the request: under `content` in the items form, at `files` (the item
+    /// and attribute named in `detail`) in the files form.
+    fn located(node: &NodeId, content: Option<&str>, mut error: Value) -> Self {
+        let pointer = error["source"]["pointer"].as_str().unwrap_or_default().to_owned();
+        let rest = pointer.strip_prefix("/data/attributes").unwrap_or(&pointer).to_owned();
+        match content {
+            Some(content) => error["source"] = json!({"pointer": format!("{content}{rest}")}),
+            None => {
+                let detail = error["detail"].as_str().unwrap_or_default().to_owned();
+                error["detail"] = json!(format!("{} '{}' {rest}: {detail}", node.kind, node.key));
+                error["source"] = json!({"pointer": "/data/attributes/files"});
+            }
+        }
+        error["status"] = json!("422");
+        error["title"] = json!("Unprocessable Content");
+        let item = json!({"type": node.kind, "key": node.key});
+        match error.get_mut("meta").and_then(Value::as_object_mut) {
+            Some(meta) => {
+                meta.insert("item".into(), item);
+            }
+            None => error["meta"] = json!({"item": item}),
+        }
+        Self(error)
     }
+}
+
+/// A plan refused for `problems` (kn-dev spec p8/17 R12): `422`, one error per problem, at most
+/// `max`; past it the last kept error says `meta.truncated: true`.
+fn refused(mut problems: Vec<PlanProblem>, max: usize) -> ApiError {
+    let truncated = problems.len() > max;
+    problems.truncate(max);
+    let mut errors: Vec<Value> = problems.into_iter().map(|problem| problem.0).collect();
+    if truncated && let Some(last) = errors.last_mut() {
+        last["meta"]["truncated"] = json!(true);
+    }
+    ApiError::many(StatusCode::UNPROCESSABLE_ENTITY, errors)
+}
+
+/// The refusal of a computation's problems, if any.
+fn refuse(state: &AuthzState, problems: Vec<PlanProblem>) -> Result<(), ApiError> {
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let max = state.settings.platform().get::<u64>(MAX_PROBLEMS).unwrap_or(200);
+    Err(refused(problems, usize::try_from(max).unwrap_or(200)))
+}
+
+/// The steps whose items the plan checks (kn-dev spec p8/17 R9, R13, R15): a created, updated or
+/// replaced `ui-views` or `fields` item that is writable and differs from the stored one. Empty
+/// means the plan reads nothing more.
+fn checked_steps<'p>(
+    steps: &'p [Step],
+    snapshot: &Snapshot,
+    desired: &Desired,
+    unwritable: &[Unwritable],
+) -> Vec<&'p Step> {
+    steps
+        .iter()
+        .filter(|step| matches!(step.action, Action::Create | Action::Update | Action::Replace))
+        .filter(|step| step.node.kind == "ui-views" || step.node.kind == core_model::kernel::FIELDS)
+        .filter(|step| !unwritable.iter().any(|entry| entry.node == step.node))
+        .filter(|step| {
+            desired
+                .items
+                .get(&step.node)
+                .is_some_and(|content| snapshot.items.get(&step.node).map(|stored| &stored.content) != Some(content))
+        })
+        .collect()
+}
+
+/// Kn-dev spec p8/17 R9-R13: the save checks of every `ui-views` and `fields` item the plan writes
+/// (created, updated or replaced; an item equal to the stored one is not checked), against the
+/// plan's end state, as the planning caller. A step `for_caller` already found unwritable is not
+/// checked. Each problem is the apply's error, located in the request.
+#[allow(clippy::too_many_arguments)]
+async fn save_problems(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    source: &Source,
+    plan: &Plan,
+    snapshot: &Snapshot,
+    desired: &Desired,
+    unwritable: &[Unwritable],
+    ceilings: &core_metadata::ViewCeilings,
+) -> Result<Vec<PlanProblem>, ApiError> {
+    const VIEWS: &str = "ui-views";
+    let checked = checked_steps(&plan.steps, snapshot, desired, unwritable);
+    if checked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let removed = removed_nodes(&plan.steps, &plan.cascades, desired);
+    let end_state = core_metadata::plan_checks::EndState::new(snapshot, &desired.items, &removed);
+    let stored: BTreeMap<String, core_storage::definition::UserCollection> = core_storage::definition::load_all(tx)
+        .await?
+        .into_iter()
+        .map(|collection| (collection.name.clone(), collection))
+        .collect();
+    let registry = state.pipeline.registry();
+    let tenant = tx.tenant();
+    let mut problems = Vec::new();
+    let has_fields = checked.iter().any(|step| step.node.kind == core_model::kernel::FIELDS);
+    if has_fields {
+        let catalog = {
+            let mut write = Tx::Tenant(&mut *tx);
+            fields::tenant_catalog(registry, &mut write).await?
+        };
+        let limits = core_metadata::formulas::FormulaOptions::resolve(&state.settings, Some(tenant))
+            .await?
+            .limits;
+        let inputs = core_metadata::plan_checks::FieldInputs {
+            registry,
+            catalog: &catalog,
+            stored: &stored,
+            limits,
+            api: true,
+        };
+        for step in checked
+            .iter()
+            .filter(|step| step.node.kind == core_model::kernel::FIELDS)
+        {
+            let Some(content) = desired.items.get(&step.node) else {
+                continue;
+            };
+            let before = (step.action == Action::Update)
+                .then(|| snapshot.items.get(&step.node))
+                .flatten();
+            let found =
+                core_metadata::plan_checks::field_problems(&end_state, &inputs, &step.node.key, content, before);
+            let errors = match found {
+                Ok(errors) if errors.is_empty() => continue,
+                Ok(errors) => WriteError::Validation(errors),
+                Err(error) => error,
+            };
+            problems.extend(write_problems(registry, source, &step.node, errors)?);
+        }
+    }
+    let views: Vec<&&Step> = checked.iter().filter(|step| step.node.kind == VIEWS).collect();
+    if let (false, Some(collection)) = (views.is_empty(), registry.get(VIEWS)) {
+        let end = crate::views::PlanEnd {
+            state: end_state,
+            stored: &stored,
+        };
+        let platform = state.authorization.as_ref().and_then(|a| a.platform_module_routes());
+        let plan_views = crate::views::PlanViews {
+            ceilings,
+            // R13: the apply's hook learns module operations with `MODULE_OPERATIONS_READ`
+            // (`VIEW_SETUP`) on the writer's profile; a planner holds `VIEW_SETUP` on the meet,
+            // so on its own profile too, or `planned` refused it.
+            operations: true,
+            platform: platform.map(|routes| &**routes),
+            modules: &state.view_modules,
+        };
+        for step in views {
+            let Some(content) = desired.items.get(&step.node) else {
+                continue;
+            };
+            let before = (step.action == Action::Update)
+                .then(|| snapshot.items.get(&step.node))
+                .flatten()
+                .map(|item| &item.record);
+            let mut after = before.cloned().unwrap_or_default();
+            for (name, value) in content {
+                after.insert(name.clone(), value.clone());
+            }
+            let mut write = Tx::Tenant(&mut *tx);
+            let judged =
+                crate::views::plan_problems(&mut write, registry, collection, &plan_views, &end, before, &after).await;
+            if let Err(error) = judged {
+                problems.extend(write_problems(registry, source, &step.node, error)?);
+            }
+        }
+    }
+    Ok(problems)
+}
+
+/// The nodes a plan removes: its deletes and their cascade members, less what it writes again.
+fn removed_nodes(
+    steps: &[Step],
+    cascades: &BTreeMap<NodeId, Vec<NodeId>>,
+    desired: &Desired,
+) -> std::collections::BTreeSet<NodeId> {
+    steps
+        .iter()
+        .filter(|step| step.action == Action::Delete)
+        .flat_map(|step| std::iter::once(&step.node).chain(step.cascade.iter()))
+        .chain(cascades.values().flatten())
+        .filter(|node| !desired.items.contains_key(*node))
+        .cloned()
+        .collect()
+}
+
+/// A check's refusal as plan problems: the apply's error objects, located in the request. An
+/// error no save check gives (a read that failed) refuses the plan as it is.
+fn write_problems(
+    registry: &SystemCollectionRegistry,
+    source: &Source,
+    node: &NodeId,
+    error: WriteError,
+) -> Result<Vec<PlanProblem>, ApiError> {
+    if !matches!(
+        error,
+        WriteError::Validation(_) | WriteError::View { .. } | WriteError::Forbidden(_)
+    ) {
+        return Err(error.into());
+    }
+    let content = content_pointer(registry, source, node);
+    Ok(ApiError::from(error)
+        .errors()
+        .iter()
+        .map(|object| PlanProblem::located(node, content.as_deref(), object.clone()))
+        .collect())
 }
 
 /// The record counts of a plan's drops, for information only (R18).
@@ -1345,8 +1555,10 @@ async fn plan_with(state: &AuthzState, caller: &Caller, request: &TreeRequest) -
     let user = caller.principal.user_id;
     let frozen: Frozen = plan_facts(&mut prepared, tenant, user).await?;
     prepared.security_metadata_shared().await.map_err(lock_error)?;
+    // Kn-dev spec p8/17 R9: the view checks' platform ceilings, read as the apply reads them.
+    let ceilings = crate::views::apply_ceilings(prepared.conn()).await?;
     let mut tx = prepared.narrow().await?;
-    let done = planned(state, &mut tx, caller, &frozen, &types, request).await;
+    let done = planned(state, &mut tx, caller, &frozen, &types, &ceilings, request).await;
     let body = match done {
         Ok(body) => body,
         Err(error) => {
@@ -1560,12 +1772,14 @@ pub(crate) async fn plan_facts(
     read_facts!(prepared, tenant, user)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn planned(
     state: &AuthzState,
     tx: &mut TenantTx<'_>,
     caller: &Caller,
     frozen: &Frozen,
     types: &ConfigTypes,
+    ceilings: &core_metadata::ViewCeilings,
     request: &TreeRequest,
 ) -> Result<Value, ApiError> {
     let principal = active_principal(tx, caller, frozen.platform_admin).await?;
@@ -1579,11 +1793,26 @@ async fn planned(
         desired,
         installed,
         rebound,
+        mut problems,
     } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
+    let for_this = for_caller(&plan, &snapshot, types, &principal, &inputs, frozen);
+    // Kn-dev spec p8/17 R9: the view and field save checks, with the metric and icon problems.
+    let saved = save_problems(
+        state,
+        tx,
+        &request.source,
+        &plan,
+        &snapshot,
+        &desired,
+        &for_this.unwritable,
+        ceilings,
+    )
+    .await?;
+    problems.extend(saved);
+    refuse(state, problems)?;
     annotate_counts(tx, &mut plan).await?;
     let violations = condition_violations(state, tx, &plan).await?;
-    let for_this = for_caller(&plan, &snapshot, types, &principal, &inputs, frozen);
     let mut document = plan_document(&plan, &for_this, installed.as_ref());
     if !violations.is_empty() {
         document["meta"] = json!({"conditionViolations": violations});
@@ -1828,8 +2057,10 @@ async fn apply_in(
         snapshot,
         desired,
         installed,
+        problems,
         ..
     } = compute_plan(state, tx, frozen, types, request).await?;
+    refuse(state, problems)?;
     check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     started.installed = installed;
     // Kn-dev spec p6/03 → Create step 4: a create's copy plans and applies in one transaction; no
@@ -2781,8 +3012,10 @@ async fn approved_plan(
         plan,
         snapshot,
         desired,
+        problems,
         ..
     } = compute_plan(state, tx, frozen, types, request).await?;
+    refuse(state, problems)?;
     check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     if request.plan_digest.as_deref() != Some(plan.digest.as_str()) {
         return Err(
@@ -2926,6 +3159,91 @@ mod tests {
         snapshot
     }
 
+    #[test]
+    fn end_state_overlays_desired_and_drops_deletes() {
+        // Kn-dev spec p8/17 R10: a stored view the plan changes reads as planned, a deleted field and
+        // its cascade member are gone, and an item the plan deletes and writes again (a replace) stays.
+        let view = node("ui-views", "orders.board");
+        let gone = node("fields", "orders.old");
+        let member = node("ui-views", "orders.old-board");
+        let replaced = node("fields", "orders.kept");
+        let mut stored = snapshot(&[(view.clone(), true), (gone.clone(), true), (member.clone(), true)]);
+        for item in stored.items.values_mut() {
+            item.content = json!({"name": item.node.key, "label": "stored"})
+                .as_object()
+                .unwrap()
+                .clone();
+        }
+        let mut wanted = desired(Mode::Merge, &[view.clone(), replaced.clone()], &[gone.clone()]);
+        wanted.items.insert(
+            view.clone(),
+            json!({"name": view.key, "label": "planned"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        let steps = vec![
+            step(gone.clone(), vec![member.clone()]),
+            step(replaced.clone(), Vec::new()),
+        ];
+        let cascades = BTreeMap::from([(gone.clone(), vec![member.clone()])]);
+        let removed = removed_nodes(&steps, &cascades, &wanted);
+        assert_eq!(
+            removed,
+            std::collections::BTreeSet::from([gone.clone(), member.clone()])
+        );
+        let end = core_metadata::plan_checks::EndState::new(&stored, &wanted.items, &removed);
+        assert_eq!(end.content("ui-views", "orders.board").unwrap()["label"], "planned");
+        assert!(end.content("fields", "orders.old").is_none());
+        assert!(end.content("ui-views", "orders.old-board").is_none());
+        assert!(end.content("fields", "orders.kept").is_some());
+        let (present, removed_names) = end.names("ui-views");
+        assert!(present.contains("orders.board"));
+        assert!(removed_names.contains("orders.old-board"));
+    }
+
+    /// Kn-dev spec p8/17 R15: a plan with no `ui-views` or `fields` item checks nothing, so it
+    /// reads nothing more; an unchanged or unwritable view is not checked either.
+    #[test]
+    fn a_plan_without_views_or_fields_checks_nothing() {
+        let collection = node("collections", "orders");
+        let picklist = node("global-picklists", "levels");
+        let view = node("ui-views", "orders.board");
+        let other = node("ui-views", "orders.other");
+        let wanted = desired(Mode::Merge, &[collection.clone(), picklist.clone()], &[]);
+        let create = |node: &NodeId| Step {
+            action: Action::Create,
+            ..step(node.clone(), Vec::new())
+        };
+        let steps = vec![create(&collection), create(&picklist)];
+        assert!(checked_steps(&steps, &snapshot(&[]), &wanted, &[]).is_empty());
+
+        let mut stored = snapshot(&[(view.clone(), true)]);
+        let mut wanted = desired(Mode::Merge, &[view.clone(), other.clone()], &[]);
+        let same = json!({"name": "orders.board"}).as_object().unwrap().clone();
+        stored.items.get_mut(&view).unwrap().content = same.clone();
+        wanted.items.insert(view.clone(), same);
+        wanted.items.insert(
+            other.clone(),
+            json!({"name": "orders.other"}).as_object().unwrap().clone(),
+        );
+        let steps = vec![
+            create(&view),
+            create(&other),
+            step(node("ui-views", "orders.gone"), Vec::new()),
+        ];
+        let checked = checked_steps(&steps, &stored, &wanted, &[]);
+        assert_eq!(
+            checked.iter().map(|s| s.node.clone()).collect::<Vec<_>>(),
+            [other.clone()]
+        );
+        let unwritable = [Unwritable {
+            node: other.clone(),
+            reason: Reason::Delegated,
+        }];
+        assert!(checked_steps(&steps, &stored, &wanted, &unwritable).is_empty());
+    }
+
     /// Kn-dev spec p8/14 R4: a plan refuses an icon member that names no icon of the set, at the
     /// member's pointer under the item's content; a stored name it keeps is not judged again.
     #[test]
@@ -2973,13 +3291,13 @@ mod tests {
             items: entries,
             deletes: Vec::new(),
         };
-        let Err(PlanError::Items { code, problems }) =
-            icon_problems(&registry, &types, &source, &wanted, &Snapshot::default())
-        else {
-            panic!("an unknown icon passes the plan");
-        };
-        assert_eq!(code, ICON_UNKNOWN);
-        let pointers: Vec<&str> = problems.iter().map(|(at, _)| at.as_str()).collect();
+        let problems = icon_problems(&registry, &types, &source, &wanted, &Snapshot::default());
+        assert!(!problems.is_empty(), "an unknown icon passes the plan");
+        assert!(problems.iter().all(|problem| problem.0["code"] == ICON_UNKNOWN));
+        let pointers: Vec<&str> = problems
+            .iter()
+            .map(|problem| problem.0["source"]["pointer"].as_str().unwrap_or_default())
+            .collect();
         assert_eq!(
             pointers,
             [
@@ -2996,27 +3314,24 @@ mod tests {
                 .clone();
         }
         wanted.items.remove(&node("ui-routes", "ops.home"));
-        assert!(icon_problems(&registry, &types, &source, &wanted, &stored).is_err());
+        assert!(!icon_problems(&registry, &types, &source, &wanted, &stored).is_empty());
         let mut kept = menu.clone();
         kept["items"] = json!([{"key": "b", "label": "B", "icon": "not-an-icon"}]);
         wanted
             .items
             .insert(node("ui-menus", "ops"), kept.as_object().unwrap().clone());
-        assert!(icon_problems(&registry, &types, &source, &wanted, &stored).is_ok());
+        assert!(icon_problems(&registry, &types, &source, &wanted, &stored).is_empty());
         let files = Source::Files(tree::receive(Vec::new()).unwrap());
         wanted
             .items
             .insert(node("ui-routes", "ops.home"), route.as_object().unwrap().clone());
-        let Err(PlanError::Items { problems, .. }) = icon_problems(&registry, &types, &files, &wanted, &stored) else {
-            panic!("an unknown icon passes the files form");
-        };
+        let problems = icon_problems(&registry, &types, &files, &wanted, &stored);
         assert_eq!(problems.len(), 1);
-        assert_eq!(problems[0].0, "/data/attributes/files");
-        assert!(
-            problems[0].1.starts_with("ui-routes 'ops.home' /icon: "),
-            "{}",
-            problems[0].1
-        );
+        let error = &problems[0].0;
+        assert_eq!(error["source"]["pointer"], "/data/attributes/files");
+        assert_eq!(error["meta"]["item"], json!({"type": "ui-routes", "key": "ops.home"}));
+        let detail = error["detail"].as_str().unwrap_or_default();
+        assert!(detail.starts_with("ui-routes 'ops.home' /icon: "), "{detail}");
     }
 
     /// Kn-dev spec p5/15 C11: a merge plan compares the types it names, its steps' and their

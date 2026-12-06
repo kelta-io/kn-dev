@@ -519,20 +519,30 @@ fn component_field_schemas_embed_the_descriptor_contract() {
 fn ui_views_definition_embeds_view_v1() {
     let schema = schema_of("ui-views");
     let reference = schema["properties"]["definition"]["$ref"].as_str().unwrap();
-    assert_eq!(reference, "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json");
+    assert_eq!(
+        reference,
+        "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json"
+    );
     // The `$ref` resolves to the embedded copy, which carries that `$id`.
     let view = &schema["$defs"]["view.v1"];
     assert_eq!(view["$id"], json!(reference));
     assert!(view["$defs"]["flowLaunchInput"].is_object());
     let text = view.to_string();
-    for kind in ["navigate", "setState", "openDialog", "closeDialog", "submitForm", "toast", "invoke"] {
+    for kind in [
+        "navigate",
+        "setState",
+        "openDialog",
+        "closeDialog",
+        "submitForm",
+        "toast",
+        "invoke",
+    ] {
         assert!(text.contains(&format!("\"{kind}\"")), "{kind}");
     }
     // Descriptive: the stored, valid corpus definition still validates through the type schema.
     let resources = Resources::new([&schema]);
     let id = schema["$id"].as_str().unwrap();
-    let corpus: Value =
-        serde_json::from_str(include_str!("../../../../schemas/ui/view-corpus.v1.json")).unwrap();
+    let corpus: Value = serde_json::from_str(include_str!("../../../../schemas/ui/view-corpus.v1.json")).unwrap();
     let valid = corpus["cases"]
         .as_array()
         .unwrap()

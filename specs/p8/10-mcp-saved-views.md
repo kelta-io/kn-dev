@@ -225,7 +225,7 @@ For Craig. Each with the extractor's recommendation. **All four decided (Craig, 
   `kn.tree` could draw read-only too. *Recommendation:* not in this slice. Each emits different
   writes, and each deserves its own `read_only_*_has_no_write_controls` test; one small amendment
   per block when a tenant asks.
-  **Decided (Craig, 2026-12-03):** not in this slice.
+  **Decided (Craig, 2026-12-03):** not in this slice. *kn-dev spec [p8/17](17-mcp-view-authoring.md) R17, R18 is the amendment for `kn.record-list`: it draws read-only and leaves the excluded list.*
 - **Q4. Workspace links in model-written views?** R18 gives routes only to admin-written pages.
   *Recommendation:* keep it so. A model-written link is a model-chosen URL into the workspace; the
   record page already gives the person the links they need.

@@ -140,21 +140,7 @@ impl ValidatorHook for Rules {
         before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
-        async move {
-            let entry = text(after, "fieldType") == Some(ENTRY);
-            let problem = match spec_of(after) {
-                Err(error) => Some(*error),
-                Ok(None) if entry => Some(invalid("An auto-number field needs an autoNumber definition")),
-                Ok(Some(_)) if !entry => Some(invalid("Only an auto-number field takes an autoNumber definition")),
-                Ok(Some(spec)) => before
-                    .and_then(attribute)
-                    .filter(|old| old.start_value != spec.start_value)
-                    .map(|_| invalid("startValue is immutable")),
-                Ok(None) => None,
-            };
-            Ok(problem.into_iter().collect())
-        }
-        .boxed()
+        async move { Ok(problem(before, after).into_iter().collect()) }.boxed()
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
@@ -208,6 +194,22 @@ impl DeleteEffect for Rules {
             Ok(())
         }
         .boxed()
+    }
+}
+
+/// The auto-number check of one `fields` write (kn-dev spec p8/17 C3: the save's hook and the
+/// plan share it).
+pub(crate) fn problem(before: Option<&Record>, after: &Record) -> Option<FieldError> {
+    let entry = text(after, "fieldType") == Some(ENTRY);
+    match spec_of(after) {
+        Err(error) => Some(*error),
+        Ok(None) if entry => Some(invalid("An auto-number field needs an autoNumber definition")),
+        Ok(Some(_)) if !entry => Some(invalid("Only an auto-number field takes an autoNumber definition")),
+        Ok(Some(spec)) => before
+            .and_then(attribute)
+            .filter(|old| old.start_value != spec.start_value)
+            .map(|_| invalid("startValue is immutable")),
+        Ok(None) => None,
     }
 }
 

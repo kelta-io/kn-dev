@@ -297,7 +297,7 @@ pub const HIERARCHICAL: &str = "hierarchical";
 
 /// Kn-dev spec p2/42 C4: `hierarchical: true` only on a `LOOKUP` whose target is the field's own
 /// collection `parent`. A `MASTER_DETAIL` is refused too: a tree's roots have no parent.
-fn hierarchical_error(parent: &Record, after: &Record) -> Option<FieldError> {
+pub(crate) fn hierarchical_error(parent: &Record, after: &Record) -> Option<FieldError> {
     if !flag(after, HIERARCHICAL) {
         return None;
     }
@@ -641,45 +641,9 @@ impl ValidatorHook for FieldRules {
                 return Ok(Vec::new());
             };
             let collection = text(&parent, "name").unwrap_or_default().to_owned();
-            let mut errors = Vec::new();
-            match before {
-                Some(before) => {
-                    // C16.
-                    if api && is_audit_row(before) {
-                        return Err(WriteError::Forbidden(format!(
-                            "Field '{}' on collection '{collection}' is a system field and cannot be written \
-                             through the API",
-                            text(before, "name").unwrap_or_default()
-                        )));
-                    }
-                    // C9.
-                    for (field, label) in [
-                        ("name", "name"),
-                        ("fieldType", "type"),
-                        ("referenceTarget", "reference target"),
-                        ("referenceCollectionId", "reference target"),
-                    ] {
-                        let stored = before.get(field).unwrap_or(&Value::Null);
-                        let now = after.get(field).unwrap_or(&Value::Null);
-                        if now != stored {
-                            let shown = match stored {
-                                Value::String(s) => s.clone(),
-                                Value::Null => String::new(),
-                                other => other.to_string(),
-                            };
-                            errors.push(FieldError::new(
-                                field,
-                                "immutable",
-                                format!("Field {label} cannot be changed after creation (it is '{shown}')"),
-                            ));
-                        }
-                    }
-                }
+            let siblings = match before {
+                Some(_) => Vec::new(),
                 None => {
-                    // C7, and a duplicate name; spec p2/05: companion columns count both ways.
-                    let name = text(after, "name").unwrap_or_default();
-                    let column = text(after, "columnName").unwrap_or_default();
-                    let audit = !api && AUDIT_FIELDS.contains(&name) && is_system_column(column);
                     let tenant = tx
                         .tenant()
                         .ok_or_else(|| WriteError::Internal("a tenant transaction".into()))?;
@@ -689,49 +653,18 @@ impl ValidatorHook for FieldRules {
                     )
                     .bind(tenant.as_uuid())
                     .bind(uuid(&parent, "id"));
-                    let others: Vec<(String, Option<String>, String)> =
-                        on_conn!(tx, |conn| query.fetch_all(conn).await)?;
-                    let catalog = tenant_catalog(context.registry, tx).await?;
-                    let columns = |key: &str, column: &str| match catalog.get(key) {
-                        Some(entry) => plan::columns_of(entry, column),
-                        None => vec![column.to_owned()],
-                    };
-                    let mine = columns(text(after, "fieldType").unwrap_or_default(), column);
-                    let used: Vec<(String, String)> = others
-                        .iter()
-                        .filter_map(|(other, c, key)| c.as_deref().map(|c| (other, c, key)))
-                        .flat_map(|(other, c, key)| columns(key, c).into_iter().map(move |c| (other.clone(), c)))
-                        .collect();
-                    let clash = |column: &str, by: String| {
-                        FieldError::new(
-                            "name",
-                            COLUMN_NAME_CONFLICT,
-                            format!("Field '{name}' would use column '{column}', which {by} already uses; choose another name"),
-                        )
-                    };
-                    if others.iter().any(|(other, _, _)| other == name) {
-                        errors.push(FieldError::new("name", "unique", render("unique", &[])));
-                    } else if is_system_column(column) && !audit {
-                        errors.push(clash(column, "the platform".into()));
-                    } else if let Some(c) = mine.iter().skip(1).find(|c| is_system_column(c)) {
-                        errors.push(clash(c, "the platform".into()));
-                    } else if let Some((c, (other, _))) = mine
-                        .iter()
-                        .find_map(|c| used.iter().find(|(_, u)| u == c).map(|found| (c, found)))
-                    {
-                        errors.push(clash(c, format!("field '{other}'")));
-                    } else if let Some(c) = mine.iter().skip(1).find(|c| c.len() > MAX_IDENTIFIER_BYTES) {
-                        errors.push(invalid(
-                            "name",
-                            format!("Field name '{name}' is too long: its column '{c}' exceeds 63 bytes"),
-                        ));
-                    }
+                    on_conn!(tx, |conn| query.fetch_all(conn).await)?
                 }
-            }
-            // Spec p2/21 R9, R10, R13, R15.
+            };
             let catalog = tenant_catalog(context.registry, tx).await?;
-            let entry = text(after, "fieldType").and_then(|key| catalog.get(key));
-            errors.extend(protection::problems(entry, before, after));
+            let mut errors = row_problems(&RowInputs {
+                catalog: &catalog,
+                collection: &collection,
+                api,
+                siblings: &siblings,
+                before,
+                after,
+            })?;
             // Spec p2/03 → Inverse name contract.
             if errors.is_empty() {
                 errors.extend(self.inverse_errors(&context, tx, &parent, before, after).await?);
@@ -1052,3 +985,106 @@ impl DeleteEffect for FieldRules {
 
 #[cfg(test)]
 mod tests;
+
+/// What [`row_problems`] reads.
+pub(crate) struct RowInputs<'a> {
+    /// The tenant's field types.
+    pub catalog: &'a FieldTypeCatalog,
+    /// The field's collection's name.
+    pub collection: &'a str,
+    /// The writer is an API caller.
+    pub api: bool,
+    /// On create, the collection's other fields: name, column and type.
+    pub siblings: &'a [(String, Option<String>, String)],
+    /// The stored row on update.
+    pub before: Option<&'a Record>,
+    /// The merged row.
+    pub after: &'a Record,
+}
+
+/// The field rules of one `fields` write that read no other row (kn-dev spec p8/17 C3: the save's
+/// hook and the plan share them): C16, C9, C7 and the columns, and spec p2/21's protection rules.
+pub(crate) fn row_problems(inputs: &RowInputs<'_>) -> Result<Vec<FieldError>, WriteError> {
+    let (api, before, after, catalog) = (inputs.api, inputs.before, inputs.after, inputs.catalog);
+    let collection = inputs.collection;
+    let mut errors = Vec::new();
+    match before {
+        Some(before) => {
+            // C16.
+            if api && is_audit_row(before) {
+                return Err(WriteError::Forbidden(format!(
+                    "Field '{}' on collection '{collection}' is a system field and cannot be written \
+                     through the API",
+                    text(before, "name").unwrap_or_default()
+                )));
+            }
+            // C9.
+            for (field, label) in [
+                ("name", "name"),
+                ("fieldType", "type"),
+                ("referenceTarget", "reference target"),
+                ("referenceCollectionId", "reference target"),
+            ] {
+                let stored = before.get(field).unwrap_or(&Value::Null);
+                let now = after.get(field).unwrap_or(&Value::Null);
+                if now != stored {
+                    let shown = match stored {
+                        Value::String(s) => s.clone(),
+                        Value::Null => String::new(),
+                        other => other.to_string(),
+                    };
+                    errors.push(FieldError::new(
+                        field,
+                        "immutable",
+                        format!("Field {label} cannot be changed after creation (it is '{shown}')"),
+                    ));
+                }
+            }
+        }
+        None => {
+            // C7, and a duplicate name; spec p2/05: companion columns count both ways.
+            let name = text(after, "name").unwrap_or_default();
+            let column = text(after, "columnName").unwrap_or_default();
+            let audit = !api && AUDIT_FIELDS.contains(&name) && is_system_column(column);
+            let others = inputs.siblings;
+            let columns = |key: &str, column: &str| match catalog.get(key) {
+                Some(entry) => plan::columns_of(entry, column),
+                None => vec![column.to_owned()],
+            };
+            let mine = columns(text(after, "fieldType").unwrap_or_default(), column);
+            let used: Vec<(String, String)> = others
+                .iter()
+                .filter_map(|(other, c, key)| c.as_deref().map(|c| (other, c, key)))
+                .flat_map(|(other, c, key)| columns(key, c).into_iter().map(move |c| (other.clone(), c)))
+                .collect();
+            let clash = |column: &str, by: String| {
+                FieldError::new(
+                    "name",
+                    COLUMN_NAME_CONFLICT,
+                    format!("Field '{name}' would use column '{column}', which {by} already uses; choose another name"),
+                )
+            };
+            if others.iter().any(|(other, _, _)| other == name) {
+                errors.push(FieldError::new("name", "unique", render("unique", &[])));
+            } else if is_system_column(column) && !audit {
+                errors.push(clash(column, "the platform".into()));
+            } else if let Some(c) = mine.iter().skip(1).find(|c| is_system_column(c)) {
+                errors.push(clash(c, "the platform".into()));
+            } else if let Some((c, (other, _))) = mine
+                .iter()
+                .find_map(|c| used.iter().find(|(_, u)| u == c).map(|found| (c, found)))
+            {
+                errors.push(clash(c, format!("field '{other}'")));
+            } else if let Some(c) = mine.iter().skip(1).find(|c| c.len() > MAX_IDENTIFIER_BYTES) {
+                errors.push(invalid(
+                    "name",
+                    format!("Field name '{name}' is too long: its column '{c}' exceeds 63 bytes"),
+                ));
+            }
+        }
+    }
+    // Spec p2/21 R9, R10, R13, R15.
+    let entry = text(after, "fieldType").and_then(|key| catalog.get(key));
+    errors.extend(protection::problems(entry, before, after));
+    Ok(errors)
+}

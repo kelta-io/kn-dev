@@ -107,6 +107,22 @@ fn module_action_settings_definitions() {
     );
 }
 
+/// Kn-dev spec p8/17 R12: the problems a refused plan answers, a platform knob of 10–1000.
+#[test]
+fn plan_problem_settings_definition() {
+    let definitions = core_settings::definitions::embedded();
+    let key = "config.plan.max-problems";
+    let definition = definitions
+        .iter()
+        .find(|d| d.key == key)
+        .unwrap_or_else(|| panic!("{key} is not defined"));
+    assert_eq!(definition.schema["type"], serde_json::json!("integer"));
+    assert_eq!(definition.schema["minimum"], serde_json::json!(10));
+    assert_eq!(definition.schema["maximum"], serde_json::json!(1000));
+    assert_eq!(definition.default, serde_json::json!(200));
+    assert_eq!(definition.allowed_scopes, vec![kn_settings::Scope::Platform]);
+}
+
 /// Kn-dev spec p5/04 C2, C3: kn-identity's tenant password policy is the category
 /// `password-policy` (the setup page's one filter), each key at scopes P T N, exposure `admin`,
 /// `MANAGE_USERS`, a guard; the platform-only hashing keys stay `identity`. Read in place from

@@ -1610,11 +1610,7 @@ fn time_bucket_needs_both_bounds() {
 
 /// The member a "missing" diagnostic names (kn-dev spec p8/17 R3), if it is one.
 fn named_missing(message: &str) -> Option<&str> {
-    let named = |prefix: &str, suffix: &str| {
-        message
-            .strip_prefix(prefix)
-            .and_then(|rest| rest.strip_suffix(suffix))
-    };
+    let named = |prefix: &str, suffix: &str| message.strip_prefix(prefix).and_then(|rest| rest.strip_suffix(suffix));
     named("The action needs `", "`")
         .or_else(|| named("The prop `", "` is required"))
         .or_else(|| named("The member `", "` is required"))
@@ -1692,6 +1688,14 @@ fn corpus_missing_members_point_at_the_member() {
             }
         }
     }
-    let every = ["closeDialog", "invoke", "navigate", "openDialog", "setState", "submitForm", "toast"];
+    let every = [
+        "closeDialog",
+        "invoke",
+        "navigate",
+        "openDialog",
+        "setState",
+        "submitForm",
+        "toast",
+    ];
     assert_eq!(kinds.into_iter().collect::<Vec<_>>(), every);
 }

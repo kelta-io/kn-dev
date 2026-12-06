@@ -1,8 +1,8 @@
 /** The view app's boot and frame (kn-dev spec p8/08 R8), over the committed UI core WASM. */
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { COPY, viewResultOf } from './app.tsx';
-import { fakeHost, mountView, node, relayed, settle, viewResult } from './testing.tsx';
+import { type FakeHost, fakeHost, mountView, node, relayed, settle, text, viewResult } from './testing.tsx';
 
 const JOBS = [
   { type: 'jobs', id: 'j1', attributes: { name: 'Import', status: 'done' } },
@@ -22,6 +22,18 @@ const TABLE = {
     }),
   ],
 };
+
+/** A fake host that offers `openLinks` (kn-dev spec p8/10 R18). */
+function linkingHost(): FakeHost {
+  const base = fakeHost(() => relayed(404));
+  return {
+    ...base,
+    async request(method, params, signal) {
+      const answer = await base.request(method, params, signal);
+      return method === 'ui/initialize' ? { ...(answer as object), hostCapabilities: { openLinks: {} } } : answer;
+    },
+  };
+}
 
 describe('the view app', () => {
   it('boots with ui/initialize, then initialized, and draws a data table from the result', async () => {
@@ -56,7 +68,7 @@ describe('the view app', () => {
     expect(screen.getByTestId('mcp-view-caption').closest('[data-testid="mcp-view"]')).not.toBeNull();
   });
 
-  it('contract versions 1 and 2 both open', async () => {
+  it('contract versions 1, 2 and 3 open', async () => {
     // Kn-dev spec p8/10 R10: version 2 adds origin, view, routes and readOnly.
     expect(viewResultOf(viewResult({ nodes: [] }))?.origin).toBe('agent');
     const second = viewResultOf(
@@ -80,7 +92,33 @@ describe('the view app', () => {
         viewResult({ nodes: [] }, { contractVersion: 2, origin: 'agent', routes: [{ name: 'x', path: '/x' }] }),
       )?.routes,
     ).toEqual([]);
-    expect(viewResultOf(viewResult({ nodes: [] }, { contractVersion: 3 }))).toBeNull();
+    // Kn-dev spec p8/17 R21: version 3 adds the origin `draft`, which names no view and links nothing.
+    const draft = viewResultOf(
+      viewResult(
+        { nodes: [] },
+        {
+          contractVersion: 3,
+          origin: 'draft',
+          view: 'tenant.quote-page',
+          params: { collection: 'quotes', id: 'q1' },
+          routes: [{ name: 'core.app.record', path: '/app/o/:collection/:id' }],
+          readOnly: true,
+        },
+      ),
+    );
+    expect(draft?.contractVersion).toBe(3);
+    expect(draft?.origin).toBe('draft');
+    expect(draft?.view).toBeNull();
+    expect(draft?.routes).toEqual([]);
+    expect(draft?.params).toEqual({ collection: 'quotes', id: 'q1' });
+    expect(
+      viewResultOf(viewResult({ nodes: [] }, { contractVersion: 3, origin: 'record', view: null, routes: [] }))?.origin,
+    ).toBe('record');
+    // `draft` is version 3's: an older result that names it is a model-written view.
+    expect(viewResultOf(viewResult({ nodes: [] }, { contractVersion: 2, origin: 'draft', routes: [] }))?.origin).toBe(
+      'agent',
+    );
+    expect(viewResultOf(viewResult({ nodes: [] }, { contractVersion: 4 }))).toBeNull();
     const host = fakeHost(() => relayed(404));
     await mountView(host);
     host.emit(
@@ -93,6 +131,84 @@ describe('the view app', () => {
     await settle();
     // R19: an admin-written page's caption.
     expect(screen.getByTestId('mcp-view-caption').textContent).toBe(COPY.workspaceCaption);
+  });
+
+  it("a draft's caption says not saved", async () => {
+    // Kn-dev spec p8/17 R21.
+    const host = fakeHost(() => relayed(404));
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult(
+        { nodes: [node('alert', 'kn.alert', { title: 'Hi' })] },
+        {
+          contractVersion: 3,
+          origin: 'draft',
+          view: null,
+          params: { collection: 'quotes', id: 'q1' },
+          routes: [],
+          readOnly: true,
+        },
+      ),
+    );
+    await settle();
+    expect(screen.getByTestId('mcp-view-caption').textContent).toBe('A draft drawn by your agent, not saved');
+    expect(COPY.draftCaption).toBe('A draft drawn by your agent, not saved');
+  });
+
+  it("a draft's button shows the draft toast and links nothing", async () => {
+    // Kn-dev spec p8/17 R21: the read-only session turns `invoke` inert (p8/10 R14); the toast says
+    // why, with no workspace link, even where the host offers links.
+    const host = linkingHost();
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult(
+        {
+          actions: { call: { kind: 'invoke', adapter: 'module', operation: 'billing.sync' } },
+          nodes: [
+            { ...node('go', 'kn.button', {}, { children: [text('goText', 'Sync')] }), events: { click: ['call'] } },
+          ],
+        },
+        {
+          contractVersion: 3,
+          origin: 'draft',
+          view: null,
+          params: { collection: 'quotes', id: 'q1' },
+          routes: [],
+          readOnly: true,
+        },
+      ),
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    await settle();
+    const toasts = screen.getByTestId('mcp-view-toasts');
+    expect(toasts.textContent).toBe('This is a draft your agent wrote. Its buttons work once it is saved in Kelta.');
+    expect(COPY.draftReadOnly).toBe(toasts.textContent);
+    expect(screen.queryByTestId('mcp-view-toast-link')).toBeNull();
+    expect(host.sent.some((message) => message.method === 'ui/open-link')).toBe(false);
+    expect(host.relayed).toHaveLength(0);
+  });
+
+  it("a model-written view's button shows the read-only toast", async () => {
+    // The control: kn-dev spec p8/10 R15's text for every origin but `draft`, with its link.
+    const host = linkingHost();
+    await mountView(host);
+    host.emit(
+      'ui/notifications/tool-result',
+      viewResult({
+        actions: { call: { kind: 'invoke', adapter: 'module', operation: 'billing.sync' } },
+        nodes: [
+          { ...node('go', 'kn.button', {}, { children: [text('goText', 'Sync')] }), events: { click: ['call'] } },
+        ],
+      }),
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    await settle();
+    expect(screen.getByTestId('mcp-view-toasts').textContent).toContain(COPY.readOnly);
+    expect(screen.getByTestId('mcp-view-toast-link').getAttribute('href')).toBe('https://kelta.test/acme/app');
   });
 
   it('a result that is not a Kelta view shows the error state', async () => {

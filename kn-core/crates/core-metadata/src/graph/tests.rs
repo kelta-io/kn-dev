@@ -580,7 +580,8 @@ fn ui_views_references_unchanged() {
     let collection = registry.get("ui-views").unwrap();
     let schema = crate::schema::config_type_schema(collection, "core");
     let declared = crate::schema::declared_references(&schema);
-    let attributes: std::collections::BTreeSet<&str> = declared.iter().map(|(attribute, _)| attribute.as_str()).collect();
+    let attributes: std::collections::BTreeSet<&str> =
+        declared.iter().map(|(attribute, _)| attribute.as_str()).collect();
     assert!(!attributes.contains("definition"), "{attributes:?}");
     assert!(!include_str!("../../../../schemas/ui/view.v1.schema.json").contains("x-kn-ref"));
 }
