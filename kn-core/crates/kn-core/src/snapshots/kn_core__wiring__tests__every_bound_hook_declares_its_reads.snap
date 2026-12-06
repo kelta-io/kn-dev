@@ -157,6 +157,7 @@ fields on write collectionId: metrics.filter
 fields on write collectionId: metrics.measure
 fields on write collectionId: metrics.name
 fields on write collectionId: metrics.timeField
+fields on write display: fields.display
 fields on write fieldType: field-types.active
 fields on write fieldType: field-types.computed
 fields on write fieldType: field-types.key
@@ -223,8 +224,10 @@ fields on AnyCreate: collections.ownerField
 fields on AnyCreate: collections.ownerScope
 fields on AnyCreate: field-types.companions
 fields on AnyCreate: field-types.computed
+fields on AnyCreate: field-types.formatter
 fields on AnyCreate: field-types.key
 fields on AnyCreate: field-types.relationship
+fields on AnyCreate: field-types.renderer
 fields on AnyCreate: field-types.storageConfig
 fields on AnyCreate: field-types.storageType
 fields on AnyCreate: field-types.unique
@@ -235,6 +238,7 @@ fields on AnyCreate: fields.collectionId
 fields on AnyCreate: fields.columnName
 fields on AnyCreate: fields.defaultValue
 fields on AnyCreate: fields.derive
+fields on AnyCreate: fields.display
 fields on AnyCreate: fields.encrypted
 fields on AnyCreate: fields.fieldOrder
 fields on AnyCreate: fields.fieldType
@@ -259,8 +263,10 @@ fields on AnyUpdate: collections.ownerScope
 fields on AnyUpdate: collections.systemCollection
 fields on AnyUpdate: field-types.companions
 fields on AnyUpdate: field-types.computed
+fields on AnyUpdate: field-types.formatter
 fields on AnyUpdate: field-types.key
 fields on AnyUpdate: field-types.relationship
+fields on AnyUpdate: field-types.renderer
 fields on AnyUpdate: field-types.storageConfig
 fields on AnyUpdate: field-types.storageType
 fields on AnyUpdate: field-types.unique
@@ -271,6 +277,7 @@ fields on AnyUpdate: fields.collectionId
 fields on AnyUpdate: fields.columnName
 fields on AnyUpdate: fields.defaultValue
 fields on AnyUpdate: fields.derive
+fields on AnyUpdate: fields.display
 fields on AnyUpdate: fields.encrypted
 fields on AnyUpdate: fields.fieldType
 fields on AnyUpdate: fields.fieldTypeConfig
@@ -579,6 +586,7 @@ ui-menus on Delete: ui-menus.region
 list-views on write collectionId: collections.name
 list-views on write collectionId: list-views.collectionId
 list-views on write collectionId: list-views.name
+list-views on write columnDisplay: list-views.columnDisplay
 list-views on write columns: collections.name
 list-views on write columns: fields.collectionId
 list-views on write columns: fields.name
@@ -608,6 +616,7 @@ list-views on AnyCreate: fields.fieldType
 list-views on AnyCreate: fields.name
 list-views on AnyCreate: fields.referenceTarget
 list-views on AnyCreate: list-views.collectionId
+list-views on AnyCreate: list-views.columnDisplay
 list-views on AnyCreate: list-views.columns
 list-views on AnyCreate: list-views.filters
 list-views on AnyCreate: list-views.groupBy
@@ -629,6 +638,7 @@ list-views on AnyUpdate: fields.fieldType
 list-views on AnyUpdate: fields.name
 list-views on AnyUpdate: fields.referenceTarget
 list-views on AnyUpdate: list-views.collectionId
+list-views on AnyUpdate: list-views.columnDisplay
 list-views on AnyUpdate: list-views.columns
 list-views on AnyUpdate: list-views.filters
 list-views on AnyUpdate: list-views.groupBy

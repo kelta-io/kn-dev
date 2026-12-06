@@ -48,7 +48,7 @@ final class ManualClock: ClockPort {
         return HttpResponse(status: 200, headers: ["Content-Type": "application/vnd.api+json"], body: document.data)
     }
 
-    static func make(clock: ManualClock = ManualClock()) -> (WorkspaceSession, TableHttp, FakeTransport) {
+    static func make(clock: ManualClock = ManualClock(), locale: AppleLocale = AppleLocale(tag: "en-US")) -> (WorkspaceSession, TableHttp, FakeTransport) {
         let http = TableHttp([
             manifestPath: manifest("1"),
             "/acme/api/me/settings": HttpResponse(status: 200, body: ([
@@ -61,7 +61,7 @@ final class ManualClock: ClockPort {
         let transport = FakeTransport()
         let session = WorkspaceSession(
             workspace: try! WorkspaceURL.parse("https://kn.example.test/acme"),
-            http: http, auth: StubAuth(), clock: clock, locale: AppleLocale(tag: "en-US"),
+            http: http, auth: StubAuth(), clock: clock, locale: locale,
             transport: transport, toasts: ToastCenter(announce: { _, _ in }, sleep: { _ in }),
             openURL: { _ in }, onSignedOut: {}
         )
@@ -88,6 +88,40 @@ final class ManualClock: ClockPort {
         #expect(manifest.document["data"]?["attributes"]?["settings"] == ["calendar.week-start": 0])
         #expect(http.reads(Self.manifestPath) == 1)
         #expect(session.runtime != nil)
+    }
+
+    /// Kn-dev spec p8/14 R29: the principal's `locale` wins over the device's; null keeps the
+    /// device's, and a locale the app was given (a test's) is never replaced.
+    @Test func thePrincipalsLocaleWinsOverTheDevice() async throws {
+        func me(_ locale: JSONValue) -> HttpResponse {
+            HttpResponse(status: 200, body: ([
+                "data": ["type": "principals", "id": "0190a0c0-0000-7000-8000-0000000000aa", "attributes": ["timeZone": nil, "locale": locale]],
+            ] as JSONValue).data)
+        }
+        let (german, http, _) = Self.make(locale: AppleLocale())
+        http.set("/acme/api/me", me("de-DE"))
+        try await german.start()
+        defer { german.stop() }
+        #expect(http.reads("/acme/api/me") == 1)
+        #expect(german.hostLocale?.locale.identifier(.bcp47) == "de-DE")
+        #expect(german.hostLocale?.format(spec: #"{"kind":"number","value":"1234.5","digits":1}"#) == "1.234,5")
+
+        let (device, deviceHttp, _) = Self.make(locale: AppleLocale())
+        deviceHttp.set("/acme/api/me", me(nil))
+        try await device.start()
+        defer { device.stop() }
+        #expect(device.hostLocale?.followsDevice == true)
+
+        let (pinned, pinnedHttp, _) = Self.make()
+        pinnedHttp.set("/acme/api/me", me("de-DE"))
+        try await pinned.start()
+        defer { pinned.stop() }
+        #expect(pinned.hostLocale?.locale.identifier(.bcp47) == "en-US")
+        #expect(pinnedHttp.reads("/acme/api/me") == 0)
+
+        #expect(AppleLocale().principal("pt_BR").locale.identifier(.bcp47) == "pt-BR")
+        #expect(AppleLocale().principal("de-DE; drop").followsDevice)
+        #expect(AppleLocale().principal("").followsDevice)
     }
 
     @Test func manifestChangedReReads() async throws {

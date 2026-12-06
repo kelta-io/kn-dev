@@ -989,6 +989,64 @@ export type PicklistOptions = {
 } & (unknown | unknown);
 
 /**
+ * Value format v1
+ *
+ * The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.
+ *
+ * Source: `schemas/ui/value-format.v1.schema.json`.
+ */
+export type ValueFormat = {
+  /** percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date. */
+  kind: "number" | "integer" | "percent" | "duration" | "bytes" | "currency" | "unit" | "datetime" | "date" | "text";
+  /** duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one). */
+  unit?: string;
+  /** currency only: an ISO 4217 code. */
+  currency?: string;
+  /** At most this many fractional digits (number, percent, currency, unit, bytes). */
+  digits?: number;
+  /** At least this many fractional digits, at most `digits` (number, currency, percent, unit). */
+  minDigits?: number;
+  /** number, integer, currency: `compact` shows `1.2M`. */
+  notation?: "standard" | "compact";
+  /** number, integer, currency, percent, unit: group the thousands. */
+  grouping?: boolean;
+  /** number, integer, currency, percent, unit: when the sign shows. */
+  signDisplay?: "auto" | "always" | "exceptZero" | "negative";
+  /** currency only: the symbol (default), a narrow symbol, the code or the name. */
+  currencyDisplay?: "symbol" | "narrowSymbol" | "code" | "name";
+  /** currency only: a negative amount in parentheses, `(€1,234.00)`. */
+  accounting?: boolean;
+  /** percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%). */
+  scale?: "fraction" | "points";
+  /** unit only: `5 kg`, `5kg` or `5 kilograms`. */
+  unitDisplay?: "short" | "narrow" | "long";
+  /** datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute). */
+  dateForm?: "medium" | "full" | "time" | "monthDay" | "monthYear" | "year" | "weekday";
+  /** datetime, date: show the relative age beside the value (ops/ui-ledger R18). */
+  age?: boolean;
+};
+
+/**
+ * Field display v1
+ *
+ * How a field's value shows (kn-dev spec p8/14 R17–R24): a value format, a fixed icon, a value-to-flag binding, ordered display rules and an alignment. A field's `display`; a list view's `columnDisplay` values and a `kn.record-field`'s `display` prop are the same object and override it member by member (`rules` is replaced whole). kn-ui-core decides every displayed value from it, so every renderer draws the same. A field with no `display` shows as it always has. kn-core checks a `format` against the field's type and kind (`formatMismatch`), every icon (`iconUnknown`) and every rule's `when` (`FORMULA_INVALID`) at its pointer.
+ *
+ * Source: `schemas/metadata/field-display.v1.schema.json`.
+ */
+export type FieldDisplay = {
+  /** The value format (R14). Its kind must fit the field's type (R18); with none the type keeps its built-in output (R19). */
+  format?: ValueFormat;
+  /** A fixed icon of the set drawn before the value (decorative: the text carries the value). */
+  icon?: string;
+  /** STRING, PICKLIST and MULTI_PICKLIST only: read the value (a picklist value's stored value) as an ISO 3166-1 alpha-2 code, case-insensitively, and draw its flag. A picklist value's own icon wins (R21). */
+  valueIcon?: "flag";
+  /** Ordered: the first rule whose `when` is true sets the value's icon and tone (R22). With none true, nothing changes. */
+  rules?: FieldDisplayRule[];
+  /** `end` aligns the value as a number (tabular figures, right in a table); `start` does not. */
+  align?: "start" | "end";
+};
+
+/**
  * Formula field definition v1
  *
  * Source: `schemas/metadata/formula.v1.schema.json`.
@@ -1172,6 +1230,8 @@ export type Principal = {
   emailVerifiedAt?: string | null;
   /** (kn-dev spec p2/43 Q1) The IANA zone views compute in (time buckets, date ranges, `now`): the user's own `timezone`, else the tenant's `users.timezone.default`; null when neither is set, and the client uses the device's zone. Core always sends it; optional for readers of earlier answers. */
   timeZone?: string | null;
+  /** (kn-dev spec p8/14 R29) The BCP 47 locale views format in (`en-US`): the user's own `locale`, else the tenant's `users.locale.default`, with `_` turned into `-`; null when neither is set, and the client uses the device's locale. Core always sends it; optional for readers of earlier answers. */
+  locale?: string | null;
 };
 
 /**
@@ -2193,6 +2253,10 @@ export type RenderModelRecordControl = ({
   writeOnly?: boolean;
   keepsBlank?: boolean;
   placeholder?: string;
+  affix?: {
+    start?: string;
+    end?: string;
+  };
   decimal?: boolean;
   hierarchical?: boolean;
 });
@@ -7172,6 +7236,8 @@ export type ComponentDescriptorProp = {
   "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
   /** The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`. */
   "x-kn-icon"?: true;
+  /** The prop's value is a value format (kn-protocol `schemas/ui/value-format.v1`, kn-dev spec p8/14 R16): a member that does not fit its `kind`, `minDigits` above `digits`, or a `unit` kind's unit that `ui/units.json` does not list is `VIEW_PROP_INVALID` at the member, in kn-core, kn-ui-core and `@kn/blocks`' check. An object prop only. */
+  "x-kn-value-format"?: true;
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
   "x-kn-source"?: true;
 };
@@ -7378,6 +7444,16 @@ export type PicklistOptionsOption = {
  * Source: `schemas/metadata/picklist-options.v1.schema.json#/$defs/values`.
  */
 export type PicklistOptionsValues = PicklistOptionsOption[];
+
+/** Source: `schemas/metadata/field-display.v1.schema.json#/$defs/rule`. */
+export type FieldDisplayRule = {
+  /** A BOOLEAN formula over the record (spec p2/16, p8/13's checks). It may not read an encrypted field. `TODAY()` and `NOW()` use the user's zone. */
+  when: string;
+  /** The icon the value takes while the rule is the first true one. */
+  icon?: string;
+  /** The tone the value takes: drawn as a tone badge with its text, never color alone (ops/ui-ledger R5). */
+  tone?: "success" | "info" | "warning" | "danger" | "neutral";
+} & (unknown | unknown);
 
 /** Source: `schemas/metadata/rollup.v1.schema.json#/$defs/condition`. */
 export type RollupDefinitionCondition = {
@@ -8495,6 +8571,11 @@ export type RenderModelRecordFormControl = {
   /** On an edit, a blank write-only field keeps its stored value: `required` is false and `placeholder` says so (`blocks.form.keepBlank`). */
   keepsBlank?: boolean;
   placeholder?: string;
+  /** Kn-dev spec p8/14 R26: text drawn beside a currency, percent or `unit` control's input: the currency's symbol in the user's locale, `%`, or the unit's short name, each where the locale puts it. The typed text is never reformatted while the user types. */
+  affix?: {
+    start?: string;
+    end?: string;
+  };
   /** A `number`, `percent`, `integer` or `currency` amount of a decimal-stored field: exact text (a text input with a decimal keypad), never a binary number input. */
   decimal?: boolean;
   /** A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search. */
@@ -8512,7 +8593,7 @@ export type RenderModelRecordListLink = {
 };
 
 /**
- * How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a value's `icon` draws before its label in place of the dot, else a free `color` is the dot only), `icon` (a reference's target collection's icon, kn-dev spec p8/14 R10), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).
+ * How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a value's `icon` draws before its label in place of the dot, else a free `color` is the dot only), `icon` (a reference's target collection's icon, kn-dev spec p8/14 R10, or the field display's icon: its fixed icon, a value's flag or the first true rule's, R21–R23), `tone` (the first true display rule's tone: the value draws as a tone badge with its text, R23), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display`.
  */
@@ -8520,8 +8601,10 @@ export type RenderModelRecordListDisplay = {
   text: string;
   href?: string;
   link?: RenderModelRecordListLink;
-  /** Kn-dev spec p8/14 R10: a reference's target collection's icon, drawn before its link or chip (decorative: the text carries the value). Absent when the collection has none or its definition is not loaded. */
+  /** Kn-dev spec p8/14: a reference's target collection's icon (R10), drawn before its link or chip, or the field display's icon (R21–R23: the first true rule's, else a value's flag, else the fixed icon), drawn before the text. Always decorative: the text carries the value. Absent when there is none. */
   icon?: string;
+  /** Kn-dev spec p8/14 R23: the first true display rule's tone. The value draws as a tone badge with its text (ops/ui-ledger R5: never color alone); a picklist's badges take it too. Absent when no rule is true. */
+  tone?: "success" | "info" | "warning" | "danger" | "neutral";
   unavailable?: string;
   richText?: Record<string, unknown>;
   error?: string;

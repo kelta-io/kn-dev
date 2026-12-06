@@ -75,6 +75,7 @@ fn shown(field: Value, value: Value) -> Value {
         &References::new(),
         true,
         true,
+        None,
     )
 }
 
@@ -237,6 +238,7 @@ fn reference_carries_target_icon() {
         &references,
         false,
         true,
+        None,
     );
     assert_eq!(out, json!({"text": "Acme", "icon": "briefcase"}));
     // No definition, or one without an icon: no icon.
@@ -253,6 +255,7 @@ fn reference_carries_target_icon() {
         &References::new(),
         false,
         true,
+        None,
     );
     assert_eq!(out, json!({"text": "Acme"}));
 }
@@ -370,8 +373,406 @@ fn a_number_is_numeric() {
         &References::new(),
         false,
         true,
+        None,
     );
     assert_eq!(out["numeric"], json!(true));
     let text = shown(json!({"name": "value", "type": "TEXT"}), json!("1250"));
     assert_eq!(text.get("numeric"), None);
+}
+
+/// `types()` with the number kinds kn-dev spec p8/14's displays format.
+fn display_types() -> FieldTypes {
+    let mut all = types();
+    for (key, renderer, companions, storage) in [
+        ("NUMBER", "number", vec![], "decimal"),
+        (
+            "CURRENCY",
+            "currency",
+            vec!["currency".to_owned()],
+            "decimal",
+        ),
+        ("STRING", "text", vec![], "text"),
+    ] {
+        all.insert(
+            key.to_owned(),
+            FieldType {
+                renderer: Some(renderer.to_owned()),
+                formatter: None,
+                companions,
+                storage: Some(storage.to_owned()),
+            },
+        );
+    }
+    all
+}
+
+/// `field` of `attributes` through [`field_display`], with the manifest's client `settings`,
+/// the collection `schema` and the session's `cells`.
+fn displayed(
+    field: &Value,
+    attributes: Value,
+    schema: Option<&Value>,
+    settings: Value,
+    cells: &CellMemo,
+) -> Value {
+    let catalog = BTreeMap::new();
+    let manifest = json!({"settings": settings, "messages": {"blocks.value.empty": "—"}});
+    let context = json!({});
+    let env = Env {
+        read_only: false,
+        catalog: &catalog,
+        manifest: &manifest,
+        messages: None,
+        now: "2026-12-04T12:00:00Z",
+        time_zone: "UTC",
+        week_start: 1,
+        slug: "acme",
+        context: &context,
+        locale: &FixtureLocale,
+        cells,
+    };
+    let record = json!({"type": "deals", "id": "1", "attributes": attributes});
+    field_display(
+        &env,
+        "app",
+        field,
+        &record,
+        &display_types(),
+        &References::new(),
+        false,
+        true,
+        schema,
+    )
+}
+
+/// Kn-dev spec p8/14 R19: no `display`, an empty one or a null one is the built-in output, with
+/// or without a schema.
+#[test]
+fn no_display_keeps_built_in_output() {
+    let cells = CellMemo::default();
+    let schema = json!({"name": "deals", "fields": [{"name": "amount", "type": "NUMBER"}]});
+    for (field, value) in [
+        (json!({"name": "amount", "type": "NUMBER"}), json!(1250.5)),
+        (json!({"name": "amount", "type": "CURRENCY"}), json!(10)),
+        (
+            json!({"name": "amount", "type": "DATE"}),
+            json!("2026-11-30"),
+        ),
+        (json!({"name": "amount", "type": "STRING"}), json!("de")),
+        (
+            json!({"name": "amount", "type": "PICKLIST", "picklist": {"values": [{"value": "a", "label": "A"}]}}),
+            json!("a"),
+        ),
+    ] {
+        let plain = displayed(&field, json!({"amount": value}), None, json!({}), &cells);
+        for display in [json!({}), Value::Null] {
+            let mut with = field.clone();
+            with["display"] = display;
+            assert_eq!(
+                displayed(
+                    &with,
+                    json!({"amount": value}),
+                    Some(&schema),
+                    json!({}),
+                    &cells
+                ),
+                plain
+            );
+        }
+    }
+    assert_eq!(cells.compiled_rules(), 0);
+}
+
+/// R20: a currency's code is the record's companion, else the format's, else the tenant's
+/// `formats.currency.default`, else none.
+#[test]
+fn currency_code_precedence() {
+    let cells = CellMemo::default();
+    let field = |code: Option<&str>| {
+        let mut format = json!({"kind": "currency", "digits": 2});
+        if let Some(code) = code {
+            format["currency"] = json!(code);
+        }
+        json!({"name": "amount", "type": "CURRENCY", "display": {"format": format}})
+    };
+    let text = |field: Value, attributes: Value, settings: Value| {
+        displayed(&field, attributes, None, settings, &cells)["text"].clone()
+    };
+    assert_eq!(
+        text(
+            field(Some("EUR")),
+            json!({"amount": 10, "amount_currency": "USD"}),
+            json!({"formats.currency.default": "GBP"})
+        ),
+        json!("⟦currency:10|currency=USD|digits=2⟧")
+    );
+    assert_eq!(
+        text(
+            field(Some("EUR")),
+            json!({"amount": 10}),
+            json!({"formats.currency.default": "GBP"})
+        ),
+        json!("⟦currency:10|currency=EUR|digits=2⟧")
+    );
+    assert_eq!(
+        text(
+            field(None),
+            json!({"amount": 10}),
+            json!({"formats.currency.default": "GBP"})
+        ),
+        json!("⟦currency:10|currency=GBP|digits=2⟧")
+    );
+    // No code anywhere: the amount alone, at the format's digits.
+    assert_eq!(
+        text(field(None), json!({"amount": 10}), json!({})),
+        json!("⟦number:10|digits=2|style=fixed⟧")
+    );
+    // The built-in currency display takes the default too.
+    let plain = json!({"name": "amount", "type": "CURRENCY"});
+    let out = displayed(
+        &plain,
+        json!({"amount": 10}),
+        None,
+        json!({"formats.currency.default": "GBP"}),
+        &cells,
+    );
+    assert!(
+        out["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("currency=GBP")),
+        "{out}"
+    );
+}
+
+/// R21: `valueIcon: flag` draws the flag of a string value that is a country code, any case.
+#[test]
+fn flag_from_string_value() {
+    let cells = CellMemo::default();
+    let field = json!({"name": "country", "type": "STRING", "display": {"valueIcon": "flag", "icon": "globe"}});
+    let out = displayed(&field, json!({"country": "DE"}), None, json!({}), &cells);
+    assert_eq!(out, json!({"text": "DE", "icon": "flag:de"}));
+    let out = displayed(&field, json!({"country": "de"}), None, json!({}), &cells);
+    assert_eq!(out["icon"], json!("flag:de"));
+}
+
+/// R21: a value that is no listed country code gets no flag; the fixed icon stands.
+#[test]
+fn unknown_code_no_icon() {
+    let cells = CellMemo::default();
+    let flag_only = json!({"name": "country", "type": "STRING", "display": {"valueIcon": "flag"}});
+    for value in ["XX", "DEU", "", "d1"] {
+        let out = displayed(
+            &flag_only,
+            json!({"country": value}),
+            None,
+            json!({}),
+            &cells,
+        );
+        assert_eq!(out.get("icon"), None, "{value}");
+    }
+    let fixed = json!({"name": "country", "type": "STRING", "display": {"valueIcon": "flag", "icon": "globe"}});
+    let out = displayed(&fixed, json!({"country": "XX"}), None, json!({}), &cells);
+    assert_eq!(out["icon"], json!("globe"));
+}
+
+/// R21: a picklist value's badge takes the flag of its value when its option has no icon.
+#[test]
+fn flag_from_picklist_value() {
+    let cells = CellMemo::default();
+    let field = json!({"name": "country", "type": "MULTI_PICKLIST", "display": {"valueIcon": "flag"},
+        "picklist": {"values": [{"value": "DE", "label": "Germany"}, {"value": "EU", "label": "Europe"}]}});
+    // `EU` is no country of the icon set: no flag.
+    let out = displayed(
+        &field,
+        json!({"country": ["DE", "EU"]}),
+        None,
+        json!({}),
+        &cells,
+    );
+    assert_eq!(
+        out["badges"],
+        json!([
+            {"text": "Germany", "tone": "neutral", "icon": "flag:de"},
+            {"text": "Europe", "tone": "neutral"}
+        ])
+    );
+    assert_eq!(out.get("icon"), None);
+}
+
+/// R22: a picklist option's own icon wins over the flag; a true rule's icon wins over both, and
+/// its tone tints the badges.
+#[test]
+fn option_icon_wins() {
+    let cells = CellMemo::default();
+    let schema = json!({"name": "deals", "fields": [{"name": "country", "type": "PICKLIST"}, {"name": "amount", "type": "NUMBER"}]});
+    let field = json!({"name": "country", "type": "PICKLIST", "display": {"valueIcon": "flag"},
+        "picklist": {"values": [{"value": "DE", "label": "Germany", "icon": "star"}]}});
+    let out = displayed(
+        &field,
+        json!({"country": "DE"}),
+        Some(&schema),
+        json!({}),
+        &cells,
+    );
+    assert_eq!(
+        out["badges"],
+        json!([{"text": "Germany", "tone": "neutral", "icon": "star"}])
+    );
+    let mut ruled = field.clone();
+    ruled["display"]["rules"] =
+        json!([{"when": "amount > 100", "icon": "alert-triangle", "tone": "danger"}]);
+    let out = displayed(
+        &ruled,
+        json!({"country": "DE", "amount": 500}),
+        Some(&schema),
+        json!({}),
+        &cells,
+    );
+    assert_eq!(
+        out["badges"],
+        json!([{"text": "Germany", "tone": "danger", "icon": "star"}])
+    );
+    assert_eq!(out["icon"], json!("alert-triangle"));
+    assert_eq!(out["tone"], json!("danger"));
+    let out = displayed(
+        &ruled,
+        json!({"country": "DE", "amount": 5}),
+        Some(&schema),
+        json!({}),
+        &cells,
+    );
+    assert_eq!(
+        out["badges"],
+        json!([{"text": "Germany", "tone": "neutral", "icon": "star"}])
+    );
+    assert_eq!(out.get("tone"), None);
+}
+
+/// R23: each rule compiles once per session however many rows it draws; the first true rule
+/// wins; a rule that does not compile or is not BOOLEAN is false.
+#[test]
+fn rule_compiles_once_per_session() {
+    let cells = CellMemo::default();
+    let schema = json!({"name": "deals", "fields": [{"name": "amount", "type": "NUMBER"}]});
+    let field = json!({"name": "amount", "type": "NUMBER", "display": {"icon": "coins", "align": "start", "rules": [
+        {"when": "amount +", "tone": "info"},
+        {"when": "amount", "tone": "info"},
+        {"when": "amount > 1000", "icon": "trending-up", "tone": "success"},
+        {"when": "amount < 0", "tone": "danger"}
+    ]}});
+    let rows = [json!(5000), json!(10), json!(-3), json!(2000), Value::Null];
+    let shown: Vec<Value> = rows
+        .iter()
+        .map(|amount| {
+            displayed(
+                &field,
+                json!({"amount": amount}),
+                Some(&schema),
+                json!({}),
+                &cells,
+            )
+        })
+        .collect();
+    assert_eq!(cells.compiled_rules(), 4);
+    assert_eq!(
+        (shown[0]["icon"].clone(), shown[0]["tone"].clone()),
+        (json!("trending-up"), json!("success"))
+    );
+    assert_eq!(
+        (shown[1]["icon"].clone(), shown[1].get("tone")),
+        (json!("coins"), None)
+    );
+    assert_eq!(
+        (shown[2]["icon"].clone(), shown[2]["tone"].clone()),
+        (json!("coins"), json!("danger"))
+    );
+    assert_eq!(shown[3]["tone"], json!("success"));
+    // `align: start` takes the number's alignment away.
+    assert_eq!(shown[0].get("numeric"), None);
+}
+
+/// R24: a narrower display replaces the field's member by member, `rules` whole.
+#[test]
+fn narrower_member_replaces() {
+    let field = json!({"name": "amount", "type": "NUMBER", "display": {
+        "format": {"kind": "number", "digits": 2},
+        "icon": "coins",
+        "rules": [{"when": "amount > 1", "tone": "info"}, {"when": "amount > 2", "tone": "danger"}]
+    }});
+    let merged = with_display(
+        &field,
+        Some(
+            &json!({"format": {"kind": "percent"}, "rules": [{"when": "amount < 0", "tone": "warning"}]}),
+        ),
+    );
+    assert_eq!(
+        merged["display"],
+        json!({"format": {"kind": "percent"}, "icon": "coins", "rules": [{"when": "amount < 0", "tone": "warning"}]})
+    );
+    assert_eq!(with_display(&field, None), field);
+    assert_eq!(with_display(&field, Some(&json!({}))), field);
+    let bare = json!({"name": "amount", "type": "NUMBER"});
+    assert_eq!(
+        with_display(&bare, Some(&json!({"align": "end"})))["display"],
+        json!({"align": "end"})
+    );
+}
+
+/// Kn-dev spec p8/14 R30: `kn.stat`'s and `kn.chart`'s currency formats with no code take
+/// `formats.currency.default`; a format with a code, another kind, or no setting is left as given.
+#[test]
+fn stat_and_chart_take_currency_default() {
+    let cells = CellMemo::default();
+    let catalog = BTreeMap::new();
+    let context = json!({});
+    let with = |settings: Value, props: Value| {
+        let manifest = json!({"settings": settings});
+        let env = Env {
+            read_only: false,
+            catalog: &catalog,
+            manifest: &manifest,
+            messages: None,
+            now: "2026-12-04T12:00:00Z",
+            time_zone: "UTC",
+            week_start: 1,
+            slug: "acme",
+            context: &context,
+            locale: &FixtureLocale,
+            cells: &cells,
+        };
+        let Value::Object(props) = props else {
+            unreachable!()
+        };
+        crate::display::with_currency_default(&props, &env).map(Value::Object)
+    };
+    let gbp = json!({"formats.currency.default": "GBP"});
+    assert_eq!(
+        with(
+            gbp.clone(),
+            json!({"format": {"kind": "currency", "digits": 0}})
+        ),
+        Some(json!({"format": {"kind": "currency", "digits": 0, "currency": "GBP"}}))
+    );
+    assert_eq!(
+        with(
+            gbp.clone(),
+            json!({"measures": [{"format": {"kind": "currency"}}, {"format": {"kind": "currency", "currency": "EUR"}}]})
+        ),
+        Some(json!({"measures": [
+            {"format": {"kind": "currency", "currency": "GBP"}},
+            {"format": {"kind": "currency", "currency": "EUR"}}
+        ]}))
+    );
+    assert_eq!(
+        with(
+            gbp.clone(),
+            json!({"format": {"kind": "currency", "currency": "EUR"}})
+        ),
+        None
+    );
+    assert_eq!(with(gbp, json!({"format": {"kind": "number"}})), None);
+    assert_eq!(
+        with(json!({}), json!({"format": {"kind": "currency"}})),
+        None
+    );
 }

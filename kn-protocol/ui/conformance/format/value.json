@@ -1,5 +1,5 @@
 {
-  "description": "formatValue(value, format, {locale, timeZone}) → text (kn-dev spec p2/43 R33). format is {kind, unit?, currency?, digits?} or null (no format: a JSON number or a decimal string is a number, anything else text). null, and a value a numeric kind cannot read, is '—'. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there.",
+  "description": "formatValue(value, format, {locale, timeZone}) → text (kn-dev spec p2/43 R33, p8/14 R14). format is a value-format.v1 object or null (no format: a JSON number or a decimal string is a number, anything else text). null, and a value a numeric kind cannot read, is '—'. A percent with `scale: points` reads 12.5 as 12.5%; `date` is a calendar date (an instant shows its date in the zone); `age` is a display concern and changes no text. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there.",
   "cases": [
     {
       "name": "no format: a number is a number",
@@ -324,6 +324,204 @@
       "locale": "en-US",
       "timeZone": "UTC",
       "expected": "<b>x</b>"
+    },
+    {
+      "name": "minDigits pads a number",
+      "value": 2,
+      "format": {
+        "kind": "number",
+        "digits": 3,
+        "minDigits": 1
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "2.0"
+    },
+    {
+      "name": "compact notation",
+      "value": 1234567,
+      "format": {
+        "kind": "number",
+        "notation": "compact"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1.2M"
+    },
+    {
+      "name": "grouping off",
+      "value": "1234567.5",
+      "format": {
+        "kind": "number",
+        "digits": 1,
+        "grouping": false
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "1234567.5"
+    },
+    {
+      "name": "signDisplay always",
+      "value": 5,
+      "format": {
+        "kind": "number",
+        "digits": 0,
+        "signDisplay": "always"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "+5"
+    },
+    {
+      "name": "an integer, compact",
+      "value": 15300,
+      "format": {
+        "kind": "integer",
+        "notation": "compact"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "15K"
+    },
+    {
+      "name": "a percent in points",
+      "value": 12.5,
+      "format": {
+        "kind": "percent",
+        "scale": "points",
+        "digits": 1
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "12.5%"
+    },
+    {
+      "name": "a percent in points, exactly",
+      "value": "33.335",
+      "format": {
+        "kind": "percent",
+        "scale": "points",
+        "digits": 2,
+        "minDigits": 2
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "33.34%"
+    },
+    {
+      "name": "a currency, accounting",
+      "value": -1234.5,
+      "format": {
+        "kind": "currency",
+        "currency": "EUR",
+        "digits": 2,
+        "accounting": true
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "(€1,234.50)"
+    },
+    {
+      "name": "a currency as its code",
+      "value": 10,
+      "format": {
+        "kind": "currency",
+        "currency": "USD",
+        "currencyDisplay": "code"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "USD 10.00"
+    },
+    {
+      "name": "a currency, compact",
+      "value": 1234567,
+      "format": {
+        "kind": "currency",
+        "currency": "EUR",
+        "notation": "compact"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "€1.2M"
+    },
+    {
+      "name": "a unit, short by default",
+      "value": 5,
+      "format": {
+        "kind": "unit",
+        "unit": "kilogram"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "5 kg"
+    },
+    {
+      "name": "a unit, long",
+      "value": 2.5,
+      "format": {
+        "kind": "unit",
+        "unit": "kilometer",
+        "unitDisplay": "long"
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "2.5 kilometers"
+    },
+    {
+      "name": "a unit, long, German",
+      "value": 2.5,
+      "format": {
+        "kind": "unit",
+        "unit": "kilometer",
+        "unitDisplay": "long"
+      },
+      "locale": "de-DE",
+      "timeZone": "UTC",
+      "expected": "2,5 Kilometer"
+    },
+    {
+      "name": "a date, monthDay",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "date",
+        "dateForm": "monthDay"
+      },
+      "locale": "en-US",
+      "timeZone": "America/Los_Angeles",
+      "expected": "Mar 1"
+    },
+    {
+      "name": "a date of an instant is the zone's date",
+      "value": "2026-03-10T00:30:00Z",
+      "format": {
+        "kind": "date"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Mar 9, 2026"
+    },
+    {
+      "name": "a datetime's time",
+      "value": "2026-03-10T12:00:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "time"
+      },
+      "locale": "en-US",
+      "timeZone": "Europe/Berlin",
+      "expected": "1:00 PM"
+    },
+    {
+      "name": "age changes no text",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "date",
+        "age": false
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "Mar 1, 2026"
     }
   ]
 }

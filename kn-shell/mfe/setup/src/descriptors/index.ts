@@ -31,7 +31,9 @@ import { configGitDescriptor } from './config-git.ts';
 import { connectedAppsGrantsDescriptor, connectedAppsSecretsDescriptor } from './connected-apps.ts';
 import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
 import { documentTemplateEditorDescriptor } from './documents.ts';
+import { fieldsDisplayDescriptor } from './fields-display.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
+import { globalPicklistsValuesDescriptor } from './global-picklists-values.ts';
 import {
   deadLetterDiscardDescriptor,
   deadLetterReplayDescriptor,
@@ -94,6 +96,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   configDictionaryDescriptor,
   configEditorDescriptor,
   authMethodsMfaRuleDescriptor,
+  fieldsDisplayDescriptor,
+  globalPicklistsValuesDescriptor,
   quotaActionDescriptor,
   quotaColumnDescriptor,
   quotasDescriptor,

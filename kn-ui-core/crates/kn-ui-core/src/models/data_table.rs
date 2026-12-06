@@ -56,6 +56,35 @@ pub(crate) fn cell_text(
     }
 }
 
+/// A cell's text in a value format (kn-dev spec p8/14 R14, `kn.data-table` 1.4.0's column
+/// `format` as an object): empty for null or missing; a value the format's kind cannot read is
+/// shown as text, as [`cell_text`] does; else [`format_value`] of the format.
+pub(crate) fn formatted_cell(
+    value: Option<&Value>,
+    format: &Value,
+    time_zone: &str,
+    locale: &dyn Locale,
+) -> String {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return String::new();
+    };
+    let readable = match format.get("kind").and_then(Value::as_str).unwrap_or("text") {
+        "datetime" | "date" => {
+            crate::format::instant_of(value).is_some()
+                || value
+                    .as_str()
+                    .is_some_and(|text| text.parse::<jiff::civil::Date>().is_ok())
+        }
+        "text" => true,
+        _ => Decimal::from_json(value).is_some(),
+    };
+    if readable {
+        format_value(value, Some(format), time_zone, locale)
+    } else {
+        shown(Some(value))
+    }
+}
+
 /// The core's memo of cell texts (R58): a table re-projected for a `loadMore` or a selection
 /// formats only the cells it has not drawn before. Keyed by the format, the zone and the raw
 /// scalar; the locale is the core's own, fixed for its life. Cleared when it grows past
@@ -63,10 +92,66 @@ pub(crate) fn cell_text(
 #[derive(Default)]
 pub(crate) struct CellMemo {
     texts: RefCell<HashMap<String, String>>,
+    /// Display rules compiled by collection, field and expression (kn-dev spec p8/14 R23): each
+    /// once per session; `None` for one that does not compile as BOOLEAN.
+    rules: RefCell<HashMap<String, Option<core_formula::CompiledFormula>>>,
+    /// How many rules this session compiled (a test reads it).
+    compiled: std::cell::Cell<usize>,
 }
 
 impl CellMemo {
     const MAX: usize = 16_384;
+
+    /// The display rule `key`, compiled by `compile` the first time the session meets it.
+    pub(crate) fn rule(
+        &self,
+        key: &str,
+        compile: impl FnOnce() -> Option<core_formula::CompiledFormula>,
+    ) -> Option<core_formula::CompiledFormula> {
+        if let Some(found) = self.rules.borrow().get(key) {
+            return found.clone();
+        }
+        let compiled = compile();
+        self.compiled.set(self.compiled.get() + 1);
+        let mut rules = self.rules.borrow_mut();
+        if rules.len() >= Self::MAX {
+            rules.clear();
+        }
+        rules.insert(key.to_owned(), compiled.clone());
+        compiled
+    }
+
+    /// How many display rules the session compiled.
+    #[cfg(test)]
+    pub(crate) fn compiled_rules(&self) -> usize {
+        self.compiled.get()
+    }
+
+    /// [`formatted_cell`], memoized by the format's JSON, the zone and the raw value.
+    pub(crate) fn formatted(
+        &self,
+        value: Option<&Value>,
+        format: &Value,
+        time_zone: &str,
+        locale: &dyn Locale,
+    ) -> String {
+        let (kind, raw) = match value {
+            Some(Value::String(text)) => ('s', text.as_str()),
+            Some(Value::Number(number)) => ('n', number.as_str()),
+            _ => return formatted_cell(value, format, time_zone, locale),
+        };
+        let key = format!("{format}\u{1}{time_zone}\u{1}{kind}{raw}");
+        if let Some(text) = self.texts.borrow().get(&key) {
+            return text.clone();
+        }
+        let text = formatted_cell(value, format, time_zone, locale);
+        let mut memo = self.texts.borrow_mut();
+        if memo.len() >= Self::MAX {
+            memo.clear();
+        }
+        memo.insert(key, text.clone());
+        text
+    }
 
     pub(crate) fn text(
         &self,
@@ -146,11 +231,21 @@ fn row_cells(
         columns
             .iter()
             .map(|column| {
+                let raw = path(column.get("path")).and_then(|at| path_value(row, at));
+                if let Some(spec) = column.get("format").filter(|format| format.is_object()) {
+                    return object([
+                        ("raw", raw.cloned().unwrap_or(Value::Null)),
+                        (
+                            "text",
+                            Value::from(cells.formatted(raw, spec, time_zone, locale)),
+                        ),
+                        ("tone", Value::Null),
+                    ]);
+                }
                 let format = column
                     .get("format")
                     .and_then(Value::as_str)
                     .unwrap_or("text");
-                let raw = path(column.get("path")).and_then(|at| path_value(row, at));
                 if format == "reference" {
                     return reference_cell(raw, unavailable);
                 }
@@ -272,6 +367,36 @@ mod tests {
         assert_eq!(text(Value::from("nope"), "datetime"), "nope");
         assert_eq!(cell_text(None, "number", "UTC", &FixtureLocale), "");
         assert_eq!(text(Value::from(true), "text"), "true");
+    }
+
+    /// Kn-dev spec p8/14 R14: a column's format may be a value format object; its texts are
+    /// memoized by the format, so two formats of one value never share a text.
+    #[test]
+    fn value_format_column() {
+        let cells = CellMemo::default();
+        let percent = serde_json::json!({"kind": "percent", "scale": "points", "digits": 1});
+        let compact = serde_json::json!({"kind": "number", "notation": "compact"});
+        let value = Value::from(42);
+        assert_eq!(
+            cells.formatted(Some(&value), &percent, "UTC", &FixtureLocale),
+            "⟦percent:0.42|digits=1⟧"
+        );
+        assert_eq!(
+            cells.formatted(Some(&value), &compact, "UTC", &FixtureLocale),
+            "⟦number:42|notation=compact⟧"
+        );
+        assert_eq!(cells.formatted(None, &compact, "UTC", &FixtureLocale), "");
+        assert_eq!(
+            cells.formatted(Some(&Value::from("n/a")), &compact, "UTC", &FixtureLocale),
+            "n/a"
+        );
+        let row = serde_json::json!({"attributes": {"share": 42}});
+        let columns = [serde_json::json!({"path": ["attributes", "share"], "format": percent})];
+        let out = row_cells(&row, &columns, "UTC", &FixtureLocale, &cells, "?");
+        assert_eq!(
+            out,
+            serde_json::json!([{"raw": 42, "text": "⟦percent:0.42|digits=1⟧", "tone": null}])
+        );
     }
 
     #[test]

@@ -134,6 +134,21 @@
         "placeholder": {
           "type": "string"
         },
+        "affix": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "end": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "description": "Kn-dev spec p8/14 R26: text drawn beside a currency, percent or `unit` control's input: the currency's symbol in the user's locale, `%`, or the unit's short name, each where the locale puts it. The typed text is never reformatted while the user types."
+        },
         "decimal": {
           "type": "boolean",
           "description": "A `number`, `percent`, `integer` or `currency` amount of a decimal-stored field: exact text (a text input with a decimal keypad), never a binary number input."

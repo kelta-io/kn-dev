@@ -467,6 +467,7 @@ pub(crate) fn field_model(
         &references,
         true,
         !inline || linked_reference(env, controller, shown, record, &references),
+        Some(schema),
     );
     let mut out = object([
         ("field", Value::from(name)),

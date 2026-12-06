@@ -5,7 +5,7 @@
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
  * collections: 77de818c381f2593035b7572b5c5160512bbf7ab3e59bbf4218df729b0aa14d8
- * components: 3470dac3965cfaf01e34e2e8bdc0339a1f2a4935f2ffcbb10b1a7039a84651e7
+ * components: 11812219eb0086d2e8a3647642eeed3d5d68509f5edf5fe5e16671aedbd1e442
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -14,15 +14,15 @@
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 5d2558b65257e1b855bab28b863c50946c61f76a84727c4f53fc02d158b52e1b
- * fields: 67e293542d49636e35d553122945b7b36f60cc253de354adb4772ad2b8651be2
+ * fields: 861f6ed7bbd8659f4481f7d52cf27ba37f1a069fa05d07ce5de4aee102160573
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: e32a7cf71be41cfb8e2f557ba7ad8986cf7ad062ddbe44c915a793ae6b64e726
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
  * job-types: 262466b02cd27399a252f6a9457a3368bab8df8967c0f4ec0a01522777c4b8f1
- * list-views: 7de7fc7654df014d4a8660a8622d27cb06363bd58613dbc6ea286e00cd6fa08b
+ * list-views: 080c6f058105fbf386fc276f7fa72059fee9adb545f80397e6c92fa9853a8662
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
- * metrics: 2a7be64818eef5ab2b7cac394af80db3f43c7723b422bd4d188e49aeb80eca0b
+ * metrics: 55dd91ca395862c1c660a998a69298494a42e9095ed14c81744b30ddada6b051
  * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
@@ -42,7 +42,7 @@
  * ui-views: e2635bc5769c484be8e04b669d535a2406c96ac527b118881191d8b189b43be8
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
-import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
+import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
 
 export interface ActivitySourcesAttributes {
   /**
@@ -2634,6 +2634,11 @@ export interface FieldsAttributes {
    */
   readonly derive: NonNullable<JsonValue> | null;
   /**
+   * display
+   * How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.
+   */
+  readonly display: NonNullable<FieldDisplay> | null;
+  /**
    * autoNumber
    * The format of an auto-number field's numbers.
    */
@@ -2826,6 +2831,11 @@ export interface FieldsCreate {
    */
     readonly derive?: NonNullable<JsonValue> | null;
   /**
+   * display
+   * How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.
+   */
+    readonly display?: NonNullable<FieldDisplay> | null;
+  /**
    * autoNumber
    * The format of an auto-number field's numbers.
    */
@@ -2991,6 +3001,11 @@ export interface FieldsUpdate {
    * A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.
    */
     readonly derive?: NonNullable<JsonValue> | null;
+  /**
+   * display
+   * How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.
+   */
+    readonly display?: NonNullable<FieldDisplay> | null;
   /**
    * autoNumber
    * The format of an auto-number field's numbers.
@@ -3919,6 +3934,11 @@ export interface ListViewsAttributes {
    * Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.
    */
   readonly modeConfig: NonNullable<ListViewModes> | null;
+  /**
+   * columnDisplay
+   * Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.
+   */
+  readonly columnDisplay: NonNullable<JsonValue> | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -4003,6 +4023,11 @@ export interface ListViewsCreate {
    * Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.
    */
     readonly modeConfig?: NonNullable<ListViewModes> | null;
+  /**
+   * columnDisplay
+   * Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.
+   */
+    readonly columnDisplay?: NonNullable<JsonValue> | null;
   };
   readonly relationships: {
   /**
@@ -4081,6 +4106,11 @@ export interface ListViewsUpdate {
    * Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.
    */
     readonly modeConfig?: NonNullable<ListViewModes> | null;
+  /**
+   * columnDisplay
+   * Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.
+   */
+    readonly columnDisplay?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: {
   /**

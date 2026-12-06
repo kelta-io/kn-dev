@@ -252,6 +252,7 @@ describe('boot', () => {
       displayName: 'Ada Admin',
       profileId: 'p1',
       timeZone: null,
+      locale: null,
     });
     expect(t.setTimeoutMs).toHaveBeenCalledWith(45_000);
     expect(state.loads.messages).toEqual({ 'core.approvals.submit': 'Submit for approval' });

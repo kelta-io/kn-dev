@@ -10,8 +10,10 @@ import SwiftUI
 // MARK: Shared pieces
 
 /// How one value shows (`record-list` `$defs/display`): text, a link to a record's route, an
-/// `href`, rich text, an error or empty; and kn-dev spec ops/ui-ledger R18's tone badges, check,
-/// JSON rows, copy button and age, which the core decided (R19). Only the styling is Swift's.
+/// `href`, rich text, an error or empty; kn-dev spec ops/ui-ledger R18's tone badges, check,
+/// JSON rows, copy button and age; and p8/14 R23's `icon` (decorative, before the value) and
+/// `tone` (the value as a tone badge with its text). The core decided each (R19); only the
+/// styling is Swift's.
 struct DisplayValue: View {
     let value: JSONValue?
     let session: RenderSession
@@ -19,8 +21,49 @@ struct DisplayValue: View {
     @State private var showRaw = false
 
     var body: some View {
-        let text = value?["text"]?.string ?? ""
         let parts = DisplayParts(value)
+        if let tone = parts.tone, Self.badged(value, parts) {
+            toned(tone, parts)
+        } else if let icon = parts.icon, value?["error"]?.string == nil {
+            HStack(alignment: .center, spacing: 6) {
+                IconView(name: icon, size: 14)
+                content(parts)
+            }
+        } else {
+            content(parts)
+        }
+    }
+
+    /// A value a rule's tone draws as one badge: plain text, a number, a link, a check or an
+    /// age. A picklist's badges take the tone themselves; rich text, rows, an error, an
+    /// unavailable reference and an empty value stay as they are.
+    static func badged(_ value: JSONValue?, _ parts: DisplayParts) -> Bool {
+        parts.badges.isEmpty && parts.rows.isEmpty && value?["richText"]?.object == nil
+            && value?["error"]?.string == nil && value?["unavailable"]?.string == nil && value?["empty"]?.bool != true
+    }
+
+    /// The value as Ledger's tone badge, its icon in the dot's place, still a link when it is one.
+    @ViewBuilder
+    private func toned(_ tone: DisplayParts.Tone, _ parts: DisplayParts) -> some View {
+        let badge = ToneBadge(badge: .init(text: value?["text"]?.string ?? "", tone: tone, color: nil, icon: parts.icon))
+        if linked, let link = value?["link"], link.object != nil {
+            Button { session.follow(link) } label: { badge }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isLink)
+                .accessibilityRemoveTraits(.isButton)
+        } else if linked, let href = value?["href"]?.string {
+            Button { session.openHref(href) } label: { badge }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isLink)
+                .accessibilityRemoveTraits(.isButton)
+        } else {
+            badge
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ parts: DisplayParts) -> some View {
+        let text = value?["text"]?.string ?? ""
         if let document = value?["richText"], document.object != nil {
             RichTextView(document: document)
         } else if let error = value?["error"]?.string {

@@ -591,7 +591,14 @@ fn draw_model(
             },
             Some(value) => Compare::Value(value.clone()),
         };
-        let stat = stat_model(props, compare, context.env.time_zone, context.env.locale);
+        // Kn-dev spec p8/14 R30: a currency format with no code takes the tenant's default.
+        let defaulted = crate::display::with_currency_default(props, context.env);
+        let stat = stat_model(
+            defaulted.as_ref().unwrap_or(props),
+            compare,
+            context.env.time_zone,
+            context.env.locale,
+        );
         if let Value::Object(stat) = stat {
             model.extend(stat);
         }
@@ -605,7 +612,13 @@ fn draw_model(
                 .map(str::to_owned),
             _ => None,
         };
-        let mut chart = chart_model(props, data, context.env.time_zone, context.env.locale);
+        let defaulted = crate::display::with_currency_default(props, context.env);
+        let mut chart = chart_model(
+            defaulted.as_ref().unwrap_or(props),
+            data,
+            context.env.time_zone,
+            context.env.locale,
+        );
         if chart["data"] == "ready" {
             let hidden = crate::models::chart_axes::hidden_of(controller.local(&id, "hidden"));
             crate::models::chart_axes::with_axes(

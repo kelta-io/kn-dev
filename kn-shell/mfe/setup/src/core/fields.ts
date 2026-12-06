@@ -1,6 +1,7 @@
 // A field as the field dialog edits it (spec p1/11 → Collection wizard, Collection detail), and
 // the client checks both screens share. Which types are references or text comes from the
 // `field-types` catalog's `renderer` (spec p1/03), never from a list of type keys.
+import { displayOf, displayProblem, type FieldDisplay, fitDisplay } from '@kn/blocks';
 import type { FormulaDefinition, FormulaEnvironmentFieldSchema, JsonApiResource, PicklistOptions } from '@kn/sdk';
 import type { FieldTypeEntry } from '@kn/sdk/react';
 
@@ -18,6 +19,8 @@ export interface FieldDraft {
   readonly autoNumber?: AutoNumberDraft;
   /** A BOOLEAN formula: when it is false the field does not apply (kn-dev spec p8/13). Empty: always applies. */
   readonly applicableWhen?: string;
+  /** How the value shows (kn-dev spec p8/14 R17, kn-protocol `field-display.v1`). None: as the type shows it. */
+  readonly display?: FieldDisplay;
 }
 
 /** A rollup's configuration (spec p2/27). `filter` is kept as stored: the dialog has no filter control. */
@@ -86,6 +89,13 @@ export const autoNumberOf = (draft: FieldDraft): AutoNumberDraft | undefined =>
 /** A type whose value the platform writes, so the field is never required of a client. */
 export const isDerivedType = (types: FieldTypes | undefined, type: string): boolean =>
   isFormulaType(types, type) || isRollupType(type) || isAutoNumberType(type);
+
+/**
+ * The field's display as it is sent: cut to what the type takes (a new field's type may have
+ * changed after the display was set), none when nothing is left (kn-dev spec p8/14 R18).
+ */
+export const displayFor = (draft: FieldDraft, types: FieldTypes | undefined): FieldDisplay | undefined =>
+  fitDisplay(draft.display, draft.type, formulaOf(draft, types)?.returnType) ?? undefined;
 
 /** The field's condition as it is sent: none on a derived type, and none when blank (kn-dev spec p8/13 R5). */
 export const conditionOf = (draft: FieldDraft, types: FieldTypes | undefined): string | undefined => {
@@ -251,6 +261,7 @@ export function checkDraft(draft: FieldDraft, types: FieldTypes | undefined): Fi
     )
       errors.picklist = 'core.picklist.invalid';
   }
+  if (displayProblem(displayFor(draft, types)) !== null) errors.display = 'core.field.error.display';
   return errors;
 }
 
@@ -260,6 +271,7 @@ export function toDraft(resource: JsonApiResource): FieldDraft {
   const formula = storedFormula(a.formula);
   const rollup = storedRollup(a.rollup);
   const autoNumber = storedAutoNumber(a.autoNumber);
+  const display = displayOf(a.display);
   return {
     name: typeof a.name === 'string' ? a.name : '',
     displayName: typeof a.displayName === 'string' ? a.displayName : '',
@@ -271,5 +283,6 @@ export function toDraft(resource: JsonApiResource): FieldDraft {
     ...(a.picklist !== null && typeof a.picklist === 'object' ? { picklist: a.picklist as PicklistOptions } : {}),
     referenceTarget: typeof a.referenceTarget === 'string' ? a.referenceTarget : '',
     ...(typeof a.applicableWhen === 'string' && a.applicableWhen !== '' ? { applicableWhen: a.applicableWhen } : {}),
+    ...(display === null ? {} : { display }),
   };
 }

@@ -49,6 +49,7 @@ export {
 } from './date-range/model.ts';
 export { FavoriteToggle, type FavoriteToggleProps } from './FavoriteToggle.tsx';
 export { FieldControl, type FieldControlProps } from './FieldControl.tsx';
+export type { FieldDisplayEditorProps } from './FieldDisplayEditor.tsx';
 export { FieldValue, type FieldValueProps } from './FieldValue.tsx';
 export {
   type FavoriteLink,
@@ -60,6 +61,18 @@ export {
   toggleFavorite,
   useFavorites,
 } from './favorites.ts';
+export { FieldDisplayEditor } from './field-display/LazyFieldDisplayEditor.tsx';
+export {
+  compact as compactFieldDisplay,
+  type DisplayProblem,
+  type DisplayTone,
+  displayOf,
+  displayProblem,
+  type FieldDisplay,
+  type FieldDisplayRule,
+  fitDisplay,
+  formatKindsFor,
+} from './field-display/model.ts';
 export { type ControlParts, type ControlValue, displayValue, RENDERERS, type Renderer } from './fields.ts';
 export {
   type CaptureKind,
@@ -108,6 +121,15 @@ export { MapNode as Map } from './map/Map.tsx';
 export { blocksMessages } from './messages.ts';
 export { ModuleRouteButton, type ModuleRouteButtonProps } from './module-route-button/ModuleRouteButton.tsx';
 export type { ModuleRouteRef } from './module-route-button/redirect.ts';
+export {
+  AddCountriesButton,
+  type AddCountriesButtonProps,
+  type Country,
+  type CountryValue,
+  loadCountries,
+  type PicklistValueLike,
+  withCountries,
+} from './picklist/countries.tsx';
 export {
   type CollapsedPrefs,
   LAYOUT_COLLAPSED,

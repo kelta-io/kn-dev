@@ -293,8 +293,424 @@ fn link_target(text: &str) -> Option<String> {
 /// error), `icon` (a reference's target collection's), `numeric` (numbers), `badges` (picklists), `check` (booleans), `age` (dates), `rows` and `more` (a JSON
 /// object), and `multiline` / `code` (textarea, json) for the renderer's layout
 /// (`render-models/kn.record-list.v1` `$defs/display`).
+///
+/// Kn-dev spec p8/14 R17–R23: a field's `display` (already merged with the narrower places',
+/// [`with_display`]) replaces the built-in format with its `format`, and adds `icon` (a rule's,
+/// else a picklist value's own, else a flag from the value, else the fixed one), `tone` (the
+/// first true rule's; a picklist's badges take it) and `numeric` from `align`. With no display
+/// the output is the built-in one (R19). `schema` is the record's collection definition, which
+/// types the rules' fields.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn field_display(
+    env: &Env<'_>,
+    area: &str,
+    field: &Value,
+    record: &Value,
+    types: &FieldTypes,
+    references: &References,
+    detail: bool,
+    linked: bool,
+    schema: Option<&Value>,
+) -> Value {
+    let display = field
+        .get("display")
+        .and_then(Value::as_object)
+        .filter(|display| !display.is_empty());
+    let Some(display) = display else {
+        return built_in(env, area, field, record, types, references, detail, linked);
+    };
+    let value = field_value(record, name_of(field))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let mut shown = match display.get("format").filter(|format| format.is_object()) {
+        Some(format) if !value.is_null() && value != "" => {
+            formatted(env, field, record, types, format, &value)
+        }
+        _ => built_in(env, area, field, record, types, references, detail, linked),
+    };
+    decorate(
+        env, &mut shown, display, field, record, types, schema, &value,
+    );
+    shown
+}
+
+/// The kinds whose text is a number: tabular figures, aligned at the end.
+const NUMBER_KINDS: [&str; 7] = [
+    "number", "integer", "percent", "currency", "unit", "duration", "bytes",
+];
+
+/// `value` in the display's `format` (R17, R19): the format replaces the built-in one whole. A
+/// currency's code is the record's companion code, else the format's, else the tenant's
+/// `formats.currency.default` (R20). A date keeps its age unless `age: false`.
+fn formatted(
+    env: &Env<'_>,
+    field: &Value,
+    record: &Value,
+    types: &FieldTypes,
+    format: &Value,
+    value: &Value,
+) -> Value {
+    let kind = str_of(format, "kind").unwrap_or_default();
+    let mut format = format.clone();
+    if kind == "currency"
+        && let Some(code) = currency_code(env, field, record, types, str_of(&format, "currency"))
+    {
+        format["currency"] = Value::from(code);
+    }
+    let mut shown = object([(
+        "text",
+        Value::from(format_value(
+            value,
+            Some(&format),
+            env.time_zone,
+            env.locale,
+        )),
+    )]);
+    if NUMBER_KINDS.contains(&kind) && crate::exact::Decimal::from_json(value).is_some() {
+        shown = numeric(shown);
+    }
+    if matches!(kind, "date" | "datetime") && format.get("age") != Some(&Value::Bool(false)) {
+        let day = match value {
+            Value::String(text) if text.len() == 10 => text.parse::<jiff::civil::Date>().ok(),
+            other => crate::format::instant_of(other).map(|instant| {
+                let zone =
+                    crate::daterange::time_zone(env.time_zone).unwrap_or(jiff::tz::TimeZone::UTC);
+                instant.to_zoned(zone).date()
+            }),
+        };
+        if let Some(age) = day.and_then(|day| age(env, day)) {
+            shown["age"] = Value::from(age);
+        }
+    }
+    shown
+}
+
+/// A three-letter code.
+fn is_code(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic())
+}
+
+/// The setting that names a tenant's default currency (R30).
+pub(crate) const CURRENCY_DEFAULT: &str = "formats.currency.default";
+
+/// R20: the record's companion code, else `given` (the format's), else the tenant's default.
+fn currency_code(
+    env: &Env<'_>,
+    field: &Value,
+    record: &Value,
+    types: &FieldTypes,
+    given: Option<&str>,
+) -> Option<String> {
+    companion_code(field, record, types)
+        .filter(|code| is_code(code))
+        .or_else(|| given.filter(|code| is_code(code)).map(str::to_owned))
+        .or_else(|| default_currency(env))
+}
+
+/// R30: `kn.stat`'s `format` and each `kn.chart` measure's `format` with the tenant's
+/// `formats.currency.default` as the code of a currency format that names none. `None` when
+/// nothing changes, so the caller keeps its props.
+pub(crate) fn with_currency_default(
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Option<Map<String, Value>> {
+    fn lacks_code(format: &Value) -> bool {
+        format["kind"] == "currency" && format.get("currency").is_none_or(Value::is_null)
+    }
+    let stat = props.get("format").is_some_and(lacks_code);
+    let chart = props
+        .get("measures")
+        .and_then(Value::as_array)
+        .is_some_and(|measures| {
+            measures
+                .iter()
+                .any(|measure| measure.get("format").is_some_and(lacks_code))
+        });
+    if !stat && !chart {
+        return None;
+    }
+    let code = Value::from(default_currency(env)?);
+    let mut out = props.clone();
+    if let Some(format) = out.get_mut("format").filter(|format| lacks_code(format)) {
+        format["currency"] = code.clone();
+    }
+    if let Some(measures) = out.get_mut("measures").and_then(Value::as_array_mut) {
+        for measure in measures {
+            if let Some(format) = measure
+                .get_mut("format")
+                .filter(|format| lacks_code(format))
+            {
+                format["currency"] = code.clone();
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The tenant's `formats.currency.default`, when it is a code.
+fn default_currency(env: &Env<'_>) -> Option<String> {
+    env.setting(CURRENCY_DEFAULT)
+        .and_then(Value::as_str)
+        .filter(|code| is_code(code))
+        .map(str::to_owned)
+}
+
+/// A currency field's companion code on the record, when it has one.
+fn companion_code(field: &Value, record: &Value, types: &FieldTypes) -> Option<String> {
+    companions_of(field, types)
+        .first()
+        .and_then(|suffix| {
+            record["attributes"]
+                .get(companion_attribute(field, suffix))
+                .and_then(Value::as_str)
+        })
+        .filter(|code| !code.is_empty())
+        .map(str::to_owned)
+}
+
+/// Kn-dev spec p8/14 R26: the text beside a currency, percent or `unit` control's input, as the
+/// host's locale places it: a zero formatted in the field's kind, split at its digits. A currency
+/// takes the control's own companion code (the code being typed), else the display format's, else
+/// the tenant's default; with no code it has none. `control` is the control's value.
+pub(crate) fn affix(
+    env: &Env<'_>,
+    field: &Value,
+    types: &FieldTypes,
+    control: &Value,
+) -> Option<Value> {
+    let format = field["display"]
+        .get("format")
+        .filter(|format| format.is_object());
+    let renderer = crate::fields::renderer_of(field, types);
+    let kind = format
+        .and_then(|format| str_of(format, "kind"))
+        .unwrap_or(renderer);
+    let spec = match kind {
+        "currency" => {
+            let typed = companions_of(field, types)
+                .first()
+                .and_then(|suffix| control.get(suffix.as_str()))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|code| is_code(code))
+                .map(str::to_ascii_uppercase);
+            let code = typed
+                .or_else(|| {
+                    format
+                        .and_then(|f| str_of(f, "currency"))
+                        .filter(|c| is_code(c))
+                        .map(str::to_owned)
+                })
+                .or_else(|| default_currency(env))?;
+            let mut spec = object([
+                ("kind", Value::from("currency")),
+                ("value", Value::from("0")),
+                ("currency", Value::from(code)),
+                ("digits", Value::from(0)),
+            ]);
+            if let Some(display) = format.and_then(|f| f.get("currencyDisplay")) {
+                spec["currencyDisplay"] = display.clone();
+            }
+            spec
+        }
+        "percent" => object([
+            ("kind", Value::from("percent")),
+            ("value", Value::from("0")),
+            ("digits", Value::from(0)),
+        ]),
+        "unit" => {
+            let unit = format.and_then(|f| str_of(f, "unit"))?;
+            object([
+                ("kind", Value::from("unit")),
+                ("value", Value::from("0")),
+                ("unit", Value::from(unit)),
+                ("digits", Value::from(0)),
+                ("unitDisplay", Value::from("short")),
+            ])
+        }
+        _ => return None,
+    };
+    let text = env.locale.format(&spec);
+    let first = text.find(|c: char| c.is_numeric())?;
+    let last = text.rfind(|c: char| c.is_numeric())?;
+    let last_end = last + text[last..].chars().next().map_or(1, char::len_utf8);
+    let side = |part: &str, most: usize| -> Option<String> {
+        let part: String = part.trim().chars().take(most).collect();
+        (!part.is_empty()).then_some(part)
+    };
+    let mut out = Map::new();
+    if let Some(start) = side(&text[..first], 16) {
+        out.insert("start".to_owned(), Value::from(start));
+    }
+    if let Some(end) = side(&text[last_end..], 32) {
+        out.insert("end".to_owned(), Value::from(end));
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// `flag:<code>` for an ISO 3166-1 alpha-2 code the icon set lists (R21), any case.
+pub(crate) fn flag_of(value: &Value) -> Option<String> {
+    let code = value.as_str()?.trim();
+    if code.len() != 2 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let icon = format!("flag:{}", code.to_ascii_lowercase());
+    core_views::icons::is_valid(&icon).then_some(icon)
+}
+
+/// R21–R23: the icon, the tone and the alignment of a display on `shown`.
+#[allow(clippy::too_many_arguments)]
+fn decorate(
+    env: &Env<'_>,
+    shown: &mut Value,
+    display: &Map<String, Value>,
+    field: &Value,
+    record: &Value,
+    types: &FieldTypes,
+    schema: Option<&Value>,
+    value: &Value,
+) {
+    let ruled = display
+        .get("rules")
+        .and_then(Value::as_array)
+        .filter(|rules| !rules.is_empty())
+        .and_then(|rules| first_rule(env, field, record, types, schema, rules));
+    let plain = shown.get("empty").is_none()
+        && shown.get("error").is_none()
+        && shown.get("unavailable").is_none();
+    let flags = display.get("valueIcon").and_then(Value::as_str) == Some("flag");
+    if let Some(Value::Array(badges)) = shown.get_mut("badges") {
+        let values = match value {
+            Value::Array(values) => values.clone(),
+            other => vec![other.clone()],
+        };
+        for (badge, each) in badges.iter_mut().zip(values.iter()) {
+            if flags
+                && badge.get("icon").is_none()
+                && let Some(flag) = flag_of(each)
+            {
+                badge["icon"] = Value::from(flag);
+            }
+            if let Some(tone) = ruled.as_ref().and_then(|rule| rule.tone.as_deref()) {
+                badge["tone"] = Value::from(tone);
+            }
+        }
+    }
+    let rule_icon = ruled.as_ref().and_then(|rule| rule.icon.clone());
+    let icon = rule_icon.or_else(|| {
+        if !plain || shown.get("badges").is_some() {
+            return None;
+        }
+        flags
+            .then(|| flag_of(value))
+            .flatten()
+            .or_else(|| str_of(&Value::Object(display.clone()), "icon").map(str::to_owned))
+    });
+    if let Some(icon) = icon.filter(|icon| !icon.is_empty()) {
+        shown["icon"] = Value::from(icon);
+    }
+    if let Some(tone) = ruled
+        .and_then(|rule| rule.tone)
+        .filter(|tone| TONES.contains(&tone.as_str()))
+    {
+        shown["tone"] = Value::from(tone);
+    }
+    match display.get("align").and_then(Value::as_str) {
+        Some("end") => shown["numeric"] = Value::Bool(true),
+        Some("start") => {
+            if let Value::Object(members) = shown {
+                members.remove("numeric");
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the first true rule sets.
+struct Ruled {
+    icon: Option<String>,
+    tone: Option<String>,
+}
+
+/// The first rule whose `when` is true on `record` (R22, R23), in the user's zone. A rule that
+/// does not compile, is not BOOLEAN or fails to evaluate is false. Each rule compiles once per
+/// field per session ([`crate::models::data_table::CellMemo::rule`]).
+fn first_rule(
+    env: &Env<'_>,
+    field: &Value,
+    record: &Value,
+    types: &FieldTypes,
+    schema: Option<&Value>,
+    rules: &[Value],
+) -> Option<Ruled> {
+    let schema = schema?;
+    let environment = core_formula::Environment::new(env.now, env.time_zone).ok()?;
+    let fields = crate::fields::fields_of(schema);
+    let values: Map<String, Value> = fields
+        .iter()
+        .map(|each| {
+            let name = name_of(each);
+            (
+                name.to_owned(),
+                field_value(record, name).cloned().unwrap_or(Value::Null),
+            )
+        })
+        .collect();
+    let collection = str_of(schema, "name").unwrap_or_default();
+    let engine = core_formula::Engine::default();
+    rules.iter().find_map(|rule| {
+        let when = str_of(rule, "when")?;
+        let key = format!("{collection}\u{0}{}\u{0}{when}", name_of(field));
+        let compiled = env.cells.rule(&key, || {
+            engine
+                .compile(
+                    when,
+                    Some(&crate::models::record_form::formula_schema(schema, types)),
+                    core_formula::Limits::default(),
+                )
+                .ok()
+                .filter(|compiled| compiled.inferred_type() == core_formula::ValueType::Boolean)
+        })?;
+        let result = engine
+            .evaluate(
+                &compiled,
+                &values,
+                &environment,
+                core_formula::Limits::default(),
+            )
+            .ok()?;
+        (result == Value::Bool(true)).then(|| Ruled {
+            icon: str_of(rule, "icon").map(str::to_owned),
+            tone: str_of(rule, "tone").map(str::to_owned),
+        })
+    })
+}
+
+/// `field` with the narrower `display` laid over its own (R24): each top-level member of the
+/// narrower one replaces the wider one's, `rules` whole. `None` or an empty object leaves it.
+pub(crate) fn with_display(field: &Value, narrower: Option<&Value>) -> Value {
+    let Some(narrower) = narrower
+        .and_then(Value::as_object)
+        .filter(|n| !n.is_empty())
+    else {
+        return field.clone();
+    };
+    let mut merged = field
+        .get("display")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (member, value) in narrower {
+        merged.insert(member.clone(), value.clone());
+    }
+    let mut field = field.clone();
+    field["display"] = Value::Object(merged);
+    field
+}
+
+/// The built-in display of a field's value (R19): what a field with no `display` shows.
+#[allow(clippy::too_many_arguments)]
+fn built_in(
     env: &Env<'_>,
     area: &str,
     field: &Value,
@@ -450,17 +866,11 @@ pub(crate) fn field_display(
             if crate::exact::Decimal::from_json(&value).is_none() {
                 return text(as_text(Some(&value)));
             }
-            let code = companions_of(field, types)
-                .first()
-                .and_then(|suffix| {
-                    record["attributes"]
-                        .get(companion_attribute(field, suffix))
-                        .and_then(Value::as_str)
-                })
-                .filter(|code| !code.is_empty());
+            // Kn-dev spec p8/14 R20: with no companion code, the tenant's default currency.
+            let code = companion_code(field, record, types).or_else(|| default_currency(env));
             // A three-letter code is the locale's currency format; another code is the amount and
             // the code as written; none is the amount alone.
-            match code {
+            match code.as_deref() {
                 Some(code) if code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic()) => {
                     numeric(text(number(
                         serde_json::json!({"kind": "currency", "currency": code, "digits": 2}),
