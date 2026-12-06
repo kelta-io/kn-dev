@@ -106,7 +106,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
     computer: rerun the job while someone watches the screen (Screen Sharing) and allows it.
 
   Cargo's `target/` is a link to `~/.cache/kn-dev-apple-target`, so the Apple slices build
-  incrementally across runs. A new Xcode is installed there by hand, under the name the pin
+  incrementally across runs. The runner's temp directory also outlives a job, and `xcodebuild`
+  refuses an existing `-resultBundlePath`, so each test step deletes its `.xcresult` first: a
+  cancelled job's half-written bundle failed every later job's iOS step. A new Xcode is installed there by hand, under the name the pin
   expects, before `.xcode-version` moves. It selects
   the Xcode in `.xcode-version`, builds `KnUiCore.xcframework` and its Swift bindings
   (`scripts/build-core.sh`, every slice: iOS, macOS and the watch's, its tier-3 `arm64_32` slice on

@@ -940,6 +940,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo automationmodetool enable-automationmode-without-authentication
+          # The Mac keeps the runner's temp directory between jobs, and xcodebuild refuses a
+          # result bundle path that exists: a cancelled job's bundle would fail every later job.
+          rm -rf "$RUNNER_TEMP/ui-macos.xcresult"
           xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-macos.xcresult" \
             KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
@@ -968,6 +971,7 @@ jobs:
           for family in iPhone iPad; do
             udid="$(pick "$family")"
             if [ -z "$udid" ]; then echo "::error::no $family simulator on this image"; exit 1; fi
+            rm -rf "$RUNNER_TEMP/ui-ios-$family.xcresult"   # a cancelled job's; see "UI tests on macOS"
             xcodebuild -project Kelta.xcodeproj -scheme Kelta -destination "id=$udid" \
               -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-ios-$family.xcresult" \
               KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
@@ -977,6 +981,7 @@ jobs:
           mkdir -p .swiftpm/xcode/package.xcworkspace
           printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0">\n<FileRef location = "self:"></FileRef>\n</Workspace>\n' \
             > .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+          rm -rf "$RUNNER_TEMP/ui-ios-package.xcresult"
           xcodebuild -workspace .swiftpm/xcode/package.xcworkspace -scheme KeltaKit-Package \
             -destination "id=$(pick iPhone)" -derivedDataPath "$RUNNER_TEMP/dd-package" \
             -resultBundlePath "$RUNNER_TEMP/ui-ios-package.xcresult" test -quiet
@@ -1003,6 +1008,7 @@ jobs:
           if [ -z "${devtype:-}" ]; then echo "::error::no Apple Watch simulator on this image"; exit 1; fi
           udid="$(xcrun simctl create kn-watch-ui "$devtype" "$runtime")"
           trap 'xcrun simctl delete "$udid" || true' EXIT
+          rm -rf "$RUNNER_TEMP/ui-watch.xcresult"   # a cancelled job's; see "UI tests on macOS"
           xcodebuild -project Kelta.xcodeproj -scheme KeltaWatch -destination "id=$udid" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ui-watch.xcresult" \
             KN_BUNDLE_ID="$KN_BUNDLE_ID" test -quiet
