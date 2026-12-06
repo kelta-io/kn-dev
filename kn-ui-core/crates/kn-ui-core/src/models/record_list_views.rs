@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use core_views::relative::FieldKind;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use serde_json::{Map, Value};
@@ -786,6 +787,12 @@ fn builder_conditions(
                 .iter()
                 .find(|field| name_of(field) == row["field"].as_str().unwrap_or_default())?;
             let op = row["op"].as_str().filter(|op| !op.is_empty())?;
+            // Kn-dev spec p8/18 Q1: a row in its relative mode sends its token.
+            if let Some(token) = row.get("relative").filter(|token| token.is_object()) {
+                return Some(
+                    serde_json::json!({"field": name_of(field), "op": op, "value": token}),
+                );
+            }
             let text = row["text"].as_str().unwrap_or_default().trim().to_owned();
             let renderer = renderer_of(field, types);
             let operand = if takes_list(field, op) {
@@ -890,6 +897,15 @@ fn sync_builder(controller: &mut Controller, io: &mut Io, node: &str, eff: &Effe
         .iter()
         .map(|condition| {
             next += 1;
+            if crate::relative::is_tagged(&condition["value"]) {
+                return object([
+                    ("key", Value::from(next)),
+                    ("field", condition["field"].clone()),
+                    ("op", condition["op"].clone()),
+                    ("text", Value::from("")),
+                    ("relative", condition["value"].clone()),
+                ]);
+            }
             object([
                 ("key", Value::from(next)),
                 ("field", condition["field"].clone()),
@@ -945,6 +961,29 @@ fn builder_event(
             ]));
         }
         "filterRemove" => rows.retain(|row| row["key"] != key),
+        "filterRelative" => {
+            let Some(row) = rows.iter_mut().find(|row| row["key"] == key) else {
+                return;
+            };
+            let value = payload.get("value").cloned().unwrap_or(Value::Null);
+            let Some(map) = row.as_object_mut() else {
+                return;
+            };
+            if value.is_null() {
+                map.remove("relative");
+            } else {
+                // Kn-dev spec p8/18 R10, R11: only a token the row's field and operator take.
+                let field = readable
+                    .iter()
+                    .find(|field| Some(name_of(field)) == map.get("field").and_then(Value::as_str));
+                let kind = field.map_or(FieldKind::Other, crate::relative::kind_of);
+                let op = map.get("op").and_then(Value::as_str).unwrap_or_default();
+                if core_views::relative::problem(&value, kind, op).is_some() {
+                    return;
+                }
+                map.insert("relative".into(), value);
+            }
+        }
         "filterField" | "filterOp" | "filterValue" => {
             let Some(row) = rows.iter_mut().find(|row| row["key"] == key) else {
                 return;
@@ -955,6 +994,9 @@ fn builder_event(
                 .unwrap_or_default();
             match name {
                 "filterField" => {
+                    if let Some(map) = row.as_object_mut() {
+                        map.remove("relative");
+                    }
                     row["field"] = Value::from(value);
                     let field = readable.iter().find(|field| name_of(field) == value);
                     let operators = field.map(operators_of).unwrap_or_default();
@@ -965,7 +1007,19 @@ fn builder_event(
                     };
                     row["op"] = Value::from(op);
                 }
-                "filterOp" => row["op"] = Value::from(value),
+                "filterOp" => {
+                    row["op"] = Value::from(value);
+                    let kind = readable
+                        .iter()
+                        .find(|field| Some(name_of(field)) == row["field"].as_str())
+                        .map_or(FieldKind::Other, crate::relative::kind_of);
+                    let refused = row.get("relative").is_some_and(|token| {
+                        core_views::relative::problem(token, kind, value).is_some()
+                    });
+                    if let (true, Some(map)) = (refused, row.as_object_mut()) {
+                        map.remove("relative");
+                    }
+                }
                 _ => row["text"] = Value::from(value),
             }
         }
@@ -2268,7 +2322,8 @@ pub(crate) fn event(
             );
             change(controller, io, env, node, props, Map::new(), false);
         }
-        "filterAdd" | "filterRemove" | "filterField" | "filterOp" | "filterValue" => {
+        "filterAdd" | "filterRemove" | "filterField" | "filterOp" | "filterValue"
+        | "filterRelative" => {
             builder_event(controller, io, node, props, env, name, payload);
         }
         "moveCard" => move_card(controller, io, env, node, props, payload),
@@ -2574,7 +2629,13 @@ pub(crate) fn model(
                     .iter()
                     .map(|field| {
                         let boolean = renderer_of(field, &types) == "checkbox";
-                        object([
+                        let relative = match crate::relative::kind_of(field) {
+                            FieldKind::Date => Some("date"),
+                            FieldKind::DateTime => Some("datetime"),
+                            FieldKind::UserLookup => Some("user"),
+                            FieldKind::Other => None,
+                        };
+                        let mut entry = object([
                             ("value", Value::from(name_of(field))),
                             ("label", Value::from(field_label(field))),
                             (
@@ -2619,7 +2680,12 @@ pub(crate) fn model(
                                         .collect(),
                                 ),
                             ),
-                        ])
+                        ]);
+                        // Kn-dev spec p8/18 Q1: the relative value the field takes.
+                        if let Some(relative) = relative {
+                            entry["relative"] = Value::from(relative);
+                        }
+                        entry
                     })
                     .collect(),
             ),

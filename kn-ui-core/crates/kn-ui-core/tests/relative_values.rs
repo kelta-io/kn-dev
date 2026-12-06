@@ -251,3 +251,83 @@ fn an_edit_ignores_a_starting_value() {
         "the record's value, not the starting one"
     );
 }
+
+/// Kn-dev spec p8/18 Q1: the builder's relative mode. A DATE field's row takes `$today` moved by
+/// days; the row shows the token, the read sends the bound date, and `null` returns the row to
+/// its text. A token the field does not take is ignored.
+#[test]
+fn the_builder_sends_a_relative_row() {
+    let (mut core, steps) = core_with(json!([]));
+    let now = Some("2026-03-31T12:00:00Z");
+    for step in &steps[..=8] {
+        core.handle(&step["input"], now);
+    }
+    let event = |name: &str, payload: Value| json!({"kind": "event", "session": "s1", "node": "list", "generation": "2", "name": name, "payload": payload});
+    core.handle(&event("filterAdd", json!({})), now);
+    core.handle(
+        &event("filterField", json!({"key": 1, "value": "due"})),
+        now,
+    );
+    core.handle(&event("filterOp", json!({"key": 1, "value": "gte"})), now);
+    // `$user` on a DATE field is refused: nothing changes.
+    let refused = core.handle(
+        &event(
+            "filterRelative",
+            json!({"key": 1, "value": {"$user": "id"}}),
+        ),
+        now,
+    );
+    assert!(
+        refused
+            .effects
+            .iter()
+            .all(|effect| effect["kind"] != "timer"),
+        "{refused:?}"
+    );
+    let effects = core
+        .handle(
+            &event(
+                "filterRelative",
+                json!({"key": 1, "value": {"$today": "-P7D"}}),
+            ),
+            now,
+        )
+        .effects;
+    let timer = effects
+        .iter()
+        .find(|effect| effect["kind"] == "timer")
+        .expect("the builder's debounce");
+    let rows = builder_rows(&core);
+    assert_eq!(rows[0]["relative"], json!({"$today": "-P7D"}), "{rows:?}");
+    let fired = json!({"kind": "answer", "id": timer["id"], "result": {"fired": true}});
+    let effects = core.handle(&fired, now).effects;
+    let query = list_query(&effects);
+    assert_eq!(
+        filter(&query, "filter[due][gte]").as_deref(),
+        Some("2026-03-24"),
+        "{query:?}"
+    );
+    // Back to the text.
+    core.handle(
+        &event("filterRelative", json!({"key": 1, "value": null})),
+        now,
+    );
+    assert!(builder_rows(&core)[0].get("relative").is_none());
+}
+
+fn builder_rows(core: &UiCore) -> Vec<Value> {
+    fn rows(value: &Value) -> Option<&Vec<Value>> {
+        match value {
+            Value::Object(map) => map
+                .get("filterBuilder")
+                .and_then(|builder| builder.get("rows"))
+                .and_then(Value::as_array)
+                .or_else(|| map.values().find_map(rows)),
+            Value::Array(items) => items.iter().find_map(rows),
+            _ => None,
+        }
+    }
+    rows(core.tree("s1").expect("the tree"))
+        .cloned()
+        .expect("the builder rows")
+}
