@@ -5,7 +5,9 @@
 //! constructor, `RecordGate::run_identity`) and `tool_ready` (authorization converged now).
 //! In one `TenantTx`: the job's row lock; nothing (and the queue job completed) when the job is
 //! final or the payload's cursor is stale; the owner's check (an `ACTIVE` user holding
-//! `API_ACCESS` and `BULK_RECORD_JOBS`, else `FAILED ACTOR_UNAVAILABLE`) and the collection's
+//! `API_ACCESS` and `BULK_RECORD_JOBS`, else `FAILED ACTOR_UNAVAILABLE`), the creating credential's
+//! (a PAT not revoked, a connected app present and active, else `FAILED CREDENTIAL_REVOKED`) and
+//! the collection's
 //! (the stored id under the same name, else `FAILED COLLECTION_GONE`); then rows after the cursor
 //! until `bulk.batch-size` rows or `bulk.batch-max-seconds`, each through the record entry
 //! (`bulk_call`, `Origin::Bulk`) in its own savepoint, its result inserted; the progress write;
@@ -36,6 +38,10 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The permission a job's owner must still hold (C4).
 const BULK_RECORD_JOBS: &str = "BULK_RECORD_JOBS";
+
+/// The retry error of a batch past `bulk.batch-timeout-seconds` (C11): the job ends `TIMEOUT`, not
+/// `EXHAUSTED`, when it was the last attempt.
+const BATCH_TIMED_OUT: &str = "BATCH_TIMED_OUT";
 
 /// The batch handler.
 pub(crate) struct BatchHandler {
@@ -373,6 +379,10 @@ impl BatchHandler {
         if !permitted {
             return self.fail(tx, job, &row, "ACTOR_UNAVAILABLE").await;
         }
+        // C2: the creating PAT or connected app is still live.
+        if !store::credential_live(&mut tx, job_id).await? {
+            return self.fail(tx, job, &row, "CREDENTIAL_REVOKED").await;
+        }
         // C9: the collection is the one the job was made for.
         let engine = self.records.engine();
         let collection = match engine.resolve(&mut tx, &row.collection, Fresh::Registry).await {
@@ -475,9 +485,20 @@ impl BatchHandler {
 impl Handler for BatchHandler {
     fn run<'a>(&'a self, job: &'a Job) -> BoxFuture<'a, Outcome> {
         Box::pin(async move {
-            match self.attempt(job).await {
-                Ok(outcome) => outcome,
-                Err(error) => {
+            // C11: the batch's own timeout. Dropping the attempt drops its `TenantTx`, which rolls
+            // the whole batch back; the retry starts again at the same cursor (C9).
+            let limit = job
+                .policy
+                .timeout
+                .saturating_sub(super::BATCH_TIMEOUT_GRACE)
+                .max(std::time::Duration::from_secs(1));
+            match tokio::time::timeout(limit, self.attempt(job)).await {
+                Err(_) => {
+                    tracing::info!(job = %job.id, "bulk batch: past its timeout, rolled back");
+                    Outcome::Retry(BATCH_TIMED_OUT.to_owned())
+                }
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(error)) => {
                     tracing::warn!(job = %job.id, error = %error, "bulk batch: an attempt failed inside core");
                     Outcome::Retry("INTERNAL_ERROR".to_owned())
                 }
@@ -495,6 +516,7 @@ impl Handler for BatchHandler {
         Box::pin(async move {
             let code = match why {
                 GiveUp::TimedOut => "TIMEOUT",
+                GiveUp::Exhausted(error) if error == BATCH_TIMED_OUT => "TIMEOUT",
                 GiveUp::Exhausted(_) => "EXHAUSTED",
                 GiveUp::Abandoned => "ABANDONED",
             };

@@ -7262,7 +7262,7 @@ export type CollectionSchemaField = {
   encrypted?: boolean;
   /** How sensitive the value is (spec p2/21); null is unclassified. */
   classification?: "pii" | "sensitive" | "secret" | null;
-  /** Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21). A package `serverOnly` field stays left out of the list. */
+  /** Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21); and on a record extension's create input (type `JSON`, kn-dev spec p6/09 C18: a bulk job's `file`), which no record stores and the schema never lists as `required`. A package `serverOnly` field stays left out of the list. */
   writeOnly?: true;
   default?: unknown;
   enum?: unknown[];

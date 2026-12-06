@@ -97,8 +97,29 @@ export interface FileInputOptions {
  * field's control value is its text), `''` when no file is chosen or the chosen one was refused.
  */
 export function FileInputEditor({
-  id,
   field,
+  recordValues: _recordValues,
+  ...rest
+}: FieldEditorProps & FileInputOptions): ReactNode {
+  return <FilePicker {...rest} label={field.displayName || field.name} required={field.required === true} />;
+}
+
+interface FilePickerProps extends FileInputOptions {
+  readonly id: string;
+  readonly label: string;
+  readonly required: boolean;
+  readonly value: unknown;
+  readonly onChange: (value: string) => void;
+  readonly onBlur: () => void;
+  readonly error?: string | null | undefined;
+  readonly disabled: boolean;
+}
+
+/** The picker itself, for the standalone form's editor and the core's control model alike. */
+function FilePicker({
+  id,
+  label,
+  required,
   value,
   onChange,
   onBlur,
@@ -106,7 +127,7 @@ export function FileInputEditor({
   disabled,
   accept,
   maxBytes = null,
-}: FieldEditorProps & FileInputOptions): ReactNode {
+}: FilePickerProps): ReactNode {
   const t = useT();
   const { files } = useBlocks();
   const [refused, setRefused] = useState<number | null>(null);
@@ -142,16 +163,16 @@ export function FileInputEditor({
     files.pick({ accept: types, maxBytes, multiple: false }).then((picked) => picked[0]);
   const capture = files.capture?.bind(files);
 
-  const shown = refused === null ? error : t('shell.fileInput.tooLarge', { limit: refused });
+  const shown = refused === null ? (error ?? undefined) : t('shell.fileInput.tooLarge', { limit: refused });
   return (
     <Field
       id={id}
-      label={field.displayName || field.name}
+      label={label}
       description={
         reading ? t('shell.fileInput.reading') : name === null ? undefined : t('shell.fileInput.chosen', { name })
       }
       error={shown}
-      required={field.required === true}
+      required={required}
       testId="file-input"
     >
       {(control) => (
@@ -183,14 +204,99 @@ export function FileInputEditor({
   );
 }
 
-/**
- * The view block: inside a `kn.record-form`, the `field` prop's control with the file picker in
- * its place. Outside a form, or on a field the collection lacks, it says so; on a field the caller
- * may not change it shows nothing, as `kn.record-control` does.
- */
-export function FileInputBlock({ props }: ViewComponentProps): ReactNode {
-  const t = useT();
+/** The core's model of the node (`kn.record-control`'s, kn-dev spec p6/09 C18), as this block reads it. */
+export type FileInputModel =
+  | {
+      readonly status: 'ready';
+      readonly field: string;
+      readonly label: string;
+      readonly value: unknown;
+      readonly error: string | null;
+      readonly required: boolean;
+      readonly disabled: boolean;
+    }
+  | { readonly status: 'unknown'; readonly errorText: string }
+  | { readonly status: 'other' };
+
+/** Reads the core's model; anything but a ready or unknown control draws nothing. */
+export function fileInputModel(model: Readonly<Record<string, unknown>>): FileInputModel {
+  if (model.status === 'unknown') {
+    return { status: 'unknown', errorText: typeof model.errorText === 'string' ? model.errorText : '' };
+  }
+  if (model.status !== 'ready' || typeof model.field !== 'string') return { status: 'other' };
+  return {
+    status: 'ready',
+    field: model.field,
+    label: typeof model.label === 'string' ? model.label : model.field,
+    value: model.value,
+    error: typeof model.error === 'string' ? model.error : null,
+    required: model.required === true,
+    disabled: model.disabled === true,
+  };
+}
+
+/** The limits the props and the `client` setting `maxBytesSetting` names give. */
+function useOptions(props: Readonly<Record<string, unknown>>): { accept: string; maxBytes: number | null } {
   const { settings } = useShell();
+  const accept = Array.isArray(props.accept)
+    ? props.accept.filter((item): item is string => typeof item === 'string').join(',')
+    : '';
+  const setting = typeof props.maxBytesSetting === 'string' ? settings[props.maxBytesSetting] : undefined;
+  return { accept, maxBytes: effectiveLimit(props.maxBytes, setting) };
+}
+
+/**
+ * The view block. Drawn by the core (a view's `kn.record-form`), its model is its form's control
+ * of `field`, as `kn.record-control`'s is: the picker shows its value and error, and a chosen file
+ * is the form's `change {field, value}`. Inside the standalone `RecordForm`, it is the `field`
+ * prop's control with the file picker in its place. Outside a form, or on a field the collection
+ * lacks, it says so; on a field the caller may not change it shows nothing, as `kn.record-control`
+ * does.
+ */
+export function FileInputBlock({ props, model, dispatch }: ViewComponentProps): ReactNode {
+  return model === undefined ? (
+    <FormFileInput props={props} />
+  ) : (
+    <CoreFileInput props={props} model={fileInputModel(model)} dispatch={dispatch} />
+  );
+}
+
+function CoreFileInput({
+  props,
+  model,
+  dispatch,
+}: {
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly model: FileInputModel;
+  readonly dispatch: ViewComponentProps['dispatch'];
+}): ReactNode {
+  const { accept, maxBytes } = useOptions(props);
+  if (model.status === 'unknown') {
+    return <ErrorMessage testId="file-input-unknown" title={model.errorText} />;
+  }
+  if (model.status !== 'ready') return null;
+  const { field } = model;
+  return (
+    <div data-testid="file-input-block">
+      <FilePicker
+        id={`record-field-${field}`}
+        label={model.label}
+        required={model.required}
+        value={model.value}
+        onChange={(value) => dispatch('change', { field, value })}
+        onBlur={() => undefined}
+        error={model.error}
+        disabled={model.disabled}
+        accept={accept === '' ? [] : accept.split(',')}
+        maxBytes={maxBytes}
+      />
+    </div>
+  );
+}
+
+function FormFileInput({ props }: { readonly props: Readonly<Record<string, unknown>> }): ReactNode {
+  const t = useT();
+  const { accept, maxBytes } = useOptions(props);
   const form = useRecordForm();
   const name = typeof props.field === 'string' ? props.field : '';
   const field = form?.editable.find((candidate) => candidate.name === name);
@@ -199,15 +305,7 @@ export function FileInputBlock({ props }: ViewComponentProps): ReactNode {
       <ErrorMessage testId="file-input-unknown" title={t('blocks.record.unknownField')} />
     );
   }
-  const accept = Array.isArray(props.accept)
-    ? props.accept.filter((item): item is string => typeof item === 'string').join(',')
-    : '';
-  const setting = typeof props.maxBytesSetting === 'string' ? settings[props.maxBytesSetting] : undefined;
-  return (
-    <div data-testid="file-input-block">
-      {form.control(field, editorFor(accept, effectiveLimit(props.maxBytes, setting)))}
-    </div>
-  );
+  return <div data-testid="file-input-block">{form.control(field, editorFor(accept, maxBytes))}</div>;
 }
 
 /** One editor component per options, so a re-render keeps the mounted control and its state. */

@@ -1,7 +1,9 @@
 # P6.09 — Bulk record jobs: `bulk-jobs`, per-row results and the `core.records.bulk` queue kind (security)
 
-> **Status:** ✅ Built 2026-11-23: [#819](https://github.com/kelta-io/kn-dev/pull/819), merged after Craig's review (§10 lists
-> what the build left out). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
+> **Status:** ✅ Built 2026-11-23: [#819](https://github.com/kelta-io/kn-dev/pull/819), merged after Craig's review. The
+> gaps §10 listed (the revoked-credential check, the crash, timeout, busy and pool-of-one tests,
+> the pages' Cancel and Download, the served `file` input, the streamed CSV) were closed on
+> 2026-12-06 (§10 → Gaps closed). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
 > Phase 6 although no tenant due to move uses them (`README.md` → Decisions, Q1 had left them
 > `later`). §5 holds this slice's product questions. **Security slice**: the reviewer bot reviews
 > this spec on its PR, and §9 records the disposition of each finding. Its code PRs write records
@@ -351,15 +353,15 @@ it should, since a grant reaches authorization through the broadcast.
 | C3 | `kn_core::authz_it::bulk_jobs::a_batch_holds_one_connection` (a batch on a pool of one) | kn-core |
 | C7 | `kn_core::authz_it::bulk_jobs::a_match_outside_the_read_scope_is_not_found`, `…::an_upsert_onto_a_hidden_match_is_unique_violation` | kn-core |
 | C7 | `kn_core::records_it::bulk_jobs::two_matches_fail_the_row_ambiguous` (the field's uniqueness dropped mid-job) | kn-core |
-| C6 | `kn_core::records_it::bulk_jobs::concurrent_creates_respect_the_active_limit` (two creates racing for the last slot: one `201`, one `409`), `…::the_parse_holds_no_connection` (a create on a pool of one while a large file parses), `…::creates_over_the_per_process_cap_are_busy` (`503 BULK_BUSY`, `Retry-After`) | kn-core |
-| C9 | `kn_core::records_it::bulk_jobs::a_crash_before_commit_reapplies_nothing_twice` (the batch transaction killed after its writes; the re-claimed job writes each row once, one result each) | kn-core |
+| C6 | `kn_core::records_it::bulk_jobs::concurrent_creates_respect_the_active_limit` (two creates racing for the last slot: one `201`, one `409`), `kn_core::authz_it::bulk_jobs::the_parse_holds_no_connection` (a create on a pool of one while a large file parses), `…::creates_over_the_per_process_cap_are_busy` (`503 BULK_BUSY`, `Retry-After`) | kn-core |
+| C9 | `kn_core::authz_it::bulk_jobs::a_crash_before_commit_reapplies_nothing_twice` (the batch transaction killed after its writes; the re-claimed job writes each row once, one result each) | kn-core |
 | C9 | `kn_core::records_it::bulk_jobs::rows_are_deleted_when_the_job_is_final` (completed, cancelled, failed, abandoned) | kn-core |
 | C9 | `kn_core::records_it::bulk_jobs::a_stale_queue_job_does_nothing` (a queue job whose `cursor` is behind the job's), `…::the_queue_job_completes_with_the_batch` (no completed batch leaves a live queue job), `…::a_renamed_collection_fails_the_job_collection_gone` | kn-core |
 | C9 | `kn_core::records_it::bulk_jobs::a_batch_stops_at_batch_max_seconds` | kn-core |
 | C9 | `kn_core::tests::bulk_tables_are_tenant_scoped` (`bulk_job`, `bulk_job_row`, `bulk_job_result`: `tenant_id`, policy, RLS enabled and forced; the migration-wide check of spec p1/07) | kn-core |
 | C10 | `bulk_jobs::pace::tests::next_run_at_holds_the_rate` | kn-core |
-| C11 | `kn_core::records_it::bulk_jobs::a_batch_past_its_timeout_rolls_back_and_retries`, `…::the_last_failed_attempt_fails_the_job_timeout` | kn-core |
-| C11 | `kn_core::records_it::bulk_jobs::a_busy_row_retries_the_batch`, `…::exhausted_retries_fail_the_job_exhausted`, `…::a_dead_queue_job_is_ended_by_retention` | kn-core |
+| C11 | `kn_core::authz_it::bulk_jobs::a_batch_past_its_timeout_rolls_back_and_retries`, `…::the_last_failed_attempt_fails_the_job_timeout` | kn-core |
+| C11 | `kn_core::authz_it::bulk_jobs::a_busy_row_retries_the_batch`, `…::exhausted_retries_fail_the_job_exhausted`, `…::a_dead_queue_job_is_ended_by_retention` | kn-core |
 | C12 | `bulk_jobs::results::tests::csv_cells_are_quoted_and_neutralized`, `…::accept_negotiation` (none, `*/*`, `application/*`, the JSON:API type, `text/csv`, both, neither) | kn-core |
 | C12 | `kn_core::authz_it::bulk_jobs::results_are_403_without_the_permission_and_404_outside_scope` | kn-core |
 | C5, C12 | `wiring::tests::route_table_snapshot` (amended: the results route; the create's derived body cap) and kn-edge's `routes.json` snapshot (the explicit `POST` entry) | kn-core, kn-edge |
@@ -499,16 +501,41 @@ is the rule as built; the clauses above that it changes keep their text for the 
   the cascade. The orphan step's count is a log line, not an output member: the output keeps
   p3/04 C3's shape exactly (C15).
 - **Cron.** The seeded row runs daily at 03:57 UTC; 03:53 was taken (C15).
-- **Results CSV.** Built in memory from the generic list in pages of 1000 (at most
-  `bulk.max-rows` lines), then sent; not streamed (C12).
+- **Results CSV.** Streamed (C12, closed 2026-12-06; was built in memory). The first page of
+  the generic list is read before the answer starts, so a refusal is still the answer's status;
+  then each page is sent as it is read, one page in memory at a time. The next page is the list's
+  `links.next`: the list caps `page[size]` below the 1000 asked, and the in-memory build, which
+  stopped at the first page shorter than 1000, served only the first 200 results. A later page
+  that fails cuts the answer off (an error on the body stream), never a clean short file. Test:
+  `authz_it::bulk_jobs::the_results_csv_streams_page_by_page` (2001 results, no
+  `Content-Length`).
 - **Parse slot.** The `bulk.max-concurrent-creates` slot is taken before the body is read; the
   body is read whole (the derived cap bounds it) and `file.content` borrowed from it (C5).
 - **Per-reader attributes.** `fileName`, `columns`, `recordId` and `errors` are computed
   attributes (core-api `RecordExtension`), not stored fields of the served schema, so realtime
   events and record history never carry them (C22).
-- **Credential.** The job stores `credential` as `{kind}` only (`pat`, `app`, or `null` for a
-  session): the PAT or app id is not in a normal assertion, so C2's revoked-credential check is
-  not built. It needs the edge to sign the credential's id (open question for Craig).
+- **Credential** (C2, closed 2026-12-06). The create route is tagged `credential-source` in
+  `kn-core/metadata/system/routes.json`: on such a route the edge signs a PAT's `cexp` and `cpid`
+  (as on an acting module route) and, for a connected app's user token (`amr` `app`), the new
+  claim `capp`, the app's client id (kn-protocol `kn-assertion.v1`; kn-service
+  `Assertion::app`, checked `amr` `app` and a printable client id). Data, not code: another route
+  that must know its creating credential takes the tag. The job stores `{kind: "pat", id}` or
+  `{kind: "app", id: <clientId>}`, `null` for a session; a PAT or app caller whose assertion
+  names no credential is refused `401` rather than stored unchecked. Each batch, after the
+  owner's check, reads the store itself, not the revocation markers: the PAT's row exists and
+  `revoked_at` is null (a row swept by retention counts as revoked; `expires_at` is not read, so
+  an expiry does not stop the job), the app's `connected_app` row exists and is `active`.
+  Otherwise `FAILED` `CREDENTIAL_REVOKED`. Tests: kn-edge
+  `assertion::tests::{an_app_signs_capp, a_credential_source_route_names_the_creating_credential}`,
+  kn-service `assertion::tests::capp_needs_app`, kn-core `bulk_jobs::create::tests::credentials_by_method`
+  and `authz_it::bulk_jobs::a_revoked_credential_fails_the_job`.
+- **Batch timeout** (C11, 2026-12-06). kn-jobs gives up on a job at its first timeout (spec p3/01
+  C11), so the queue's own timeout cannot retry a timed-out batch. The batch handler enforces
+  `bulk.batch-timeout-seconds` itself (`tokio::time::timeout` around the attempt; dropping it
+  drops the `TenantTx`, which rolls the batch back) and answers `Retry("BATCH_TIMED_OUT")`, so a
+  timed-out batch counts an attempt like a busy one; the give-up maps that error on the last
+  attempt to `TIMEOUT`, any other to `EXHAUSTED`. The queue's timeout is the batch timeout plus
+  `BATCH_TIMEOUT_GRACE` (5 s), a backstop only.
 - **Routed input-only values.** core-api's record entry keeps an `InputOnly` handed over by a
   route (`RecordsState::with_input_only`) when the body itself carried none (C5).
 - **Body cap test.** `settings::it::route_body_cap_derives_from_the_file_limit`; the `33/32`
@@ -521,9 +548,40 @@ is the rule as built; the clauses above that it changes keep their text for the 
   `results_are_403_without_the_permission_and_404_outside_scope`,
   `cancel_ends_the_job_and_a_final_job_may_be_deleted`, `the_active_limit_holds`,
   `the_owner_is_checked_at_every_batch`, `a_reader_who_is_not_the_owner_sees_no_file_name`,
-  `a_dead_queue_job_is_ended_by_retention`. The rest of §6's internal rows (the crash, timeout,
-  busy-retry and pool-of-one cases) are not built in this PR; the black-box suite covers their
-  observable rules at the gate.
-- **Pages.** The seeded pages have no Cancel or Download action yet: the catalog has no generic
-  record `PATCH` action or file-download action (C17). The `kn.file-input` field needs the served
-  schema to list the input-only `file`.
+  `a_dead_queue_job_is_ended_by_retention`. Added 2026-12-06 in the same module (the served
+  process, not `records_it`): `a_crash_before_commit_reapplies_nothing_twice` (the batch's backend
+  terminated while it waits, after its first row's write, to insert that row's result),
+  `a_busy_row_retries_the_batch` and `exhausted_retries_fail_the_job_exhausted` (a deadlock with a
+  test connection makes a row's write `40P01`, `DATABASE_BUSY`), `a_batch_past_its_timeout_rolls_back_and_retries`
+  and `the_last_failed_attempt_fails_the_job_timeout` (a held row lock past a 5 s timeout),
+  `a_batch_holds_one_connection` and `the_parse_holds_no_connection` (pools of one; the second
+  fails when the parse holds a transaction), `a_revoked_credential_fails_the_job`,
+  `the_results_csv_streams_page_by_page` and `the_definition_serves_file_as_a_write_only_input`.
+  §6's other `records_it` rows stay unbuilt; the black-box suite covers their observable rules.
+- **Pages** (C17, closed 2026-12-06). Cancel and Download are two shell record actions,
+  `core.bulk-jobs.cancel` and `core.bulk-jobs.download`, named in the `actions` of
+  `core.bulk-jobs.detail`, after the approvals precedent: web-only descriptors of placement
+  `record-action` (`renderers: ["web"]`), copy in seeded `ui-messages` of area `app`, dialogs in a
+  lazy chunk. Cancel shows while `status` is not final, asks first, then sends one
+  `PATCH /api/bulk-jobs/{id}` with `{status: "CANCELLED"}` only; `409 BULK_JOB_FINAL` reads
+  "This job has already ended." and reloads the record. Download shows once the job left
+  `QUEUED`, sends one `GET …/results` with `Accept: text/csv` through the API client's `download`
+  and saves it through the host's `Files.save` under the `Content-Disposition` name, else
+  `bulk-job-<id>-results.csv`; a failure shows the error with Retry. Not a generic action: "final"
+  is a fact of bulk jobs the catalog does not carry, the CSV route is bulk jobs' own, and route
+  actions take no parameters. Tests: kn-shell `bulkJobs/actions.test.tsx`.
+- **The served `file` input** (C5, C18, closed 2026-12-06). A record extension declares the
+  write-only create inputs it reads (`RecordExtension::served_inputs`, empty by default; core-api
+  `RecordsState::served_inputs`); core-authz's served definition adds each before the caller's
+  projection (`collection_schema::serve_inputs`): a `fields` entry of type `JSON` with
+  `writeOnly: true` and a `writeOnly` property of `schema`, never in `schema.required` (no stored
+  record holds it), `schemaHash` computed again; a served field of the same name wins.
+  `JobsExtension` declares `file` (`{name, mediaType, content}`). kn-ui-core counts
+  `kn.file-input` as a form control (its model is the form's control for `field`, its `change` the
+  form's), so the form holds, checks and sends the value like any other. Tests:
+  `core_metadata::collection_schema::tests::{inputs_are_served_write_only,
+  no_inputs_and_a_named_field_change_nothing, a_projected_view_keeps_the_input}`,
+  `bulk_jobs::extension::tests::jobs_serve_file_as_a_write_only_input`,
+  `authz_it::bulk_jobs::the_definition_serves_file_as_a_write_only_input`,
+  `kn_ui_core::models::record_form::tests::a_file_input_is_its_forms_control`, kn-shell
+  `file-input.test.tsx`.

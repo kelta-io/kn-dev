@@ -535,3 +535,528 @@ async fn the_jobs_list_is_the_generic_read(pool: PgPoolOptions, connect: PgConne
         .collect();
     assert_eq!(ids, vec![id.as_str()], "{body}");
 }
+
+/// Creates a job on `contacts` as `b`'s admin with `assertion` (a PAT's or an app's); its id.
+async fn created_with(h: &Harness, assertion: String, body: Value) -> String {
+    let path = api_path(&h.b, JOBS);
+    let response = h
+        .http
+        .post(h.running.url(&path))
+        .header(kn_service::assertion::HEADER, assertion)
+        .header("content-type", "application/vnd.api+json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// The job's stored creating credential (server-only, never served).
+async fn stored_credential(h: &Harness, id: &str) -> Value {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar::<_, Option<Value>>("SELECT credential FROM bulk_job WHERE id = $1::uuid")
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+        .unwrap_or(Value::Null)
+}
+
+/// C2 (review S5): a job records the PAT or connected app that created it, and each batch checks
+/// it is still live. Revoking the PAT or suspending the app fails the job `CREDENTIAL_REVOKED` at
+/// its next batch; a PAT that only expired does not stop it; a browser-session job records none.
+#[sqlx::test(migrations = false)]
+async fn a_revoked_credential_fails_the_job(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[("bulk.batch-size", "1"), ("bulk.rows-per-second", "2")],
+    )
+    .await;
+    contacts(&h).await;
+    let tenant = h.b.uuid();
+    let admin_user = h.b.admin;
+    let path = api_path(&h.b, JOBS);
+    let long: String = std::iter::once("name\n".to_owned())
+        .chain((0..30).map(|n| format!("P{n}\n")))
+        .collect();
+    let pat = |id: Uuid| {
+        h.running.signer.for_request_with_pat(
+            crate::AUDIENCE,
+            tenant,
+            admin_user,
+            "POST",
+            &path,
+            (jiff::Timestamp::now().as_second() + 3600, id),
+        )
+    };
+    let insert_pat = async |id: Uuid, name: &str| {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO personal_access_token (id, tenant_id, user_id, name, token_prefix, token_hash, expires_at) \
+             VALUES ($1, $2, $3, $4, 'klt_abcd', $5, now() + interval '1 day')",
+        )
+        .bind(id)
+        .bind(tenant)
+        .bind(admin_user)
+        .bind(name)
+        .bind(id.as_bytes().repeat(2))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    };
+
+    // The creating PAT revoked.
+    let revoked = Uuid::now_v7();
+    insert_pat(revoked, "revoked").await;
+    let id = created_with(&h, pat(revoked), job("insert", &long, json!({}))).await;
+    assert_eq!(stored_credential(&h, &id).await, json!({"kind": "pat", "id": revoked}));
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE personal_access_token SET revoked_at = now() WHERE id = $1")
+        .bind(revoked)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let job_row = finished(&h, &id).await;
+    assert_eq!(
+        (&job_row["status"], &job_row["errorCode"]),
+        (&json!("FAILED"), &json!("CREDENTIAL_REVOKED")),
+        "{job_row}"
+    );
+    assert!(job_row["rowsProcessed"].as_i64().unwrap() < 30, "{job_row}");
+    assert!(job_row.get("credential").is_none(), "never served: {job_row}");
+
+    // The creating app suspended.
+    let client_id = "kca_01jz0000000000000000000000";
+    sqlx::query(
+        "INSERT INTO connected_app (id, tenant_id, name, client_type, grant_types, scopes, client_id, updated_at) \
+         VALUES ($1, $2, 'bulk-app', 'confidential', '[]', '[]', $3, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(client_id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let app = h
+        .running
+        .signer
+        .for_request_with_app(crate::AUDIENCE, tenant, admin_user, "POST", &path, client_id);
+    let id = created_with(&h, app, job("insert", &long.replace('P', "A"), json!({}))).await;
+    assert_eq!(
+        stored_credential(&h, &id).await,
+        json!({"kind": "app", "id": client_id})
+    );
+    sqlx::query("UPDATE connected_app SET active = false WHERE client_id = $1")
+        .bind(client_id)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let job_row = finished(&h, &id).await;
+    assert_eq!(
+        (&job_row["status"], &job_row["errorCode"]),
+        (&json!("FAILED"), &json!("CREDENTIAL_REVOKED")),
+        "{job_row}"
+    );
+
+    // A PAT that only expired does not stop the job.
+    let expired = Uuid::now_v7();
+    insert_pat(expired, "expired").await;
+    let id = created_with(&h, pat(expired), job("insert", "name\nE1\nE2\nE3\n", json!({}))).await;
+    sqlx::query("UPDATE personal_access_token SET expires_at = now() - interval '1 second' WHERE id = $1")
+        .bind(expired)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let job_row = finished(&h, &id).await;
+    assert_eq!(job_row["status"], json!("COMPLETED"), "{job_row}");
+    assert_eq!(job_row["rowsSucceeded"], json!(3), "{job_row}");
+
+    // A browser-session job records no credential.
+    let id = created(&h, job("insert", "name\nS1\n", json!({}))).await;
+    assert_eq!(stored_credential(&h, &id).await, Value::Null);
+    assert_eq!(finished(&h, &id).await["status"], json!("COMPLETED"));
+}
+
+/// `contacts` named `names`, each with the email `<lower-case name>@x.test`, through a finished
+/// insert job.
+async fn seeded(h: &Harness, names: &[&str]) {
+    let csv: String = std::iter::once("name,email\n".to_owned())
+        .chain(names.iter().map(|n| format!("{n},{}@x.test\n", n.to_lowercase())))
+        .collect();
+    let id = created(h, job("insert", &csv, json!({}))).await;
+    let done = finished(h, &id).await;
+    assert_eq!(done["rowsSucceeded"], json!(names.len()), "{done}");
+}
+
+/// An admin connection in an open transaction holding the row lock of `email`'s contact.
+async fn lock_contact(h: &Harness, email: &str) -> sqlx::PgConnection {
+    let schema = h.scope(&h.b).await.data_schema().as_str().to_owned();
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut admin).await.unwrap();
+    lock_more(&mut admin, &schema, email).await;
+    admin
+}
+
+/// Takes `email`'s contact row lock on `admin`'s open transaction, waiting for it.
+async fn lock_more(admin: &mut sqlx::PgConnection, schema: &str, email: &str) {
+    let mut query =
+        sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT 1 FROM \"{schema}\".contacts WHERE email = "));
+    query.push_bind(email).push(" FOR UPDATE");
+    let locked: Option<i32> = query.build_query_scalar().fetch_optional(&mut *admin).await.unwrap();
+    assert_eq!(locked, Some(1), "no contact {email}");
+}
+
+/// The pid of the one backend waiting on a lock with a statement matching `pattern` (`ILIKE`),
+/// within 30 s.
+async fn waiting(h: &Harness, pattern: &str) -> i32 {
+    let mut admin = h.tdb.admin().await;
+    for _ in 0..300 {
+        let pid: Option<i32> = sqlx::query_scalar(
+            "SELECT pid FROM pg_stat_activity WHERE datname = current_database() \
+             AND wait_event_type = 'Lock' AND query ILIKE $1 ORDER BY query_start LIMIT 1",
+        )
+        .bind(pattern)
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap();
+        if let Some(pid) = pid {
+            return pid;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("no backend waits on a lock for {pattern}");
+}
+
+/// The `last_error` of the job's live queue job, once it equals `error`, within 30 s.
+async fn queue_error(h: &Harness, id: &str, error: &str) {
+    let mut admin = h.tdb.admin().await;
+    for _ in 0..300 {
+        let found: Option<String> = sqlx::query_scalar(
+            "SELECT last_error FROM job_queue WHERE kind = 'core.records.bulk' AND payload->>'jobId' = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap()
+        .flatten();
+        if found.as_deref() == Some(error) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the queue job of {id} never failed with {error}");
+}
+
+/// The job's results, one per row: the row numbers, sorted.
+async fn result_rows(h: &Harness, id: &str) -> Vec<i32> {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT \"row\" FROM bulk_job_result WHERE job_id = $1::uuid ORDER BY \"row\"")
+        .bind(id)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// C9: the batch's transaction killed after its first row's write (its backend terminated while
+/// it waits to insert that row's result): nothing of it stays, and the re-claimed queue job writes
+/// each row once, one result each.
+#[sqlx::test(migrations = false)]
+async fn a_crash_before_commit_reapplies_nothing_twice(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("bulk.batch-retry.backoff-seconds", "1")]).await;
+    contacts(&h).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut admin).await.unwrap();
+    sqlx::query("LOCK TABLE bulk_job_result IN SHARE MODE")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let id = created(&h, job("insert", "name\nC1\nC2\nC3\n", json!({}))).await;
+    let batch = waiting(&h, "%bulk_job_result%").await;
+    // The batch has written its first record and waits to record its result.
+    let killed: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
+        .bind(batch)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert!(killed);
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+    let done = finished(&h, &id).await;
+    assert_eq!(
+        (&done["status"], &done["rowsSucceeded"], &done["rowsFailed"]),
+        (&json!("COMPLETED"), &json!(3), &json!(0)),
+        "{done}"
+    );
+    assert_eq!(contacts_named(&h).await, ["C1", "C2", "C3"], "each row written once");
+    assert_eq!(result_rows(&h, &id).await, [1, 2, 3], "one result per row");
+}
+
+/// Locks `d2`, lets a two-row update batch write `d1` and wait on `d2`, then takes `d1`'s lock
+/// too: Postgres ends the batch's transaction as the deadlock's victim (`40P01`, a row's
+/// `DATABASE_BUSY`). Answers the job id and the admin connection, still in its transaction.
+async fn deadlocked_update(h: &Harness) -> (String, sqlx::PgConnection) {
+    seeded(h, &["D1", "D2"]).await;
+    let schema = h.scope(&h.b).await.data_schema().as_str().to_owned();
+    let mut admin = lock_contact(h, "d2@x.test").await;
+    let id = created(
+        h,
+        job(
+            "update",
+            "email,name\nd1@x.test,D1 new\nd2@x.test,D2 new\n",
+            json!({"matchField": "email"}),
+        ),
+    )
+    .await;
+    waiting(h, "%contacts%").await;
+    // Waits on the batch, which holds d1; the batch, waiting longer, detects the cycle and ends.
+    lock_more(&mut admin, &schema, "d1@x.test").await;
+    (id, admin)
+}
+
+/// C11: a row's busy answer (`DATABASE_BUSY`, here a deadlock) fails the batch, not the row: the
+/// batch is rolled back and retried, and the retry writes both rows.
+#[sqlx::test(migrations = false)]
+async fn a_busy_row_retries_the_batch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("bulk.batch-retry.backoff-seconds", "1")]).await;
+    contacts(&h).await;
+    let (id, mut admin) = deadlocked_update(&h).await;
+    queue_error(&h, &id, "DATABASE_BUSY").await;
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+    let done = finished(&h, &id).await;
+    assert_eq!(
+        (&done["status"], &done["rowsSucceeded"], &done["rowsFailed"]),
+        (&json!("COMPLETED"), &json!(2), &json!(0)),
+        "{done}"
+    );
+    assert_eq!(contacts_named(&h).await, ["D1 new", "D2 new"]);
+    assert_eq!(result_rows(&h, &id).await, [1, 2], "no row recorded as failed");
+}
+
+/// C11: when the last attempt is busy, the job is `FAILED` `EXHAUSTED` and nothing of the batch
+/// stays.
+#[sqlx::test(migrations = false)]
+async fn exhausted_retries_fail_the_job_exhausted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("bulk.batch-retry.max-attempts", "1")]).await;
+    contacts(&h).await;
+    let (id, mut admin) = deadlocked_update(&h).await;
+    let done = finished(&h, &id).await;
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+    assert_eq!(
+        (&done["status"], &done["errorCode"], &done["rowsProcessed"]),
+        (&json!("FAILED"), &json!("EXHAUSTED"), &json!(0)),
+        "{done}"
+    );
+    assert_eq!(contacts_named(&h).await, ["D1", "D2"]);
+    assert_eq!(stored_rows(&h, &id).await, 0, "C11: a given-up job's rows are deleted");
+}
+
+/// The settings of the timeout cases: a 5 s batch timeout (the least, at least twice
+/// `bulk.batch-max-seconds`) and a 1 s backoff.
+const TIMEOUT_SETTINGS: [(&str, &str); 3] = [
+    ("bulk.batch-timeout-seconds", "5"),
+    ("bulk.batch-max-seconds", "2"),
+    ("bulk.batch-retry.backoff-seconds", "1"),
+];
+
+/// C11: a batch past `bulk.batch-timeout-seconds` (waiting on a row another transaction holds) is
+/// cancelled, rolled back and retried as an attempt; the retry writes the row once.
+#[sqlx::test(migrations = false)]
+async fn a_batch_past_its_timeout_rolls_back_and_retries(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let mut settings = TIMEOUT_SETTINGS.to_vec();
+    settings.push(("bulk.batch-retry.max-attempts", "2"));
+    let h = Harness::with_settings(pool, connect, &settings).await;
+    contacts(&h).await;
+    seeded(&h, &["T1"]).await;
+    let mut admin = lock_contact(&h, "t1@x.test").await;
+    let id = created(
+        &h,
+        job(
+            "update",
+            "email,name\nt1@x.test,T1 new\n",
+            json!({"matchField": "email"}),
+        ),
+    )
+    .await;
+    waiting(&h, "%contacts%").await;
+    queue_error(&h, &id, "BATCH_TIMED_OUT").await;
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+    let done = finished(&h, &id).await;
+    assert_eq!(
+        (&done["status"], &done["rowsSucceeded"]),
+        (&json!("COMPLETED"), &json!(1)),
+        "{done}"
+    );
+    assert_eq!(contacts_named(&h).await, ["T1 new"]);
+    assert_eq!(result_rows(&h, &id).await, [1]);
+}
+
+/// C11: when the last attempt runs past its timeout, the job is `FAILED` `TIMEOUT`.
+#[sqlx::test(migrations = false)]
+async fn the_last_failed_attempt_fails_the_job_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let mut settings = TIMEOUT_SETTINGS.to_vec();
+    settings.push(("bulk.batch-retry.max-attempts", "1"));
+    let h = Harness::with_settings(pool, connect, &settings).await;
+    contacts(&h).await;
+    seeded(&h, &["T1"]).await;
+    let mut admin = lock_contact(&h, "t1@x.test").await;
+    let id = created(
+        &h,
+        job(
+            "update",
+            "email,name\nt1@x.test,T1 new\n",
+            json!({"matchField": "email"}),
+        ),
+    )
+    .await;
+    waiting(&h, "%contacts%").await;
+    // The give-up waits for the cancelled batch's transaction, which waits on the held row.
+    waiting(&h, "%FROM bulk_job WHERE%FOR UPDATE%").await;
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+    let done = finished(&h, &id).await;
+    assert_eq!(
+        (&done["status"], &done["errorCode"], &done["rowsProcessed"]),
+        (&json!("FAILED"), &json!("TIMEOUT"), &json!(0)),
+        "{done}"
+    );
+    assert_eq!(contacts_named(&h).await, ["T1"]);
+}
+
+/// C3: a batch holds one connection: a job runs to its end on a pool of one.
+#[sqlx::test(migrations = false)]
+async fn a_batch_holds_one_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_pool_limit(pool, connect, Some(1)).await;
+    contacts(&h).await;
+    let csv: String = std::iter::once("name,email\n".to_owned())
+        .chain((0..20).map(|n| format!("P{n:02},p{n}@x.test\n")))
+        .collect();
+    let id = created(&h, job("insert", &csv, json!({}))).await;
+    let done = finished(&h, &id).await;
+    assert_eq!(
+        (&done["status"], &done["rowsSucceeded"], &done["rowsFailed"]),
+        (&json!("COMPLETED"), &json!(20), &json!(0)),
+        "{done}"
+    );
+    let id = created(
+        &h,
+        job(
+            "update",
+            "email,name\np0@x.test,First\n",
+            json!({"matchField": "email"}),
+        ),
+    )
+    .await;
+    assert_eq!(finished(&h, &id).await["rowsSucceeded"], json!(1));
+}
+
+/// C6, C5: the decode and the parse hold no connection. On a pool of one, a create whose large
+/// file parses and is then refused for an unknown column (so nothing is stored) runs while reads
+/// on the same pool keep answering: none waits for the parse.
+#[sqlx::test(migrations = false)]
+async fn the_parse_holds_no_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::build(
+        pool,
+        connect,
+        Some(1),
+        false,
+        &[("bulk.max-rows", "100000")],
+        core_modules::native::NativeAddresses::none(),
+    )
+    .await;
+    contacts(&h).await;
+    let filler = "x".repeat(80);
+    let csv: String = std::iter::once("name,bogus\n".to_owned())
+        .chain((0..100_000).map(|n| format!("P{n},{filler}\n")))
+        .collect();
+    let body = job("insert", &csv, json!({}));
+    let reads = api_path(&h.b, JOBS);
+    let started = std::time::Instant::now();
+    let creating = create(&h, h.b.admin, body);
+    tokio::pin!(creating);
+    let mut slowest = Duration::ZERO;
+    let mut answered = 0;
+    let (status, refusal) = loop {
+        let read = std::time::Instant::now();
+        tokio::select! {
+            done = &mut creating => break done,
+            (status, body) = h.get(&reads, &h.b, h.b.admin) => {
+                assert_eq!(status, StatusCode::OK, "{body}");
+                slowest = slowest.max(read.elapsed());
+                answered += 1;
+            }
+        }
+    };
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refusal}");
+    assert_eq!(refusal["errors"][0]["code"], json!("bulkColumnUnknown"), "{refusal}");
+    assert!(answered >= 3, "{answered} reads in {took:?}");
+    assert!(
+        slowest * 3 < took,
+        "a read waited {slowest:?} during a create of {took:?}: the parse held the connection"
+    );
+}
+
+/// C12: the CSV is streamed a page at a time: a job of more than two pages (1000 results each)
+/// answers every row once, in order, with no length known up front.
+#[sqlx::test(migrations = false)]
+async fn the_results_csv_streams_page_by_page(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[("bulk.batch-size", "1000"), ("bulk.rows-per-second", "1000")],
+    )
+    .await;
+    contacts(&h).await;
+    let csv: String = std::iter::once("name\n".to_owned())
+        .chain((1..=2_001).map(|n| format!("P{n}\n")))
+        .collect();
+    let id = created(&h, job("insert", &csv, json!({"dryRun": true}))).await;
+    let done = finished(&h, &id).await;
+    assert_eq!(done["rowsSucceeded"], json!(2_001), "{done}");
+    let path = api_path(&h.b, &format!("{JOBS}/{id}/results"));
+    let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
+    let response = h
+        .http
+        .get(h.running.url(&path))
+        .header(kn_service::assertion::HEADER, assertion)
+        .header("accept", "text/csv")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers().get("content-length").is_none(),
+        "streamed, not sized up front: {:?}",
+        response.headers()
+    );
+    let csv = response.text().await.unwrap();
+    let rows: Vec<&str> = csv.lines().skip(1).map(|l| l.split(',').next().unwrap()).collect();
+    let expected: Vec<String> = (1..=2_001).map(|n| format!("\"{n}\"")).collect();
+    assert_eq!(rows, expected);
+}
+
+/// C18: the served `bulk-jobs` definition lists the create's `file` as a write-only `JSON` input,
+/// so the seeded form's `kn.file-input` has a field; the schema never requires it of a record.
+#[sqlx::test(migrations = false)]
+async fn the_definition_serves_file_as_a_write_only_input(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.get(&definitions_path(&h.b, Some(JOBS)), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let attributes = &body["data"]["attributes"];
+    let file = attributes["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "file")
+        .unwrap_or_else(|| panic!("no file field: {attributes}"));
+    assert_eq!(
+        (&file["type"], &file["writeOnly"]),
+        (&json!("JSON"), &json!(true)),
+        "{file}"
+    );
+    let property = &attributes["schema"]["properties"]["file"];
+    assert_eq!(property["writeOnly"], json!(true), "{property}");
+    let required = attributes["schema"]["required"].as_array().cloned().unwrap_or_default();
+    assert!(!required.contains(&json!("file")), "{required:?}");
+}

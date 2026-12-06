@@ -29,6 +29,7 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.related-list"
             | "kn.record-form"
             | "kn.record-control"
+            | record_form::FILE_INPUT_KEY
             | "kn.record-input"
             | "kn.data-table"
             | "kn.module-route-button"
@@ -71,7 +72,9 @@ pub(crate) fn block_model(
         "kn.record-section" => record_page::section_model(controller, node, props, env),
         "kn.related-list" => record_page::related_list_model(controller, node, props, env),
         "kn.record-form" => record_form::model(controller, node, props, env),
-        "kn.record-control" => record_form::control(controller, node, props, env),
+        "kn.record-control" | record_form::FILE_INPUT_KEY => {
+            record_form::control(controller, node, props, env)
+        }
         "kn.record-input" => record_input::model(controller, node, props, env),
         "kn.module-route-button" => module_route_button::model(controller, node, props, env),
         key if value_input::KEYS.contains(&key) => {
@@ -321,7 +324,7 @@ pub(crate) fn event(
             record_page::related_list_event(controller, io, env, node, props, name, payload)
         }
         "kn.record-form" => record_form::event(controller, io, env, node, props, name, payload),
-        "kn.record-control" => {
+        "kn.record-control" | record_form::FILE_INPUT_KEY => {
             record_form::control_event(controller, io, env, node, props, name, payload)
         }
         "kn.record-input" => record_input::event(controller, io, node, props, name, payload),

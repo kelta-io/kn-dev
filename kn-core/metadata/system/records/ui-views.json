@@ -4515,7 +4515,7 @@
     {
       "name": "core.bulk-jobs.detail",
       "displayName": "Bulk job",
-      "description": "One bulk record job: its fields and counts, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
+      "description": "One bulk record job: its fields and counts, Cancel while it runs, Download of its results as CSV, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
       "active": true,
       "published": true,
       "area": "app",
@@ -4538,7 +4538,11 @@
               "routes": {
                 "list": "core.bulk-jobs",
                 "detail": "core.bulk-jobs.detail"
-              }
+              },
+              "actions": [
+                "core.bulk-jobs.cancel",
+                "core.bulk-jobs.download"
+              ]
             },
             "slots": {},
             "events": {}
