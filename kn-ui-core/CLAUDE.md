@@ -113,6 +113,31 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   hides a blank field that does not apply and shows one with a stored value. Fixture:
   `render/models/kn.record-form.conditional.json`. `@kn/blocks`' standalone `RecordForm` mirrors
   this through `clientRules.notApplying`.
+- **The line grid** (kn-dev spec p8/15, `models/line_grid.rs`; the related list's own reads stay
+  in `record_page.rs`). A `kn.related-list` node with `edit`, `create`, `delete`, `orderField`,
+  `parentField` or `totals` is a grid: one open draft row at a time (node local `draft`, its cells
+  the form's controls through `record_form`'s control builder and checks, `not_applying` included),
+  saved as one `PATCH` with `If-Match` or one `POST` with the parent reference and a position
+  after the last root (or the parent's last child); `409 STALE_WRITE` sets the row's `conflict`
+  (`keepEditing`, `reloadRow`). Positions keep the order field's type (an integer's midpoint, a
+  float's, a decimal's at the siblings' scale) and renumber in steps of 1024 when no midpoint is
+  left, one `PATCH` per row in order, re-reading the list on a failure. Levels are read in
+  batches (`filter[<parentField>][in]`, at most `maxDepth` below the roots, a row seen twice is
+  drawn once); a re-read keeps the last complete levels drawn (`shownLevels`) until the new ones
+  answer, so the grid never flickers. Totals are one `_aggregate` (`totalsOf: roots` adds the
+  roots filter); a failed totals read keeps the rows. A schema's arrival (`resume`) re-sends the
+  grid's pending reference searches (`resume_searches`) instead of re-reading the list. Tests:
+  `record_page::tests::{descendants_stop_at_max_depth, cell_editability, cell_control_is_the_forms,
+  row_checks_run_before_write, add_follows_permissions, positions,
+  renumbering_keeps_order_at_every_step, reorder_unavailable_past_one_page}` and the fixtures
+  `render/models/kn.related-list.{edit,nested,totals,reorder}.json`.
+- **Includes and reference columns** (kn-dev spec p8/15 R29–R31, `controller.rs`). A `query`
+  source's `include` is sent without the fields the caller may not see (`field_visibility`
+  HIDDEN); a refused include (`413`, or `400`/`403` naming the `include` parameter) is read again
+  once without it. Each row's `relationships.<field>.meta.label` is set from the included
+  resource's `meta.displayLabel`, else its display value. `kn.data-table`'s `format: "reference"`
+  cell (`data_table::reference_cell`) shows that label, `blocks.reference.unavailable` for an id
+  with no label, or nothing; never the id. Fixture `render/models/kn.data-table.include.json`.
 - **Icons** (kn-dev spec p8/14 R5, R10, R11): a prop whose schema says `x-kn-icon` is checked by
   `core_views::icons::is_valid` in admission, the same list kn-core reads (core-views' `build.rs`
   embeds kn-protocol `ui/icons/icon-names.json` one name per line). The models carry names only,

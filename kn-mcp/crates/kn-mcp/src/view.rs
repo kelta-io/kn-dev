@@ -431,21 +431,44 @@ impl ViewCatalog {
                 .and_then(Value::as_object)
             {
                 for (field, property) in properties {
+                    let kind = value_type(property);
+                    let flag =
+                        |name: &str| property.get(name).and_then(Value::as_bool) == Some(true);
+                    let formula = flag("x-kn-computed");
+                    let references = collection.relationship_type(field).map(str::to_owned);
+                    // Kn-dev spec p8/15 R1: `gt` takes number, date and text storage, never a
+                    // reference, and nothing a field's own operators leave out.
+                    let gt = property
+                        .get("x-kn-operators")
+                        .and_then(Value::as_array)
+                        .is_none_or(|operators| operators.iter().any(|op| op["name"] == "gt"));
                     list.push(CollectionField {
                         name: field.clone(),
                         must_supply: required.contains(&field.as_str())
                             && property.get("default").is_none()
-                            && property.get("readOnly").and_then(Value::as_bool) != Some(true),
-                        references: collection.relationship_type(field).map(str::to_owned),
+                            && !flag("readOnly"),
+                        numeric: !formula && kind == ValueType::Number,
+                        ordered: !formula
+                            && references.is_none()
+                            && gt
+                            && matches!(
+                                kind,
+                                ValueType::Number
+                                    | ValueType::Date
+                                    | ValueType::Datetime
+                                    | ValueType::Text
+                            ),
+                        stored: !formula && !flag("readOnly"),
+                        formula,
+                        references,
                     });
-                    types.insert(field.clone(), value_type(property));
+                    types.insert(field.clone(), kind);
                 }
             }
             if !types.contains_key("id") {
                 list.push(CollectionField {
                     name: "id".to_owned(),
-                    must_supply: false,
-                    references: None,
+                    ..CollectionField::default()
                 });
                 types.insert("id".to_owned(), ValueType::Text);
             }

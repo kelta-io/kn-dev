@@ -1,6 +1,6 @@
 /**
  * Builds the view app (kn-dev spec p8/08 R7, R9, R21): one HTML document with every script and
- * style inline and the UI core's WASM inline as base64, the catalog in `Descriptor::from_record`'s
+ * style inline and the UI core's WASM inline, deflated (raw) and base64-encoded as the icon sheet is, the catalog in `Descriptor::from_record`'s
  * shape, and a manifest with both SHA-256s, the source commit and the sizes.
  *
  *   node scripts/build.ts            # writes built/ and kn-protocol/ui/mcp-view/catalog.json
@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { brotliCompressSync, constants } from 'node:zlib';
+import { brotliCompressSync, constants, deflateRawSync } from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { build, type Plugin, type Rolldown } from 'vite';
@@ -221,7 +221,9 @@ export interface Built {
 /** The whole build, in memory. */
 export async function buildAll(): Promise<Built> {
   const wasm = readFileSync(WASM);
-  const wasmBase64 = wasm.toString('base64');
+  // Deflated, as the icon sheet: kn-dev spec p8/15 grew the core past R7's raw budget as base64;
+  // the View inflates it with DecompressionStream before the core starts (`main.tsx`).
+  const wasmBase64 = deflateRawSync(wasm, { level: constants.Z_BEST_COMPRESSION }).toString('base64');
   const { script, style } = await bundle();
   const iconSheet = encodeSheet();
   const html = documentOf({ script, style, wasmBase64, iconSheet, settings: clientSettings() });

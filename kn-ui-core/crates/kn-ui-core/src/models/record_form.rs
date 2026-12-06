@@ -436,7 +436,7 @@ fn props_target(
 // ---- checks ----
 
 /// On an edit a blank write-only field keeps its stored value: it is neither checked nor sent.
-fn keeps_blank(update: bool, field: &Value, value: &Value) -> bool {
+pub(crate) fn keeps_blank(update: bool, field: &Value, value: &Value) -> bool {
     update
         && field["writeOnly"] == Value::Bool(true)
         && match value {
@@ -446,7 +446,7 @@ fn keeps_blank(update: bool, field: &Value, value: &Value) -> bool {
         }
 }
 
-fn check(
+pub(crate) fn check(
     env: &Env<'_>,
     field: &Value,
     types: &FieldTypes,
@@ -546,16 +546,16 @@ fn formula_schema(schema: &Value, types: &FieldTypes) -> FieldSchema {
 }
 
 /// A client rule that failed (`RuleFailure`).
-struct RuleFailure {
-    rule: String,
-    message: String,
-    field: Option<String>,
-    error: bool,
+pub(crate) struct RuleFailure {
+    pub(crate) rule: String,
+    pub(crate) message: String,
+    pub(crate) field: Option<String>,
+    pub(crate) error: bool,
 }
 
 /// `failedClientRules`: the definition's rules that fail for `values`, in the schema's
 /// `formulaTimeZone`. A compile or evaluation error skips the rule (the server decides).
-fn failed_rules(
+pub(crate) fn failed_rules(
     env: &Env<'_>,
     schema: &Value,
     types: &FieldTypes,
@@ -607,7 +607,7 @@ fn failed_rules(
 }
 
 /// The record stage 8a will see: the loaded record (or the defaults) merged with the form.
-fn rule_values(
+pub(crate) fn rule_values(
     env: &Env<'_>,
     schema: &Value,
     types: &FieldTypes,
@@ -807,7 +807,7 @@ fn refresh_applicability(
 }
 
 /// `fields` without those that do not apply.
-fn applying(fields: &[Value], off: &[String]) -> Vec<Value> {
+pub(crate) fn applying(fields: &[Value], off: &[String]) -> Vec<Value> {
     fields
         .iter()
         .filter(|field| !off.iter().any(|name| name == name_of(field)))
@@ -834,7 +834,7 @@ fn checked_values(
 
 /// The write of the form (`writeOf`): create sends every non-null value and companion; an edit
 /// the changed fields only, but a blank write-only field.
-fn write_of(
+pub(crate) fn write_of(
     env: &Env<'_>,
     types: &FieldTypes,
     fields: &[Value],
@@ -1597,19 +1597,56 @@ fn control_model(
     types: &FieldTypes,
 ) -> Value {
     let name = name_of(field);
-    let renderer = renderer_of(field, types);
     let values = local_object(controller, form, "values");
+    let errors = local_object(controller, form, "errors");
     let value = values.get(name).cloned().unwrap_or(Value::Null);
-    let error = local_object(controller, form, "errors")
-        .get(name)
-        .and_then(|error| str_of(error, "message"))
-        .map_or(Value::Null, Value::from);
+    let stored = stored_label(controller, form, field, &value);
+    control_of(
+        controller,
+        env,
+        form,
+        field,
+        types,
+        &Control {
+            values: &values,
+            error: errors.get(name).and_then(|error| str_of(error, "message")),
+            busy: controller.block_busy(form, SAVE_STEP),
+            stored_record: record_of(controller, form).is_some(),
+            stored_label: stored,
+        },
+    )
+}
+
+/// What one control shows beside its field: the values of its form (or row), its error, whether
+/// a write runs, whether it edits a stored record, and a reference's stored label.
+pub(crate) struct Control<'a> {
+    pub(crate) values: &'a Map<String, Value>,
+    pub(crate) error: Option<&'a str>,
+    pub(crate) busy: bool,
+    pub(crate) stored_record: bool,
+    pub(crate) stored_label: Option<String>,
+}
+
+/// One editable field's control, the form's and a line grid's cell alike (kn-dev spec p8/15 R9):
+/// `node` keeps the reference search (`search:<field>`).
+pub(crate) fn control_of(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    field: &Value,
+    types: &FieldTypes,
+    input: &Control<'_>,
+) -> Value {
+    let name = name_of(field);
+    let renderer = renderer_of(field, types);
+    let values = input.values;
+    let value = values.get(name).cloned().unwrap_or(Value::Null);
     let mut model = object([
         ("field", Value::from(name)),
         ("label", Value::from(field_label(field))),
         ("renderer", Value::from(renderer)),
         ("value", value.clone()),
-        ("error", error),
+        ("error", input.error.map_or(Value::Null, Value::from)),
         (
             "required",
             Value::Bool(field["required"] == Value::Bool(true)),
@@ -1618,16 +1655,13 @@ fn control_model(
             "help",
             field.get("description").cloned().unwrap_or(Value::Null),
         ),
-        (
-            "disabled",
-            Value::Bool(controller.block_busy(form, SAVE_STEP)),
-        ),
+        ("disabled", Value::Bool(input.busy)),
     ]);
     // A write-only text is masked (spec p2/21 R12); on an edit a blank one keeps its value, so it
     // is not required.
     if field["writeOnly"] == Value::Bool(true) && MASKABLE.contains(&renderer) {
         model["writeOnly"] = Value::Bool(true);
-        if record_of(controller, form).is_some() {
+        if input.stored_record {
             model["keepsBlank"] = Value::Bool(true);
             model["required"] = Value::Bool(false);
             model["placeholder"] = Value::from(message(env, "blocks.form.keepBlank", &[]));
@@ -1641,7 +1675,7 @@ fn control_model(
     }
     match renderer {
         "picklist" | "multi_picklist" => {
-            model["options"] = picklist_options(field, &value, &values);
+            model["options"] = picklist_options(field, &value, values);
             model["free"] = Value::Bool(field["picklist"]["restricted"] == Value::Bool(false));
         }
         "reference" => {
@@ -1649,11 +1683,35 @@ fn control_model(
             if field["hierarchical"] == Value::Bool(true) {
                 model["hierarchical"] = Value::Bool(true);
             }
-            model["reference"] = reference_model(controller, env, form, field, &value);
+            model["reference"] = reference_control(
+                controller,
+                env,
+                node,
+                field,
+                &value,
+                input.stored_label.clone(),
+            );
         }
         _ => {}
     }
     model
+}
+
+/// The label of the stored record's reference when `value` is still its id.
+fn stored_label(
+    controller: &Controller,
+    form: &str,
+    field: &Value,
+    value: &Value,
+) -> Option<String> {
+    let id = value.as_str()?;
+    let name = name_of(field);
+    let record = record_of(controller, form)?;
+    if field_value(&record, name).and_then(Value::as_str) != Some(id) {
+        return None;
+    }
+    let references = references_of(controller, form);
+    crate::display::reference_of(&references, field, &record).map(|reference| reference.label)
 }
 
 /// A reference control's search state on `node` (a form, or a detail's inline edit): the chosen
@@ -1666,19 +1724,24 @@ pub(crate) fn reference_model(
     field: &Value,
     value: &Value,
 ) -> Value {
+    let stored = stored_label(controller, form, field, value);
+    reference_control(controller, env, form, field, value, stored)
+}
+
+/// [`reference_model`] with the stored label given (a grid row's, kn-dev spec p8/15 R9).
+pub(crate) fn reference_control(
+    controller: &Controller,
+    env: &Env<'_>,
+    form: &str,
+    field: &Value,
+    value: &Value,
+    stored: Option<String>,
+) -> Value {
     let name = name_of(field);
     let target = str_of(&field["reference"], "target").unwrap_or_default();
     let search = controller.local(form, &format!("{SEARCH_STEP}{name}"));
     let selected = value.as_str().map(|id| {
-        let record = record_of(controller, form);
-        let references = references_of(controller, form);
-        let label = record
-            .as_ref()
-            .filter(|record| field_value(record, name).and_then(Value::as_str) == Some(id))
-            .and_then(|record| {
-                crate::display::reference_of(&references, field, record)
-                    .map(|reference| reference.label.clone())
-            })
+        let label = stored
             .or_else(|| {
                 search
                     .and_then(|search| search["options"].as_array())

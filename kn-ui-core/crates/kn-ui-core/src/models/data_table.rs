@@ -140,6 +140,7 @@ fn row_cells(
     time_zone: &str,
     locale: &dyn Locale,
     cells: &CellMemo,
+    unavailable: &str,
 ) -> Value {
     Value::Array(
         columns
@@ -150,6 +151,9 @@ fn row_cells(
                     .and_then(Value::as_str)
                     .unwrap_or("text");
                 let raw = path(column.get("path")).and_then(|at| path_value(row, at));
+                if format == "reference" {
+                    return reference_cell(raw, unavailable);
+                }
                 let text = cells.text(raw, format, time_zone, locale);
                 let tone = if format == "status" && !text.is_empty() {
                     Value::from(status_tone(&text))
@@ -166,7 +170,32 @@ fn row_cells(
     )
 }
 
+/// Kn-dev spec p8/15 R31: a relationship cell shows its `meta.label`, `unavailable` when it has an
+/// id but no label, and nothing for `data: null`; never the id.
+fn reference_cell(raw: Option<&Value>, unavailable: &str) -> Value {
+    let raw = raw.cloned().unwrap_or(Value::Null);
+    let label = raw["meta"]["label"].as_str().map(str::to_owned);
+    let has_id = raw["data"]["id"].is_string();
+    let mut cell = object([
+        (
+            "text",
+            Value::from(match (&label, has_id) {
+                (Some(label), _) => label.clone(),
+                (None, true) => unavailable.to_owned(),
+                (None, false) => String::new(),
+            }),
+        ),
+        ("tone", Value::Null),
+    ]);
+    if label.is_none() && has_id {
+        cell["unavailable"] = Value::Bool(true);
+    }
+    cell["raw"] = raw;
+    cell
+}
+
 /// `kn.data-table`'s model (`render-models/kn.data-table.v1`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn data_table_model(
     props: &Map<String, Value>,
     data: SourceData,
@@ -175,6 +204,7 @@ pub(crate) fn data_table_model(
     time_zone: &str,
     locale: &dyn Locale,
     cells: &CellMemo,
+    unavailable: &str,
 ) -> Value {
     let result = match data {
         SourceData::Pending => return serde_json::json!({"data": "pending"}),
@@ -193,7 +223,10 @@ pub(crate) fn data_table_model(
                 selecting && key.is_some() && selected.and_then(Value::as_str) == key.as_deref();
             object([
                 ("key", key.map_or(Value::Null, Value::from)),
-                ("cells", row_cells(row, columns, time_zone, locale, cells)),
+                (
+                    "cells",
+                    row_cells(row, columns, time_zone, locale, cells, unavailable),
+                ),
                 ("selected", Value::Bool(chosen)),
             ])
         })
