@@ -176,10 +176,43 @@ test.describe('P2.17 setup delivery actions', forSlice('p2/17'), () => {
       const requests = new RequestLog(page);
       await page.goto(tenantPath(`/users/${id}`));
       await expect(page.getByText('The address is wrong, or you do not have access to this page.', { exact: true })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: /invite|reset password/i })).toHaveCount(0);
+      await expect(page.getByRole('menuitem', { name: /invite|reset password|verification/i })).toHaveCount(0);
       expect(requests.setup(), 'denied setup action must not pull setup MFE').toEqual([]);
       await noSecretHandoff(page);
     } finally { await context.close(); }
   });
 
+});
+
+// Kn-dev spec p5/03 → The account page: the admin's "Send verification email" on the user page.
+test.describe('P5.03 setup verification action', forSlice('p5/03'), () => {
+  test('an admin sends one verification email for an unverified user, only after the confirm', async ({ page, request, data }) => {
+    const email = uniqueEmail('p503-verify-ui');
+    data.trackUser(email);
+    const id = await createTarget(request, email);
+    const { issuer } = await issuerOf(request);
+    await page.goto(tenantPath(`/users/${id}`));
+    const detail = new RecordDetailPage(page);
+    await waitForContentReady(page, detail.fieldValues);
+    let posts = 0;
+    page.on('request', req => { if (req.method() === 'POST' && req.url() === `${issuer}/email-verifications`) posts++; });
+    await detail.action(/^send verification email$/i);
+    const modal = page.getByRole('dialog', { name: /verification email/i });
+    await expect(modal).toBeVisible();
+    await modal.getByRole('button', { name: /cancel/i }).click();
+    await expect(modal).toHaveCount(0);
+    expect(posts, 'opening and cancelling sends nothing').toBe(0);
+    await detail.action(/^send verification email$/i);
+    const response = page.waitForResponse(res => res.url() === `${issuer}/email-verifications` && res.request().method() === 'POST');
+    await page.getByRole('dialog', { name: /verification email/i }).getByRole('button', { name: /^send verification email$/i }).click();
+    const result = await response;
+    expect(result.status()).toBe(202);
+    const body: unknown = await result.json();
+    const attrs = isRecord(body) && isRecord(body.data) && isRecord(body.data.attributes) ? body.data.attributes : {};
+    expect(isRecord(body) && isRecord(body.data) ? body.data.type : undefined).toBe('email-verifications');
+    expect(Object.keys(attrs).sort()).toEqual(['expiresAt', 'state']);
+    await expect(page.getByRole('dialog', { name: /verification email/i })).toContainText(/queued/i);
+    expect(posts, 'one user submission, no automatic retry').toBe(1);
+    await noSecretHandoff(page);
+  });
 });

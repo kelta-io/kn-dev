@@ -76,6 +76,7 @@ import { usersResetPasswordDescriptor } from './users-reset-password.ts';
 import { usersSessionsDescriptor, usersSignOutEverywhereDescriptor } from './users-sessions.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
 import { usersUnlockDescriptor } from './users-unlock.ts';
+import { usersVerifyEmailDescriptor } from './users-verify-email.ts';
 
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   ...CHROME_DESCRIPTORS,
@@ -103,6 +104,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   usersSignInLinkDescriptor,
   usersInviteDescriptor,
   usersResetPasswordDescriptor,
+  usersVerifyEmailDescriptor,
   usersUnlockDescriptor,
   usersMfaDescriptor,
   usersSessionsDescriptor,

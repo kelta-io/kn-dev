@@ -42,7 +42,7 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/admin/security-audit.spec.ts` | Kelta Next suite (spec p2/11; tagged `@p2-11`, `forSlice('p2/11')`: skips until p2/11 lands). All pass on a local all-in-one gate stack, 2026-11-06 | p2/11 R1, R2, C5 |
 | `tests/shell/routes.spec.ts` | Kelta Next suite | R1–R3, C1, C19 |
 | `tests/shell/users.spec.ts` | inventory row suite (`core.identity-data.users`) | C19 |
-| `tests/admin/user-delivery-actions.spec.ts` | Kelta Next suite (spec p2/17; tagged `@p2-17`, `forSlice('p2/17')`). All pass on a local all-in-one stack with a real Mailpit, 2026-11-06 | p2/17 R1, R16, C6 |
+| `tests/admin/user-delivery-actions.spec.ts` | Kelta Next suite (spec p2/17; tagged `@p2-17`, `forSlice('p2/17')`). All pass on a local all-in-one stack with a real Mailpit, 2026-11-06. Its `P5.03 setup verification action` case (`forSlice('p5/03')`, 2026-12-06) is not yet run on a stack | p2/17 R1, R16, C6; p5/03 C11 (the admin action) |
 | `tests/end-user/device-sessions.spec.ts` | Kelta Next suite (spec p8/03; tagged `forSlice('p8/03')`: skips until p8/03 lands). A device-grant session approved on the approve form and signed out on the devices page; not yet run on a stack | p8/03 R48, R49 |
 | `tests/shell/setup-hub.spec.ts` | inventory row suite | R26, C7 |
 | `tests/shell/resource-browser.spec.ts` | inventory row suite | R27 |
