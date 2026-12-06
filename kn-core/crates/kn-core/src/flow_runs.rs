@@ -130,9 +130,15 @@ async fn launch_record(
     ] {
         read.headers.remove(precondition);
     }
-    let answer =
-        core_api::records::get_with(State(state.clone()), request_id.clone(), read, &collection, id.clone(), &[])
-            .await;
+    let answer = core_api::records::get_with(
+        State(state.clone()),
+        request_id.clone(),
+        read,
+        &collection,
+        id.clone(),
+        &[],
+    )
+    .await;
     let record = match answer.status() {
         StatusCode::OK => {
             let body = axum::body::to_bytes(answer.into_body(), RECORD_READ_LIMIT)

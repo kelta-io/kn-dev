@@ -1765,7 +1765,10 @@ impl AccessHook for CedarPermission {
                         .tenant(*tenant_id)
                         .await
                         .unwrap_or_else(|_| self.1.platform())
-                        .u64_or(crate::flow_launch::MAX_ACTIVE_KEY, crate::flow_launch::DEFAULT_MAX_ACTIVE);
+                        .u64_or(
+                            crate::flow_launch::MAX_ACTIVE_KEY,
+                            crate::flow_launch::DEFAULT_MAX_ACTIVE,
+                        );
                     let Tx::Tenant(tenant_tx) = &mut *tx else {
                         return Err(deny("not-tenant-tx"));
                     };

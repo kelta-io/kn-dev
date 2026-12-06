@@ -857,7 +857,11 @@ fn assert_projected(run: &Value) {
     names.sort_unstable();
     assert_eq!(names, ["actor", "record"], "{run}");
     for relationship in relationships.values() {
-        assert_eq!(relationship.as_object().unwrap().keys().collect::<Vec<_>>(), ["data"], "{run}");
+        assert_eq!(
+            relationship.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["data"],
+            "{run}"
+        );
     }
     assert!(run.get("meta").is_none(), "{run}");
     assert!(run["links"]["self"].is_string(), "{run}");
@@ -871,8 +875,15 @@ async fn a_member_launch_answer_is_projected(pool: PgPoolOptions, connect: PgCon
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_projected(&body["data"]);
     assert!(body.get("meta").is_none(), "{body}");
-    assert_eq!(body["data"]["relationships"]["actor"]["data"]["id"], json!(w.rep.to_string()));
-    assert_eq!(body["data"]["attributes"]["trigger"], json!({"type": "launch"}), "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["actor"]["data"]["id"],
+        json!(w.rep.to_string())
+    );
+    assert_eq!(
+        body["data"]["attributes"]["trigger"],
+        json!({"type": "launch"}),
+        "{body}"
+    );
 }
 
 /// R19: `GET /flow-runs/{id}` of the launcher's own run is the same projection.
@@ -887,7 +898,10 @@ async fn own_run_by_id_is_projected(pool: PgPoolOptions, connect: PgConnectOptio
     assert_projected(&body["data"]);
     let (status, body) = w.get(w.rep, &format!("flow-runs/{run}?fields[flow-runs]=input")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["data"].get("attributes").is_none_or(|a| a.get("input").is_none()), "input stays hidden: {body}");
+    assert!(
+        body["data"].get("attributes").is_none_or(|a| a.get("input").is_none()),
+        "input stays hidden: {body}"
+    );
 }
 
 /// R19: another user's run, the admin's included, is `404`, the answer of an unknown id.
@@ -925,10 +939,9 @@ async fn steps_and_signals_stay_admin(pool: PgPoolOptions, connect: PgConnectOpt
         let (status, body) = w.get(w.rep, &rest).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{rest}: {body}");
     }
-    let (status, body) = w
-        .h
-        .patch(&w.h.b, w.rep, "flow-runs", &run, json!({"status": "CANCELLED"}))
-        .await;
+    let (status, body) =
+        w.h.patch(&w.h.b, w.rep, "flow-runs", &run, json!({"status": "CANCELLED"}))
+            .await;
     assert!(
         [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND].contains(&status),
         "a launcher does not cancel: {body}"

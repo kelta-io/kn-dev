@@ -319,8 +319,9 @@ mod tests {
     /// Kn-dev spec p8/19 R2: launchers need the trigger's collection.
     #[test]
     fn launchers_need_a_collection() {
-        let missing = launchers_need_collection(&json!({"type": "manual", "config": {"launchers": {"profiles": ["Sales Rep"]}}}))
-            .unwrap_or_else(|| panic!("refused"));
+        let missing =
+            launchers_need_collection(&json!({"type": "manual", "config": {"launchers": {"profiles": ["Sales Rep"]}}}))
+                .unwrap_or_else(|| panic!("refused"));
         assert_eq!(missing.field.as_deref(), Some("trigger/config/collection"));
         assert_eq!(missing.code.as_deref(), Some("required"));
         let null = json!({"type": "manual", "config": {"collection": null, "launchers": {"profiles": ["A"]}}});
@@ -354,11 +355,20 @@ mod tests {
             json!({"type": "manual", "config": {"launchers": {"profiles": ["b", 1, "a"]}}}),
         );
         sort_launchers(&mut mixed);
-        assert_eq!(mixed["trigger"].pointer("/config/launchers/profiles"), Some(&json!(["b", 1, "a"])));
+        assert_eq!(
+            mixed["trigger"].pointer("/config/launchers/profiles"),
+            Some(&json!(["b", 1, "a"]))
+        );
         let mut other = Record::new();
-        other.insert("trigger".into(), json!({"type": "record", "config": {"launchers": {"profiles": ["b", "a"]}}}));
+        other.insert(
+            "trigger".into(),
+            json!({"type": "record", "config": {"launchers": {"profiles": ["b", "a"]}}}),
+        );
         sort_launchers(&mut other);
-        assert_eq!(other["trigger"].pointer("/config/launchers/profiles"), Some(&json!(["b", "a"])));
+        assert_eq!(
+            other["trigger"].pointer("/config/launchers/profiles"),
+            Some(&json!(["b", "a"]))
+        );
     }
 
     #[test]

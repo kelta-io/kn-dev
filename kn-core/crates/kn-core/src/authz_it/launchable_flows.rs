@@ -11,7 +11,12 @@ async fn serves_five_attributes(pool: PgPoolOptions, connect: PgConnectOptions) 
     let w = World::new(pool, connect).await;
     let schema = json!({"type": "object", "properties": {"message": {"type": "string"}}});
     let with_input = w
-        .flow_with("with-input", launched_by(&[REP], None), done(), json!({"inputSchema": schema}))
+        .flow_with(
+            "with-input",
+            launched_by(&[REP], None),
+            done(),
+            json!({"inputSchema": schema}),
+        )
         .await;
     let bare = w.flow("bare", json!({"type": "manual", "config": {}}), done()).await;
     let (status, body) = w.get(w.rep, "launchable-flows").await;
@@ -45,12 +50,23 @@ async fn serves_five_attributes(pool: PgPoolOptions, connect: PgConnectOptions) 
     assert_eq!(one["data"], listed);
     let (status, body) = w.get(w.h.b.admin, "launchable-flows?filter[name][eq]=bare").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"][0]["id"], json!(bare), "the admin lists every active flow: {body}");
+    assert_eq!(
+        body["data"][0]["id"],
+        json!(bare),
+        "the admin lists every active flow: {body}"
+    );
     let (status, body) = w
-        .get(w.rep, "launchable-flows?fields[launchable-flows]=displayName&sort=-name&page[size]=1")
+        .get(
+            w.rep,
+            "launchable-flows?fields[launchable-flows]=displayName&sort=-name&page[size]=1",
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"][0]["attributes"], json!({"displayName": "with-input"}), "{body}");
+    assert_eq!(
+        body["data"][0]["attributes"],
+        json!({"displayName": "with-input"}),
+        "{body}"
+    );
     assert!(body["links"]["next"].is_string(), "{body}");
 }
 
@@ -87,9 +103,7 @@ async fn parameters_are_closed(pool: PgPoolOptions, connect: PgConnectOptions) {
         let (status, body) = w.get(w.rep, &format!("launchable-flows?{query}")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
     }
-    let (status, body) = w
-        .get(w.rep, &format!("launchable-flows/{}?sort=name", w.send))
-        .await;
+    let (status, body) = w.get(w.rep, &format!("launchable-flows/{}?sort=name", w.send)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let path = api_path(&w.h.b, "launchable-flows");
     let (status, body) = w.h.call(Method::GET, &path, &w.h.b, None, None).await;
@@ -105,10 +119,9 @@ async fn no_store(pool: PgPoolOptions, connect: PgConnectOptions) {
         format!("launchable-flows/{}", w.send),
         format!("launchable-flows/{}", Uuid::now_v7()),
     ] {
-        let response = w
-            .h
-            .send(Method::GET, &api_path(&w.h.b, &rest), &w.h.b, Some(w.rep), None)
-            .await;
+        let response =
+            w.h.send(Method::GET, &api_path(&w.h.b, &rest), &w.h.b, Some(w.rep), None)
+                .await;
         assert_eq!(response.headers()["cache-control"], "private, no-store", "{rest}");
     }
 }

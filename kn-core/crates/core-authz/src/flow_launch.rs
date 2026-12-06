@@ -228,10 +228,10 @@ pub async fn decide(
         return Err(forbidden());
     };
     let flow: Option<FlowRow> = sqlx::query_as(FLOW_FOR_SHARE)
-    .bind(tx.tenant().as_uuid())
-    .bind(flow_id)
-    .fetch_optional(tx.conn())
-    .await?;
+        .bind(tx.tenant().as_uuid())
+        .bind(flow_id)
+        .fetch_optional(tx.conn())
+        .await?;
     let Some(flow) = flow else {
         return Err(forbidden());
     };
@@ -326,7 +326,8 @@ pub const ATTRIBUTES: [&str; 5] = ["name", "displayName", "description", "collec
 
 fn invalid(parameter: &str, detail: &str) -> ApiError {
     ApiError::from(
-        ErrorObject::new(StatusCode::BAD_REQUEST, INVALID_QUERY, detail).with_source(Source::Parameter(parameter.to_owned())),
+        ErrorObject::new(StatusCode::BAD_REQUEST, INVALID_QUERY, detail)
+            .with_source(Source::Parameter(parameter.to_owned())),
     )
 }
 
@@ -336,7 +337,10 @@ fn not_found() -> ApiError {
 
 /// Every answer, errors included, is `private, no-store` (R15).
 fn answer(result: Result<Response, ApiError>) -> Response {
-    crate::views::no_store(result.unwrap_or_else(|error| error.into_response()), "private, no-store")
+    crate::views::no_store(
+        result.unwrap_or_else(|error| error.into_response()),
+        "private, no-store",
+    )
 }
 
 /// The sort keys R15 admits.
@@ -360,7 +364,10 @@ struct ListQuery {
 fn fields_of(value: &str, parameter: &str) -> Result<Vec<String>, ApiError> {
     let names: Vec<String> = value.split(',').map(str::to_owned).collect();
     if let Some(unknown) = names.iter().find(|name| !ATTRIBUTES.contains(&name.as_str())) {
-        return Err(invalid(parameter, &format!("launchable-flows has no attribute {unknown}")));
+        return Err(invalid(
+            parameter,
+            &format!("launchable-flows has no attribute {unknown}"),
+        ));
     }
     Ok(names)
 }
@@ -428,7 +435,11 @@ fn resource(flow: &FlowRow, links: &LinkBuilder, fields: Option<&[String]>) -> V
         attributes.insert("name".into(), json!(flow.name));
     }
     if wanted("displayName") {
-        let display = if flow.display_name.is_empty() { &flow.name } else { &flow.display_name };
+        let display = if flow.display_name.is_empty() {
+            &flow.name
+        } else {
+            &flow.display_name
+        };
         attributes.insert("displayName".into(), json!(display));
     }
     if wanted("description") {
@@ -475,26 +486,39 @@ pub(crate) async fn list(
     answer(list_flows(&state, &head, &slug, &query).await)
 }
 
-async fn list_flows(state: &AuthzState, head: &RequestHead, slug: &str, query: &QueryParams) -> Result<Response, ApiError> {
+async fn list_flows(
+    state: &AuthzState,
+    head: &RequestHead,
+    slug: &str,
+    query: &QueryParams,
+) -> Result<Response, ApiError> {
     let parsed = list_query(query)?;
     let (caller, reach) = open(state, head).await?;
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let rows: Vec<FlowRow> = match reach {
         Reach::Nothing => Vec::new(),
         _ => sqlx::query_as(ACTIVE_FLOWS)
-        .bind(caller.tenant.id.as_uuid())
-        .bind(parsed.name.as_deref())
-        .fetch_all(tx.conn())
-        .await
-        .map_err(|e| ApiError::internal(&e))?,
+            .bind(caller.tenant.id.as_uuid())
+            .bind(parsed.name.as_deref())
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| ApiError::internal(&e))?,
     };
     tx.commit().await?;
-    let mut rows: Vec<FlowRow> = rows.into_iter().filter(|flow| launchable(&reach, flow).is_some()).collect();
+    let mut rows: Vec<FlowRow> = rows
+        .into_iter()
+        .filter(|flow| launchable(&reach, flow).is_some())
+        .collect();
     let key = |flow: &FlowRow| match parsed.sort {
         Sort::Name => flow.name.clone(),
         Sort::DisplayName => flow.display_name.clone(),
     };
-    rows.sort_by(|a, b| key(a).cmp(&key(b)).then_with(|| a.name.cmp(&b.name)).then_with(|| a.id.cmp(&b.id)));
+    rows.sort_by(|a, b| {
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     if parsed.descending {
         rows.reverse();
     }
@@ -577,7 +601,9 @@ async fn one_flow(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await?;
-    let flow = flow.filter(|flow| launchable(&reach, flow).is_some()).ok_or_else(not_found)?;
+    let flow = flow
+        .filter(|flow| launchable(&reach, flow).is_some())
+        .ok_or_else(not_found)?;
     let links = LinkBuilder::new(slug);
     let body = json!({"data": resource(&flow, &links, fields.as_deref()), "links": {"self": links.path(&["launchable-flows", &flow.id.to_string()])}});
     Ok(document(StatusCode::OK, body))
@@ -640,7 +666,11 @@ mod tests {
     fn list_parameters_are_closed() {
         let query = |pairs: &[(&str, &str)]| {
             let text: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            kn_jsonapi::admit(Some(&text.join("&")), &Policy::new().cursor().sort().filter().fields().include()).unwrap()
+            kn_jsonapi::admit(
+                Some(&text.join("&")),
+                &Policy::new().cursor().sort().filter().fields().include(),
+            )
+            .unwrap()
         };
         let parsed = list_query(&query(&[
             ("filter[name][eq]", "send-quote"),
@@ -650,7 +680,10 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(parsed.name.as_deref(), Some("send-quote"));
-        assert_eq!((parsed.sort, parsed.descending, parsed.size), (Sort::DisplayName, true, 2));
+        assert_eq!(
+            (parsed.sort, parsed.descending, parsed.size),
+            (Sort::DisplayName, true, 2)
+        );
         for refused in [
             ("filter[collection][eq]", "quotes"),
             ("sort", "description"),

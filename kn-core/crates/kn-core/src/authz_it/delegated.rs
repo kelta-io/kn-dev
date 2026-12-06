@@ -1138,9 +1138,7 @@ async fn a_delegated_member_launch_needs_both_sides(pool: PgPoolOptions, connect
         .await;
     let runs = api_path(&f.h.b, "flow-runs");
     let body = super::flow_launch::World::body(&flow, Some((super::flow_launch::QUOTES, &quote)), json!({"input": {}}));
-    let (status, answer) = f
-        .delegated(rep, without, Method::POST, &runs, Some(body.clone()))
-        .await;
+    let (status, answer) = f.delegated(rep, without, Method::POST, &runs, Some(body.clone())).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "the delegation side lacks it: {answer}");
     let listed = api_path(&f.h.b, "launchable-flows");
     let (status, answer) = f.delegated(rep, without, Method::GET, &listed, None).await;
@@ -1155,7 +1153,11 @@ async fn a_delegated_member_launch_needs_both_sides(pool: PgPoolOptions, connect
     let (status, answer) = f
         .delegated(rep, with, Method::GET, &format!("{runs}/{run}"), None)
         .await;
-    assert_eq!(status, StatusCode::OK, "the launcher reads their run through the module: {answer}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the launcher reads their run through the module: {answer}"
+    );
     let (status, answer) = f
         .delegated(rep, without, Method::GET, &format!("{runs}/{run}"), None)
         .await;
@@ -1181,13 +1183,12 @@ async fn a_delegated_member_run_records_actor_via(pool: PgPoolOptions, connect: 
     assert_eq!(status, StatusCode::CREATED, "{answer}");
     let run = resource_id(&answer);
     let mut db = f.h.tdb.admin().await;
-    let actor: (Option<Uuid>, Option<Uuid>, String) = sqlx::query_as(
-        "SELECT actor_id, actor_via, actor_source FROM flow_run WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(f.h.b.uuid())
-    .bind(Uuid::parse_str(&run).unwrap())
-    .fetch_one(&mut db)
-    .await
-    .unwrap();
+    let actor: (Option<Uuid>, Option<Uuid>, String) =
+        sqlx::query_as("SELECT actor_id, actor_via, actor_source FROM flow_run WHERE tenant_id = $1 AND id = $2")
+            .bind(f.h.b.uuid())
+            .bind(Uuid::parse_str(&run).unwrap())
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
     assert_eq!(actor, (Some(rep), Some(via), "CALLER".to_owned()));
 }

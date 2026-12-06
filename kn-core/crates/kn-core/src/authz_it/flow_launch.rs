@@ -156,8 +156,11 @@ impl World {
 
     /// `user`'s launch of `flow` about the admin's quote, with `input: {}`.
     pub(super) async fn launch(&self, user: Uuid, flow: &str) -> (StatusCode, Value) {
-        self.launch_with(Some(user), Self::body(flow, Some((QUOTES, &self.quote)), json!({"input": {}})))
-            .await
+        self.launch_with(
+            Some(user),
+            Self::body(flow, Some((QUOTES, &self.quote)), json!({"input": {}})),
+        )
+        .await
     }
 
     pub(super) async fn launch_with(&self, user: Option<Uuid>, body: Value) -> (StatusCode, Value) {
@@ -295,11 +298,13 @@ async fn not_a_launcher_is_one_403(pool: PgPoolOptions, connect: PgConnectOption
         .await;
     let record = json!({"type": "record", "config": {"collection": QUOTES, "changeTypes": ["UPDATED"]}});
     let email = w.admin_email().await;
-    let on_record = w
-        .flow_with("on-record", record, done(), json!({"runAs": email}))
-        .await;
+    let on_record = w.flow_with("on-record", record, done(), json!({"runAs": email})).await;
     let bare = w
-        .flow("bare", json!({"type": "manual", "config": {"collection": QUOTES}}), done())
+        .flow(
+            "bare",
+            json!({"type": "manual", "config": {"collection": QUOTES}}),
+            done(),
+        )
         .await;
     for flow in [inactive, on_record, bare, Uuid::now_v7().to_string()] {
         let (status, body) = w.launch(w.rep, &flow).await;
@@ -316,10 +321,9 @@ async fn launch_reads_the_flow_row_not_a_cache(pool: PgPoolOptions, connect: PgC
     let (status, body) = w.launch(w.viewer, &w.look).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let trigger = launched_by(&[REP], Some("read"));
-    let (status, body) = w
-        .h
-        .patch(&w.h.b, w.h.b.admin, "flows", &w.look, json!({"trigger": trigger}))
-        .await;
+    let (status, body) =
+        w.h.patch(&w.h.b, w.h.b.admin, "flows", &w.look, json!({"trigger": trigger}))
+            .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = w.launch(w.viewer, &w.look).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
@@ -342,7 +346,12 @@ async fn input_without_schema_is_empty_only(pool: PgPoolOptions, connect: PgConn
     let schema = json!({"type": "object", "properties": {"message": {"type": "string", "maxLength": 5}},
         "additionalProperties": false});
     let declared = w
-        .flow_with("with-input", launched_by(&[REP], None), done(), json!({"inputSchema": schema}))
+        .flow_with(
+            "with-input",
+            launched_by(&[REP], None),
+            done(),
+            json!({"inputSchema": schema}),
+        )
         .await;
     let sent = World::body(&declared, record, json!({"input": {"message": "too long"}}));
     let (status, body) = w.launch_with(Some(w.rep), sent).await;
@@ -412,8 +421,16 @@ async fn the_active_cap_holds_under_two_launches(pool: PgPoolOptions, connect: P
     let (first, second) = tokio::join!(w.launch(w.rep, &slow), w.launch(w.rep, &slow));
     let mut statuses = [first.0, second.0];
     statuses.sort();
-    assert_eq!(statuses, [StatusCode::CREATED, StatusCode::TOO_MANY_REQUESTS], "{first:?} {second:?}");
-    let refused = if first.0 == StatusCode::TOO_MANY_REQUESTS { &first.1 } else { &second.1 };
+    assert_eq!(
+        statuses,
+        [StatusCode::CREATED, StatusCode::TOO_MANY_REQUESTS],
+        "{first:?} {second:?}"
+    );
+    let refused = if first.0 == StatusCode::TOO_MANY_REQUESTS {
+        &first.1
+    } else {
+        &second.1
+    };
     assert_eq!(code(refused), "FLOW_LAUNCH_LIMIT", "{refused}");
     assert_eq!(refused["errors"][0]["meta"]["limit"], 1, "{refused}");
     let mut db = w.h.tdb.admin().await;
@@ -434,17 +451,20 @@ async fn the_active_cap_holds_under_two_launches(pool: PgPoolOptions, connect: P
 #[sqlx::test(migrations = false)]
 async fn admins_are_unchanged(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect).await;
-    let bare = w
-        .flow("bare", json!({"type": "manual", "config": {}}), done())
-        .await;
+    let bare = w.flow("bare", json!({"type": "manual", "config": {}}), done()).await;
     for attributes in [json!({"input": {"any": 1}}), json!({"input": {}, "test": true})] {
-        let (status, body) = w.launch_with(Some(w.h.b.admin), World::body(&bare, None, attributes.clone())).await;
+        let (status, body) = w
+            .launch_with(Some(w.h.b.admin), World::body(&bare, None, attributes.clone()))
+            .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["data"]["attributes"]["input"], attributes["input"], "{body}");
     }
     let (status, body) = w.launch(w.h.b.admin, &w.send).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert!(body["data"]["attributes"].get("actorSource").is_some(), "the whole run: {body}");
+    assert!(
+        body["data"]["attributes"].get("actorSource").is_some(),
+        "the whole run: {body}"
+    );
 }
 
 /// R13: a member's launch acts as the member: `actor` the caller, `actorSource` `CALLER`; the
@@ -457,7 +477,12 @@ async fn a_member_launch_never_takes_run_as(pool: PgPoolOptions, connect: PgConn
             "id.$": "$.record.id", "attributes": {"title": "by the viewer"}}, "end": true}}});
     let email = w.admin_email().await;
     let flow = w
-        .flow_with("edits", launched_by(&[VIEWER], Some("read")), update, json!({"runAs": email}))
+        .flow_with(
+            "edits",
+            launched_by(&[VIEWER], Some("read")),
+            update,
+            json!({"runAs": email}),
+        )
         .await;
     let (status, body) = w.launch(w.viewer, &flow).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -471,5 +496,8 @@ async fn a_member_launch_never_takes_run_as(pool: PgPoolOptions, connect: PgConn
     );
     let (status, body) = w.get(w.h.b.admin, &format!("{QUOTES}/{}", w.quote)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["attributes"]["title"], "q-1", "the record is unchanged: {body}");
+    assert_eq!(
+        body["data"]["attributes"]["title"], "q-1",
+        "the record is unchanged: {body}"
+    );
 }
