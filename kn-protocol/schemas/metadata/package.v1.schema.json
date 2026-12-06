@@ -2767,6 +2767,58 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Returns focus to the record action menu; queued outcome is a live status.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Queues a verification email for a user whose address is not verified, after explicit confirmation; never displays the link.",
+          "displayName": "Send verification email",
+          "events": [],
+          "icon": "mail-check",
+          "key": "core.users.verify-email",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms one explicit command; disabled while pending.",
+                "id": "user-delivery-confirm"
+              },
+              {
+                "description": "Closes without submitting another command.",
+                "id": "user-delivery-close"
+              },
+              {
+                "description": "Opaque queued outcome, never an email-delivery confirmation.",
+                "id": "user-delivery-queued"
+              }
+            ],
+            "root": "user-verify-email-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Open or close the item.",
                 "keys": "Enter, Space"
               },
@@ -42236,6 +42288,12 @@
         },
         {
           "area": "setup",
+          "key": "core.userDelivery.alreadyVerified",
+          "locale": "en",
+          "text": "This user's email address is already verified."
+        },
+        {
+          "area": "setup",
           "key": "core.userDelivery.cancel",
           "locale": "en",
           "text": "Cancel"
@@ -42302,6 +42360,12 @@
         },
         {
           "area": "setup",
+          "key": "core.userDelivery.notVerifiable",
+          "locale": "en",
+          "text": "This user cannot be sent a verification email: the account is inactive, is a service account or has no email address."
+        },
+        {
+          "area": "setup",
           "key": "core.userDelivery.pending",
           "locale": "en",
           "text": "Submitting request…"
@@ -42338,9 +42402,39 @@
         },
         {
           "area": "setup",
+          "key": "core.userDelivery.tooManyVerifications",
+          "locale": "en",
+          "text": "Too many verification emails were requested for this user. Try again later."
+        },
+        {
+          "area": "setup",
           "key": "core.userDelivery.unconfirmed",
           "locale": "en",
           "text": "The request could not be confirmed. Check the delivery log before submitting another request."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.verifyAction",
+          "locale": "en",
+          "text": "Send verification email"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.verifyConfirm",
+          "locale": "en",
+          "text": "Send verification email"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.verifyEffect",
+          "locale": "en",
+          "text": "Queues an email with a link that verifies this user's address. A new link replaces their previous open verification link. Nothing else about the account changes."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.verifyTitle",
+          "locale": "en",
+          "text": "Send a verification email?"
         },
         {
           "area": "setup",
@@ -46813,6 +46907,7 @@
                   "actions": [
                     "core.users.invite",
                     "core.users.reset-password",
+                    "core.users.verify-email",
                     "core.users.unlock",
                     "core.users.mfa",
                     "core.users.sessions",

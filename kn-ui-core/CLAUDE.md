@@ -256,18 +256,34 @@ them in the same PR; never hand-write a type the schemas define.
 
 `@kn/ui-core` commits the build (`kn-sdk-web/packages/ui-core/wasm/`), and the committed build is
 CI's: Cargo hashes rustc's verbose version, host triple included, into every crate's symbols, so
-only a Linux x86_64 build has CI's bytes. A local build is for trying a change:
+only a Linux x86_64 build has CI's bytes. After any change to the core or what it depends on, and
+before the first push, write both committed builds (this WASM and the MCP view app that inlines
+it) as CI builds them, and commit them:
+
+```bash
+kn-ui-core/scripts/write-built.sh      # Docker, Node, pnpm; wasm-bindgen 0.2.130 on PATH
+```
+
+It runs `build-wasm.sh` in a pinned `linux/amd64` Rust image (`build-wasm-linux.sh`: the toolchain
+`rust-toolchain.toml` pins, and wasm-bindgen's release binary, the one CI installs, checked by
+SHA-256; a `cargo install`ed wasm-bindgen writes a different `producers` section), runs the
+proof, copies the files in when they differ, and rebuilds `@kn/mcp-view`. Bump the image's tag and
+digest with `rust-toolchain.toml`, and the wasm-bindgen pin with CI's: the script refuses to run
+otherwise. A native build is for trying a change, and its bytes are not CI's:
 
 ```bash
 kn-ui-core/scripts/build-wasm.sh target/ui-core-wasm      # wasm-bindgen 0.2.130 on PATH
 node kn-ui-core/scripts/ui-core-wasm-proof.mjs target/ui-core-wasm "$(git rev-parse HEAD)"
 ```
 
-After any change to the core or what it depends on, push, let CI's `UI core WASM` job fail on the
-stale files, and commit its artifact:
+Without `write-built.sh`, the first push fails CI's `UI core WASM` job on the stale files; its
+`MCP view app` job then builds the view app from that run's WASM, so one run holds both artifacts
+to commit:
 
 ```bash
 gh run download <run> -n ui-core-wasm-<sha> -D kn-sdk-web/packages/ui-core/wasm/
+gh run download <run> -n mcp-view-<sha> -D kn-sdk-web/packages/mcp-view/built/
+cp kn-sdk-web/packages/mcp-view/built/catalog.json kn-protocol/ui/mcp-view/catalog.json
 ```
 
 `build-wasm.sh` uses the profile `ui-wasm` (opt-level `z`, fat LTO, one codegen unit) and remaps

@@ -23,7 +23,8 @@
       "core.users.sessions",
       "core.users.sign-in-link",
       "core.users.sign-out-everywhere",
-      "core.users.unlock"
+      "core.users.unlock",
+      "core.users.verify-email"
     ],
     "route": [
       "kn.record-detail",

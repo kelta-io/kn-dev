@@ -1400,6 +1400,7 @@
               "actions": [
                 "core.users.invite",
                 "core.users.reset-password",
+                "core.users.verify-email",
                 "core.users.unlock",
                 "core.users.mfa",
                 "core.users.sessions",

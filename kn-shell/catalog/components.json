@@ -1324,6 +1324,58 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; queued outcome is a live status.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Queues a verification email for a user whose address is not verified, after explicit confirmation; never displays the link.",
+      "displayName": "Send verification email",
+      "events": [],
+      "icon": "mail-check",
+      "key": "core.users.verify-email",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one explicit command; disabled while pending.",
+            "id": "user-delivery-confirm"
+          },
+          {
+            "description": "Closes without submitting another command.",
+            "id": "user-delivery-close"
+          },
+          {
+            "description": "Opaque queued outcome, never an email-delivery confirmation.",
+            "id": "user-delivery-queued"
+          }
+        ],
+        "root": "user-verify-email-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Open or close the item.",
             "keys": "Enter, Space"
           },
