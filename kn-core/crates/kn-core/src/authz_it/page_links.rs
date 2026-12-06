@@ -9,9 +9,13 @@ const TOP_PAGE_ONLY: &[&str] = &["/{slug}/api/_search"];
 /// A user collection, so its collection history answers too (spec p2/30 C15).
 const COLLECTION: &str = "projects";
 
-/// The lists paged by a cursor (kn-dev spec p6/12 → Documents, p8/10 R7 → agent views): `self`,
-/// and `next` while more follow; a cursor has no `last`.
-const CURSOR_PAGES: &[&str] = &["/{slug}/api/documents", "/{slug}/api/agent-views"];
+/// The lists paged by a cursor (kn-dev spec p6/12 → Documents, p8/10 R7 → agent views, p8/19
+/// R15 → launchable flows): `self`, and `next` while more follow; a cursor has no `last`.
+const CURSOR_PAGES: &[&str] = &[
+    "/{slug}/api/documents",
+    "/{slug}/api/agent-views",
+    "/{slug}/api/launchable-flows",
+];
 
 /// The query a list needs besides the page: search takes its text, a record's documents name
 /// the record.
