@@ -26,8 +26,7 @@ use crate::fields::{
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
 use crate::models::record_form::{
-    self, Control, applying, check, control_of, failed_rules, not_applying, rule_values,
-    write_of,
+    self, Control, applying, check, control_of, failed_rules, not_applying, rule_values, write_of,
 };
 use crate::models::record_list::{self, deleting_model, error_of};
 use crate::models::record_list_views::{etag_of, max_page_size};
@@ -202,12 +201,14 @@ fn read_level(
     levels.push(object([
         (
             "parents",
-            Value::Array(batches.iter().map(|batch| Value::from(batch.clone())).collect()),
+            Value::Array(
+                batches
+                    .iter()
+                    .map(|batch| Value::from(batch.clone()))
+                    .collect(),
+            ),
         ),
-        (
-            "docs",
-            Value::Array(vec![Value::Null; batches.len()]),
-        ),
+        ("docs", Value::Array(vec![Value::Null; batches.len()])),
     ]));
     controller.set_local(io, node, "levels", Value::Array(levels));
     let path = format!("/api/{}", encode_component(&related.collection));
@@ -222,7 +223,11 @@ fn read_level(
                 if let Some((field, desc)) = &related.sort {
                     query.push((
                         "sort".to_owned(),
-                        if *desc { format!("-{field}") } else { field.clone() },
+                        if *desc {
+                            format!("-{field}")
+                        } else {
+                            field.clone()
+                        },
                     ));
                 }
             }
@@ -232,13 +237,32 @@ fn read_level(
             query.push(("include".to_owned(), include.to_owned()));
         }
         let step = format!("{LEVEL_STEP}{level}:{index}");
-        if !controller.block_http(io, node, &step, Request::get(path.clone(), query, REQUEST_TIMEOUT_MS)) {
-            set_level_doc(controller, io, node, level, index, object([("data", Value::Array(Vec::new()))]));
+        if !controller.block_http(
+            io,
+            node,
+            &step,
+            Request::get(path.clone(), query, REQUEST_TIMEOUT_MS),
+        ) {
+            set_level_doc(
+                controller,
+                io,
+                node,
+                level,
+                index,
+                object([("data", Value::Array(Vec::new()))]),
+            );
         }
     }
 }
 
-fn set_level_doc(controller: &mut Controller, io: &mut Io, node: &str, level: usize, batch: usize, doc: Value) {
+fn set_level_doc(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    level: usize,
+    batch: usize,
+    doc: Value,
+) {
     let mut levels = controller
         .local(node, "levels")
         .and_then(Value::as_array)
@@ -311,7 +335,12 @@ fn level_answered(
         .ok_body()
         .filter(|body| body["data"].is_array())
         .cloned()
-        .unwrap_or_else(|| object([("data", Value::Array(Vec::new())), ("failed", Value::Bool(true))]));
+        .unwrap_or_else(|| {
+            object([
+                ("data", Value::Array(Vec::new())),
+                ("failed", Value::Bool(true)),
+            ])
+        });
     set_level_doc(controller, io, node, level, batch, doc);
     let levels = controller
         .local(node, "levels")
@@ -351,7 +380,17 @@ fn level_answered(
     if next.is_empty() {
         levels_done(controller, io, node);
     } else {
-        read_level(controller, io, env, node, related, record, include, level + 1, &next);
+        read_level(
+            controller,
+            io,
+            env,
+            node,
+            related,
+            record,
+            include,
+            level + 1,
+            &next,
+        );
     }
     true
 }
@@ -384,7 +423,12 @@ pub(crate) fn read_totals(
         controller.set_local(io, node, "totalsStatus", Value::from("loading"));
     }
     let path = format!("/api/{}/_aggregate", encode_component(&related.collection));
-    if !controller.block_http(io, node, TOTALS_STEP, Request::get(path, query, REQUEST_TIMEOUT_MS)) {
+    if !controller.block_http(
+        io,
+        node,
+        TOTALS_STEP,
+        Request::get(path, query, REQUEST_TIMEOUT_MS),
+    ) {
         controller.set_local(io, node, "totalsStatus", Value::from("error"));
     }
 }
@@ -427,7 +471,12 @@ pub(crate) struct Drawn {
 
 /// The rows in drawing order: each root, then its descendants depth first, each row once (a
 /// cycle in the data is drawn once, R5). Without a parent field, the page as read.
-pub(crate) fn drawn(controller: &Controller, node: &str, related: &Related, roots: &[Value]) -> Vec<Drawn> {
+pub(crate) fn drawn(
+    controller: &Controller,
+    node: &str,
+    related: &Related,
+    roots: &[Value],
+) -> Vec<Drawn> {
     let Some(parent_field) = &related.grid.parent else {
         return roots
             .iter()
@@ -482,7 +531,15 @@ pub(crate) fn drawn(controller: &Controller, node: &str, related: &Related, root
             truncated: truncated.contains(&id),
         });
         for child in children.get(&id).into_iter().flatten() {
-            walk(child, depth + 1, Some(id.clone()), children, truncated, seen, out);
+            walk(
+                child,
+                depth + 1,
+                Some(id.clone()),
+                children,
+                truncated,
+                seen,
+                out,
+            );
         }
     }
     for root in roots {
@@ -520,10 +577,20 @@ pub(crate) fn merged(controller: &Controller, node: &str, document: &Value) -> V
 
 /// Whether `field` is a column whose cells edit in place for the caller (R8); `create` judges a
 /// new row's cells.
-fn cell_editable(env: &Env<'_>, schema: &Value, related: &Related, field: &Value, create: bool) -> bool {
+fn cell_editable(
+    env: &Env<'_>,
+    schema: &Value,
+    related: &Related,
+    field: &Value,
+    create: bool,
+) -> bool {
     let name = name_of(field);
     let permission = object_permission(env, &related.collection);
-    let allowed = if create { permission.create } else { permission.edit && related.grid.edit };
+    let allowed = if create {
+        permission.create
+    } else {
+        permission.edit && related.grid.edit
+    };
     allowed
         && name != related.field
         && Some(name) != related.grid.parent.as_deref()
@@ -534,11 +601,17 @@ fn cell_editable(env: &Env<'_>, schema: &Value, related: &Related, field: &Value
 fn can_add(env: &Env<'_>, schema: &Value, related: &Related) -> bool {
     related.grid.create
         && object_permission(env, &related.collection).create
-        && field_named(schema, &related.field).is_some_and(|field| is_editable(field, schema, env, false))
+        && field_named(schema, &related.field)
+            .is_some_and(|field| is_editable(field, schema, env, false))
 }
 
 /// The fields of a row that do not apply (p8/13), on its values as stored.
-fn row_not_applying(env: &Env<'_>, schema: &Value, types: &FieldTypes, record: &Value) -> Vec<String> {
+fn row_not_applying(
+    env: &Env<'_>,
+    schema: &Value,
+    types: &FieldTypes,
+    record: &Value,
+) -> Vec<String> {
     if !record_form::has_conditions(schema) {
         return Vec::new();
     }
@@ -570,7 +643,12 @@ pub(crate) fn resume_searches(controller: &mut Controller, io: &mut Io, node: &s
     };
     let names: Vec<String> = controller
         .schema_of(&collection)
-        .map(|schema| fields_of(schema).iter().map(|field| name_of(field).to_owned()).collect())
+        .map(|schema| {
+            fields_of(schema)
+                .iter()
+                .map(|field| name_of(field).to_owned())
+                .collect()
+        })
         .unwrap_or_default();
     for field in names {
         let step = format!("{SEARCH_STEP}{field}");
@@ -644,7 +722,8 @@ fn open_draft(
     let fields = draft_fields(env, schema, related, columns, false);
     let off = row_not_applying(env, schema, types, &record);
     if let Some(field) = field
-        && (!fields.iter().any(|each| name_of(each) == field) || off.iter().any(|name| name == field))
+        && (!fields.iter().any(|each| name_of(each) == field)
+            || off.iter().any(|name| name == field))
     {
         return false;
     }
@@ -656,7 +735,11 @@ fn open_draft(
     for each in &fields {
         let name = name_of(each);
         let value = field_value(&record, name).cloned().unwrap_or(Value::Null);
-        let companions = crate::fields::companion_values(each, crate::fields::companions_of(each, types), &record);
+        let companions = crate::fields::companion_values(
+            each,
+            crate::fields::companions_of(each, types),
+            &record,
+        );
         values.insert(
             name.to_owned(),
             to_control_value(renderer_of(each, types), &value, &companions, zone),
@@ -684,6 +767,7 @@ fn open_draft(
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_new(
     controller: &mut Controller,
     io: &mut Io,
@@ -695,7 +779,11 @@ fn open_new(
     columns: &[Value],
     under: Option<&str>,
 ) {
-    let count = controller.local(node, "drafts").and_then(Value::as_u64).unwrap_or(0) + 1;
+    let count = controller
+        .local(node, "drafts")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        + 1;
     controller.set_local(io, node, "drafts", Value::from(count));
     let zone = str_of(schema, "formulaTimeZone").unwrap_or(env.time_zone);
     let mut values = Map::new();
@@ -731,7 +819,12 @@ fn open_new(
 
 fn close_draft(controller: &mut Controller, io: &mut Io, node: &str) {
     let fields: Vec<String> = draft(controller, node)
-        .and_then(|draft| draft.get("values").and_then(Value::as_object).map(|values| values.keys().cloned().collect()))
+        .and_then(|draft| {
+            draft
+                .get("values")
+                .and_then(Value::as_object)
+                .map(|values| values.keys().cloned().collect())
+        })
         .unwrap_or_default();
     for field in fields {
         let step = format!("{SEARCH_STEP}{field}");
@@ -801,7 +894,9 @@ fn cell_change(
     field: &str,
     value: Value,
 ) {
-    let Some(mut current) = draft(controller, node).filter(|draft| str_of(&Value::Object(draft.clone()), "key") == Some(key)) else {
+    let Some(mut current) = draft(controller, node)
+        .filter(|draft| str_of(&Value::Object(draft.clone()), "key") == Some(key))
+    else {
         return;
     };
     if controller.block_busy(node, SAVE_STEP) {
@@ -879,7 +974,9 @@ fn save_row(
     let Some(mut current) = draft(controller, node) else {
         return false;
     };
-    if current.get("key").and_then(Value::as_str) != Some(key) || controller.block_busy(node, SAVE_STEP) {
+    if current.get("key").and_then(Value::as_str) != Some(key)
+        || controller.block_busy(node, SAVE_STEP)
+    {
         return false;
     }
     let create = current.get("isNew") == Some(&Value::Bool(true));
@@ -946,7 +1043,10 @@ fn save_row(
     }
     if create {
         attributes.insert(related.field.clone(), Value::from(record_id));
-        let under = current.get("under").and_then(Value::as_str).map(str::to_owned);
+        let under = current
+            .get("under")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         if let (Some(parent), Some(under)) = (&related.grid.parent, &under) {
             attributes.insert(parent.clone(), Value::from(under.as_str()));
         }
@@ -961,14 +1061,22 @@ fn save_row(
                 .filter(|row| row.parent == under)
                 .map(|row| row.record)
                 .collect();
-            let storage = field_named(schema, order).and_then(|field| storage_of(field, types)).unwrap_or("integer");
+            let storage = field_named(schema, order)
+                .and_then(|field| storage_of(field, types))
+                .unwrap_or("integer");
             let positions: Vec<Position> = siblings
                 .iter()
                 .filter_map(|record| Position::read(field_value(record, order)?))
                 .collect();
-            let last = positions.iter().cloned().reduce(|a, b| if b.gt(&a) { b } else { a });
+            let last = positions
+                .iter()
+                .cloned()
+                .reduce(|a, b| if b.gt(&a) { b } else { a });
             let scale = scale_of(storage, &positions);
-            attributes.insert(order.clone(), Position::after(last.as_ref(), storage, scale).wire(storage));
+            attributes.insert(
+                order.clone(),
+                Position::after(last.as_ref(), storage, scale).wire(storage),
+            );
         }
     } else if attributes.is_empty() {
         close_draft(controller, io, node);
@@ -978,11 +1086,20 @@ fn save_row(
     let path = if create {
         format!("/api/{}", encode_component(collection))
     } else {
-        format!("/api/{}/{}", encode_component(collection), encode_component(key))
+        format!(
+            "/api/{}/{}",
+            encode_component(collection),
+            encode_component(key)
+        )
     };
     let mut request = Request::post(
         path,
-        record_write::body(collection, (!create).then_some(key), fields_of(schema), &attributes),
+        record_write::body(
+            collection,
+            (!create).then_some(key),
+            fields_of(schema),
+            &attributes,
+        ),
         REQUEST_TIMEOUT_MS,
     );
     if !create {
@@ -1025,7 +1142,11 @@ fn replace_row(controller: &mut Controller, io: &mut Io, node: &str, record: &Va
         }
     }
     for local in ["levels", "shownLevels"] {
-        let Some(mut levels) = controller.local(node, local).filter(|levels| levels.is_array()).cloned() else {
+        let Some(mut levels) = controller
+            .local(node, local)
+            .filter(|levels| levels.is_array())
+            .cloned()
+        else {
             continue;
         };
         for entry in levels.as_array_mut().into_iter().flatten() {
@@ -1064,14 +1185,21 @@ impl Position {
     pub(crate) fn read(value: &Value) -> Option<Self> {
         let text = text_of(value)?;
         if text.contains(['e', 'E']) {
-            return text.parse::<f64>().ok().filter(|n| n.is_finite()).map(Self::Float);
+            return text
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .map(Self::Float);
         }
         let (negative, rest) = match text.strip_prefix('-') {
             Some(rest) => (true, rest),
             None => (false, text.as_str()),
         };
         let (whole, fraction) = rest.split_once('.').unwrap_or((rest, ""));
-        if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        if whole.is_empty()
+            || !whole.bytes().all(|b| b.is_ascii_digit())
+            || !fraction.bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let digits: BigInt = format!("{whole}{fraction}").parse().ok()?;
@@ -1182,7 +1310,11 @@ fn floor_div(a: &BigInt, b: &BigInt) -> BigInt {
 
 fn exact_text(digits: &BigInt, scale: u32) -> String {
     let negative = digits < &BigInt::from(0);
-    let mut text = if negative { (-digits).to_string() } else { digits.to_string() };
+    let mut text = if negative {
+        (-digits).to_string()
+    } else {
+        digits.to_string()
+    };
     let scale = scale as usize;
     if scale > 0 {
         while text.len() <= scale {
@@ -1215,7 +1347,11 @@ pub(crate) fn scale_of(storage: &str, positions: &[Position]) -> u32 {
 
 /// The writes of a renumbering (R20): from the last sibling in the new order up to the first,
 /// each one's position `M + 1024 × i`, `M` the largest current position.
-pub(crate) fn renumbering(order: &[(String, Option<Position>)], storage: &str, scale: u32) -> Vec<(String, Position)> {
+pub(crate) fn renumbering(
+    order: &[(String, Option<Position>)],
+    storage: &str,
+    scale: u32,
+) -> Vec<(String, Position)> {
     let top = order
         .iter()
         .filter_map(|(_, position)| position.clone())
@@ -1224,10 +1360,13 @@ pub(crate) fn renumbering(order: &[(String, Option<Position>)], storage: &str, s
     for (index, (key, _)) in order.iter().enumerate().rev() {
         let step = u32::try_from(index + 1).unwrap_or(u32::MAX);
         let position = match (&top, storage) {
-            (Some(top), "float") => Position::Float(top.as_f64() + f64::from(GAP) * f64::from(step)),
+            (Some(top), "float") => {
+                Position::Float(top.as_f64() + f64::from(GAP) * f64::from(step))
+            }
             (None, "float") => Position::Float(f64::from(GAP) * f64::from(step)),
             (top, _) => Position::Exact(
-                top.as_ref().map_or_else(|| BigInt::from(0), |top| top.scaled(scale))
+                top.as_ref()
+                    .map_or_else(|| BigInt::from(0), |top| top.scaled(scale))
                     + BigInt::from(GAP) * BigInt::from(step) * BigInt::from(10u32).pow(scale),
                 scale,
             ),
@@ -1263,14 +1402,23 @@ fn writing(controller: &Controller, node: &str) -> bool {
     controller.block_busy(node, SAVE_STEP)
         || controller.block_busy(node, MOVE_STEP)
         || controller.block_busy(node, DELETE_STEP)
-        || controller.local(node, "renumber").is_some_and(Value::is_object)
+        || controller
+            .local(node, "renumber")
+            .is_some_and(Value::is_object)
 }
 
 /// Whether rows move, and why not (R21): `None` when moves are not offered at all.
-fn reorder(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_>) -> Option<Result<(), String>> {
+fn reorder(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    ctx: &Ctx<'_>,
+) -> Option<Result<(), String>> {
     let order = ctx.related.grid.order.as_deref()?;
     let field = field_named(&ctx.schema, order)?;
-    if !object_permission(env, &ctx.related.collection).edit || !is_editable(field, &ctx.schema, env, true) {
+    if !object_permission(env, &ctx.related.collection).edit
+        || !is_editable(field, &ctx.schema, env, true)
+    {
         return None;
     }
     let one_page = controller
@@ -1292,7 +1440,12 @@ fn etag_of_record(record: &Value) -> Option<String> {
     record["attributes"]["updatedAt"].as_str().map(etag_of)
 }
 
-fn patch(collection: &str, id: &str, attributes: Map<String, Value>, etag: Option<&str>) -> Request {
+fn patch(
+    collection: &str,
+    id: &str,
+    attributes: Map<String, Value>,
+    etag: Option<&str>,
+) -> Request {
     let body = object([(
         "data",
         object([
@@ -1302,7 +1455,11 @@ fn patch(collection: &str, id: &str, attributes: Map<String, Value>, etag: Optio
         ]),
     )]);
     let mut request = Request::post(
-        format!("/api/{}/{}", encode_component(collection), encode_component(id)),
+        format!(
+            "/api/{}/{}",
+            encode_component(collection),
+            encode_component(id)
+        ),
         body,
         REQUEST_TIMEOUT_MS,
     );
@@ -1330,17 +1487,26 @@ fn move_row(
         return;
     };
     let rows = drawn(controller, node, ctx.related, &roots(controller, node));
-    let Some(moved) = rows.iter().find(|row| str_of(&row.record, "id") == Some(key)) else {
+    let Some(moved) = rows
+        .iter()
+        .find(|row| str_of(&row.record, "id") == Some(key))
+    else {
         return;
     };
-    let siblings: Vec<&Drawn> = rows.iter().filter(|row| row.parent == moved.parent).collect();
+    let siblings: Vec<&Drawn> = rows
+        .iter()
+        .filter(|row| row.parent == moved.parent)
+        .collect();
     let mut next: Vec<&Drawn> = siblings
         .iter()
         .copied()
         .filter(|row| str_of(&row.record, "id") != Some(key))
         .collect();
     let at = match before {
-        Some(before) => match next.iter().position(|row| str_of(&row.record, "id") == Some(before)) {
+        Some(before) => match next
+            .iter()
+            .position(|row| str_of(&row.record, "id") == Some(before))
+        {
             Some(at) => at,
             None => return,
         },
@@ -1377,7 +1543,12 @@ fn move_row(
         Some(position) => {
             let mut attributes = Map::new();
             attributes.insert(order.to_owned(), position.wire(storage));
-            let request = patch(&ctx.related.collection, key, attributes, etag_of_record(&moved.record).as_deref());
+            let request = patch(
+                &ctx.related.collection,
+                key,
+                attributes,
+                etag_of_record(&moved.record).as_deref(),
+            );
             controller.set_local(io, node, "moving", Value::from(key));
             if !controller.block_http(io, node, MOVE_STEP, request) {
                 move_failed(controller, io, env, node, ctx, key, None);
@@ -1387,7 +1558,12 @@ fn move_row(
             let order_keys: Vec<(String, Option<Position>)> = next
                 .iter()
                 .zip(positions)
-                .map(|(row, position)| (str_of(&row.record, "id").unwrap_or_default().to_owned(), position))
+                .map(|(row, position)| {
+                    (
+                        str_of(&row.record, "id").unwrap_or_default().to_owned(),
+                        position,
+                    )
+                })
                 .collect();
             let queue: Vec<Value> = renumbering(&order_keys, storage, scale)
                 .into_iter()
@@ -1415,12 +1591,26 @@ fn move_row(
 }
 
 /// The next write of a renumbering, each after the previous one answered (R20).
-fn send_renumber(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, ctx: &Ctx<'_>) {
-    let Some(mut renumber) = controller.local(node, "renumber").filter(|value| value.is_object()).cloned() else {
+fn send_renumber(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    ctx: &Ctx<'_>,
+) {
+    let Some(mut renumber) = controller
+        .local(node, "renumber")
+        .filter(|value| value.is_object())
+        .cloned()
+    else {
         return;
     };
     let key = str_of(&renumber, "key").unwrap_or_default().to_owned();
-    let Some(first) = renumber["queue"].as_array().and_then(|queue| queue.first()).cloned() else {
+    let Some(first) = renumber["queue"]
+        .as_array()
+        .and_then(|queue| queue.first())
+        .cloned()
+    else {
         controller.set_local(io, node, "renumber", Value::Null);
         reread(controller, io, env, node);
         return;
@@ -1477,9 +1667,16 @@ fn reread(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
 
 /// The sibling keys of `key`: the previous one, and the one after the next (`moveDown`'s
 /// `before`), in drawing order.
-fn neighbours(controller: &Controller, node: &str, related: &Related, key: &str) -> Option<(Vec<String>, usize)> {
+fn neighbours(
+    controller: &Controller,
+    node: &str,
+    related: &Related,
+    key: &str,
+) -> Option<(Vec<String>, usize)> {
     let rows = drawn(controller, node, related, &roots(controller, node));
-    let row = rows.iter().find(|row| str_of(&row.record, "id") == Some(key))?;
+    let row = rows
+        .iter()
+        .find(|row| str_of(&row.record, "id") == Some(key))?;
     let siblings: Vec<String> = rows
         .iter()
         .filter(|each| each.parent == row.parent)
@@ -1502,8 +1699,14 @@ pub(crate) fn event(
     name: &str,
     payload: &Value,
 ) -> bool {
-    let key = payload.get("key").and_then(Value::as_str).map(str::to_owned);
-    let field = payload.get("field").and_then(Value::as_str).map(str::to_owned);
+    let key = payload
+        .get("key")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let field = payload
+        .get("field")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let related = ctx.related;
     match name {
         "editCell" => {
@@ -1526,17 +1729,53 @@ pub(crate) fn event(
                         io,
                         node,
                         "pendingOpen",
-                        object([("key", Value::from(key.as_str())), ("field", Value::from(field.as_str()))]),
+                        object([
+                            ("key", Value::from(key.as_str())),
+                            ("field", Value::from(field.as_str())),
+                        ]),
                     );
-                    let sent = save_row(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, &ctx.record, &open);
+                    let sent = save_row(
+                        controller,
+                        io,
+                        env,
+                        node,
+                        related,
+                        &ctx.schema,
+                        &ctx.types,
+                        &ctx.columns,
+                        &ctx.record,
+                        &open,
+                    );
                     if sent && draft(controller, node).is_none() {
                         // Nothing changed: no write, the cell opens now.
                         controller.set_local(io, node, "pendingOpen", Value::Null);
-                        open_draft(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, &key, Some(&field));
+                        open_draft(
+                            controller,
+                            io,
+                            env,
+                            node,
+                            related,
+                            &ctx.schema,
+                            &ctx.types,
+                            &ctx.columns,
+                            &key,
+                            Some(&field),
+                        );
                     }
                 }
                 None => {
-                    open_draft(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, &key, Some(&field));
+                    open_draft(
+                        controller,
+                        io,
+                        env,
+                        node,
+                        related,
+                        &ctx.schema,
+                        &ctx.types,
+                        &ctx.columns,
+                        &key,
+                        Some(&field),
+                    );
                 }
             }
         }
@@ -1545,7 +1784,19 @@ pub(crate) fn event(
                 return true;
             };
             let value = payload.get("value").cloned().unwrap_or(Value::Null);
-            cell_change(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, &key, &field, value);
+            cell_change(
+                controller,
+                io,
+                env,
+                node,
+                related,
+                &ctx.schema,
+                &ctx.types,
+                &ctx.columns,
+                &key,
+                &field,
+                value,
+            );
         }
         "cellSearch" => {
             let (Some(key), Some(field)) = (key, field) else {
@@ -1560,23 +1811,50 @@ pub(crate) fn event(
             else {
                 return true;
             };
-            let text = payload.get("text").and_then(Value::as_str).unwrap_or_default();
-            record_form::reference_search(controller, io, node, &target, &field, text, &Value::Null);
+            let text = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            record_form::reference_search(
+                controller,
+                io,
+                node,
+                &target,
+                &field,
+                text,
+                &Value::Null,
+            );
         }
         "saveRow" => {
             if let Some(key) = key {
-                save_row(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, &ctx.record, &key);
+                save_row(
+                    controller,
+                    io,
+                    env,
+                    node,
+                    related,
+                    &ctx.schema,
+                    &ctx.types,
+                    &ctx.columns,
+                    &ctx.record,
+                    &key,
+                );
             }
         }
         "cancelRow" => {
-            if key.is_some() && key == draft_key(controller, node) && !controller.block_busy(node, SAVE_STEP) {
+            if key.is_some()
+                && key == draft_key(controller, node)
+                && !controller.block_busy(node, SAVE_STEP)
+            {
                 controller.set_local(io, node, "pendingOpen", Value::Null);
                 close_draft(controller, io, node);
             }
         }
         "keepEditing" => controller.set_local(io, node, "conflict", Value::Null),
         "reloadRow" => {
-            let Some(key) = key.filter(|key| controller.local(node, "conflict").and_then(Value::as_str) == Some(key.as_str())) else {
+            let Some(key) = key.filter(|key| {
+                controller.local(node, "conflict").and_then(Value::as_str) == Some(key.as_str())
+            }) else {
                 return true;
             };
             let path = format!(
@@ -1584,13 +1862,21 @@ pub(crate) fn event(
                 encode_component(&related.collection),
                 encode_component(&key)
             );
-            controller.block_http(io, node, RELOAD_STEP, Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS));
+            controller.block_http(
+                io,
+                node,
+                RELOAD_STEP,
+                Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS),
+            );
         }
         "addRow" => {
             if !can_add(env, &ctx.schema, related) || controller.block_busy(node, SAVE_STEP) {
                 return true;
             }
-            let under = payload.get("under").and_then(Value::as_str).map(str::to_owned);
+            let under = payload
+                .get("under")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             if under.is_some() && related.grid.parent.is_none() {
                 return true;
             }
@@ -1599,15 +1885,39 @@ pub(crate) fn event(
                     io,
                     node,
                     "pendingOpen",
-                    object([("add", Value::Bool(true)), ("under", under.clone().map_or(Value::Null, Value::from))]),
+                    object([
+                        ("add", Value::Bool(true)),
+                        ("under", under.clone().map_or(Value::Null, Value::from)),
+                    ]),
                 );
-                let sent = save_row(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, &ctx.record, &open);
+                let sent = save_row(
+                    controller,
+                    io,
+                    env,
+                    node,
+                    related,
+                    &ctx.schema,
+                    &ctx.types,
+                    &ctx.columns,
+                    &ctx.record,
+                    &open,
+                );
                 if !(sent && draft(controller, node).is_none()) {
                     return true;
                 }
                 controller.set_local(io, node, "pendingOpen", Value::Null);
             }
-            open_new(controller, io, env, node, related, &ctx.schema, &ctx.types, &ctx.columns, under.as_deref());
+            open_new(
+                controller,
+                io,
+                env,
+                node,
+                related,
+                &ctx.schema,
+                &ctx.types,
+                &ctx.columns,
+                under.as_deref(),
+            );
         }
         "delete" => {
             let Some(key) = key else {
@@ -1626,12 +1936,19 @@ pub(crate) fn event(
                 object([
                     ("id", Value::from(key)),
                     ("stage", Value::from("confirm")),
-                    ("etag", etag_of_record(&record).map_or(Value::Null, Value::from)),
+                    (
+                        "etag",
+                        etag_of_record(&record).map_or(Value::Null, Value::from),
+                    ),
                 ]),
             );
         }
         "confirmDelete" => {
-            let Some(deleting) = controller.local(node, "deleting").filter(|value| value.is_object()).cloned() else {
+            let Some(deleting) = controller
+                .local(node, "deleting")
+                .filter(|value| value.is_object())
+                .cloned()
+            else {
                 return true;
             };
             if controller.block_busy(node, DELETE_STEP) {
@@ -1639,7 +1956,11 @@ pub(crate) fn event(
             }
             let id = str_of(&deleting, "id").unwrap_or_default();
             let mut request = Request::get(
-                format!("/api/{}/{}", encode_component(&related.collection), encode_component(id)),
+                format!(
+                    "/api/{}/{}",
+                    encode_component(&related.collection),
+                    encode_component(id)
+                ),
                 if str_of(&deleting, "stage") == Some("cascade") {
                     vec![("confirmDestructive".to_owned(), "true".to_owned())]
                 } else {
@@ -1666,7 +1987,10 @@ pub(crate) fn event(
         }
         "move" => {
             if let Some(key) = key {
-                let before = payload.get("before").and_then(Value::as_str).map(str::to_owned);
+                let before = payload
+                    .get("before")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 move_row(controller, io, env, node, ctx, &key, before.as_deref());
             }
         }
@@ -1732,7 +2056,11 @@ pub(crate) fn answered(
         TOTALS_STEP => totals_answered(controller, io, node, reply),
         SAVE_STEP => save_answered(controller, io, env, node, ctx, reply),
         RELOAD_STEP => {
-            if let Some(record) = reply.ok_body().map(|body| body["data"].clone()).filter(Value::is_object) {
+            if let Some(record) = reply
+                .ok_body()
+                .map(|body| body["data"].clone())
+                .filter(Value::is_object)
+            {
                 replace_row(controller, io, node, &record);
             }
             controller.set_local(io, node, "pendingOpen", Value::Null);
@@ -1748,7 +2076,10 @@ pub(crate) fn answered(
                 .to_owned();
             if reply.ok_body().is_none() {
                 move_failed(controller, io, env, node, ctx, &key, Some(reply));
-            } else if controller.local(node, "renumber").is_some_and(Value::is_object) {
+            } else if controller
+                .local(node, "renumber")
+                .is_some_and(Value::is_object)
+            {
                 send_renumber(controller, io, env, node, ctx);
             } else {
                 controller.set_local(io, node, "moving", Value::Null);
@@ -1760,11 +2091,22 @@ pub(crate) fn answered(
     Some(true)
 }
 
-fn save_answered(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, ctx: &Ctx<'_>, reply: &Reply) {
+fn save_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    ctx: &Ctx<'_>,
+    reply: &Reply,
+) {
     let Some(mut current) = draft(controller, node) else {
         return;
     };
-    let key = current.get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let key = current
+        .get("key")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     if let Some(body) = reply.ok_body() {
         if let Some(record) = Some(&body["data"]).filter(|data| data.is_object()) {
             replace_row(controller, io, node, record);
@@ -1775,12 +2117,35 @@ fn save_answered(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: 
         match pending {
             Some(pending) if pending["add"] == Value::Bool(true) => {
                 let under = str_of(&pending, "under").map(str::to_owned);
-                open_new(controller, io, env, node, ctx.related, &ctx.schema, &ctx.types, &ctx.columns, under.as_deref());
+                open_new(
+                    controller,
+                    io,
+                    env,
+                    node,
+                    ctx.related,
+                    &ctx.schema,
+                    &ctx.types,
+                    &ctx.columns,
+                    under.as_deref(),
+                );
             }
             Some(pending) if pending.is_object() => {
-                if let (Some(key), Some(field)) = (str_of(&pending, "key"), str_of(&pending, "field")) {
+                if let (Some(key), Some(field)) =
+                    (str_of(&pending, "key"), str_of(&pending, "field"))
+                {
                     let (key, field) = (key.to_owned(), field.to_owned());
-                    open_draft(controller, io, env, node, ctx.related, &ctx.schema, &ctx.types, &ctx.columns, &key, Some(&field));
+                    open_draft(
+                        controller,
+                        io,
+                        env,
+                        node,
+                        ctx.related,
+                        &ctx.schema,
+                        &ctx.types,
+                        &ctx.columns,
+                        &key,
+                        Some(&field),
+                    );
                 }
             }
             _ => {}
@@ -1803,7 +2168,12 @@ fn save_answered(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: 
         SaveError::Fields { fields, summary } => {
             row_errors.extend(summary.into_iter().map(Value::from));
             for (name, messages) in fields {
-                let text: Vec<&str> = messages.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let text: Vec<&str> = messages
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
                 if cells.contains(&name) {
                     errors.insert(name, Value::from(text.join(" ")));
                 } else {
@@ -1825,8 +2195,18 @@ fn save_answered(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: 
     controller.set_local(io, node, "draft", Value::Object(current));
 }
 
-fn delete_answered(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, reply: &Reply) {
-    let Some(deleting) = controller.local(node, "deleting").filter(|value| value.is_object()).cloned() else {
+fn delete_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    reply: &Reply,
+) {
+    let Some(deleting) = controller
+        .local(node, "deleting")
+        .filter(|value| value.is_object())
+        .cloned()
+    else {
         return;
     };
     if reply.ok_body().is_some() {
@@ -1843,7 +2223,9 @@ fn delete_answered(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node
         && str_of(&deleting, "stage") == Some("confirm")
     {
         let count = match reply {
-            Reply::Answer { body: Some(body), .. } => body["errors"][0]["meta"]["records"].as_u64().unwrap_or(0),
+            Reply::Answer {
+                body: Some(body), ..
+            } => body["errors"][0]["meta"]["records"].as_u64().unwrap_or(0),
             _ => 0,
         };
         let mut next = deleting;
@@ -1890,9 +2272,15 @@ pub(crate) fn model(
     let reorder_ok = matches!(reorder, Some(Ok(())));
     let deletes = related.grid.delete && object_permission(env, &related.collection).delete;
     let current = draft(controller, node);
-    let open_key = current.as_ref().and_then(|draft| draft.get("key")).and_then(Value::as_str).map(str::to_owned);
+    let open_key = current
+        .as_ref()
+        .and_then(|draft| draft.get("key"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let conflict = controller.local(node, "conflict").and_then(Value::as_str);
-    let move_error = controller.local(node, "moveError").filter(|value| value.is_object());
+    let move_error = controller
+        .local(node, "moveError")
+        .filter(|value| value.is_object());
     let busy = controller.block_busy(node, SAVE_STEP);
     let label = |key: &str| object([("label", Value::from(message(env, key, &[])))]);
     let rows = drawn(controller, node, related, &roots(controller, node));
@@ -1926,7 +2314,16 @@ pub(crate) fn model(
         if open_key.as_deref() == Some(key)
             && let Some(current) = &current
         {
-            value["editing"] = editing(controller, env, node, ctx, current, Some(&row.record), references, busy);
+            value["editing"] = editing(
+                controller,
+                env,
+                node,
+                ctx,
+                current,
+                Some(&row.record),
+                references,
+                busy,
+            );
         }
         if conflict == Some(key) {
             value["conflict"] = conflict_model(env);
@@ -1961,13 +2358,19 @@ pub(crate) fn model(
         }
         if row.truncated {
             value["childrenTruncated"] = object([
-                ("text", Value::from(message(env, "blocks.related.childrenTruncated", &[]))),
+                (
+                    "text",
+                    Value::from(message(env, "blocks.related.childrenTruncated", &[])),
+                ),
                 (
                     "link",
                     record_list::link(
                         env,
                         ctx.list_route.as_deref(),
-                        Map::from_iter([("collection".to_owned(), Value::from(related.collection.as_str()))]),
+                        Map::from_iter([(
+                            "collection".to_owned(),
+                            Value::from(related.collection.as_str()),
+                        )]),
                     ),
                 ),
             ]);
@@ -1975,11 +2378,17 @@ pub(crate) fn model(
         out.push(value);
     }
     // The new row's draft: at the end of the roots, or after the last descendant of its parent.
-    if let Some(current) = current.as_ref().filter(|draft| draft.get("isNew") == Some(&Value::Bool(true))) {
+    if let Some(current) = current
+        .as_ref()
+        .filter(|draft| draft.get("isNew") == Some(&Value::Bool(true)))
+    {
         let under = current.get("under").and_then(Value::as_str);
         let (at, depth) = match under {
             None => (out.len(), 0),
-            Some(under) => match rows.iter().position(|row| str_of(&row.record, "id") == Some(under)) {
+            Some(under) => match rows
+                .iter()
+                .position(|row| str_of(&row.record, "id") == Some(under))
+            {
                 Some(start) => {
                     let depth = rows[start].depth;
                     let end = rows[start + 1..]
@@ -1991,14 +2400,24 @@ pub(crate) fn model(
                 None => (out.len(), 0),
             },
         };
-        let key = current.get("key").and_then(Value::as_str).unwrap_or_default();
-        let blank: Vec<Value> = ctx.columns.iter().map(|_| object([("text", Value::from(""))])).collect();
+        let key = current
+            .get("key")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let blank: Vec<Value> = ctx
+            .columns
+            .iter()
+            .map(|_| object([("text", Value::from(""))]))
+            .collect();
         let mut value = object([
             ("key", Value::from(key)),
             ("link", Value::Null),
             ("cells", Value::Array(blank)),
             ("draft", Value::Bool(true)),
-            ("editing", editing(controller, env, node, ctx, current, None, references, busy)),
+            (
+                "editing",
+                editing(controller, env, node, ctx, current, None, references, busy),
+            ),
         ]);
         if related.grid.parent.is_some() {
             value["depth"] = Value::from(depth);
@@ -2015,14 +2434,20 @@ pub(crate) fn model(
     model["rows"] = Value::Array(out);
     if add {
         model["add"] = object([
-            ("label", Value::from(message(env, "blocks.related.add", &[]))),
+            (
+                "label",
+                Value::from(message(env, "blocks.related.add", &[])),
+            ),
             ("under", Value::Bool(related.grid.parent.is_some())),
         ]);
     }
     match reorder {
         Some(Ok(())) => model["reorder"] = object([("available", Value::Bool(true))]),
         Some(Err(reason)) => {
-            model["reorder"] = object([("available", Value::Bool(false)), ("reason", Value::from(reason))]);
+            model["reorder"] = object([
+                ("available", Value::Bool(false)),
+                ("reason", Value::from(reason)),
+            ]);
         }
         None => {}
     }
@@ -2034,8 +2459,14 @@ pub(crate) fn model(
     }
     if add || edits.iter().any(|each| *each) {
         model["labels"] = object([
-            ("save", Value::from(message(env, "blocks.related.save", &[]))),
-            ("cancel", Value::from(message(env, "blocks.related.cancel", &[]))),
+            (
+                "save",
+                Value::from(message(env, "blocks.related.save", &[])),
+            ),
+            (
+                "cancel",
+                Value::from(message(env, "blocks.related.cancel", &[])),
+            ),
         ]);
     }
 }
@@ -2064,8 +2495,16 @@ fn editing(
 ) -> Value {
     let create = current.get("isNew") == Some(&Value::Bool(true));
     let fields = draft_fields(env, &ctx.schema, ctx.related, &ctx.columns, create);
-    let values = current.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
-    let errors = current.get("errors").and_then(Value::as_object).cloned().unwrap_or_default();
+    let values = current
+        .get("values")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let errors = current
+        .get("errors")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let judged = judge(env, &ctx.schema, &ctx.types, record, &fields, &values);
     let mut cells = Map::new();
     for field in &judged.fields {
@@ -2073,7 +2512,10 @@ fn editing(
         let stored = record.and_then(|record| {
             let id = values.get(name).and_then(Value::as_str)?;
             (field_value(record, name).and_then(Value::as_str) == Some(id))
-                .then(|| crate::display::reference_of(references, field, record).map(|reference| reference.label))
+                .then(|| {
+                    crate::display::reference_of(references, field, record)
+                        .map(|reference| reference.label)
+                })
                 .flatten()
         });
         cells.insert(
@@ -2096,8 +2538,20 @@ fn editing(
     }
     let mut out = object([
         ("cells", Value::Object(cells)),
-        ("errors", current.get("rowErrors").cloned().unwrap_or_else(|| Value::Array(Vec::new()))),
-        ("notices", current.get("notices").cloned().unwrap_or_else(|| Value::Array(Vec::new()))),
+        (
+            "errors",
+            current
+                .get("rowErrors")
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new())),
+        ),
+        (
+            "notices",
+            current
+                .get("notices")
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new())),
+        ),
         ("busy", Value::Bool(busy)),
     ]);
     if let Some(field) = current.get("field").and_then(Value::as_str) {
@@ -2117,9 +2571,13 @@ fn totals_model(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_
     if status == "error" {
         out["error"] = Value::from(message(env, "blocks.related.totalsFailed", &[]));
     }
-    let document = controller.local(node, "totals").filter(|_| status == "ready");
+    let document = controller
+        .local(node, "totals")
+        .filter(|_| status == "ready");
     let attributes = document.map(|document| &document["data"]["attributes"]);
-    let group = attributes.and_then(|attributes| attributes["groups"].as_array()).and_then(|groups| groups.first());
+    let group = attributes
+        .and_then(|attributes| attributes["groups"].as_array())
+        .and_then(|groups| groups.first());
     let count = group
         .and_then(|group| group["count"].as_u64())
         .or_else(|| attributes.and_then(|attributes| attributes["total"].as_u64()));
@@ -2128,7 +2586,11 @@ fn totals_model(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_
             let Some(field) = field else {
                 continue;
             };
-            let Some(column) = ctx.columns.iter().position(|column| name_of(column) == field) else {
+            let Some(column) = ctx
+                .columns
+                .iter()
+                .position(|column| name_of(column) == field)
+            else {
                 continue;
             };
             if field_visibility(env, &ctx.related.collection, field) == "HIDDEN" {
@@ -2138,7 +2600,10 @@ fn totals_model(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_
             let definition = &ctx.columns[column];
             let synthetic = object([
                 ("id", Value::from("")),
-                ("attributes", Value::Object(Map::from_iter([(field.clone(), value)]))),
+                (
+                    "attributes",
+                    Value::Object(Map::from_iter([(field.clone(), value)])),
+                ),
             ]);
             cells[column] = field_display(
                 env,
@@ -2152,10 +2617,20 @@ fn totals_model(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_
             );
         }
         let _ = attributes;
-        if ctx.related.grid.totals.iter().any(|(measure, _)| measure == "count") {
+        if ctx
+            .related
+            .grid
+            .totals
+            .iter()
+            .any(|(measure, _)| measure == "count")
+        {
             out["count"] = object([(
                 "text",
-                Value::from(message(env, "blocks.related.count", &[("count", Value::from(count.unwrap_or(0)))])),
+                Value::from(message(
+                    env,
+                    "blocks.related.count",
+                    &[("count", Value::from(count.unwrap_or(0)))],
+                )),
             )]);
         }
     }
@@ -2166,18 +2641,30 @@ fn totals_model(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_
 /// The columns the list shows: with `create` and no `columns`, the default columns gain every
 /// field a caller must supply (R2), but `field`, `parentField` and `orderField`, which the grid
 /// fills.
-pub(crate) fn must_supply_columns(schema: &Value, env: &Env<'_>, related: &Related, mut shown: Vec<Value>) -> Vec<Value> {
+pub(crate) fn must_supply_columns(
+    schema: &Value,
+    env: &Env<'_>,
+    related: &Related,
+    mut shown: Vec<Value>,
+) -> Vec<Value> {
     if !related.grid.create || related.columns.is_some() {
         return shown;
     }
-    let filled = [Some(related.field.as_str()), related.grid.parent.as_deref(), related.grid.order.as_deref()];
+    let filled = [
+        Some(related.field.as_str()),
+        related.grid.parent.as_deref(),
+        related.grid.order.as_deref(),
+    ];
     for field in crate::fields::readable_fields(schema, env) {
         let name = name_of(field);
         let must = field["required"] == Value::Bool(true)
             && field.get("default").is_none_or(Value::is_null)
             && field["systemMaintained"] != Value::Bool(true)
             && field["computed"] != Value::Bool(true);
-        if must && !filled.contains(&Some(name)) && !shown.iter().any(|column| name_of(column) == name) {
+        if must
+            && !filled.contains(&Some(name))
+            && !shown.iter().any(|column| name_of(column) == name)
+        {
             shown.push(field.clone());
         }
     }

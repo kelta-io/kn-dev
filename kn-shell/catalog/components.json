@@ -12533,36 +12533,44 @@
             "id": "error-message"
           },
           {
-            "description": "Opens the full list when more rows exist.",
-            "id": "related-more"
-          },
-          {
-            "description": "One child record.",
-            "id": "related-row-{index}"
-          },
-          {
             "description": "Adds a row at the end of the roots.",
             "id": "related-add"
+          },
+          {
+            "description": "Cancels the open row.",
+            "id": "related-cancel-{index}"
           },
           {
             "description": "One cell of a row (`{cell}` is `<row index>-<field>`); its control while the row is edited.",
             "id": "related-cell-{cell}"
           },
           {
-            "description": "A row's menu: Add under, Move up, Move down, Delete.",
-            "id": "related-row-menu-{index}"
+            "description": "Confirms deleting a row.",
+            "id": "related-delete-confirm"
+          },
+          {
+            "description": "Opens the full list when more rows exist.",
+            "id": "related-more"
           },
           {
             "description": "A row's errors and notices.",
             "id": "related-row-error-{index}"
           },
           {
-            "description": "The totals row.",
-            "id": "related-totals"
+            "description": "A row's menu: Add under, Move up, Move down, Delete.",
+            "id": "related-row-menu-{index}"
           },
           {
-            "description": "Confirms deleting a row.",
-            "id": "related-delete-confirm"
+            "description": "One child record.",
+            "id": "related-row-{index}"
+          },
+          {
+            "description": "Saves the open row.",
+            "id": "related-save-{index}"
+          },
+          {
+            "description": "The totals row.",
+            "id": "related-totals"
           }
         ],
         "root": "related-list"

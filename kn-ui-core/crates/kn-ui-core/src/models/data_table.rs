@@ -177,11 +177,14 @@ fn reference_cell(raw: Option<&Value>, unavailable: &str) -> Value {
     let label = raw["meta"]["label"].as_str().map(str::to_owned);
     let has_id = raw["data"]["id"].is_string();
     let mut cell = object([
-        ("text", Value::from(match (&label, has_id) {
-            (Some(label), _) => label.clone(),
-            (None, true) => unavailable.to_owned(),
-            (None, false) => String::new(),
-        })),
+        (
+            "text",
+            Value::from(match (&label, has_id) {
+                (Some(label), _) => label.clone(),
+                (None, true) => unavailable.to_owned(),
+                (None, false) => String::new(),
+            }),
+        ),
         ("tone", Value::Null),
     ]);
     if label.is_none() && has_id {
@@ -192,6 +195,7 @@ fn reference_cell(raw: Option<&Value>, unavailable: &str) -> Value {
 }
 
 /// `kn.data-table`'s model (`render-models/kn.data-table.v1`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn data_table_model(
     props: &Map<String, Value>,
     data: SourceData,
@@ -219,7 +223,10 @@ pub(crate) fn data_table_model(
                 selecting && key.is_some() && selected.and_then(Value::as_str) == key.as_deref();
             object([
                 ("key", key.map_or(Value::Null, Value::from)),
-                ("cells", row_cells(row, columns, time_zone, locale, cells, unavailable)),
+                (
+                    "cells",
+                    row_cells(row, columns, time_zone, locale, cells, unavailable),
+                ),
                 ("selected", Value::Bool(chosen)),
             ])
         })

@@ -114,6 +114,8 @@ form, so it is an entry too.
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/end-user/related-list-grid.spec.ts` | `shell.related-list-editing` |
+| `tests/end-user/data-table-references.spec.ts` | `shell.related-list-editing`, `core.ui-meta.page-layouts` |
 | `tests/end-user/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
@@ -327,6 +329,19 @@ all-in-one stack with kn-shell's Validation rules tab and field dialog controls;
 (`forSlice('p8/14')`, tag `@p8-14`): a money field's format, a rule's icon and tone on a negative
 amount, flags from a picklist value and from a string, a list column's display over the field's,
 and the collection icon in the record header. Not yet run: the slice is a draft.
+
+## P8/15 line grid UI cases
+
+`tests/end-user/related-list-grid.spec.ts` covers spec p8/15 R6, R12, R14, R16, R18 and R21
+(`forSlice('p8/15')`, tag `@p8-15`) over `support/line-grid.ts` (a quote, its lines with a numeric
+`position` and a self `parent`, and a published view of the quote's `kn.record-detail` with one
+`kn.related-list`): a line edits in place and saves as one `PATCH`, a stale line shows the conflict
+and reloads, Add and Add under write the references and a position after the last, Delete confirms,
+the row menu's Move down reorders from the keyboard, and the totals count rows past the page.
+`tests/end-user/data-table-references.spec.ts` covers R29–R31: a reference column shows the
+target's label from one `include` read, and the member, who cannot read the target, sees
+"Record unavailable". `tests/shell/a11y.spec.ts › the line grid has no violations` scans the
+treegrid closed, with a row open and with the delete confirmation (R24). Not yet run against a stack.
 
 ## P8/13 conditional fields UI cases
 

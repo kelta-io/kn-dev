@@ -76,14 +76,15 @@ export const relatedListDescriptor: ComponentDescriptor = {
       edit: {
         type: 'boolean',
         title: 'Edit in place',
-        description: "Cells of editable fields edit in place; a row saves as one write when the user leaves it.",
+        description: 'Cells of editable fields edit in place; a row saves as one write when the user leaves it.',
         default: false,
         'x-kn-order': 7,
       },
       create: {
         type: 'boolean',
         title: 'Add rows',
-        description: "An Add row action; with a parent field, also Add under a row. The reference is set to the page's record.",
+        description:
+          "An Add row action; with a parent field, also Add under a row. The reference is set to the page's record.",
         default: false,
         'x-kn-order': 8,
       },
@@ -97,7 +98,8 @@ export const relatedListDescriptor: ComponentDescriptor = {
       orderField: {
         type: 'string',
         title: 'Order field',
-        description: "A stored numeric field that holds each row's position among its siblings; rows sort by it and can be moved.",
+        description:
+          "A stored numeric field that holds each row's position among its siblings; rows sort by it and can be moved.",
         'x-kn-order': 10,
       },
       parentField: {
@@ -153,36 +155,44 @@ export const relatedListDescriptor: ComponentDescriptor = {
         description: 'The load error, with Retry.',
       },
       {
-        id: 'related-more',
-        description: 'Opens the full list when more rows exist.',
-      },
-      {
-        id: 'related-row-{index}',
-        description: 'One child record.',
-      },
-      {
         id: 'related-add',
         description: 'Adds a row at the end of the roots.',
+      },
+      {
+        id: 'related-cancel-{index}',
+        description: 'Cancels the open row.',
       },
       {
         id: 'related-cell-{cell}',
         description: 'One cell of a row (`{cell}` is `<row index>-<field>`); its control while the row is edited.',
       },
       {
-        id: 'related-row-menu-{index}',
-        description: "A row's menu: Add under, Move up, Move down, Delete.",
+        id: 'related-delete-confirm',
+        description: 'Confirms deleting a row.',
+      },
+      {
+        id: 'related-more',
+        description: 'Opens the full list when more rows exist.',
       },
       {
         id: 'related-row-error-{index}',
         description: "A row's errors and notices.",
       },
       {
-        id: 'related-totals',
-        description: 'The totals row.',
+        id: 'related-row-menu-{index}',
+        description: "A row's menu: Add under, Move up, Move down, Delete.",
       },
       {
-        id: 'related-delete-confirm',
-        description: 'Confirms deleting a row.',
+        id: 'related-row-{index}',
+        description: 'One child record.',
+      },
+      {
+        id: 'related-save-{index}',
+        description: 'Saves the open row.',
+      },
+      {
+        id: 'related-totals',
+        description: 'The totals row.',
       },
     ],
   },

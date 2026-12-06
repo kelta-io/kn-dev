@@ -1238,19 +1238,21 @@ impl Controller {
         for row in value["data"].as_array_mut().into_iter().flatten() {
             for field in &fields {
                 let linkage = &row["relationships"][field.as_str()]["data"];
-                let (Some(kind), Some(id)) = (str_of(linkage, "type"), str_of(linkage, "id")) else {
+                let (Some(kind), Some(id)) = (str_of(linkage, "type"), str_of(linkage, "id"))
+                else {
                     continue;
                 };
-                let Some(resource) = served
-                    .iter()
-                    .find(|each| str_of(each, "type") == Some(kind) && str_of(each, "id") == Some(id))
-                else {
+                let Some(resource) = served.iter().find(|each| {
+                    str_of(each, "type") == Some(kind) && str_of(each, "id") == Some(id)
+                }) else {
                     continue;
                 };
                 let label = resource["meta"]["displayLabel"]
                     .as_str()
                     .map(str::to_owned)
-                    .unwrap_or_else(|| crate::fields::display_value(resource, self.schema_of(kind)));
+                    .unwrap_or_else(|| {
+                        crate::fields::display_value(resource, self.schema_of(kind))
+                    });
                 let relationship = &mut row["relationships"][field.as_str()];
                 if !relationship["meta"].is_object() {
                     relationship["meta"] = Value::Object(Map::new());
@@ -3654,9 +3656,7 @@ fn included(spec: &Value) -> Option<Vec<String>> {
 /// parameter `include`, or a `413`.
 fn include_refused(reply: &Reply) -> bool {
     match reply {
-        Reply::Answer {
-            status: 413, ..
-        } => true,
+        Reply::Answer { status: 413, .. } => true,
         Reply::Answer {
             status: 400 | 403,
             body: Some(body),

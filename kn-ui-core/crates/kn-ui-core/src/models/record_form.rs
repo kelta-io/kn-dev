@@ -1683,8 +1683,14 @@ pub(crate) fn control_of(
             if field["hierarchical"] == Value::Bool(true) {
                 model["hierarchical"] = Value::Bool(true);
             }
-            model["reference"] =
-                reference_control(controller, env, node, field, &value, input.stored_label.clone());
+            model["reference"] = reference_control(
+                controller,
+                env,
+                node,
+                field,
+                &value,
+                input.stored_label.clone(),
+            );
         }
         _ => {}
     }
@@ -1692,7 +1698,12 @@ pub(crate) fn control_of(
 }
 
 /// The label of the stored record's reference when `value` is still its id.
-fn stored_label(controller: &Controller, form: &str, field: &Value, value: &Value) -> Option<String> {
+fn stored_label(
+    controller: &Controller,
+    form: &str,
+    field: &Value,
+    value: &Value,
+) -> Option<String> {
     let id = value.as_str()?;
     let name = name_of(field);
     let record = record_of(controller, form)?;
