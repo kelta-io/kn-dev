@@ -67,6 +67,8 @@ export interface FieldProps {
   readonly required?: boolean;
   readonly testId?: string | undefined;
   readonly className?: string;
+  /** The label is for assistive technology only (a grid cell's control, whose column names it). */
+  readonly labelHidden?: boolean;
   /** Renders the control with the ids it must carry. */
   readonly children: (aria: FieldAria) => ReactNode;
 }
@@ -90,6 +92,7 @@ export function Field({
   required = false,
   testId,
   className,
+  labelHidden = false,
   children,
 }: FieldProps): ReactNode {
   const descriptionId = description ? `${id}-description` : undefined;
@@ -97,7 +100,7 @@ export function Field({
   const describedBy = [descriptionId, errorId].filter((value) => value !== undefined).join(' ');
   return (
     <div data-testid={testId} className={cn('flex flex-col gap-1', className)}>
-      <Label id={`${id}-label`} htmlFor={id} required={required}>
+      <Label id={`${id}-label`} htmlFor={id} required={required} {...(labelHidden ? { className: 'sr-only' } : {})}>
         {label}
       </Label>
       {children({

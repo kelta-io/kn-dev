@@ -100,6 +100,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
+| `tests/views/related-list-grid.spec.ts` | `shell.related-list-editing` |
 | `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |
 | `tests/router-golden.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.optimistic-locking`, `core.metadata.relationships`, `core.metadata.system-collections-package` |
@@ -750,6 +751,14 @@ The describe takes `forSlice('p8/13')` (tag `@p8-13`). Environment as for slice 
 `/api/profile-field-permissions` and removes the grant after. The form cases are
 [`../ui/tests/end-user/conditional-fields.spec.ts`](../ui/README.md). That case grants the member's
 own profile access to its collection (the fixture's grant is the admin's alone).
+
+### P8/15 line grid
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/views/related-list-grid.spec.ts` | Playwright `request` spec: `› P8.15 related list grid props` (a quotes and a lines collection, `acc.<prefix>-…` views) | R1's black-box case (every other refusal is kn-core's `core_views::tests::related_list_edit_props_are_checked`) |
+
+The describe takes `forSlice('p8/15')` (tag `@p8-15`). Not yet run against a stack.
 
 **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8 KN_SLICES=p8/13 ALLOW_MUTATION=1` on a local
 all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the slice's branch,

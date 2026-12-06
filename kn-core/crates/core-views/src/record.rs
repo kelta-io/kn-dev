@@ -189,6 +189,135 @@ fn related(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
             "This field is not a reference to the record's collection",
         );
     }
+    if let Some(fields) = page.catalog.collection_fields(collection) {
+        grid(node, at, collection, field, fields, walk);
+    }
+}
+
+/// Kn-dev spec p8/15 R1, R2: the line grid's props (`kn.related-list` 1.2.0) against the child
+/// collection `collection`, whose reference to the page's record is `field`. Every prop is a
+/// literal (R3: none is bindable, so the generic walk refuses a binding and these checks read
+/// only literals).
+fn grid(node: &Value, at: &str, collection: &str, field: &str, fields: &[CollectionField], walk: &mut Walk<'_>) {
+    const INVALID: &str = "VIEW_PROP_INVALID";
+    let props = child(at, "props");
+    let find = |name: &str| fields.iter().find(|item| item.name == name);
+    let order = literal(node, "orderField");
+    let parent = literal(node, "parentField");
+    // A name the collection lacks is the reference finding; a known one is judged by its facts.
+    let known = |name: &str, pointer: &str, walk: &mut Walk<'_>| {
+        let found = find(name);
+        if found.is_none() {
+            walk.reference(UNKNOWN, pointer, "This field is not part of the collection");
+        }
+        found
+    };
+    if let Some(name) = parent {
+        let pointer = child(&props, "parentField");
+        if let Some(found) = known(name, &pointer, walk)
+            && (found.references.as_deref() != Some(collection) || name == field)
+        {
+            walk.report.error(
+                INVALID,
+                pointer,
+                "The parent field is the child collection's lookup to itself",
+            );
+        }
+    }
+    if let Some(name) = order {
+        let pointer = child(&props, "orderField");
+        if let Some(found) = known(name, &pointer, walk)
+            && (!found.numeric || !found.stored || found.formula || name == field || Some(name) == parent)
+        {
+            walk.report.error(
+                INVALID,
+                pointer,
+                "The order field is a stored numeric field, not the reference or the parent field",
+            );
+        }
+        if literal(node, "sortField").is_some_and(|sort| sort != name) {
+            walk.report.error(
+                INVALID,
+                child(&props, "sortField"),
+                "With an order field, the rows sort by it",
+            );
+        }
+    }
+    if parent.is_none() {
+        for name in ["maxDepth", "totalsOf"] {
+            if prop(node, name).is_some() {
+                walk.report
+                    .error(INVALID, child(&props, name), "This prop needs a parent field");
+            }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for (index, entry) in prop(node, "totals")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let entry_at = format!("{}/{index}", child(&props, "totals"));
+        let measure = entry.get("measure").and_then(Value::as_str);
+        let named = entry.get("field").and_then(Value::as_str);
+        if !seen.insert((measure, named)) {
+            walk.report
+                .error(INVALID, entry_at.clone(), "Each total is one measure of one field");
+        }
+        let field_at = child(&entry_at, "field");
+        match (measure, named) {
+            (Some("count"), Some(_)) => {
+                walk.report.error(INVALID, field_at, "A count measures no field");
+            }
+            (Some("count") | None, None) => {}
+            (Some(_), None) => {
+                walk.report.error(INVALID, entry_at, "This measure needs a field");
+            }
+            (measure, Some(name)) => {
+                let Some(found) = known(name, &field_at, walk) else {
+                    continue;
+                };
+                let fits = !found.formula
+                    && match measure {
+                        Some("sum" | "avg") => found.numeric,
+                        Some("min" | "max") => found.ordered,
+                        // Another measure is the props schema's finding.
+                        _ => true,
+                    };
+                if !fits {
+                    walk.report
+                        .error(INVALID, field_at, "_aggregate does not take this measure of this field");
+                }
+            }
+        }
+    }
+    // R2: with `create`, every field a write must supply has a cell, but the ones the grid fills.
+    // No `columns`: the runtime adds them to the default columns.
+    let creates = prop(node, "create").and_then(Value::as_bool) == Some(true);
+    let Some(columns) = prop(node, "columns").and_then(Value::as_array) else {
+        return;
+    };
+    if !creates {
+        return;
+    }
+    let shown: BTreeSet<&str> = columns.iter().filter_map(Value::as_str).collect();
+    let filled = [Some(field), parent, order];
+    for item in fields.iter().filter(|item| item.must_supply) {
+        let name = item.name.as_str();
+        if !shown.contains(name) && !filled.contains(&Some(name)) {
+            walk.report.push(
+                if walk.input.published {
+                    Severity::Error
+                } else {
+                    Severity::Warning
+                },
+                MISSING,
+                at,
+                "A grid that adds rows shows every required field",
+            );
+        }
+    }
 }
 
 fn tree<'a>(node: &'a Value, at: &str, columns: Option<u64>, page: &mut Page<'a, '_>, walk: &mut Walk<'_>) {

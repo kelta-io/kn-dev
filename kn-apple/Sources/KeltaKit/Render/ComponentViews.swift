@@ -128,7 +128,7 @@ enum ComponentViews {
         "kn.related-list": entry { node, session in
             RelatedListView(model: node.model ?? .null, session: session,
                             page: { session.dispatch(node.id, "page", ["number": .number(Double($0))]) },
-                            retry: { session.dispatch(node.id, "retry") })
+                            retry: { session.dispatch(node.id, "retry") }, node: node.id)
         },
         "kn.property-list": entry { node, session in
             PropertyList(node: node, copy: session.copy)

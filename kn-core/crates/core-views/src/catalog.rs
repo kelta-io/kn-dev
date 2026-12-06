@@ -91,7 +91,7 @@ impl Descriptor {
 }
 
 /// One field a record block may place.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CollectionField {
     /// The field's name.
     pub name: String,
@@ -99,6 +99,16 @@ pub struct CollectionField {
     pub must_supply: bool,
     /// The collection a reference field targets.
     pub references: Option<String>,
+    /// Its storage is numeric: `integer`, `float` or `decimal`, a catalog entry over one of them
+    /// included (spec p2/05). `_aggregate`'s `sumOf` and `avgOf` take it (kn-dev spec p8/15 R1).
+    pub numeric: bool,
+    /// It admits `gt`: `_aggregate`'s `minOf` and `maxOf` take it (kn-dev spec p8/15 R1).
+    pub ordered: bool,
+    /// A stored value a write supplies: not a formula, rollup, auto-number or other
+    /// system-maintained field (kn-dev spec p8/15 R1: an order field).
+    pub stored: bool,
+    /// A formula field, computed on read: `_aggregate` refuses it (kn-dev spec p8/15 R1, Q2).
+    pub formula: bool,
 }
 
 /// A module route as a `module-route` source needs it (kn-dev spec p4/16 G1).

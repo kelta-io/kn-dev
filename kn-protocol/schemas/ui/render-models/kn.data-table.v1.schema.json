@@ -80,6 +80,10 @@
                         "primary"
                       ],
                       "description": "A status column's badge tone; null otherwise."
+                    },
+                    "unavailable": {
+                      "const": true,
+                      "description": "Kn-dev spec p8/15 R31: a `reference` column whose relationship has an id but no label; `text` is `blocks.reference.unavailable`."
                     }
                   }
                 }
