@@ -125,7 +125,15 @@ export interface RecordFormProps {
  * its stored value and never sent: the server derives it. The live preview of a derivation is the
  * shared core's (`RecordFormNode`).
  */
-export function RecordForm({ collection, id, routes, fieldControls, controls, sections, onSaved }: RecordFormProps): ReactNode {
+export function RecordForm({
+  collection,
+  id,
+  routes,
+  fieldControls,
+  controls,
+  sections,
+  onSaved,
+}: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
   const { schema, record, include } = useDetailRecord(collection, id);
