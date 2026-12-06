@@ -165,8 +165,8 @@ export const relatedListDescriptor: ComponentDescriptor = {
         description: 'Adds a row at the end of the roots.',
       },
       {
-        id: 'related-cell-{index}-{field}',
-        description: 'One cell of a row; its control while the row is edited.',
+        id: 'related-cell-{cell}',
+        description: 'One cell of a row (`{cell}` is `<row index>-<field>`); its control while the row is edited.',
       },
       {
         id: 'related-row-menu-{index}',

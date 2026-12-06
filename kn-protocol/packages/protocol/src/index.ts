@@ -1844,6 +1844,8 @@ export type RenderModelDataTable = Record<string, unknown> & ({
       text: string;
       /** A status column's badge tone; null otherwise. */
       tone: null | "neutral" | "success" | "warning" | "danger" | "primary";
+      /** Kn-dev spec p8/15 R31: a `reference` column whose relationship has an id but no label; `text` is `blocks.reference.unavailable`. */
+      unavailable?: true;
     })[];
     selected: boolean;
     /** The row actions this row can take, by their index in `rowActions` (`rowAction {key, action}` runs one): a `navigate` the row has every param of, a `moduleRoute` the manifest lists for this caller with a value for each `*` of its path. None on a row without a key. */
@@ -5379,6 +5381,8 @@ export type ViewDefinitionQuerySource = {
   sort?: string[];
   pageSize: number;
   activation?: ViewDefinitionActivation;
+  /** Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`. */
+  include?: ViewDefinitionFieldName[];
 };
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/recordSource`. */
@@ -8258,7 +8262,7 @@ export type RenderModelRecordDetailField = {
 };
 
 /**
- * One related list (spec p2/34 R8): the child records whose `field` names this record, read with the caller's own authorization. `hidden` when the caller may not read them (the renderer draws nothing). `pagination` and `more` (the list route) when there is more than one page; the renderer sends `relatedPage {list, number}` and `retryRelated {list}` on the detail, `page {number}` and `retry` on a `kn.related-list`.
+ * One related list (spec p2/34 R8): the child records whose `field` names this record, read with the caller's own authorization. `hidden` when the caller may not read them (the renderer draws nothing). `pagination` and `more` (the list route) when there is more than one page; the renderer sends `relatedPage {list, number}` and `retryRelated {list}` on the detail, `page {number}` and `retry` on a `kn.related-list`. Kn-dev spec p8/15 (a `kn.related-list` with `edit`, `create`, `delete`, `orderField`, `parentField` or `totals`): `columns[].editable`, `add`, `reorder`, `totals`, `deleting`, `labels`, and per row `depth`, `parent`, `draft`, `notApplicable`, `editing`, `conflict`, `actions`, `childrenTruncated`, each present only when it applies. The renderer sends `editCell {key, field}`, `cellChange {key, field, value}`, `cellSearch {key, field, text}`, `saveRow {key}`, `cancelRow {key}`, `addRow {under?}`, `delete {key}`, `confirmDelete`, `cancelDelete`, `move {key, before}`, `moveUp {key}`, `moveDown {key}`, `keepEditing {key}` and `reloadRow {key}`.
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/relatedList`.
  */
@@ -8284,11 +8288,58 @@ export type RenderModelRecordDetailRelatedList = ({
   columns: {
     field: string;
     label: string;
+    /** Kn-dev spec p8/15 R8: the column's cells edit in place (the caller may edit the collection and the field). Absent when not. */
+    editable?: true;
   }[];
   rows: ({
     key: string;
     link: (RenderModelRecordListLink | null);
     cells: RenderModelRecordListDisplay[];
+    /** With `parentField`: the row's level, 0 for a root. */
+    depth?: number;
+    /** With `parentField`: the parent row's key; absent on a root. */
+    parent?: string;
+    /** An unsaved new row (`addRow`); its `editing` holds the controls. */
+    draft?: true;
+    /** Kn-dev spec p8/13: the fields that do not apply to this row; their cells draw empty and do not open. */
+    notApplicable?: string[];
+    /** Kn-dev spec p8/15 R10: the row's open draft. `cells` holds the record form's control of each editable cell (its value, error, options, reference search); `field` the cell last opened; `errors` the row's errors that name no cell; `notices` the form's notices (`blocks.form.notApplicable`); `busy` while its write runs (R15). */
+    editing?: {
+      cells: { [key: string]: RenderModelRecordFormControl };
+      field?: string;
+      errors: string[];
+      notices: string[];
+      busy: boolean;
+    };
+    /** Kn-dev spec p8/15 R14: the row's `409 STALE_WRITE`; the renderer sends `keepEditing {key}` or `reloadRow {key}`. */
+    conflict?: {
+      title: string;
+      description: string;
+      keepEditing: string;
+      reload: string;
+    };
+    /** Kn-dev spec p8/15 R19: why the row's last move failed; the list was read again. */
+    error?: string;
+    /** The row's offered actions: `delete {key}`, `addRow {under: key}`, `moveUp {key}`, `moveDown {key}`. */
+    actions?: {
+      delete?: {
+        label: string;
+      };
+      addUnder?: {
+        label: string;
+      };
+      moveUp?: {
+        label: string;
+      };
+      moveDown?: {
+        label: string;
+      };
+    };
+    /** Kn-dev spec p8/15 R5: the row has more children than one read gives (`blocks.related.childrenTruncated`); `link` is the list route, null when none. */
+    childrenTruncated?: {
+      text: string;
+      link: (RenderModelRecordListLink | null);
+    };
   })[];
   emptyText?: string;
   pagination?: {
@@ -8302,6 +8353,41 @@ export type RenderModelRecordDetailRelatedList = ({
   more?: {
     link: RenderModelRecordListLink;
     label: string;
+  };
+  /** Kn-dev spec p8/15 R16: rows can be added (`addRow`); `under` when a row can take children (`addRow {under: key}`). */
+  add?: {
+    label: string;
+    under: boolean;
+  };
+  /** Kn-dev spec p8/15 R21: whether rows move (`move {key, before}`, `moveUp {key}`, `moveDown {key}`); `reason` (`blocks.related.reorderUnavailable`) when they cannot. */
+  reorder?: {
+    available: boolean;
+    reason?: string;
+  };
+  /** Kn-dev spec p8/15 R6, R22: the totals row, read with `_aggregate` over every child row. `cells` has one entry per column: a measure under its field's column, else null. `count` (`blocks.related.count`) is drawn in the first cell. `error` (`blocks.related.totalsFailed`) when the read failed. */
+  totals?: {
+    cells: ((RenderModelRecordListDisplay | null))[];
+    count?: RenderModelRecordListDisplay;
+    status: "ready" | "loading" | "error";
+    error?: string;
+  };
+  deleting?: {
+    key: string;
+    stage: "confirm" | "cascade";
+    title: string;
+    description: string;
+    confirmLabel: string;
+    busy: boolean;
+    error: ({
+      title: string;
+      detail: string | null;
+      requestId: string | null;
+    } | null);
+  };
+  /** Kn-dev spec p8/15: the words of an editable list's row editor (`blocks.related.save`, `.cancel`). Present with `editable` columns or `add`. */
+  labels?: {
+    save: string;
+    cancel: string;
   };
 });
 

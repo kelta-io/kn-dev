@@ -273,6 +273,10 @@
                     "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json#/properties/conflict",
                     "description": "Kn-dev spec p8/15 R14: the row's `409 STALE_WRITE`; the renderer sends `keepEditing {key}` or `reloadRow {key}`."
                   },
+                  "error": {
+                    "type": "string",
+                    "description": "Kn-dev spec p8/15 R19: why the row's last move failed; the list was read again."
+                  },
                   "actions": {
                     "type": "object",
                     "additionalProperties": false,
