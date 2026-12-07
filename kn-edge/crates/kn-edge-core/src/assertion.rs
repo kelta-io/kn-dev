@@ -100,6 +100,10 @@ pub struct Claims<'a> {
     /// edge checked a resource token's audience against (kn-dev spec p8/07 C5), on that resource
     /// route only.
     pub resource: Option<&'a str>,
+    /// `capp` with `subject` and `amr` `app`: the connected app's client id the token was issued
+    /// to, on a route tagged `credential-source` only (kn-dev spec p6/09 C2: a bulk job records
+    /// the app that created it).
+    pub app: Option<&'a str>,
 }
 
 /// The edge's signer.
@@ -202,6 +206,9 @@ impl Signer {
             if let (Some(resource), Some(Credential::AccessToken { .. })) = (claims.resource, claims.credential) {
                 body["rsrc"] = json!(resource);
             }
+            if let (Some(app), AMR_APP) = (claims.app, claims.amr) {
+                body["capp"] = json!(app);
+            }
         }
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&body).ok()?);
         let signing_input = format!("{}.{payload}", self.header);
@@ -268,6 +275,7 @@ mod tests {
             amr: AMR_OIDC,
             actor: None,
             resource: None,
+            app: None,
         }
     }
 
@@ -403,6 +411,7 @@ mod tests {
             amr: AMR_OIDC,
             actor: None,
             resource: None,
+            app: None,
         };
         let token = signer.sign(&claims).unwrap();
         assert!(token.len() < CAP, "{} bytes", token.len());
@@ -680,6 +689,70 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p6/09 C2: a `credential-source` route names the creating credential, a PAT's
+    /// `cpid` and an app token's `capp`; a session's access token is named by nothing, and no
+    /// other route names either.
+    #[tokio::test]
+    async fn a_credential_source_route_names_the_creating_credential() {
+        let builder = testing::EdgeBuilder::new();
+        let expires = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let (pat, _, doc) = builder.core.add_pat(builder.tenant, builder.user, expires);
+        let edge = builder.build_loaded().await;
+        let client = "kca_01jz0000000000000000000000";
+        let app = builder.token_with(|c| {
+            c["auth_method"] = json!("app");
+            c["client_id"] = json!(client);
+        });
+        let path = "/acme/api/bulk-jobs";
+        let (body, verified) = forwarded(
+            &builder,
+            edge.decide(&request("POST", path, &pat), Phase::Ready).await,
+            "POST",
+            path,
+        );
+        assert_eq!(body["cpid"], doc.id.to_string());
+        assert_eq!(
+            verified.credential,
+            Some(kn_service::assertion::Credential::Pat {
+                expires_at: doc.expires_at.as_second(),
+                id: doc.id
+            })
+        );
+        assert_eq!(verified.app, None);
+        let (body, verified) = forwarded(
+            &builder,
+            edge.decide(&request("POST", path, &app), Phase::Ready).await,
+            "POST",
+            path,
+        );
+        assert_eq!(
+            (body["amr"].clone(), body["capp"].clone()),
+            (json!("app"), json!(client))
+        );
+        assert_eq!((verified.app.as_deref(), verified.credential), (Some(client), None));
+        let session = builder.token();
+        let (body, _) = forwarded(
+            &builder,
+            edge.decide(&request("POST", path, &session), Phase::Ready).await,
+            "POST",
+            path,
+        );
+        for claim in ["cexp", "cjti", "cpid", "capp"] {
+            assert!(body.get(claim).is_none(), "{claim}");
+        }
+        for token in [&pat, &app] {
+            let other = "/acme/api/users";
+            let (body, verified) = forwarded(
+                &builder,
+                edge.decide(&request("POST", other, token), Phase::Ready).await,
+                "POST",
+                other,
+            );
+            assert!(body.get("cpid").is_none() && body.get("capp").is_none(), "{body}");
+            assert_eq!((verified.credential, verified.app), (None, None));
+        }
+    }
+
     #[tokio::test]
     async fn no_other_route_signs_cpid() {
         let builder = testing::EdgeBuilder::new();
@@ -827,5 +900,31 @@ mod tests {
         };
         let (_, body) = decode(&signer.sign(&bare).unwrap());
         assert!(body.get("rsrc").is_none());
+    }
+
+    /// Kn-dev spec p6/09 C2: an `app` caller's client id is signed as `capp`, which kn-service's
+    /// verifier reads back; with any other `amr` nothing is signed.
+    #[test]
+    fn an_app_signs_capp() {
+        let signer = signer();
+        let client = "kca_01jz0000000000000000000000";
+        let app = Claims {
+            amr: AMR_APP,
+            app: Some(client),
+            ..claims(Uuid::now_v7(), Some(Uuid::now_v7()))
+        };
+        let token = signer.sign(&app).unwrap();
+        let (_, body) = decode(&token);
+        assert_eq!(body["capp"], client);
+        assert!(verify(
+            &signer,
+            "kn-core",
+            &token,
+            "GET",
+            "/acme/api/users?sort=-id",
+            NOW + 1
+        ));
+        let (_, body) = decode(&signer.sign(&Claims { amr: AMR_PAT, ..app }).unwrap());
+        assert!(body.get("capp").is_none());
     }
 }

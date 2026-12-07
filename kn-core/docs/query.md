@@ -550,22 +550,31 @@ row (no `MANAGE_DATA` bypass). Code: `crates/kn-core/src/bulk_jobs.rs`, `bulk_jo
   (`bulkColumn*`), and the job is written through the pipeline with its parsed rows in
   `bulk_job_row`, its first batch enqueued in the same transaction. At most
   `bulk.max-active-jobs` (tenant) and `bulk.max-active-jobs-per-user` jobs are active:
-  `409 BULK_JOB_LIMIT`, counted under an advisory lock.
+  `409 BULK_JOB_LIMIT`, counted under an advisory lock. The job records the creating credential
+  (server-only `credential`): `{kind: pat, id}` from the assertion's `cpid` or `{kind: app, id}`
+  from its `capp` (the route is tagged `credential-source`, so the edge signs them), `null` for a
+  session. The served definition lists the create's `file` as a write-only `JSON` input
+  (`RecordExtension::served_inputs`), so the seeded form's `kn.file-input` binds to it.
 - **Batches.** The queue kind `core.records.bulk` runs `bulk.batch-size` rows per job, paced to
   `bulk.rows-per-second`. Each batch re-checks the owner's identity (`ACTOR_UNAVAILABLE`),
-  `API_ACCESS`, `BULK_RECORD_JOBS` and the collection's id (`COLLECTION_GONE`); each row runs in
+  `API_ACCESS`, `BULK_RECORD_JOBS`, the creating credential (the PAT not revoked, the app present
+  and active: else `CREDENTIAL_REVOKED`; an expiry does not stop it) and the collection's id
+  (`COLLECTION_GONE`); each row runs in
   its own savepoint (a dry run rolls every row back) and gets one `bulk-job-results` row. A
   match (`update`, `upsert`, `delete`) reads the collection with `filter[<matchField>][eq]` as
   the owner: none is `NOT_FOUND` (or an insert for `upsert`), two `MATCH_AMBIGUOUS`. The job's
   counters and status are a pipeline write as `PlatformWriter::BULK_JOBS`, one record event per
-  batch. A batch's timeout is `bulk.batch-timeout-seconds`; a queue give-up ends the job `FAILED`
-  `TIMEOUT`, `EXHAUSTED` or `ABANDONED`.
+  batch. A batch's timeout is `bulk.batch-timeout-seconds`, enforced by the handler: a timed-out
+  batch is rolled back and retried as an attempt (`BATCH_TIMED_OUT`), like a busy one; the
+  queue's own timeout, 5 s later, is a backstop. A queue give-up ends the job `FAILED` `TIMEOUT`
+  (the last attempt timed out), `EXHAUSTED` or `ABANDONED`.
 - **Cancel.** `PATCH /{slug}/api/bulk-jobs/{id}` with `status: CANCELLED` (the only user
   change); a final job is `409 BULK_JOB_FINAL`. A delete of an active job is
   `409 BULK_JOB_ACTIVE`.
 - **Results.** `GET /{slug}/api/bulk-jobs/{id}/results`: the job reads as the caller first,
   then the generic list of `bulk-job-results` ordered by `row`; `Accept: text/csv` gives a CSV
-  with every cell quoted and a formula's first character prefixed `'`. `fileName`, `columns`,
+  with every cell quoted and a formula's first character prefixed `'`, streamed page by page
+  (following `links.next`, one page in memory; a later page that fails cuts the answer off). `fileName`, `columns`,
   `recordId` and `errors` are computed per reader (`bulk_jobs::extension`): a non-owner sees no
   hidden field's name, no rule name without `validation-rules` read, and no record id outside
   their read scope.

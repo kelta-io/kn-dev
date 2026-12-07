@@ -333,6 +333,10 @@ pub fn route_feed(version: i64) -> Value {
         json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
             "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
             "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
+        // Kn-dev spec p6/09 C2: the bulk job create names the creating credential.
+        json!({"id": "core.bulk-jobs.create", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/bulk-jobs", "methods": ["POST"], "target": {"service": "kn-core"},
+            "auth": "required", "permission": "API_ACCESS", "tags": ["credential-source"]}),
         json!({"id": "core.api.me.tokens.mint", "owner": "kn-core", "base": "root", "tenant": true,
             "path": "/api/me/tokens", "methods": ["POST"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "tags": ["credential-issuance"]}),

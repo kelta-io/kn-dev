@@ -8,6 +8,7 @@ import { DEVICE_SESSION_MESSAGES } from '../account/DeviceSessions.tsx';
 import { APPROVAL_COPY_KEYS } from '../approvals/kinds.ts';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
+import { BULK_JOB_COPY_KEYS } from '../bulkJobs/actions.ts';
 import { DENSITIES } from '../theme/apply.ts';
 import { createMessageCatalog, MESSAGES, messageResolver, shellMessages } from './messages.ts';
 
@@ -86,6 +87,7 @@ describe('i18n/messages', () => {
       ...APP_CONSENT_MESSAGES,
       ...DEVICE_SESSION_MESSAGES,
       ...Object.fromEntries(APPROVAL_COPY_KEYS.map((key) => [key, key])),
+      ...Object.fromEntries(BULK_JOB_COPY_KEYS.map((key) => [key, key])),
     };
     const missing = [...used].filter((key) => !Object.hasOwn(known, key)).sort();
     expect(missing).toEqual([]);

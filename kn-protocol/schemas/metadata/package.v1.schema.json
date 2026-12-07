@@ -1776,6 +1776,98 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Keeps the job: nothing is sent.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA alert dialog: focus starts on Keep job and returns to the More actions menu.",
+            "pattern": "alertdialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action of a bulk job that is queued or running: after a confirm, sets its status to CANCELLED. Rows already written stay written; a job that already ended is refused.",
+          "displayName": "Cancel bulk job",
+          "events": [],
+          "icon": "circle-stop",
+          "key": "core.bulk-jobs.cancel",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms and sends the cancel.",
+                "id": "bulk-job-cancel-confirm"
+              },
+              {
+                "description": "The server's refusal.",
+                "id": "bulk-job-error"
+              }
+            ],
+            "root": "bulk-job-cancel"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog whose status line says the file is being prepared; focus returns to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action of a bulk job that has started: downloads its row results as a CSV file, through the caller's own session.",
+          "displayName": "Download bulk job results",
+          "events": [],
+          "icon": "download",
+          "key": "core.bulk-jobs.download",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Why the download failed.",
+                "id": "bulk-job-error"
+              },
+              {
+                "description": "Downloads again after a failure.",
+                "id": "bulk-job-download-retry"
+              }
+            ],
+            "root": "bulk-job-download"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "No surface of its own: kn.collection-wizard shows its outcome.",
             "pattern": "none"
@@ -36373,9 +36465,57 @@
         },
         {
           "area": "app",
+          "key": "core.bulkJobs.cancel",
+          "locale": "en",
+          "text": "Cancel job"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.cancelQuestion",
+          "locale": "en",
+          "text": "Stop this job before its next batch? Rows already written stay written."
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.cancelled",
+          "locale": "en",
+          "text": "Job cancelled"
+        },
+        {
+          "area": "app",
           "key": "core.bulkJobs.detail.results",
           "locale": "en",
           "text": "Results"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.download",
+          "locale": "en",
+          "text": "Download results"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.downloading",
+          "locale": "en",
+          "text": "Preparing the results file…"
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.error.download",
+          "locale": "en",
+          "text": "The results could not be downloaded."
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.error.final",
+          "locale": "en",
+          "text": "This job has already ended."
+        },
+        {
+          "area": "app",
+          "key": "core.bulkJobs.keep",
+          "locale": "en",
+          "text": "Keep job"
         },
         {
           "area": "app",
@@ -49931,6 +50071,10 @@
                 "id": "job",
                 "kind": "component",
                 "props": {
+                  "actions": [
+                    "core.bulk-jobs.cancel",
+                    "core.bulk-jobs.download"
+                  ],
                   "collection": "bulk-jobs",
                   "id": {
                     "$route": "id"
@@ -50016,7 +50160,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "One bulk record job: its fields and counts, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
+          "description": "One bulk record job: its fields and counts, Cancel while it runs, Download of its results as CSV, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
           "displayName": "Bulk job",
           "name": "core.bulk-jobs.detail",
           "published": true

@@ -130,6 +130,10 @@ pub struct Assertion {
     /// resource route. Core admits such a caller as a delegation source only when it equals the
     /// route's own resource URI (C6).
     pub resource: Option<String>,
+    /// `capp`: the connected app's client id an `app` caller's token was issued to, on a route
+    /// tagged `credential-source` only (kn-dev spec p6/09 C2: a bulk job records the app that
+    /// created it, and each batch checks the app is still active). Present only with `amr` `app`.
+    pub app: Option<String>,
     /// `cip`: the client address the edge resolved (spec p2/11 C16); `None` when it resolved
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
     /// signature.
@@ -507,6 +511,20 @@ impl Verifier {
             _ => return Err(AssertionError::Malformed("cexp goes with exactly one of cjti and cpid")),
         };
 
+        // And `capp`, only with amr `app` (kn-dev spec p6/09 C2): the app's client id.
+        let app = match claims.capp {
+            None => None,
+            Some(capp) => {
+                if amr != Some(Amr::App) {
+                    return Err(AssertionError::Malformed("capp needs amr app"));
+                }
+                if capp.is_empty() || capp.len() > 128 || !capp.bytes().all(|b| b.is_ascii_graphic()) {
+                    return Err(AssertionError::Malformed("capp is not a client id"));
+                }
+                Some(capp)
+            }
+        };
+
         // 15. The client address, when the edge resolved one (spec p2/11 C16).
         let client_ip = match claims.cip.as_deref().map(str::parse::<IpAddr>) {
             None => None,
@@ -530,6 +548,7 @@ impl Verifier {
             expires_at: exp,
             credential,
             resource,
+            app,
             client_ip,
         })
     }
@@ -567,6 +586,7 @@ struct Claims {
     cjti: Option<String>,
     cpid: Option<String>,
     rsrc: Option<String>,
+    capp: Option<String>,
     cip: Option<String>,
 }
 
@@ -762,6 +782,34 @@ pub mod testing {
                 "htu": path_and_query,
                 "cexp": pat_expires_at,
                 "cpid": pat_id.to_string(),
+            }))
+        }
+
+        /// A `credential-source` route's assertion by a connected app's user token (kn-dev spec
+        /// p6/09 C2): `amr` `app` with `capp`, the app's client id.
+        pub fn for_request_with_app(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            method: &str,
+            path_and_query: &str,
+            client_id: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_claims(&json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "app",
+                "htm": method,
+                "htu": path_and_query,
+                "capp": client_id,
             }))
         }
 
@@ -995,6 +1043,7 @@ mod tests {
                 credential: None,
                 client_ip: None,
                 resource: None,
+                app: None,
             }
         );
     }
@@ -1057,6 +1106,45 @@ mod tests {
         // Every other assertion has none.
         let plain = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
         assert_eq!(plain.resource, None);
+    }
+
+    /// Kn-dev spec p6/09 C2: `capp` is read back as signed, only with `amr` `app`, and is a client
+    /// id; every other assertion has none.
+    #[test]
+    fn capp_needs_app() {
+        let (signer, verifier) = setup();
+        let client = "kca_01jz0000000000000000000000";
+        let token = signer.for_request_with_app(AUD, tenant(), user(), "GET", PATH, client);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(
+            (assertion.amr, assertion.app.as_deref()),
+            (Some(Amr::App), Some(client))
+        );
+        assert_eq!(assertion.credential, None);
+        for amr in ["oidc", "pat", "service"] {
+            let claims = with(with(claims(), "amr", json!(amr)), "capp", json!(client));
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{amr}"
+            );
+        }
+        for capp in [json!(""), json!("a b"), json!("x".repeat(129))] {
+            let claims = with(with(claims(), "amr", json!("app")), "capp", capp.clone());
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{capp}"
+            );
+        }
+        let plain = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(plain.app, None);
     }
 
     /// Kn-dev spec p8/07 C5: `rsrc` needs `amr` `app` and `cjti`.

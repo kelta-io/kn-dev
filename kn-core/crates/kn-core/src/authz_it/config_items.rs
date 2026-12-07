@@ -315,3 +315,89 @@ async fn plan_reports_condition_violations(pool: PgPoolOptions, connect: PgConne
     assert_eq!(status, StatusCode::OK, "{plan}");
     assert!(plan["meta"]["conditionViolations"].is_null(), "{plan}");
 }
+
+/// Kn-dev spec p2/27 §3 and p2/08: a rollup's child collection, relationship field and aggregated
+/// field are graph edges. A plan creates them before the rollup, though `orders.total` sorts
+/// before `rows.*`, so one apply creates them all; deleting any of them is then `409 IN_USE`
+/// naming the rollup at the member that holds the reference, both in a plan and through the
+/// record route (guard G2, the first delete guard of each type).
+#[sqlx::test(migrations = false)]
+async fn a_rollup_follows_its_sources_and_holds_them(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut items = orders();
+    items.push(
+        json!({"configType": "fields", "content": {"collectionId": "orders", "name": "total",
+        "fieldType": "ROLLUP_SUMMARY", "rollup": {"childCollection": "rows", "relationshipField": "order",
+        "function": "SUM", "field": "lineAmount"}}}),
+    );
+    items.push(json!({"configType": "collections", "content": {"name": "rows", "displayName": "Rows"}}));
+    items.push(
+        json!({"configType": "fields", "content": {"collectionId": "rows", "name": "order",
+        "fieldType": "MASTER_DETAIL", "referenceCollectionId": "orders"}}),
+    );
+    items.push(json!({"configType": "fields", "content": {"collectionId": "rows", "name": "lineAmount", "fieldType": "INTEGER"}}));
+    let plan = h.items_applied(&h.a, json!({"items": items})).await;
+    let order: Vec<String> = steps(&plan)
+        .iter()
+        .map(|s| format!("{} {}", s["type"].as_str().unwrap(), s["key"].as_str().unwrap()))
+        .collect();
+    let at = |name: &str| {
+        order
+            .iter()
+            .position(|o| o == name)
+            .unwrap_or_else(|| panic!("{name}: {order:?}"))
+    };
+    for source in ["collections rows", "fields rows.order", "fields rows.lineAmount"] {
+        assert!(at(source) < at("fields orders.total"), "{source} first: {order:?}");
+    }
+
+    // The plan's refusal names the item and its dependants; the route's (G2) adds each path.
+    let dependant = |refused: &Value, expected: Value| {
+        assert_eq!(refused["errors"][0]["code"], "IN_USE", "{refused}");
+        let dependants = refused["errors"][0]["meta"]["dependants"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(dependants.contains(&expected), "{refused}");
+    };
+    for (kind, key) in [
+        ("collections", "rows"),
+        ("fields", "rows.order"),
+        ("fields", "rows.lineAmount"),
+    ] {
+        let (status, refused) = h
+            .plan_items(&h.a, json!({"deletes": [{"type": kind, "key": key}]}))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{kind} {key}: {refused}");
+        assert_eq!(
+            refused["errors"][0]["meta"]["item"],
+            json!({"type": kind, "key": key}),
+            "{refused}"
+        );
+        dependant(&refused, json!({"type": "fields", "key": "orders.total"}));
+    }
+
+    let (status, fields) = h
+        .get(
+            &format!("/{}/api/fields?filter[name][eq]=lineAmount", h.a.slug),
+            &h.a,
+            h.a.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{fields}");
+    let amount = fields["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, refused) = h
+        .call(
+            Method::DELETE,
+            &format!("/{}/api/fields/{amount}", h.a.slug),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    dependant(
+        &refused,
+        json!({"type": "fields", "key": "orders.total", "path": "/rollup/field"}),
+    );
+}
