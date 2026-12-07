@@ -6,6 +6,8 @@
 use std::io::Write;
 
 use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
+use core_metadata::history::{self, ChangeSource, ChangeType, NewVersion};
+use core_metadata::store::{self, Tx};
 use core_outbox::Emitter;
 use core_settings::TenantScopes;
 use kn_db::{Db, TenantId};
@@ -21,7 +23,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::clock::{SAMPLE, Sample};
-use super::ledger::MAX_TOMBSTONES;
+use super::ledger::{HEADS, MAX_TOMBSTONES, RECEIPT_SLOTS};
+
+/// `rate.ledger.max-heads`.
+pub const MAX_HEADS: &str = "rate.ledger.max-heads";
+/// `rate.ledger.max-receipt-slots`.
+pub const MAX_RECEIPT_SLOTS: &str = "rate.ledger.max-receipt-slots";
 
 /// The label of every operator `PlatformTx`.
 pub const LABEL: &str = "rate-admission-operator";
@@ -76,13 +83,14 @@ async fn platform_value(db: &Db, key: &str) -> Result<Option<Value>, BoxError> {
     Ok(value)
 }
 
-/// The stored values of `key` below the platform, as `(where, value)`.
+/// The stored values of `key` below the platform, as `(where, value)`: every tier and tenant value.
 async fn narrower(db: &Db, key: &str) -> Result<Vec<(String, Value)>, BoxError> {
     let mut tx = db.begin_platform_read(LABEL).await?;
     let rows: Vec<(String, Value)> = sqlx::query_as(
         "SELECT 'tier ' || t.code, v.value FROM setting_platform_value v JOIN tier t ON t.id = v.tier_id \
          WHERE v.scope = 'tier' AND v.key = $1 \
-         UNION ALL SELECT 'tenant ' || v.tenant_id, v.value FROM setting_value v WHERE v.key = $1 \
+         UNION ALL SELECT 'tenant ' || v.tenant_id, v.value FROM setting_value v \
+         WHERE v.scope = 'tenant' AND v.key = $1 \
          ORDER BY 1",
     )
     .bind(key)
@@ -92,8 +100,59 @@ async fn narrower(db: &Db, key: &str) -> Result<Vec<(String, Value)>, BoxError> 
     Ok(rows)
 }
 
+/// The tenant values of `key` on tier `code`, as `(where, value)`. A tenant is on the tier its
+/// edition names, else on `tenancy.default-tier`, as `rate_admission_settings` resolves it.
+async fn on_tier(db: &Db, key: &str, code: &str) -> Result<Vec<(String, Value)>, BoxError> {
+    let mut tx = db.begin_platform_read(LABEL).await?;
+    let rows: Vec<(String, Value)> = sqlx::query_as(
+        "WITH fallback AS ( \
+             SELECT r.code FROM tier r WHERE upper(r.code) = ( \
+                 SELECT upper(btrim(COALESCE( \
+                     (SELECT p.value FROM setting_platform_value p \
+                       WHERE p.scope = 'platform' AND p.key = 'tenancy.default-tier'), \
+                     d.default_value) #>> '{}')) \
+                   FROM setting_definition d WHERE d.key = 'tenancy.default-tier')) \
+         SELECT 'tenant ' || v.tenant_id, v.value FROM setting_value v JOIN tenant t ON t.id = v.tenant_id \
+          WHERE v.scope = 'tenant' AND v.key = $1 \
+            AND upper(COALESCE( \
+                    (SELECT r.code FROM tier r WHERE upper(r.code) = NULLIF(upper(btrim(t.edition)), '')), \
+                    (SELECT f.code FROM fallback f))) = upper($2) \
+          ORDER BY 1",
+    )
+    .bind(key)
+    .bind(code)
+    .fetch_all(tx.conn())
+    .await?;
+    tx.rollback().await?;
+    Ok(rows)
+}
+
 fn finite(value: &Value) -> bool {
     !value.is_null() && value.as_array().is_none_or(|rules| !rules.is_empty())
+}
+
+/// Each ledger cap as `(kind, used, cap in force)`: the setting rounded down to its 16 stripes.
+async fn capacity(db: &Db) -> Result<Vec<(&'static str, i64, i64)>, BoxError> {
+    let mut tx = db.begin_platform_read(LABEL).await?;
+    let mut caps = Vec::new();
+    for (kind, key) in [(HEADS, MAX_HEADS), (RECEIPT_SLOTS, MAX_RECEIPT_SLOTS)] {
+        let (used, cap): (i64, Option<i64>) = sqlx::query_as(
+            "SELECT (SELECT COALESCE(sum(used), 0)::bigint FROM rate_capacity WHERE kind = $1), \
+                    (SELECT (COALESCE((SELECT v.value FROM setting_platform_value v \
+                                        WHERE v.scope = 'platform' AND v.key = $2), \
+                                      d.default_value) #>> '{}')::bigint \
+                       FROM setting_definition d WHERE d.key = $2)",
+        )
+        .bind(kind)
+        .bind(key)
+        .fetch_one(tx.conn())
+        .await?;
+        if let Some(cap) = cap {
+            caps.push((kind, used, cap / 16 * 16));
+        }
+    }
+    tx.rollback().await?;
+    Ok(caps)
 }
 
 /// `check`: read-only. Exits `0` only when a finite path would be served; its listings never
@@ -183,6 +242,11 @@ pub async fn check(db: &Db, out: &mut impl Write) -> Result<Exit, BoxError> {
     }
     if contexts.saturating_mul(5) >= MAX_TOMBSTONES.saturating_mul(4) {
         writeln!(out, "tombstones: {contexts} of {MAX_TOMBSTONES}")?;
+    }
+    for (kind, used, cap) in capacity(db).await? {
+        if used.saturating_mul(5) >= cap.saturating_mul(4) {
+            writeln!(out, "{kind}: {used} of {cap}")?;
+        }
     }
     Ok(if healthy { Exit::Ok } else { Exit::Failed })
 }
@@ -279,6 +343,94 @@ pub async fn install(db: &Db, out: &mut impl Write) -> Result<Exit, BoxError> {
     Ok(Exit::Ok)
 }
 
+/// Writes the tenant value with its `record_version` row (`SYSTEM`, no actor) and its
+/// `ConfigChanged`, in the tenant's `TenantTx`, as the settings pipeline would.
+async fn clear_tenant(
+    db: &Db,
+    emitter: &Emitter,
+    scope: &kn_db::TenantScope,
+    key: &str,
+    value: &Value,
+) -> Result<(), BoxError> {
+    let registry = crate::wiring::registry_of(Vec::new(), core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT)
+        .map_err(|problems| problems.join("; "))?;
+    let collection = registry
+        .get(SETTING_VALUES)
+        .ok_or("setting-values is not a collection")?;
+    let tenant = scope.id().as_uuid();
+    let mut tx = db.begin_tenant(scope).await?;
+    let existing: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM setting_value WHERE tenant_id = $1 AND scope = 'tenant' AND key = $2 \
+         AND profile_id IS NULL AND user_id IS NULL FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(key)
+    .fetch_optional(tx.conn())
+    .await?;
+    let before = match existing {
+        Some(id) => store::find(&mut Tx::Tenant(&mut tx), collection, id, false).await?,
+        None => None,
+    };
+    let record: Uuid = sqlx::query_scalar(
+        "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
+         VALUES ($1, $2, 'tenant', $3, $4, now()) \
+         ON CONFLICT (tenant_id, scope, profile_id, user_id, key) DO UPDATE \
+         SET value = EXCLUDED.value, updated_at = now(), updated_by = NULL RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(key)
+    .bind(value)
+    .fetch_one(tx.conn())
+    .await?;
+    let after = store::find(&mut Tx::Tenant(&mut tx), collection, record, false)
+        .await?
+        .ok_or("the cleared value is gone")?;
+    let (change_type, change, fields) = match &before {
+        None => (
+            ChangeType::Created,
+            ConfigChange::Created,
+            history::created_fields(collection, &after),
+        ),
+        Some(before) => (
+            ChangeType::Updated,
+            ConfigChange::Updated,
+            history::changed_fields(collection, before, &after),
+        ),
+    };
+    let version = if before.is_none() || !fields.is_empty() {
+        let version = history::write_version(
+            &mut Tx::Tenant(&mut tx),
+            collection,
+            NewVersion {
+                record_id: record,
+                change_type,
+                record: &after,
+                changed_fields: fields.clone(),
+                changed_by: None,
+                source: ChangeSource::System,
+                apply_id: None,
+                flow_run: None,
+            },
+        )
+        .await?;
+        Some(version)
+    } else {
+        None
+    };
+    let changed = ConfigChanged {
+        collection: SETTING_VALUES.to_owned(),
+        record_id: record,
+        change,
+        version,
+        changed_fields: if before.is_some() { fields } else { Vec::new() },
+        parents: std::collections::BTreeMap::new(),
+    };
+    let pending = emit_config_changed(emitter, &mut tx, &EventContext::default(), changed).await?;
+    emitter.outbox().commit(tx, vec![pending]).await?;
+    Ok(())
+}
+
 fn cleared(key: &str) -> Value {
     if key == IP_PATH_BUDGETS { json!([]) } else { Value::Null }
 }
@@ -333,41 +485,20 @@ pub async fn clear(
                 writeln!(out, "refused: no tenant {tenant}")?;
                 return Ok(Exit::Refused);
             };
-            let mut tx = db.begin_tenant(&tenant_scope).await?;
-            let record: Uuid = sqlx::query_scalar(
-                "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
-                 VALUES ($1, $2, 'tenant', $3, $4, now()) \
-                 ON CONFLICT (tenant_id, scope, profile_id, user_id, key) DO UPDATE \
-                 SET value = EXCLUDED.value, updated_at = now(), updated_by = NULL RETURNING id",
-            )
-            .bind(Uuid::now_v7())
-            .bind(*tenant)
-            .bind(key)
-            .bind(&value)
-            .fetch_one(tx.conn())
-            .await?;
-            let changed = ConfigChanged {
-                collection: SETTING_VALUES.to_owned(),
-                record_id: record,
-                change: ConfigChange::Updated,
-                version: None,
-                changed_fields: vec!["value".to_owned()],
-                parents: std::collections::BTreeMap::new(),
-            };
-            let pending = emit_config_changed(&emitter, &mut tx, &EventContext::default(), changed).await?;
-            emitter.outbox().commit(tx, vec![pending]).await?;
+            clear_tenant(db, &emitter, &tenant_scope, key, &value).await?;
         }
     }
     tracing::info!(target: "security", key, ?scope, "rate budget cleared by the database credential's holder");
-    let mut open = Vec::new();
-    if matches!(scope, ClearScope::Platform | ClearScope::Tier(_)) {
-        for (place, stored) in narrower(db, key).await? {
-            let below_tier = matches!(scope, ClearScope::Tier(_)) && !place.starts_with("tenant ");
-            if finite(&stored) && !below_tier {
-                open.push(format!("{key} at {place} = {stored}"));
-            }
-        }
-    }
+    let still = match scope {
+        ClearScope::Platform => narrower(db, key).await?,
+        ClearScope::Tier(code) => on_tier(db, key, code).await?,
+        ClearScope::Tenant(_) => Vec::new(),
+    };
+    let open: Vec<String> = still
+        .into_iter()
+        .filter(|(_, stored)| finite(stored))
+        .map(|(place, stored)| format!("{key} at {place} = {stored}"))
+        .collect();
     for line in &open {
         writeln!(out, "still finite: {line}")?;
     }

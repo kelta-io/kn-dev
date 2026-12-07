@@ -405,7 +405,9 @@ mod tests {
             "profile_system_permission",
             "quota_usage",
             "rate_authority",
+            "rate_capacity",
             "rate_context",
+            "rate_credential_generation",
             "rate_install_marker",
             "rate_ip_head",
             "rate_ip_realm",
@@ -577,6 +579,8 @@ mod tests {
                 "platform_outbox".to_owned(),
                 definitions + tiers + tier_values + 2 + module_versions,
             ),
+            // 0125: 16 stripes of each ledger capacity, `heads` and `receipt-slots`.
+            ("rate_capacity".to_owned(), 32),
             ("setting_definition".to_owned(), definitions),
             ("setting_platform_value".to_owned(), tier_values),
             ("tier".to_owned(), tiers),

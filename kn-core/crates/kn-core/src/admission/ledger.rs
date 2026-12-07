@@ -339,14 +339,18 @@ async fn admit_within(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> 
         return Err(Unavailable::Recovering.into());
     }
 
-    on!(
+    let started = on!(
         tx,
         sqlx::query(sql.realm_insert)
             .bind(Uuid::now_v7())
             .bind(tenant)
             .bind(context),
         execute
-    )?;
+    )?
+    .rows_affected();
+    if started > 0 {
+        take(tx, RECEIPT_SLOTS, &[realm_stripe(context, tenant)], WINDOW_SLOTS).await?;
+    }
     let (closed, highest): (i64, i64) = on!(tx, sqlx::query_as(sql.realm_lock).bind(context), fetch_one)?;
     let sequence = i64::try_from(body.sequence()).map_err(|_| Refusal::Invalid("the sequence is out of range"))?;
     let watermark =
@@ -424,8 +428,9 @@ async fn lock_heads(tx: &mut Ledger<'_>, gate: &Gate, keys: &[Key]) -> Result<Ve
     let sql = tx.statements();
     let tenant = tx.tenant();
     let mut heads = Vec::with_capacity(keys.len());
+    let mut fresh = Vec::new();
     for key in keys {
-        on!(
+        let inserted = on!(
             tx,
             sqlx::query(sql.head_insert)
                 .bind(Uuid::now_v7())
@@ -435,11 +440,55 @@ async fn lock_heads(tx: &mut Ledger<'_>, gate: &Gate, keys: &[Key]) -> Result<Ve
                 .bind(gate.clock_epoch)
                 .bind(gate.last_tick),
             execute
-        )?;
+        )?
+        .rows_affected();
+        if inserted > 0 {
+            fresh.push(key.hash.clone());
+        }
         let head: (Uuid, Option<i64>) = on!(tx, sqlx::query_as(sql.head_lock).bind(&key.hash), fetch_one)?;
         heads.push(head);
     }
+    // After every head lock, stripe by stripe: a full cap rolls the new heads back with the rest.
+    take(tx, HEADS, &fresh, 1).await?;
     Ok(heads)
+}
+
+/// The `rate_capacity` kind of ledger heads.
+pub const HEADS: &str = "heads";
+/// The `rate_capacity` kind of receipt slots.
+pub const RECEIPT_SLOTS: &str = "receipt-slots";
+/// The receipt slots a realm takes when it starts: its whole sequence window, as migration 0125
+/// counts it (`window_slots_are_the_window`).
+pub const WINDOW_SLOTS: i64 = 4096;
+
+/// The stripe key of a realm, as migration 0125 counts it.
+pub(crate) fn realm_stripe(context: Uuid, tenant: Option<Uuid>) -> String {
+    match tenant {
+        Some(tenant) => format!("{context}:{tenant}"),
+        None => format!("{context}:ip"),
+    }
+}
+
+/// Takes `each` of `kind`'s cap for every stripe key, or answers `503 capacity`. The caller's
+/// transaction then rolls back whatever it inserted.
+async fn take(tx: &mut Ledger<'_>, kind: &str, stripe_keys: &[String], each: i64) -> Result<(), Refusal> {
+    if stripe_keys.is_empty() {
+        return Ok(());
+    }
+    let taken: bool = on!(
+        tx,
+        sqlx::query_scalar("SELECT rate_capacity_take($1, $2, $3)")
+            .bind(kind)
+            .bind(stripe_keys)
+            .bind(each),
+        fetch_one
+    )?;
+    if taken {
+        Ok(())
+    } else {
+        tracing::warn!(kind, "rate admission capacity full");
+        Err(Unavailable::Capacity.into())
+    }
 }
 
 /// A head of an older epoch was discharged by a finished recovery: its debt is proved cleared
@@ -632,9 +681,50 @@ fn expiry(tick: i64) -> Result<i64, Unavailable> {
         .ok_or(Unavailable::Overflow)
 }
 
+/// The generation of the internal credential a call came through: a SHA-256 of a fixed label and
+/// the credential, so the ledger never holds the credential (spec p2/18 → Ledger capacity).
+pub fn credential_generation(credential: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"kn-rate-admission-credential-generation\0");
+    digest.update(credential.as_bytes());
+    digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Admits `generation` to create contexts. A retired one is refused. A new one becomes current and
+/// retires the one before it, for good: no create through the old credential commits after this,
+/// which is the fence that lets the recovery pass reclaim that credential's tombstones.
+async fn admit_generation(tx: &mut PlatformTx<'_>, generation: &str) -> Result<(), Refusal> {
+    let known: Vec<(String, String)> =
+        sqlx::query_as("SELECT generation, state FROM rate_credential_generation ORDER BY id FOR UPDATE")
+            .fetch_all(tx.conn())
+            .await?;
+    match known.iter().find(|(known, _)| known == generation) {
+        Some((_, state)) if state == "RETIRED" => Err(Unavailable::Credential.into()),
+        Some(_) => Ok(()),
+        None => {
+            let retired = sqlx::query(
+                "UPDATE rate_credential_generation SET state = 'RETIRED', updated_at = now() WHERE state = 'CURRENT'",
+            )
+            .execute(tx.conn())
+            .await?
+            .rows_affected();
+            sqlx::query("INSERT INTO rate_credential_generation (id, generation, state) VALUES ($1, $2, 'CURRENT')")
+                .bind(Uuid::now_v7())
+                .bind(generation)
+                .execute(tx.conn())
+                .await?;
+            if retired > 0 {
+                tracing::info!(target: "security", "rate admission: a new internal credential retired the previous one");
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Creates the incarnation's context, or returns the one a lost reply left. A fenced or expired
-/// one proves the incarnation over: the caller mints a new one.
-pub async fn create_context(db: &Db, incarnation: Uuid) -> Result<Context, Refusal> {
+/// one proves the incarnation over: the caller mints a new one. `generation` is
+/// [`credential_generation`] of the credential the call came through.
+pub async fn create_context(db: &Db, incarnation: Uuid, generation: &str) -> Result<Context, Refusal> {
     let mut tx = db.begin_platform(LABEL).await?;
     let gate: Option<Gate> = sqlx::query_as(GATE)
         .bind(Uuid::nil())
@@ -650,6 +740,7 @@ pub async fn create_context(db: &Db, incarnation: Uuid) -> Result<Context, Refus
         .await
         .map_err(|_| Unavailable::Clock)?;
     let tick = gate.tick(&sample)?;
+    admit_generation(&mut tx, generation).await?;
     let existing: Option<(Uuid, Uuid, String, i64)> =
         sqlx::query_as("SELECT id, clock_epoch, state, expires_tick FROM rate_context WHERE incarnation_id = $1")
             .bind(incarnation)
@@ -671,13 +762,14 @@ pub async fn create_context(db: &Db, incarnation: Uuid) -> Result<Context, Refus
     }
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
-        "INSERT INTO rate_context (id, incarnation_id, clock_epoch, state, expires_tick) \
-         VALUES ($1, $2, $3, 'LIVE', $4) ON CONFLICT (incarnation_id) DO NOTHING",
+        "INSERT INTO rate_context (id, incarnation_id, clock_epoch, state, expires_tick, credential_generation) \
+         VALUES ($1, $2, $3, 'LIVE', $4, $5) ON CONFLICT (incarnation_id) DO NOTHING",
     )
     .bind(id)
     .bind(incarnation)
     .bind(gate.clock_epoch)
     .bind(expiry(tick)?)
+    .bind(generation)
     .execute(tx.conn())
     .await?
     .rows_affected();
@@ -755,4 +847,12 @@ pub async fn close_through(db: &Db, tenants: &dyn TenantScopes, body: &CloseThro
     }
     ledger.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn window_slots_are_the_window() {
+        assert_eq!(u64::try_from(super::WINDOW_SLOTS).ok(), Some(super::WINDOW));
+    }
 }

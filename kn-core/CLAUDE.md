@@ -793,8 +793,16 @@ the generic once-only migrate step. The algorithm, policy parsing and wire types
   The edge never calls them on an unlimited path: no call, no context, no clock read. A refusal it
   must not fail open on is a 503 with `{"reason": …}` from kn-protocol's closed list.
 - **Lock order** (`admission/ledger.rs`): authority shared, context shared, policy guard
-  (`rate_admission_gate`), realm head, ledger heads sorted by hash, receipt. The clock is sampled
-  after the last lock. Change this order and the racing tests in `admission/it.rs` fail.
+  (`rate_admission_gate`), realm head, ledger heads sorted by hash, capacity stripes in stripe
+  order, receipt. The clock is sampled after the last lock. Change this order and the racing tests
+  in `admission/it.rs` fail.
+- **Capacity** (migration `0125_rate_capacity.sql`, runbook → Ledger capacity): `rate_capacity`
+  counts heads and receipt slots (4096 per realm) in 16 stripes, each a sixteenth of the setting
+  `rate.ledger.max-heads` / `rate.ledger.max-receipt-slots`. A new head or realm takes its share
+  through `rate_capacity_take` (SECURITY DEFINER, the one seam from a `TenantTx`) or answers
+  `503 capacity`; the recovery pass gives it back when it collects the row. A context records its
+  internal credential's generation (`ledger::credential_generation`); a new generation retires the
+  old one for good, and the pass reclaims fenced tombstones of a retired generation.
 - **Realms**: a preauth bundle (generic IP, login IP, PAT IP) runs in the global realm under a
   labelled `PlatformTx`; a postauth or guest bundle runs in the tenant realm under a `TenantTx`.
 - **Clock** (`admission/clock.rs`): `kn_infra.rate_clock_sample_v1()`, provided by the
@@ -805,7 +813,11 @@ the generic once-only migrate step. The algorithm, policy parsing and wire types
   guest stages at their own horizon. The scan is one labelled `PlatformTx` across tenants.
 - **Operator** (`admission/operator.rs`, runbook `docs/runbooks/rate-admission.md`):
   `kn rate-admission check|install|clear <key> [--tenant|--tier]` reads `DATABASE_*` only and exits
-  `0`, `1` or `2`. `check` is read-only and lists every finite value that would close at rollout.
+  `0`, `1` or `2`. `check` is read-only and lists every finite value that would close at rollout,
+  and each ledger bound at 80 %. `clear --tier` names only tenants whose effective tier is that
+  tier; `clear --tenant` writes the value's `record_version` like any system write.
+- `kn/tests/rate_fleet.rs` (kn-dev root, `#[ignore]`, nightly): three `kn serve` processes on one
+  ledger against a central GCRA oracle, with a partition and a crash.
 - **Definitions**: Core ships the edge's and identity's setting definitions (kn-protocol's
   `modules/`, read in place) first, since
   their strict readers refuse a key they cannot read. Core checks the `rate-limit-rules` value with
