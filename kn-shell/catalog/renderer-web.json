@@ -6,6 +6,8 @@
       "core.approvals.recall",
       "core.approvals.reject",
       "core.approvals.submit",
+      "core.bulk-jobs.cancel",
+      "core.bulk-jobs.download",
       "core.collections.delete",
       "core.connected-apps.grants",
       "core.connected-apps.secrets",

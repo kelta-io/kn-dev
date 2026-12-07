@@ -242,6 +242,31 @@ test.describe('P2.27 rollup summary', forSlice('p2/27'), () => {
     expect(reply.status, JSON.stringify(reply.body)).toBe(409);
   });
 
+  test('the config graph holds a rollup\'s child collection and fields', async ({ request }) => {
+    // Kn-dev spec p2/27 §3, p2/08: the sources are graph edges, so the rollup is their dependant
+    // and the generic guard (G2) refuses their delete at the member that names them.
+    await addRollup(request, 'total', { function: 'SUM', field: 'amount' });
+    const rollupKey = `${parent.name}.total`;
+    for (const [type, key, path] of [
+      ['collections', child.name, '/rollup/childCollection'],
+      ['fields', `${child.name}.owner`, '/rollup/relationshipField'],
+      ['fields', `${child.name}.amount`, '/rollup/field'],
+    ] as const) {
+      const read = await call(request, tenantA, 'GET', `/api/admin/config/types/${type}/items/${encodeURIComponent(key)}/dependants?maxDepth=1`);
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      const near = (read.body.data as Array<Record<string, unknown>>).find((r) => r.id === `fields/${rollupKey}`);
+      expect(near, `${type} ${key}: ${JSON.stringify(read.body)}`).toBeDefined();
+      expect(JSON.stringify(near?.meta), JSON.stringify(read.body)).toContain(path);
+    }
+    const refused = await call(request, tenantA, 'DELETE', `/api/fields/${child.fieldIds.owner}`);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    const error = errorsOf(refused).find((e) => e.code === 'IN_USE');
+    expect(error?.meta?.dependants, JSON.stringify(refused.body)).toContainEqual({ type: 'fields', key: rollupKey, path: '/rollup/relationshipField' });
+    const collection = await call(request, tenantA, 'DELETE', `/api/collections/${child.id}?confirmDestructive=true`);
+    expect(collection.status, JSON.stringify(collection.body)).toBe(409);
+    expect(errorsOf(collection).find((e) => e.code === 'IN_USE')?.meta?.dependants).toContainEqual({ type: 'fields', key: rollupKey, path: '/rollup/childCollection' });
+  });
+
   test('a reader who cannot read the child never sees the rollup', async ({ request }) => {
     expect(member, 'selected milestone requires MEMBER_TOKEN').not.toBeNull();
     await addRollup(request, 'total', { function: 'SUM', field: 'amount' });

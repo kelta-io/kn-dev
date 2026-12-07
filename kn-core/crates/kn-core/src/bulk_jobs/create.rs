@@ -25,8 +25,10 @@ use core_query::{EngineError, Fresh, ReadScope};
 use core_settings::api::RequestHead;
 use kn_config::Secret;
 use kn_service::RequestId;
+use kn_service::assertion::Credential;
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization as _;
+use uuid::Uuid;
 
 use super::parse::{self, Format, ParseError, Parsed};
 use super::{BULK_BUSY, BULK_FILE_TOO_LARGE, BULK_JOBS, BULK_TOO_MANY_ROWS, BulkJobs, BulkSettings, input};
@@ -257,12 +259,19 @@ fn match_field(op: Op, given: Option<&str>, collection: &Collection, read: &Read
     Ok(name.to_owned())
 }
 
-/// The creating credential (C2): its kind for a PAT or an app's token; `null` for a session.
-fn credential_of(amr: Option<Amr>) -> Value {
+/// The creating credential (C2): `{kind: "pat", id}` for a personal access token (the edge's
+/// `cpid`), `{kind: "app", id: <client id>}` for a connected app's token (its `capp`), `null`
+/// for a browser session. The create route is tagged `credential-source`, so the edge signs the
+/// id; a PAT or app caller whose assertion names none is refused rather than stored unchecked.
+fn credential_of(amr: Option<Amr>, pat: Option<Uuid>, app: Option<&str>) -> Result<Value, ApiError> {
     match amr {
-        Some(Amr::Oidc) | None => Value::Null,
-        Some(Amr::App) => json!({"kind": "app"}),
-        Some(_) => json!({"kind": "pat"}),
+        Some(Amr::Oidc) | None => Ok(Value::Null),
+        Some(Amr::App) => app
+            .map(|client_id| json!({"kind": "app", "id": client_id}))
+            .ok_or_else(ApiError::unauthorized),
+        Some(_) => pat
+            .map(|id| json!({"kind": "pat", "id": id}))
+            .ok_or_else(ApiError::unauthorized),
     }
 }
 
@@ -337,13 +346,18 @@ async fn checks(state: &BulkJobs, head: &RequestHead, request: &Request) -> Resu
         return Err(refusal.into());
     }
     drop(tx);
+    let pat = match gate.credential(&identity) {
+        Some(Credential::Pat { id, .. }) => Some(id),
+        _ => None,
+    };
+    let credential = credential_of(authorization.as_ref().map(|a| a.amr()), pat, identity.assertion_app())?;
     Ok(Checked {
         collection,
         read,
         restricted,
         match_field,
         limits,
-        credential: credential_of(authorization.as_ref().map(|a| a.amr())),
+        credential,
     })
 }
 
@@ -651,8 +665,23 @@ mod tests {
 
     #[test]
     fn credentials_by_method() {
-        assert_eq!(credential_of(Some(Amr::Oidc)), Value::Null);
-        assert_eq!(credential_of(Some(Amr::Pat)), json!({"kind": "pat"}));
-        assert_eq!(credential_of(Some(Amr::App)), json!({"kind": "app"}));
+        let id = Uuid::from_u128(7);
+        let app = "kca_01jz0000000000000000000000";
+        assert_eq!(
+            credential_of(Some(Amr::Oidc), Some(id), Some(app)).unwrap(),
+            Value::Null
+        );
+        assert_eq!(credential_of(None, None, None).unwrap(), Value::Null);
+        assert_eq!(
+            credential_of(Some(Amr::Pat), Some(id), None).unwrap(),
+            json!({"kind": "pat", "id": id})
+        );
+        assert_eq!(
+            credential_of(Some(Amr::App), None, Some(app)).unwrap(),
+            json!({"kind": "app", "id": app})
+        );
+        // A PAT or app caller whose assertion names no credential is refused, never stored bare.
+        assert!(credential_of(Some(Amr::Pat), None, Some(app)).is_err());
+        assert!(credential_of(Some(Amr::App), Some(id), None).is_err());
     }
 }

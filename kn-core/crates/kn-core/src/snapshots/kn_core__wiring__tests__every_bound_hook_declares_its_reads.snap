@@ -64,6 +64,9 @@ collections on write name: collections.name
 collections on write name: collections.systemCollection
 collections on write name: document-templates.collection
 collections on write name: document-templates.key
+collections on write name: fields.collectionId
+collections on write name: fields.name
+collections on write name: fields.rollup
 collections on write name: metrics.collection
 collections on write name: metrics.name
 collections on write name: ui-hierarchies.levels
@@ -145,6 +148,7 @@ fields on write collectionId: collections.uniqueConstraints
 fields on write collectionId: fields.collectionId
 fields on write collectionId: fields.name
 fields on write collectionId: fields.picklist
+fields on write collectionId: fields.rollup
 fields on write collectionId: list-views.collectionId
 fields on write collectionId: list-views.columns
 fields on write collectionId: list-views.filters
@@ -191,6 +195,7 @@ fields on write name: fields.inverseName
 fields on write name: fields.name
 fields on write name: fields.picklist
 fields on write name: fields.referenceCollectionId
+fields on write name: fields.rollup
 fields on write name: list-views.collectionId
 fields on write name: list-views.columns
 fields on write name: list-views.filters
@@ -215,6 +220,9 @@ fields on write referenceTarget: collections.active
 fields on write referenceTarget: collections.name
 fields on write referenceTarget: fields.referenceTarget
 fields on write relationshipType: fields.relationshipType
+fields on write rollup: collections.name
+fields on write rollup: fields.collectionId
+fields on write rollup: fields.name
 fields on write uniqueConstraint: fields.columnName
 fields on write uniqueConstraint: fields.fieldType
 fields on write uniqueConstraint: fields.name

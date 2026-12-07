@@ -1217,6 +1217,7 @@
     - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
     Slice p2/27 delivers rollups: stored, exact when the child's write commits. A FORMULA field still does not roll up (no column); slice p8/16's derived field stores a formula's value, so a rollup sums that instead (`ROLLUP_INVALID` names it).
+    A rollup's child collection, relationship field and aggregated field are config graph edges (spec p2/27 §9, 2026-12-06): the config graph lists the rollup as their dependant, a delete answers the generic `409 IN_USE`, and a plan creates them first.
 
 - id: core.formula.auto-number
   name: "Auto-number fields"

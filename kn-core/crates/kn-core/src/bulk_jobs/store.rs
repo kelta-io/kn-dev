@@ -135,6 +135,48 @@ pub(crate) async fn owner_of(tx: &mut TenantTx<'_>, job: Uuid) -> Result<Option<
     Ok(owner.flatten())
 }
 
+/// Whether `job`'s creating credential is still live (spec p6/09 C2): a job with none (a browser
+/// session) is; a PAT is while its row exists and is not revoked (an expiry alone does not stop
+/// the job; a swept row counts as revoked); a connected app is while a row with its client id
+/// exists and is `active`. An unknown `kind` is not live: fail closed.
+pub(crate) async fn credential_live(tx: &mut TenantTx<'_>, job: Uuid) -> Result<bool, sqlx::Error> {
+    let credential: Option<Value> =
+        sqlx::query_scalar("SELECT credential FROM bulk_job WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().as_uuid())
+            .bind(job)
+            .fetch_optional(tx.conn())
+            .await?
+            .flatten();
+    let Some(credential) = credential.filter(|c| !c.is_null()) else {
+        return Ok(true);
+    };
+    let id = credential.get("id").and_then(Value::as_str);
+    match (credential.get("kind").and_then(Value::as_str), id) {
+        (Some("pat"), Some(id)) => {
+            let Ok(id) = id.parse::<Uuid>() else { return Ok(false) };
+            sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM personal_access_token \
+                 WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL)",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(id)
+            .fetch_one(tx.conn())
+            .await
+        }
+        (Some("app"), Some(client_id)) => {
+            sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM connected_app \
+                 WHERE tenant_id = $1 AND client_id = $2 AND active)",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(client_id)
+            .fetch_one(tx.conn())
+            .await
+        }
+        _ => Ok(false),
+    }
+}
+
 /// `job`, locked for the batch; `None` when it does not exist.
 pub(crate) async fn lock_job(tx: &mut TenantTx<'_>, job: Uuid) -> Result<Option<JobRow>, sqlx::Error> {
     sqlx::query_as(

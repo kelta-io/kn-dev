@@ -580,6 +580,9 @@
       },
       "auth": "required",
       "permission": "API_ACCESS",
+      "tags": [
+        "credential-source"
+      ],
       "timeouts": {
         "readMs": 120000
       },

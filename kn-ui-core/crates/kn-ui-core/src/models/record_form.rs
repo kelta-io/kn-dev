@@ -56,14 +56,19 @@ use crate::models::record_write::{self, SaveError};
 
 pub(crate) const KEY: &str = "kn.record-form";
 pub(crate) const CONTROL_KEY: &str = "kn.record-control";
+/// kn-shell's file field (kn-dev spec p6/09 C18): a host-drawn editor of one `JSON` field of its
+/// form, whose model is `kn.record-control`'s and whose `change` goes to the form as its does, so
+/// the file is held, checked and sent like any other value of the form.
+pub(crate) const FILE_INPUT_KEY: &str = "kn.file-input";
 /// The keys that are a form's field control when they name a `field` (kn-dev spec p2/45 R5): the
 /// form's checks take their `label`, `help` (a value input's `description`) and `required`.
-pub(crate) const FIELD_CONTROLS: [&str; 5] = [
+pub(crate) const FIELD_CONTROLS: [&str; 6] = [
     CONTROL_KEY,
     "kn.toggle-input",
     "kn.slider-input",
     "kn.tag-input",
     "kn.scan-input",
+    FILE_INPUT_KEY,
 ];
 const RECORD_STEP: &str = "record";
 const SAVE_STEP: &str = "save";
@@ -2098,7 +2103,7 @@ pub(crate) fn event(
     true
 }
 
-/// Change events sent on a `kn.record-control` go to its form.
+/// Change events sent on a `kn.record-control` (or `kn.file-input`) go to its form.
 pub(crate) fn control_event(
     controller: &mut Controller,
     io: &mut Io,
@@ -2626,9 +2631,10 @@ pub(crate) fn model(
     model
 }
 
-/// `kn.record-control`: its form's control for one field, the value alone where the caller may
-/// not change it (on an existing record), nothing for a field the caller may not read, and an
-/// error for a field the collection lacks.
+/// `kn.record-control` (and `kn.file-input`, whose host draws the file picker over the same model):
+/// its form's control for one field, the value alone where the caller may not change it (on an
+/// existing record), nothing for a field the caller may not read, and an error for a field the
+/// collection lacks.
 pub(crate) fn control(
     controller: &Controller,
     node: &str,
@@ -3003,6 +3009,63 @@ mod tests {
         assert!(model(&core, "edit").get("notices").is_none());
         let effects = replay(&mut core, &fixture, &now, EDIT_SAVE..=EDIT_SAVE);
         assert_eq!(sent(&effects, "PATCH"), json!({"country": "US"}));
+    }
+
+    /// Kn-dev spec p6/09 C18: a `kn.file-input` inside a form is that form's control of its
+    /// `field`. Its model is `kn.record-control`'s, the form's checks take its overrides, and its
+    /// `change` is the form's, so the value is held and sent like any other.
+    #[test]
+    fn a_file_input_is_its_forms_control() {
+        fn retype(value: &mut Value) {
+            match value {
+                Value::Object(map) if map.get("id") == Some(&Value::from("c-country")) => {
+                    map.insert("type".into(), Value::from(FILE_INPUT_KEY));
+                    map.insert(
+                        "props".into(),
+                        json!({"field": "country", "label": "Upload"}),
+                    );
+                }
+                Value::Object(map) => map.values_mut().for_each(retype),
+                Value::Array(items) => items.iter_mut().for_each(retype),
+                _ => {}
+            }
+        }
+        let (fixture, now) = conditional(|fixture| {
+            let mut entry = fixture["catalog"]
+                .as_array()
+                .and_then(|entries| entries.iter().find(|entry| entry["key"] == CONTROL_KEY))
+                .cloned()
+                .expect("the control's entry");
+            entry["key"] = Value::from(FILE_INPUT_KEY);
+            entry["props"]["properties"]["accept"] = json!({"type": "string"});
+            if let Some(entries) = fixture["catalog"].as_array_mut() {
+                entries.push(entry);
+            }
+            retype(&mut fixture["steps"][2]["input"]["result"]["body"]["data"]);
+        });
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=RECORD);
+        let control = model(&core, "c-country");
+        assert_eq!(control["status"], "ready", "{control}");
+        assert_eq!(control["field"], "country");
+        assert_eq!(control["label"], "Upload", "the node's own label");
+        assert_eq!(control["value"], "US");
+
+        // The edit form's change on the file input: the form holds it, ssn stops applying, and
+        // Save sends it.
+        replay(
+            &mut core,
+            &fixture,
+            &now,
+            CREATE_SUBMIT + 1..=EDIT_COUNTRY_GB,
+        );
+        assert_eq!(model(&core, "c-country")["value"], "GB");
+        assert_eq!(model(&core, "c-ssn"), json!({"status": "notApplicable"}));
+        let effects = replay(&mut core, &fixture, &now, EDIT_SAVE..=EDIT_SAVE);
+        assert_eq!(
+            sent(&effects, "PATCH"),
+            json!({"country": "GB", "ssn": null})
+        );
     }
 
     #[test]

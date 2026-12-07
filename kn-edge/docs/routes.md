@@ -49,7 +49,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `target` | `{"service": "kn-core" \| "kn-identity" \| "kn-shell"}` or `{"handler": "robots" \| "not-found" \| "module-routes" \| "apple-app-site-association" \| "protected-resource-metadata"}`. |
 | `auth` | `public` (no credential read), `optional` (a credential is checked when sent), `required`, `guest` (a sent credential is checked as on `required`; none goes through [guest admission](operations.md#guest-admission)). Only core's `tenant: true` routes can be `guest`, never `admin`-tagged, `issuer` or `ws` ones. |
 | `permission` | The system permission the principal needs (Cedar). Not allowed on `public`. |
-| `tags` | Inputs to the route policies (Phase 1: `admin`). |
+| `tags` | Inputs to the route policies (Phase 1: `admin`; `session-only`, `credential-issuance`). One tag is read by the assertion instead: `credential-source` (kn-dev spec p6/09 C2), on which the edge signs a PAT's `cexp`/`cpid` or a connected app token's `capp`, so the service records the credential that made the request. |
 | `kind` | `http`, `sse` or `ws` (a WebSocket handshake, then a tunnel: below). A `ws` route has `methods` exactly `["GET"]`, a `service` target, `auth` `required` and `cors` `edge`. |
 | `timeouts` | `{connectMs, readMs, writeMs, idleMs}` overrides of `edge.upstream.*`. `idleMs` bounds each read of an `sse` or `ws` stream, and of an `http` route that sets it (a module route whose `responseMode` is `stream`, kn-dev spec p4/16), in place of `readMs`. |
 | `maxBodyBytes` | Overrides `edge.request.max-body-bytes`. |

@@ -132,6 +132,11 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   hides a blank field that does not apply and shows one with a stored value. Fixture:
   `render/models/kn.record-form.conditional.json`. `@kn/blocks`' standalone `RecordForm` mirrors
   this through `clientRules.notApplying`.
+- **The file field** (kn-dev spec p6/09 C18, `record_form::FILE_INPUT_KEY`): kn-shell's
+  `kn.file-input` is one of the form's `FIELD_CONTROLS`. Its model is `kn.record-control`'s
+  (`record_form::control`) and its `change` goes to the form (`control_event`), so the host draws
+  only the picker and the form holds, checks and sends the JSON text it writes. Test:
+  `record_form::tests::a_file_input_is_its_forms_control`.
 - **Relative values** (kn-dev spec p8/18 R13–R16, `relative.rs`): the one binder of
   `{"$user": "id"}`, `{"$today": …}` and `{"$now": …}`. `bind` takes the token, the field's kind
   (`relative::kind_of` of a served definition field), `Env.now`, `Env.time_zone` and the

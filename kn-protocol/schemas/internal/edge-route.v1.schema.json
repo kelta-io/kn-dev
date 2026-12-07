@@ -179,7 +179,7 @@
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`), `credential-source` (kn-dev spec p6/09 C2: the edge signs a PAT's `cexp` and `cpid`, or a connected app token's `capp`, so the service can record the credential that made the request)."
         },
         "kind": {
           "enum": [
@@ -402,7 +402,7 @@
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`), `credential-source` (kn-dev spec p6/09 C2: the edge signs a PAT's `cexp` and `cpid`, or a connected app token's `capp`, so the service can record the credential that made the request)."
         },
         "kind": {
           "enum": [

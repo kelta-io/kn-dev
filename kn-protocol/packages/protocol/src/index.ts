@@ -1066,13 +1066,13 @@ export type FormulaDefinition = {
  * Source: `schemas/metadata/rollup.v1.schema.json`.
  */
 export type RollupDefinition = {
-  /** An active user collection of the tenant. Immutable after create. */
+  /** An active user collection of the tenant. Immutable after create. A config graph edge (kn-dev spec p2/08): the collection cannot be deleted while the rollup names it. */
   childCollection: string;
-  /** The child's MASTER_DETAIL field targeting this collection. Immutable after create. */
+  /** The child's MASTER_DETAIL field targeting this collection. Immutable after create. A config graph edge to that field of `childCollection`. */
   relationshipField: string;
   /** ROLLUP_SUMMARY takes all five; ROLLUP_SUMMARY_DATE and ROLLUP_SUMMARY_DATETIME take MIN and MAX. */
   function: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
-  /** The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. */
+  /** The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. A config graph edge to that field of `childCollection`. */
   field?: string;
   /** Conditions on the child, ANDed. */
   filter?: RollupDefinitionCondition[];
@@ -7328,7 +7328,7 @@ export type CollectionSchemaField = {
   encrypted?: boolean;
   /** How sensitive the value is (spec p2/21); null is unclassified. */
   classification?: "pii" | "sensitive" | "secret" | null;
-  /** Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21). A package `serverOnly` field stays left out of the list. */
+  /** Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21); and on a record extension's create input (type `JSON`, kn-dev spec p6/09 C18: a bulk job's `file`), which no record stores and the schema never lists as `required`. A package `serverOnly` field stays left out of the list. */
   writeOnly?: true;
   default?: unknown;
   enum?: unknown[];

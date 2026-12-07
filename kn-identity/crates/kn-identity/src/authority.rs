@@ -112,6 +112,7 @@ mod tests {
             credential: None,
             client_ip: None,
             resource: None,
+            app: None,
         }
     }
 

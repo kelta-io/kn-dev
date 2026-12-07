@@ -278,6 +278,7 @@ fn guest_admission_never_applies() {
         credential: None,
         client_ip: None,
         resource: None,
+        app: None,
     };
     use kn_service::assertion::Amr;
     let principal = Uuid::now_v7();

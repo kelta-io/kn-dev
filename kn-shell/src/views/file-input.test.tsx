@@ -5,7 +5,14 @@ import { type CaptureKind, type FilePick, type Files, type PickedFile, RecordFor
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { jsonApi, list, renderWithShell } from '../testing/shell.tsx';
-import { effectiveLimit, FileInputBlock, FileInputEditor, mediaTypeOf, readFileValue } from './fileInput.tsx';
+import {
+  effectiveLimit,
+  FileInputBlock,
+  FileInputEditor,
+  fileInputModel,
+  mediaTypeOf,
+  readFileValue,
+} from './fileInput.tsx';
 import { SHELL_VIEW_BLOCKS, withShellBlocks } from './shellBlocks.tsx';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -249,5 +256,76 @@ describe('kn.file-input', () => {
       mediaType: 'text/csv',
       content: btoa('a,b'),
     });
+  });
+
+  it('drawn by the core, shows its form control model and sends the file as the form change', async () => {
+    const small = picked('a,b', 'small.csv', 'text/csv');
+    const big = picked('12345', 'big.csv', 'text/csv');
+    const host = fakeFiles([big.file, small.file]);
+    const dispatch = vi.fn();
+    const model = {
+      status: 'ready',
+      field: 'file',
+      label: 'Rows file',
+      renderer: 'json',
+      value: '',
+      error: 'File is required',
+      required: true,
+      help: null,
+      disabled: false,
+      span: 1,
+    };
+    const { user } = renderWithShell(
+      <FileInputBlock
+        testId="view-node-file"
+        nodeId="file"
+        slotIds={{}}
+        dispatch={dispatch}
+        model={model}
+        props={{ field: 'file', accept: ['text/csv'], maxBytes: 100, maxBytesSetting: 'bulk.max-file-bytes' }}
+        slots={{}}
+        on={{}}
+        pending={false}
+      />,
+      { files: host.files, settings: { 'bulk.max-file-bytes': 4 } },
+    );
+    const block = screen.getByTestId('file-input-block');
+    expect(block).toHaveTextContent('Rows file');
+    expect(block).toHaveTextContent('File is required');
+    await user.click(screen.getByTestId('file-input-control'));
+    expect(await screen.findByText('The file exceeds the limit of 4 bytes.')).toBeVisible();
+    expect(host.picks[0]).toMatchObject({ accept: ['text/csv'], maxBytes: 4 });
+    expect(dispatch).toHaveBeenLastCalledWith('change', { field: 'file', value: '' });
+    await user.click(screen.getByTestId('file-input-control'));
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenLastCalledWith('change', {
+        field: 'file',
+        value: JSON.stringify({ name: 'small.csv', mediaType: 'text/csv', content: btoa('a,b') }),
+      }),
+    );
+  });
+
+  it('drawn by the core, reads only a ready or unknown control', () => {
+    expect(fileInputModel({ status: 'unknown', errorText: 'No such field' })).toEqual({
+      status: 'unknown',
+      errorText: 'No such field',
+    });
+    for (const status of ['hidden', 'loading', 'readOnly', 'notApplicable']) {
+      expect(fileInputModel({ status, field: 'file' })).toEqual({ status: 'other' });
+    }
+    const { container } = renderWithShell(
+      <FileInputBlock
+        testId="view-node-file"
+        nodeId="file"
+        slotIds={{}}
+        dispatch={() => undefined}
+        model={{ status: 'hidden' }}
+        props={{ field: 'file' }}
+        slots={{}}
+        on={{}}
+        pending={false}
+      />,
+    );
+    expect(container.querySelector('[data-testid="file-input-block"]')).toBeNull();
   });
 });

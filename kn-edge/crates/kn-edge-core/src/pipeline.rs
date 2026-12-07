@@ -35,7 +35,7 @@ use tracing::Instrument as _;
 use uuid::Uuid;
 
 use crate::admission::{self, Allowance, Answer as RateAnswer, PreauthRequest, RateAdmission, TenantRequest};
-use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Credential, Signer};
+use crate::assertion::{AMR_APP, AMR_OIDC, AMR_PAT, Claims, Credential, Signer};
 use crate::audit::coalesce::Denial;
 use crate::audit::reporter::{ReportLimits, Reporter};
 use crate::authz::{EDGE_ROUTE_POLICIES, Policies, PolicyError};
@@ -576,6 +576,19 @@ struct Verified {
     /// The resource URI a resource token was admitted for on this route (kn-dev spec p8/07 C5):
     /// the assertion's `rsrc`.
     resource: Option<String>,
+    /// An `app` token's `client_id`, the connected app it was issued to: the assertion's `capp`
+    /// on a `credential-source` route (kn-dev spec p6/09 C2).
+    app: Option<String>,
+}
+
+/// The route tag that names the creating credential (kn-dev spec p6/09 C2): a PAT's `cpid`, an
+/// app token's `capp`, so the service can record what created a long-running job and stop it
+/// when that credential is revoked.
+const CREDENTIAL_SOURCE: &str = "credential-source";
+
+/// Whether `route` names the creating credential.
+fn names_credential(route: &Route) -> bool {
+    route.tags.iter().any(|tag| tag == CREDENTIAL_SOURCE)
 }
 
 /// The credential a request carried, as the assertion names it.
@@ -594,10 +607,11 @@ impl Verified {
     /// C13): on an acting module route the source credential, `cjti` for an access token and
     /// `cpid` for a PAT; on any other `ws` or `sse` route, and on a `credential-issuance` route
     /// (kn-dev spec p5/05 C11: the service reads the token's grant, its `auth_time`, server side),
-    /// an access token's `cjti`. No other route carries `cpid`, and a delegated token never carries
-    /// either.
+    /// an access token's `cjti`; on a `credential-source` route a PAT's `cpid` (kn-dev spec p6/09
+    /// C2). No other route carries `cpid`, and a delegated token never carries either.
     fn credential(&self, route: &Route) -> Option<Credential<'_>> {
         let acting = route.acts_for.is_some();
+        let source = names_credential(route);
         let stream = matches!(route.kind, Kind::Ws | Kind::Sse);
         let issuance = route.tags.iter().any(|tag| tag == "credential-issuance");
         match &self.held {
@@ -605,11 +619,21 @@ impl Verified {
                 expires_at: *expires_at,
                 jti,
             }),
-            Held::Pat { expires_at, id } if acting => Some(Credential::Pat {
+            Held::Pat { expires_at, id } if acting || source => Some(Credential::Pat {
                 expires_at: *expires_at,
                 id: *id,
             }),
             _ => None,
+        }
+    }
+
+    /// The `capp` an `app` caller's assertion signs on `route`: its client id, on a
+    /// `credential-source` route only (kn-dev spec p6/09 C2).
+    fn app(&self, route: &Route) -> Option<&str> {
+        if self.amr == AMR_APP && names_credential(route) {
+            self.app.as_deref()
+        } else {
+            None
         }
     }
 }
@@ -1510,6 +1534,8 @@ impl Edge {
                 credential: verified.as_ref().and_then(|v| v.credential(route)),
                 // Kn-dev spec p8/07 C5: the resource URI this route's 6a checked.
                 resource: verified.as_ref().and_then(|v| v.resource.as_deref()),
+                // Kn-dev spec p6/09 C2: an `app` caller's client id on a `credential-source` route.
+                app: verified.as_ref().and_then(|v| v.app(route)),
             };
             let Some(assertion) = self
                 .inner
@@ -2106,6 +2132,11 @@ impl Edge {
                 }
             },
             resource: token.resource,
+            app: if auth_method == AuthMethod::App {
+                token.client_id
+            } else {
+                None
+            },
         }))
     }
 
@@ -2455,6 +2486,7 @@ impl Edge {
                 id: doc.id,
             },
             resource: None,
+            app: None,
         })
     }
 
