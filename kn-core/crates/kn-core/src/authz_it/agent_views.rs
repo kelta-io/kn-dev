@@ -377,6 +377,90 @@ async fn record_page_is_the_manifests(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// R8: a delegated caller's record page follows the record gate's read on the meet: the admin
+/// reads `orders` through a held permission (`VIEW_ALL_DATA`, no object grant) and the module
+/// grants the read, so their agent gets the page; a collection the module does not grant, or a
+/// person who cannot read it, is `404 COLLECTION_NOT_FOUND`.
+#[sqlx::test(migrations = false)]
+async fn delegated_record_page_reads_on_the_meet(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    f.h.orders(&f.h.b).await;
+    let (status, body) =
+        f.h.post(
+            &f.h.b,
+            f.h.b.admin,
+            "collections",
+            json!({"name": "invoices", "displayName": "Invoices"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, via) = f.acting_install(&acting()).await;
+    let page = path(&f.h.b, "agent-record-pages/orders");
+    let (status, body) = f.delegated(f.h.b.admin, via, Method::GET, &page, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["page"], "default", "{body}");
+
+    let other = path(&f.h.b, "agent-record-pages/invoices");
+    let (status, body) = f.h.get(&other, &f.h.b, f.h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "the person reads it: {body}");
+    let (status, body) = f.delegated(f.h.b.admin, via, Method::GET, &other, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the module does not grant it: {body}");
+    assert_eq!(body["errors"][0]["code"], "COLLECTION_NOT_FOUND");
+
+    let member = f.h.user(&f.h.b, "member@tenant-b.example.com", "Standard User").await;
+    let (status, body) = f.delegated(member, via, Method::GET, &page, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the person cannot read it: {body}");
+    assert_eq!(body["errors"][0]["code"], "COLLECTION_NOT_FOUND");
+}
+
+/// R8 with kn-dev spec p8/10 R17: the record page's related lists are the definition's, served on
+/// the meet: the admin reads `lines` and `notes` through a held permission and the module grants
+/// `orders` and `lines`, so their agent's `orders` definition lists `lines` and not `notes`.
+#[sqlx::test(migrations = false)]
+async fn delegated_related_lists_read_on_the_meet(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    f.h.orders(&f.h.b).await;
+    for name in ["lines", "notes"] {
+        let fields = json!([{"name": "title", "type": "STRING"},
+            {"name": "order", "type": "LOOKUP", "reference": {"collection": ORDERS}}]);
+        let (status, body) =
+            f.h.call(
+                Method::POST,
+                &definitions_path(&f.h.b, None),
+                &f.h.b,
+                Some(f.h.b.admin),
+                Some(super::definition(name, fields)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let lines = Version {
+        id: "av-acting-lines",
+        version: "1.0.0",
+        files: vec![],
+        permissions: json!({ "system": [], "objects": [], "delegated": {
+            "objects": [{ "collection": ORDERS, "actions": ["read"] },
+                { "collection": "lines", "actions": ["read"] }],
+        }}),
+    };
+    let (_, via) = f.acting_install(&lines).await;
+    let related = |body: &Value| -> Vec<String> {
+        body["data"]["attributes"]["relatedLists"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["collection"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let orders = definitions_path(&f.h.b, Some(ORDERS));
+    let (status, body) = f.h.get(&orders, &f.h.b, f.h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(related(&body), ["lines", "notes"], "{body}");
+    let (status, body) = f.delegated(f.h.b.admin, via, Method::GET, &orders, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(related(&body), ["lines"], "{body}");
+}
+
 /// R2: a setup or watch view offered is `422 VIEW_NOT_OFFERABLE` at the flag.
 #[sqlx::test(migrations = false)]
 async fn only_standard_app_or_portal_views_are_offerable(pool: PgPoolOptions, connect: PgConnectOptions) {

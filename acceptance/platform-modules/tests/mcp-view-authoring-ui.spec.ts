@@ -114,12 +114,13 @@ test.describe("P8.17 record lists and drafts in a host", forSlice("p8/17"), () =
     return openView(page, request, admin, { result });
   }
 
-  /** `show_record` of the order with a draft page: its detail, its lines and a flow button. */
+  /** `show_record` of the order with a draft page: its detail (its title, then its lines; a body
+   *  slot replaces the default fields, spec p2/34 R4) and a flow button. */
   async function draft(request: APIRequestContext): Promise<ToolResult> {
     const record = node("record", "kn.record-detail", "1.5.0", { collection: pc().name, id: { $route: "id" } }, {
-      body: [node("lines", "kn.related-list", "1.1.0", { collection: child!.name, field: "parent", title: "Lines" })],
+      body: [node("title", "kn.record-field", "1.1.0", { field: "title" }), node("lines", "kn.related-list", "1.1.0", { collection: child!.name, field: "parent", title: "Lines" })],
     });
-    const button = node("run", "kn.button", "1.1.0", {}, { children: [{ kind: "text", id: "label", text: "Run quote" }] }, { click: ["runQuote"] });
+    const button = node("run", "kn.button", "1.1.0", {}, { children: [{ kind: "text", id: "label", value: "Run quote" }] }, { click: ["runQuote"] });
     const definition = view([node("page", "kn.page", "1.1.0", {}, { children: [record, button] })], {
       runQuote: { kind: "invoke", adapter: "flow", operation: "flow.launch", input: { flow: "acc.quote", collection: pc().name, id: { $route: "id" } } },
     });

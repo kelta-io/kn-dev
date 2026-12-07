@@ -56,7 +56,7 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   spec p8/17 R17) draws its props' table (`columns`, `columnLayout`, `defaultSort`, `filters`,
   `fixedFilters`) whatever `views` says (`read_only::list_views`): no `/api/list-views` or
   `/api/me/list-views` read, no picker, mode switcher, save or `ui.list.mode-choices` write, so no
-  group totals; no New, Edit, Delete or favourite; rows link only to manifest routes. Its reads are
+  group totals; no New, Edit, Delete or favourite; rows link only to manifest routes. A related row links to the route whose target names its collection's record page; in a manifest that lists the detail's own `routes.detail` without a target (the view app's, kn-dev spec p8/10 R18) it falls back to that route (`record_page::untargeted_detail`, `models::tests::related_rows_link_through_the_details_route_without_targets`). Its reads are
   the relay's (kn-dev spec p8/08 R14): definitions one `GET …/{name}` each, never the batched list
   (`read_only::batch_definitions`), and a reference target whose read is refused (`403`) shows the
   ids it was asked for (`refsAsked`, `read_only::reference_refused`). The guard is in

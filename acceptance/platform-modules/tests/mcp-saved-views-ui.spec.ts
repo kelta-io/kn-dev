@@ -32,6 +32,7 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
   const named = (rest: string): string => `acc.${prefix}-${rest}`;
   const views: string[] = [];
   const slots: string[] = [];
+  const flows: string[] = [];
   let parent: Scratch | null = null;
   let child: Scratch | null = null;
   let recordId = "";
@@ -78,6 +79,7 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
 
   test.afterAll(async ({ request }) => {
     for (const id of slots) await call(request, admin, "DELETE", `/api/ui-slot-assignments/${id}`);
+    for (const id of flows) await call(request, admin, "DELETE", `/api/flows/${id}`);
     for (const id of views) await call(request, admin, "DELETE", `/api/ui-views/${id}`);
     await dropScratch(request, admin, child);
     await dropScratch(request, admin, parent);
@@ -138,7 +140,9 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
         slots: { children: [{
           kind: "component", id: "record", type: "kn.record-detail", componentVersion: "1.5.0",
           props: { collection: pc().name, id: { $route: "id" } }, events: {},
-          slots: { tabs: [{ kind: "component", id: "more", type: "kn.record-section", componentVersion: "1.0.0", props: { title: "More", fields: ["title"] }, slots: {}, events: {} }] },
+          slots: { tabs: [{ kind: "component", id: "more", type: "kn.record-section", componentVersion: "1.0.0", props: { title: "More" }, events: {},
+            // A section's fields are its children (kn.record-section has no `fields` prop).
+            slots: { children: [{ kind: "component", id: "more-title", type: "kn.record-field", componentVersion: "1.1.0", props: { field: "title" }, slots: {}, events: {} }] } }] },
         }] },
       }],
     };
@@ -197,16 +201,24 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
   // R15, R19: a saved view.
 
   test("an inert button shows the read-only toast with a workspace link", async ({ page, request }) => {
+    // Publishing checks the flow exists (VIEW_ACTION_UNRESOLVED otherwise); the View never runs it.
+    const flow = uniqueName("acc-saved-ui-flow").replace(/_/g, "-");
+    const launched = await call(request, admin, "POST", "/api/flows", {
+      data: { type: "flows", attributes: { name: flow, displayName: "Saved view flow", active: true, trigger: { type: "manual", config: {} },
+        definition: { startAt: "Done", states: { Done: { type: "pass", end: true } } } } },
+    });
+    expect(launched.status, show(launched)).toBe(201);
+    flows.push(resourceOf(launched).id);
     const definition = {
       schemaVersion: 1, state: {}, sources: {},
-      actions: { run: { kind: "invoke", adapter: "flow", operation: "launch", input: { flow: "acc.none" } } },
+      actions: { run: { kind: "invoke", adapter: "flow", operation: "flow.launch", input: { flow } } },
       nodes: [{ kind: "component", id: "go", type: "kn.button", componentVersion: "1.0.0", props: {}, events: { click: ["run"] },
-        slots: { children: [{ kind: "text", id: "label", text: "Run it" }] } }],
+        slots: { children: [{ kind: "text", id: "label", value: "Run it" }] } }],
     };
     const made = await call(request, admin, "POST", "/api/ui-views", {
       data: { type: "ui-views", attributes: { name: named("button"), displayName: "Button board", published: true, offeredToAgents: true, definition } },
     });
-    test.skip(made.status !== 201, `the stack refuses the fixture view: ${show(made)}`);
+    expect(made.status, show(made)).toBe(201);
     views.push(resourceOf(made).id);
     const hosted = await host(page, request, await callTool(request, admin, "show_view", { view: named("button") }));
     await expect(hosted.view.getByTestId("mcp-view-caption")).toHaveText(WORKSPACE_CAPTION, { timeout: DRAWN_MS });

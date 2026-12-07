@@ -81,7 +81,7 @@ function draftPage(collection: string, more: unknown[] = [], actions: Record<str
 /** A button that runs `flow` on the record (the authoring guide's flow button, R6). */
 function flowButton(collection: string): { nodes: unknown[]; actions: Record<string, unknown> } {
   return {
-    nodes: [node("run", "kn.button", "1.1.0", {}, { children: [{ kind: "text", id: "label", text: "Run quote" }] }, { click: ["runQuote"] })],
+    nodes: [node("run", "kn.button", "1.1.0", {}, { children: [{ kind: "text", id: "label", value: "Run quote" }] }, { click: ["runQuote"] })],
     actions: {
       runQuote: { kind: "invoke", adapter: "flow", operation: "flow.launch", input: { flow: "acc.quote", collection, id: { $route: "id" } } },
     },

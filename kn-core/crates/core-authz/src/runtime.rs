@@ -1360,6 +1360,58 @@ impl TenantAuthorization {
         })
     }
 
+    /// Whether `principal` may do `action` on some rows of the collection `name`, as the record gate
+    /// and `/api/me/permissions` decide it from this usable compiled bundle: a delegated request
+    /// passes only where the caller passes as themself and the delegation side grants the action
+    /// (kn-dev spec p5/01 C11). `None` without a usable bundle; `Some(false)` for a collection
+    /// the bundle does not serve.
+    pub fn allows(&self, principal: &Principal, name: &str, action: Action) -> Option<bool> {
+        self.read_fields(principal, &[(name, None)], action)
+            .map(|answers| answers[0])
+    }
+
+    /// For each `(collection, field)` of `items`: whether `principal` may do `action` on some rows
+    /// of the collection ([`Self::allows`]) and, when a field is named, the field is not hidden
+    /// to them (the field table's meet for a delegated request). The related lists of a
+    /// collection definition are decided this way. `None` without a usable bundle.
+    pub fn read_fields(
+        &self,
+        principal: &Principal,
+        items: &[(&str, Option<&str>)],
+        action: Action,
+    ) -> Option<Vec<bool>> {
+        self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
+            let mut current = principal.clone();
+            current.system_permissions = crate::delegated::held(&bundle.input, principal)
+                .into_iter()
+                .map(|name| (name, true))
+                .collect();
+            let table = crate::delegated::fields(&bundle.fields, principal);
+            items
+                .iter()
+                .map(|(name, field)| {
+                    let allowed = bundle
+                        .input
+                        .collections
+                        .iter()
+                        .find(|collection| collection.access.name == *name)
+                        .is_some_and(|collection| {
+                            bundle
+                                .compiled
+                                .decide(Subject::User(&current), collection.id, action)
+                                .is_ok_and(|decided| decided.allows())
+                        });
+                    let hidden = field.is_some_and(|field| {
+                        table.as_deref().is_some_and(|table| {
+                            table.access(name).restricted().get(field) == Some(&crate::access::Visibility::Hidden)
+                        })
+                    });
+                    allowed && !hidden
+                })
+                .collect()
+        })
+    }
+
     /// Current system/object maps and the field map are decisions from this same usable compiled
     /// bundle: what `/api/me/permissions` reports is what requests enforce.
     pub fn permissions(&self, principal: &Principal) -> Option<serde_json::Value> {

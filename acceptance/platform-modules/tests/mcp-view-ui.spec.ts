@@ -53,7 +53,7 @@ function chart(source: string): Record<string, unknown> {
       source,
       kind: "bar",
       rows: ["data", "attributes", "groups"],
-      x: ["label", "body"],
+      x: ["key", "body"],
       measures: [{ value: ["count"], label: "Rows" }],
     },
     slots: {},

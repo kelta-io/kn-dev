@@ -71,6 +71,11 @@ export interface SendOptions {
   readonly endpointOf?: Client;
   /** More request headers (the 2026 `Mcp-Method` and `Mcp-Name`). */
   readonly headers?: Record<string, string>;
+  /**
+   * An event stream may carry more than one event (a 2026 `subscriptions/listen`, spec p8/12 C12):
+   * the message is then the last one. Default: exactly one is asserted.
+   */
+  readonly manyEvents?: boolean;
 }
 
 /** One HTTP call to the endpoint with `body` as text; asserts nothing. */
@@ -96,7 +101,7 @@ export async function send(request: APIRequestContext, client: Client, body: str
   let message: Record<string, unknown> | null = null;
   if (text.trim() !== '') {
     if ((responseHeaders['content-type'] ?? '').startsWith('text/event-stream')) {
-      message = sseMessage(text);
+      message = options.manyEvents === true ? (sseMessages(text).at(-1) ?? null) : sseMessage(text);
     } else {
       try {
         const parsed: unknown = JSON.parse(text);
@@ -191,7 +196,7 @@ export async function modernSend(
   const mcpName = options.mcpName === undefined ? (typeof named === 'string' ? named : null) : options.mcpName;
   if (mcpName !== null) headers['Mcp-Name'] = mcpName;
   const protocolVersion = options.protocolVersion === undefined ? MODERN : options.protocolVersion;
-  const sent = await send(request, client, JSON.stringify(body), { ...options, protocolVersion, headers });
+  const sent = await send(request, client, JSON.stringify(body), { ...options, protocolVersion, headers, manyEvents: true });
   const streamed = (sent.headers['content-type'] ?? '').startsWith('text/event-stream');
   const messages = streamed ? sseMessages(sent.text) : sent.message === null ? [] : [sent.message];
   return { ...sent, id, messages, message: messages.at(-1) ?? sent.message };

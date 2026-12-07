@@ -167,7 +167,7 @@ test.describe("P8.10 kn-mcp saved views and record pages", forSlice("p8/10"), ()
     expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
     const structured = result.structuredContent;
     expect(structured.kind).toBe("kn-view");
-    expect(structured.contractVersion).toBe(2);
+    expect(structured.contractVersion).toBe(3); // view-result.v1 contract 3 since p8/17 R21
     expect(structured.origin).toBe("saved");
     expect(structured.view).toBe(named("rows"));
     expect(structured.readOnly).toBe(true);
@@ -211,7 +211,7 @@ test.describe("P8.10 kn-mcp saved views and record pages", forSlice("p8/10"), ()
     expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
     expect(result.structuredContent.origin).toBe("record");
     expect(result.structuredContent.params).toEqual({ collection: sc().name, id: recordId });
-    expect(result.structuredContent.contractVersion).toBe(2);
+    expect(result.structuredContent.contractVersion).toBe(3);
   });
 
   test("a system collection is INVALID_ARGUMENT", async ({ request }) => {

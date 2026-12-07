@@ -518,7 +518,14 @@ fn served_definition(
     } = definition;
     let name = name_of_definition(&collection);
     if let Value::Object(attributes) = &mut schema {
-        attributes.insert("relatedLists".to_owned(), readable_related(inputs, related));
+        let bundled = state.authorization.as_ref().and_then(|authorization| {
+            let items: Vec<(&str, Option<&str>)> = related
+                .iter()
+                .map(|item| (item.collection.as_str(), Some(item.field.as_str())))
+                .collect();
+            authorization.read_fields(&caller.principal, &items, crate::access::Action::Read)
+        });
+        attributes.insert("relatedLists".to_owned(), readable_related(inputs, bundled, related));
     }
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
     // Kn-dev spec p6/09 C18: a record extension's write-only create inputs, before the caller's
@@ -702,22 +709,32 @@ async fn access_for(
 /// The reverse references the caller may read (spec p2/34 R2): read on the child, and its reference
 /// field not hidden. Anything the access model does not list stays out.
 /// Without the access model (`None`: read only when there is a related list) none shows.
-fn readable_related(inputs: Option<&crate::access::Inputs>, related: Vec<collection_schema::RelatedList>) -> Value {
-    let Some(inputs) = inputs else {
-        return Value::Array(Vec::new());
-    };
-    let readable = |item: &collection_schema::RelatedList| {
-        inputs.collections.iter().any(|collection| {
-            collection.name == item.collection
-                && crate::access::allowed(&inputs.grants, &inputs.catalog, collection, crate::access::Action::Read)
-        }) && crate::access::visibility(&inputs.grants, &item.collection, &item.field)
-            != crate::access::Visibility::Hidden
+/// The related lists the caller may read: the compiled bundle's answer for each (`bundled`, in
+/// `related`'s order), the record gate's and `/api/me/permissions`'s, so a delegated caller keeps
+/// a read its user has through a held permission; only without a bundle the access model's.
+fn readable_related(
+    inputs: Option<&crate::access::Inputs>,
+    bundled: Option<Vec<bool>>,
+    related: Vec<collection_schema::RelatedList>,
+) -> Value {
+    let modelled = |item: &collection_schema::RelatedList| {
+        inputs.is_some_and(|inputs| {
+            inputs.collections.iter().any(|collection| {
+                collection.name == item.collection
+                    && crate::access::allowed(&inputs.grants, &inputs.catalog, collection, crate::access::Action::Read)
+            }) && crate::access::visibility(&inputs.grants, &item.collection, &item.field)
+                != crate::access::Visibility::Hidden
+        })
     };
     Value::Array(
         related
             .iter()
-            .filter(|item| readable(item))
-            .map(|item| json!({"collection": item.collection, "displayName": item.display_name, "field": item.field}))
+            .enumerate()
+            .filter(|(at, item)| match &bundled {
+                Some(answers) => answers.get(*at).copied().unwrap_or(false),
+                None => modelled(item),
+            })
+            .map(|(_, item)| json!({"collection": item.collection, "displayName": item.display_name, "field": item.field}))
             .collect(),
     )
 }

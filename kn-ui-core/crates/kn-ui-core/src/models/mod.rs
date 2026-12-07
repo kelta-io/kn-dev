@@ -644,6 +644,83 @@ pub(crate) mod tests {
         read_only_line_grid_has_no_write_controls();
     }
 
+    /// Kn-dev spec p8/10 R18: in the MCP view app, whose manifest lists routes as `{name, path}`
+    /// with no target, a related row opens the record through the detail's own `routes.detail`;
+    /// with targets (the app's) the row's link is the targets' answer, and with no detail route
+    /// the untargeted manifest links nothing.
+    #[test]
+    fn related_rows_link_through_the_details_route_without_targets() {
+        let rows = |targets: bool, detail: bool| -> Vec<Value> {
+            let path = format!(
+                "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-detail.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let mut fixture: Value =
+                serde_json::from_str(&std::fs::read_to_string(path).expect("fixture"))
+                    .expect("json");
+            let props = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]["definition"]
+                ["nodes"][0]["props"];
+            props["routes"] = if detail {
+                serde_json::json!({"detail": "records.detail", "list": "records.list"})
+            } else {
+                serde_json::json!({"list": "records.list"})
+            };
+            if !targets {
+                for route in fixture["manifest"]["routes"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                {
+                    route.as_object_mut().map(|route| route.remove("target"));
+                }
+            }
+            let now = fixture["context"]["now"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let mut core = crate::UiCore::new(
+                &fixture["catalog"],
+                fixture["manifest"].clone(),
+                fixture["context"].clone(),
+            );
+            for step in fixture["steps"].as_array().into_iter().flatten().take(9) {
+                let mut input = step["input"].clone();
+                if input["kind"] == "open" {
+                    input["readOnly"] = Value::Bool(true);
+                }
+                core.handle(&input, Some(&now));
+            }
+            let tree = core.tree("s1").expect("the session").clone();
+            let mut nodes = Vec::new();
+            components(&tree["root"], &mut nodes);
+            let detail = nodes
+                .iter()
+                .find(|node| node["key"] == "kn.record-detail")
+                .expect("the record page");
+            let lists = detail["model"]["relatedLists"]
+                .as_array()
+                .expect("lists")
+                .clone();
+            assert_eq!(lists[0]["status"], "ready", "{lists:?}");
+            lists[0]["rows"].as_array().expect("rows").clone()
+        };
+        let opens = serde_json::json!({"route": "records.detail", "params": {"collection": "tasks", "id": "t1"}});
+        assert_eq!(
+            rows(false, true)[0]["link"],
+            opens,
+            "untargeted, through routes.detail"
+        );
+        assert_eq!(
+            rows(true, true)[0]["link"],
+            opens,
+            "targeted, by the targets"
+        );
+        assert!(
+            rows(false, false)[0]["link"].is_null(),
+            "untargeted with no detail route"
+        );
+    }
+
     /// Kn-dev spec p8/15 R23: an editable, creatable, deletable, ordered line grid draws no add,
     /// no editable column, no row action and no reorder in a read-only session; a nested,
     /// totalled one still reads its levels and its totals (all `GET`s).

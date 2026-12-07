@@ -354,3 +354,14 @@ build; the "after" numbers are recorded once the build is deployed there.
   raw bound. A read-only session never mounts the rich text editor, so the View's build resolves
   `@kn/blocks`' `RichTextEditor.tsx` to `src/no-rich-text-editor.tsx` (`scripts/build.ts`,
   `noRichTextEditor`), which drops Lexical: about 4.98 MB raw, 1.26 MB brotli.
+- **The black-box run (2026-12-07).** `mcp-saved-views.spec.ts` and `mcp-saved-views-ui.spec.ts`
+  passed twice in a row on a local all-in-one stack and are the Phase 8 gate list's
+  (`acceptance/gate/p8.yaml`, group `mcp-views`; [p8/08](08-mcp-view-app.md) §10 → The black-box
+  run). Two defects found there were fixed in that PR. First, R8 and the definition's
+  `relatedLists` decided a delegated read on `access::load`'s meet, which loses a read the caller
+  has through `VIEW_ALL_DATA`; both now ask the compiled bundle (`Authorization::allows`,
+  `read_fields`). Second, R18's related-list rows linked nothing in the View: its routes carry no
+  target, so kn-ui-core now falls back to the enclosing detail's `routes.detail`. A record field's
+  reference in the View still links nothing (open). Two UI cases were corrected: the assigned
+  page's section takes a `kn.record-field` child, and the inert button's view launches a flow the
+  case makes (`flow.launch`). The api suite's `agent-views.spec.ts` has not run against a stack.

@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use tokio::time::Instant;
 
+use crate::access::Action;
 use crate::api::AuthzState;
 use crate::caller::Caller;
 use crate::error::{ApiError, document};
@@ -324,15 +325,22 @@ async fn one_record_page(
 ) -> Result<Response, ApiError> {
     let (caller, mut session) = open(state, head, slug).await?;
     let registry = state.pipeline.registry();
-    // As `getRecord` decides it: a non-system collection the caller reads on the meet.
+    // As `getRecord` decides it: a non-system collection the caller reads on the meet. The read
+    // is the compiled bundle's decision, the record gate's and `/api/me/permissions`'s, so a
+    // delegated caller keeps a read its user has through a held permission (`VIEW_ALL_DATA`).
+    // Only without the bundle does the access model decide.
     let inputs = crate::access::load(session.tx(), registry, &caller.principal)
         .await
         .map_err(|e| ApiError::busy(&e))?;
+    let bundled = state
+        .authorization
+        .as_ref()
+        .and_then(|authorization| authorization.allows(&caller.principal, collection, Action::Read));
     let readable = inputs.collections.iter().any(|c| {
         c.name == collection
             && !c.system
             && registry.get(collection).is_none()
-            && crate::access::crud(&inputs.grants, &inputs.catalog, c).read
+            && bundled.unwrap_or_else(|| crate::access::crud(&inputs.grants, &inputs.catalog, c).read)
     });
     if !readable {
         return Err(collection_not_found(collection));

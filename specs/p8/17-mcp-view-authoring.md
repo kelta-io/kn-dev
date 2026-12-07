@@ -318,3 +318,10 @@ same PR; the differences:
 - **C1 was wrong about sealed exports.** The plan compares a sealed tree's manifest hash with the
   server's and refuses a mismatch (`TREE_INVALID`); only an authored tree, which has no manifest,
   plans unchanged. Nothing is in production, so a sealed export made before R1 is re-exported.
+- **The black-box run (2026-12-07).** `mcp-view-authoring.spec.ts` and
+  `mcp-view-authoring-ui.spec.ts` passed twice in a row on a local all-in-one stack and are the
+  Phase 8 gate list's (`acceptance/gate/p8.yaml`, group `mcp-views`; [p8/08](08-mcp-view-app.md)
+  §10 → The black-box run). Two cases were corrected: a text node's member is `value`, not `text`,
+  and "a draft links nothing" puts a `kn.record-field` of the title in the draft detail's body,
+  since a body slot replaces the default fields (p2/34 R4). The api suite's
+  `config/plan-checks.spec.ts` has not run against a stack.

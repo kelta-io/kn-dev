@@ -25,7 +25,9 @@ const settings = JSON.parse(document.getElementById('kn-client-settings')?.textC
 // The icon set's inline sheet (kn-dev spec p8/14 R9), inflated once; icons draw as it lands.
 void installIconSheet(document.getElementById('kn-icon-sheet')?.textContent ?? '');
 const root = document.getElementById('kn-view');
-const wasm = inflate(document.getElementById('kn-ui-core-wasm')?.textContent ?? '');
+// A core that does not inflate (no `DecompressionStream`, damaged bytes) is a core that cannot
+// load: the app still mounts, joins the host and shows its error state (kn-dev spec p8/08 R6a).
+const wasm = inflate(document.getElementById('kn-ui-core-wasm')?.textContent ?? '').catch(() => new Uint8Array());
 if (root !== null) {
   void wasm.then((bytes) =>
     createRoot(root).render(
