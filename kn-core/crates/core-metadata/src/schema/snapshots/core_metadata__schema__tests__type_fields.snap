@@ -328,16 +328,31 @@ expression: to_canonical_pretty(schema)
       "description": "An aggregate of a parent's MASTER_DETAIL children, stored on the parent and exact when the child's write commits (kn-dev spec p2/27).",
       "properties": {
         "childCollection": {
-          "description": "An active user collection of the tenant. Immutable after create.",
+          "description": "An active user collection of the tenant. Immutable after create. A config graph edge (kn-dev spec p2/08): the collection cannot be deleted while the rollup names it.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "collections"
+          }
         },
         "field": {
-          "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT.",
+          "description": "The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. A config graph edge to that field of `childCollection`.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": {
+              "member": "childCollection"
+            }
+          }
         },
         "filter": {
           "description": "Conditions on the child, ANDed.",
@@ -358,10 +373,19 @@ expression: to_canonical_pretty(schema)
           "type": "string"
         },
         "relationshipField": {
-          "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create.",
+          "description": "The child's MASTER_DETAIL field targeting this collection. Immutable after create. A config graph edge to that field of `childCollection`.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "fields",
+            "within": {
+              "member": "childCollection"
+            }
+          }
         }
       },
       "required": [

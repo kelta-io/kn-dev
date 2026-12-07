@@ -244,7 +244,10 @@ browser validation.
 
 `schemas/metadata/rollup.v1.schema.json` and `auto-number.v1.schema.json` are the closed `rollup`
 and `autoNumber` attributes of a field; both field kinds are always system-maintained. A rollup
-is stored on the parent and served, filtered and sorted as an ordinary field.
+is stored on the parent and served, filtered and sorted as an ordinary field. Its
+`childCollection`, `relationshipField` and `field` are `x-kn-ref`s (the two fields `within`
+the `childCollection` member), so the config graph orders them before the rollup and refuses
+their delete while it names them (kn-dev spec p2/27 §9).
 
 ## Formula contracts (P2.16)
 

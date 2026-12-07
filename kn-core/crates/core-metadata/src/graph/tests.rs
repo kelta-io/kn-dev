@@ -571,6 +571,85 @@ fn metric_edges_from_x_kn_ref() {
     }
 }
 
+/// Kn-dev spec p2/27 §3: a rollup's child collection, relationship field and aggregated field are
+/// edges, found by the walker from `rollup.v1`'s `x-kn-ref`s (the two fields `within` the
+/// `childCollection` member). Each restricts its delete, and the order puts them before the
+/// rollup though the rollup's key sorts first. The filter's field names are not edges: their
+/// sibling is the condition, not `childCollection`, so the rollup's own guard keeps them.
+#[test]
+fn rollup_edges_from_x_kn_ref() {
+    let registry = Arc::new(registry_with(&[], Vec::new()));
+    let types = ConfigTypes::new(registry);
+    let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    let mut add = |kind: &str, value: Value| rows.entry(kind.to_owned()).or_default().push(record(value));
+    add("collections", json!({"id": C1, "name": "invoices", "active": true}));
+    add("collections", json!({"id": C2, "name": "lines", "active": true}));
+    add(
+        "fields",
+        json!({"id": id(11), "collectionId": C2, "name": "invoice", "fieldType": "MASTER_DETAIL",
+               "referenceCollectionId": C1, "referenceTarget": "invoices", "active": true}),
+    );
+    add(
+        "fields",
+        json!({"id": id(12), "collectionId": C2, "name": "amount", "fieldType": "DECIMAL", "active": true}),
+    );
+    add(
+        "fields",
+        json!({"id": id(13), "collectionId": C2, "name": "status", "fieldType": "STRING", "active": true}),
+    );
+    add(
+        "fields",
+        json!({"id": id(10), "collectionId": C1, "name": "total", "fieldType": "ROLLUP_SUMMARY", "active": true,
+               "rollup": {"childCollection": "lines", "relationshipField": "invoice", "function": "SUM",
+                          "field": "amount", "filter": [{"field": "status", "op": "eq", "value": "open"}]}}),
+    );
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, rows, &HashMap::new());
+    let graph = &snapshot.graph;
+    let rollup = node("fields", "invoices.total");
+    let edges: Vec<String> = graph
+        .edges()
+        .iter()
+        .filter(|e| e.from == rollup && e.path.starts_with("/rollup"))
+        .map(summary)
+        .collect();
+    assert_eq!(
+        edges,
+        [
+            "fields 'invoices.total' /rollup/childCollection -> collections 'lines' restrict by key",
+            "fields 'invoices.total' /rollup/field -> fields 'lines.amount' restrict by key",
+            "fields 'invoices.total' /rollup/relationshipField -> fields 'lines.invoice' restrict by key",
+        ]
+    );
+    for target in [
+        node("collections", "lines"),
+        node("fields", "lines.invoice"),
+        node("fields", "lines.amount"),
+    ] {
+        // The child collection's cascade set holds its fields too: every edge restricts it.
+        let restricting: std::collections::BTreeSet<String> = graph
+            .restricting(&graph.cascade_set(&target))
+            .iter()
+            .map(|e| e.from.to_string())
+            .collect();
+        assert_eq!(
+            restricting.into_iter().collect::<Vec<_>>(),
+            ["fields 'invoices.total'"],
+            "{target}"
+        );
+    }
+    let order = graph.order();
+    let at = |n: &NodeId| order.iter().position(|o| o == n).unwrap();
+    for source in [
+        node("collections", "lines"),
+        node("fields", "lines.invoice"),
+        node("fields", "lines.amount"),
+    ] {
+        assert!(at(&source) < at(&rollup), "{source} before the rollup: {order:?}");
+    }
+    // Deleting the parent takes the rollup with it (its own field, by cascade).
+    assert!(graph.cascade_set(&node("collections", "invoices")).contains(&rollup));
+}
+
 /// Kn-dev spec p8/17 R1: embedding `view.v1` adds no `x-kn-ref`, so the references a `ui-views`
 /// item may hold are those of its other members, and none sits under `definition` (a view's
 /// edges are `view_edges`, read from the item).
