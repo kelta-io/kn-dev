@@ -3610,6 +3610,7 @@
     planned: slice p4/04
     built: slice p4/04, the calls half (kn-core `core-modules` actions, jobs, tasks, settings, admission, health; `core-flow-runs` module tasks; `vault::module_read`). Not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     planned: slice p4/06
+    built: slice p4/06, module routes (kn-edge's derived routes, kn-core's route proxy, kn-egress's streamed send and upgrade); verified 2026-12-06: its cases run in the gate's kn-modules entry, kn/tests/modules.rs runs http, sse and ws through kn serve, and the metric values and a socket to a module offering h2 are tested.
     planned: slice p4/11
     built: slice p4/11, the hooks half (kn-core `core-wasm`, `kn-core/src/extensions/`, the wasm contributor; kn-sdk-rust `kn-extension`, `kn-js-engine`; kn-sdk-web `@kn/extension`). kn-core#243 is not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     finding: module routes declare no permission; the circuit breaker is per pod.

@@ -1893,6 +1893,158 @@ pub(crate) async fn metrics_carry_no_tenant_or_module_label(pool: PgPoolOptions,
     assert_eq!(code, "NOT_FOUND");
 }
 
+/// The instruments' exported values (C21), read back through an in-memory exporter: one sample
+/// per call, labelled by outcome, kind and auth; one duration per call by kind; the open-stream
+/// gauge up while an `sse` stream and a socket are open and back to zero after they end.
+pub(crate) async fn metrics_record_each_calls_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::collections::BTreeMap;
+
+    use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
+    use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+
+    fn flush(provider: &SdkMeterProvider, exporter: &InMemoryMetricExporter) -> Vec<ResourceMetrics> {
+        exporter.reset();
+        provider.force_flush().unwrap();
+        exporter.get_finished_metrics().unwrap()
+    }
+    /// Flushes until `want` holds or the wait ends: a stream's gauge moves in its relay task.
+    async fn settled(
+        provider: &SdkMeterProvider,
+        exporter: &InMemoryMetricExporter,
+        want: impl Fn(&[ResourceMetrics]) -> bool,
+    ) -> Vec<ResourceMetrics> {
+        let started = Instant::now();
+        loop {
+            let finished = flush(provider, exporter);
+            if want(&finished) || started.elapsed() > WAIT {
+                return finished;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    // The proxy makes its instruments on the global meter when the process is wired, so the
+    // provider goes in first. nextest runs each test in a process of its own, so no other test's
+    // calls reach it.
+    let exporter = InMemoryMetricExporter::default();
+    let provider = SdkMeterProvider::builder()
+        .with_reader(PeriodicReader::builder(exporter.clone()).build())
+        .build();
+    opentelemetry::global::set_meter_provider(provider.clone());
+    let points = |finished: &[ResourceMetrics], name: &str| -> BTreeMap<String, (u64, f64)> {
+        let mut points = BTreeMap::new();
+        let metrics = finished
+            .iter()
+            .flat_map(|resource| resource.scope_metrics())
+            .flat_map(|scope| scope.metrics())
+            .filter(|metric| metric.name() == name);
+        let key = |attributes: Vec<&opentelemetry::KeyValue>| {
+            let mut labels: Vec<String> = attributes
+                .iter()
+                .map(|kv| format!("{}={}", kv.key.as_str(), kv.value))
+                .collect();
+            labels.sort();
+            labels.join(",")
+        };
+        for metric in metrics {
+            match metric.data() {
+                AggregatedMetrics::U64(MetricData::Sum(data)) => {
+                    for point in data.data_points() {
+                        points.insert(key(point.attributes().collect()), (point.value(), 0.0));
+                    }
+                }
+                AggregatedMetrics::I64(MetricData::Sum(data)) => {
+                    for point in data.data_points() {
+                        let value = u64::try_from(point.value()).expect("never below zero");
+                        points.insert(key(point.attributes().collect()), (value, 0.0));
+                    }
+                }
+                AggregatedMetrics::F64(MetricData::Histogram(data)) => {
+                    assert_eq!(metric.unit(), "s");
+                    for point in data.data_points() {
+                        points.insert(key(point.attributes().collect()), (point.count(), point.sum()));
+                    }
+                }
+                _ => panic!("{name}: an unexpected aggregation"),
+            }
+        }
+        points
+    };
+    let counts = |points: BTreeMap<String, (u64, f64)>| -> BTreeMap<String, u64> {
+        points.into_iter().map(|(key, (count, _))| (key, count)).collect()
+    };
+
+    let p = Proxy::new(pool, connect).await;
+    p.script(|seen| match seen.target().split('?').next().unwrap_or_default() {
+        "/routes/events" => sse("data: hello\n\n", None),
+        "/routes/live" => ws(seen, Shake::Valid),
+        "/routes/orders/gone" => respond(http(404, &[("content-type", "application/json")], b"{}")),
+        _ => respond(http(200, &[("content-type", "application/json")], b"{}")),
+    });
+    for target in ["/plans", "/plans?x=1"] {
+        assert_eq!(
+            p.send(Call::new(Method::GET, target, Some(p.admin()))).await.status(),
+            StatusCode::OK
+        );
+    }
+    let mut hook = Call::new(Method::POST, "/webhooks/stripe", None).body("application/json", "{}");
+    hook.cip = Some("203.0.113.77");
+    assert_eq!(p.send(hook).await.status(), StatusCode::OK);
+    assert_eq!(
+        p.send(Call::new(Method::GET, "/orders/gone", Some(p.admin())))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let (_, code, _) = p.refused(Call::new(Method::GET, "/nothing", Some(p.admin()))).await;
+    assert_eq!(code, "NOT_FOUND");
+    let (events, _) = open_events(&p, p.admin()).await;
+    let mut socket = p.open_socket("/live").await;
+    futures::SinkExt::send(&mut socket, Message::Text("one".into()))
+        .await
+        .unwrap();
+    assert_eq!(next_text(&mut socket).await, "echo:one");
+
+    let open = |finished: &[ResourceMetrics]| counts(points(finished, "kn.module.route.streams.open"));
+    let both_open = BTreeMap::from([("kind=sse".to_owned(), 1), ("kind=ws".to_owned(), 1)]);
+    let finished = settled(&provider, &exporter, |finished| open(finished) == both_open).await;
+    assert_eq!(open(&finished), both_open);
+    // One sample per call: the answer's class, or the refusal's code before a route matched
+    // (labelled as the default kind and auth), and nothing else.
+    assert_eq!(
+        counts(points(&finished, "kn.module.route.calls")),
+        BTreeMap::from([
+            ("auth=public,kind=http,outcome=2xx".to_owned(), 1),
+            ("auth=required,kind=http,outcome=2xx".to_owned(), 2),
+            ("auth=required,kind=http,outcome=4xx".to_owned(), 1),
+            ("auth=required,kind=http,outcome=NOT_FOUND".to_owned(), 1),
+            ("auth=required,kind=sse,outcome=2xx".to_owned(), 1),
+            ("auth=required,kind=ws,outcome=1xx".to_owned(), 1),
+        ])
+    );
+    // One duration per call, by kind only, in seconds: each under the wait.
+    let durations = points(&finished, "kn.module.route.call.duration");
+    assert_eq!(
+        durations.keys().cloned().collect::<Vec<_>>(),
+        ["kind=http", "kind=sse", "kind=ws"]
+    );
+    for (kind, (count, sum)) in &durations {
+        let want = if kind == "kind=http" { 5 } else { 1 };
+        assert_eq!(*count, want, "{kind}");
+        #[allow(clippy::cast_precision_loss)]
+        let bound = WAIT.as_secs_f64() * want as f64;
+        assert!(*sum > 0.0 && *sum < bound, "{kind}: {sum}");
+    }
+
+    // Both streams end: the gauge goes back to zero for each kind.
+    drop(events);
+    let _ = socket.close(None).await;
+    drop(socket);
+    let closed = BTreeMap::from([("kind=sse".to_owned(), 0), ("kind=ws".to_owned(), 0)]);
+    let finished = settled(&provider, &exporter, |finished| open(finished) == closed).await;
+    assert_eq!(open(&finished), closed);
+}
+
 pub(crate) async fn spans_carry_no_query_body_or_header_value(pool: PgPoolOptions, connect: PgConnectOptions) {
     use tracing_subscriber::layer::SubscriberExt as _;
     let p = Proxy::new(pool, connect).await;
