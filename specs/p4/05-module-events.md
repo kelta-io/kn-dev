@@ -3,8 +3,9 @@
 > **Status:** ✅ Built (2026-11-13). PRs: kn-protocol [#199](https://github.com/kelta-io/kn-protocol/pull/199) and [#200](https://github.com/kelta-io/kn-protocol/pull/200),
 > kn-sdk-rust [#80](https://github.com/kelta-io/kn-sdk-rust/pull/80) (v0.31.0), kn-core
 > [#236](https://github.com/kelta-io/kn-core/pull/236) and [#239](https://github.com/kelta-io/kn-core/pull/239).
-> Not yet in a kn-core release or pinned in `kn`; its black-box cases have not run (they need the
-> gate stack). What is not built or verified: §9.
+> Its black-box cases run in the Phase 5 gate's `kn-modules` entry (`acceptance/gate/p5.yaml`).
+> §9's nine internal integration tests were written on 2026-12-06 (kn-dev PR_LINK). What is not
+> built or verified: §9.
 > Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
 > `crates/core-modules/` (the `subscriptions` contributor, the fan-out, the delivery handler, the
@@ -264,17 +265,17 @@ Internal rules, as unit and integration tests in the repos:
 |---|---|---|
 | C1–C3, C20 | `core_modules::contributors::subscriptions::*`, `::event_types::*` (each blocker at its pointer; a mixed subscription; a widened upgrade asks again) | kn-core |
 | C4, C5 | `core_modules::contributors::subscriptions::tests::apply_replaces_the_rows`, `::native_gets_no_rows`, `::enable_moves_deliveries_from_and_upgrade_does_not` | kn-core integration |
-| C6, C7 | `kn_core::module_fanout::it::one_delivery_per_matching_active_install`, `::the_delivery_id_is_stable_across_redelivery`, `::own_writes_are_skipped`, `::a_failed_publish_is_never_acked`, `::an_event_no_row_names_is_acked_and_counted` | kn-core integration |
+| C6, C7 | `kn_core::module_fanout::tests::the_delivery_id_is_stable_across_redelivery`; `kn_core::authz_it::module_installs::deliveries::a_failed_publish_is_never_acked`, `::an_event_no_row_names_is_acked_and_counted`; one delivery per install and own writes skipped: `…::publish::one_modules_event_is_delivered_to_another_and_not_back` | kn-core integration |
 | C6, C9 | `kn_core::migrate::tests::provision_streams_creates_the_delivery_stream_and_the_fanout_durables` | kn-core |
 | C8 | `core_modules::deliveries::tests::an_event_older_than_deliveries_from_is_dropped` | kn-core integration |
-| C10 | `kn_core::module_deliveries::it::the_supervisor_changes_only_on_config_changed`, `::two_replicas_share_one_durable`, `::uninstall_deletes_the_durable_and_purges`, `::startup_deletes_orphan_durables`, `::a_settings_change_updates_durables_in_place` | kn-core integration |
+| C10 | `kn_core::authz_it::module_installs::deliveries::the_supervisor_changes_only_on_config_changed`, `::two_replicas_share_one_durable`, `::uninstall_deletes_the_durable_and_purges`, `::startup_deletes_orphan_durables`, `::a_settings_change_updates_durables_in_place` | kn-core integration |
 | C10 | `kn_nats::work::it::owned_names_and_backoff_list`, `::max_ack_pending_bounds_in_flight`, `::delete_removes_the_durable` | kn-sdk-rust integration |
 | C11 | `core_modules::deliveries::tests::the_body_matches_event_delivery_v1`, `::no_caller_claim`, `::the_deadline_is_the_subscriptions` | kn-core |
 | C12 | `kn_core::authz_it::module_deliveries::a_hidden_field_is_absent_from_record_previous_and_changed_fields`, `::an_unreadable_record_is_dropped` (owner scope), `::a_slim_event_carries_type_and_id`, `::a_replay_is_projected_under_the_grants_of_now` | kn-core integration |
 | C13 | `core_modules::deliveries::tests::answer_mapping` (every class of C13), `::degraded_waits_for_retry_at_without_calling`, `::the_last_attempt_dead_letters`; `…::what_counts_against_the_breaker` | kn-core |
-| C16 | `kn_core::module_deliveries::it::a_redelivered_last_attempt_writes_one_row`, `::a_failed_dead_letter_write_naks`, `::last_error_is_a_code` | kn-core integration |
+| C16 | `kn_core::authz_it::module_installs::deliveries::a_redelivered_last_attempt_writes_one_row`, `::a_failed_dead_letter_write_naks`; `last_error_is_a_code` is `::a_refused_delivery_is_dead_lettered_at_once_with_a_code` | kn-core integration |
 | C17–C19 | `kn_core::cli::tests::events_dead_covers_module_deliveries`, `::a_replay_reaches_one_install_with_a_new_message_id`, `core_modules::dead::tests::routes_and_cli_share_the_functions`, `::uninstall_deletes_the_rows` | kn-core integration |
-| C22, C23 | `core_modules::publish::tests::checks_run_in_order`, `::the_outbox_row_commits_with_the_answer`, `::a_named_run_sets_the_correlation_id`; `kn_core::records_it::flow_events::a_module_event_past_the_chain_depth_fails_the_run` | kn-core integration |
+| C22, C23 | `core_modules::publish::tests::checks_run_in_order`, `::the_outbox_row_commits_with_the_answer`, `::a_named_run_sets_the_correlation_id`; `kn_core::authz_it::module_installs::publish::a_module_event_past_the_chain_depth_fails_the_run` | kn-core integration |
 | C24 | `core_modules::contributors::event_types::tests::in_use_blocks_uninstall_and_a_dropping_upgrade` | kn-core |
 | C25 | `kn_core::tests::module_event_settings_definitions` (each key, range, default, guard, the two cross-checks) | kn-core |
 | C18, C20 | `kn_audit::catalog::tests::module_dead_letter_entries` | kn-sdk-rust |
@@ -334,29 +335,53 @@ What the build changed or left, each with its reason (2026-11-12).
 
 Not built or not verified:
 
-- **The black-box cases have not run.** `module-events.spec.ts` was written with this spec, before
-  any code; it typechecks and lists. It needs kn-core released with this slice and pinned in `kn`
-  and `distribution.yaml`, then a Phase 4 stack; until then its codes, `meta` keys and timings are
-  unproven.
+- **The black-box cases** were written with this spec, before any code. They now run in the Phase
+  5 gate's `kn-modules` entry (`acceptance/gate/p5.yaml`, `acceptance/modules/`).
 - **Integration tests not written**, with what covers the rule today:
   C12's four projection cases (a hidden field, an unreadable record, a slim event, a replay under
   today's grants): the projection is `record_tools::principal_projection`, spec p3/06's
   `reader_projection` without the flow check, and `ToolProjection::admits` drops a record the
   principal's row scope excludes; only the plain read is tested end to end
   (`a_record_change_is_delivered_once_with_its_idempotency_key`).
-  C10's `the_supervisor_changes_only_on_config_changed`, `two_replicas_share_one_durable`,
-  `startup_deletes_orphan_durables` and `a_settings_change_updates_durables_in_place`: the
-  supervisor changes durables only in its `ConfigChanged` handler and at startup (by
-  construction), and install and uninstall are tested (`a_record_change_…`,
-  `uninstall_deletes_the_durable_and_purges`).
-  C16's `a_redelivered_last_attempt_writes_one_row` and `a_failed_dead_letter_write_naks`: the
-  insert is `ON CONFLICT (tenant_id, consumer, stream, stream_seq) DO NOTHING`, so a redelivered
-  last attempt writes one row, and a failed insert is a transient failure that naks; neither has
-  its own test. C6's `a_failed_publish_is_never_acked` and `an_event_no_row_names_is_acked_and_counted`: a
-  failed publish is a transient failure, so the event is not acked, and an event no row names
-  ends `Outcome::NoSubscription` (acked and counted); neither has its own test. `records_it::flow_events::a_module_event_past_the_chain_depth_fails_the_run`:
-  the published `correlationId` is the root run's id (`a_named_run_sets_the_correlation_id`, both
-  levels); the depth rule is spec p3/09's, unchanged.
+- **The nine internal tests §9 listed as not written, written 2026-12-06** in kn-core
+  `authz_it::module_installs::deliveries` and `::publish`, each checked by breaking its rule once:
+  - C10 `the_supervisor_changes_only_on_config_changed`: an install failed by SQL, with no event,
+    keeps its loop (a delivery on its subject is taken); after the install's `ConfigChanged` the loop
+    stops, the durable stays, and the next delivery waits. Broken by a timed reconcile.
+  - C10 `two_replicas_share_one_durable`: a second core process runs its loop on the one durable
+    (two waiting pulls), four deliveries arrive once each, and a replica's shutdown keeps the
+    durable. Broken by a durable name per replica.
+  - C10 `startup_deletes_orphan_durables`: a replica's startup deletes a `kn-module-*` durable whose
+    install is gone and one that names no install, and keeps a disabled install's and another
+    consumer's.
+  - C10 `a_settings_change_updates_durables_in_place`: `modules.events.max-in-flight` and the ack
+    wait set through the settings API change the durable's `max_ack_pending` and `ack_wait`, with
+    its creation time and position kept. Broken by ignoring the settings event.
+  - C16 `a_redelivered_last_attempt_writes_one_row`: with a 2 s ack wait (set straight in the
+    database, below the setting's range) and a dead letter write slowed to 3 s, the last attempt is
+    redelivered to the other replica, which writes it again: one row. Broken by a row key per
+    attempt.
+  - C16 `a_failed_dead_letter_write_naks`: a trigger that refuses the insert makes the delivery
+    come back (attempt 2, the same key) with no row; once it is dropped, one row. Broken by acking
+    a failed write.
+  - C6 `a_failed_publish_is_never_acked`: `KN_MODULE_DELIVERIES` with a 16-byte message limit
+    refuses the fan-out's publish; the source event is redelivered and stays unacked, then is
+    delivered once when the limit is restored. Broken by ignoring the publish error.
+  - C6 `an_event_no_row_names_is_acked_and_counted`: a `record.created` event the install's
+    `record.updated` subscription does not name is acked, makes no delivery and no fan-out dead
+    letter, and `ModuleFanout::fan_out` gives it `Outcome::NoSubscription` (label
+    `no_subscription`, the counter's). The counter itself is not read: kn-core tests have no
+    metrics reader. Broken by failing an unmatched event.
+  - C23 `a_module_event_past_the_chain_depth_fails_the_run` (`publish`, not `records_it`: it needs
+    an installed module): with `flows.trigger.max-chain-depth` 1, three published events, each
+    naming the run the previous one started, start runs at depths 0, 1 and 2; the third is
+    `FAILED` `Flow.ChainDepthExceeded`. Broken by ignoring the named run.
+- **A defect the tests found, fixed (2026-12-06).** Startup tasks run together, so `module delivery
+  consumers` could run before `settings load` filled the tenant registry. It then saw no tenant,
+  and its orphan sweep deleted every `kn-module-*` durable on each replica's start: a disabled
+  install's durable (C10 keeps it) and the durables other replicas were consuming. `Supervisor::load`
+  now fails, and the startup task retries, until the registry is loaded
+  (`startup_deletes_orphan_durables` failed before the fix).
 - **Test names and places.** The integration cases are in kn-core
   `authz_it::module_installs::{subscriptions, deliveries, publish}` (the harness that installs a
   module): `a_record_change_is_delivered_once_with_its_idempotency_key`,
@@ -368,7 +393,8 @@ Not built or not verified:
   `404`, the replay at attempt 1 with the same key, `409` on a failed install, the discard),
   `events_dead_covers_module_deliveries` (the CLI's list and replay through the same function),
   `a_publish_is_checked_in_order_and_reaches_the_stream`, `a_named_run_sets_the_correlation_id`
-  and `one_modules_event_is_delivered_to_another_and_not_back` (C2, C7, C21). The unit tests keep
+  and `one_modules_event_is_delivered_to_another_and_not_back` (C2, C7, C21), and the nine above.
+  The unit tests keep
   the map's names in `core_modules::{deliveries, dead, publish}` and `kn_core::module_fanout`.
 
 Changed from the text above:
