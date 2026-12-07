@@ -1647,6 +1647,7 @@ pub(crate) fn row_models(
                             references,
                             false,
                             index != 0,
+                            Some(schema),
                         ),
                         Some(relationship) => {
                             let linkage = &record["relationships"][relationship]["data"];
@@ -1668,6 +1669,7 @@ pub(crate) fn row_models(
                                 references,
                                 false,
                                 index != 0,
+                                None,
                             )
                         }
                     })

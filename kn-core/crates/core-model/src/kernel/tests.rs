@@ -233,8 +233,9 @@ fn kernel_matches_reference() {
                     .clone();
                 fields.insert(at + 1, formula);
                 // Spec p2/27 adds the closed rollup and auto-number attributes after it, and drops
-                // the sequence name; kn-dev spec p8/16 puts `derive` between them.
-                for (offset, name) in [(2, "rollup"), (3, "derive"), (4, "autoNumber")] {
+                // the sequence name; kn-dev spec p8/16 puts `derive` between them, and kn-dev spec
+                // p8/14 `display` after it.
+                for (offset, name) in [(2, "rollup"), (3, "derive"), (4, "display"), (5, "autoNumber")] {
                     let field = added["fields"]
                         .as_array()
                         .unwrap()

@@ -1566,6 +1566,25 @@
       "exposure": "client"
     },
     {
+      "key": "formats.currency.default",
+      "label": "Default currency",
+      "description": "The ISO 4217 code of a currency value that names none (kn-dev spec p8/14 R20, R30): a CURRENCY field without a companion code or a format currency, and a block's or chart's currency format without a code. Null shows the amount alone.",
+      "category": "formats",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[A-Z]{3}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "ui.nav.menu",
       "label": "First app menu",
       "description": "The app menu a user opens first (spec p2/22). A value that names no visible menu falls back to the first one.",

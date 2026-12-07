@@ -686,6 +686,70 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the format, icon, flag, alignment and each rule.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "@kn/blocks' FieldDisplayEditor: every control labelled, the preview a polite live region.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits a field's display: the value format its type takes, a fixed icon, a country flag from the value, the alignment and the rules that set an icon and a tone, with a live preview. Named by a config editor's fieldEditors.",
+      "displayName": "Field display",
+      "events": [],
+      "icon": "palette",
+      "key": "core.fields.display",
+      "placements": [],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through each row's controls, then Add and Add countries.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Every control labelled; Add countries merges kn-protocol's country list by value.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits a global picklist's values as rows: value, label, color, icon and active, with Add countries, which fills the country list merged by value. Named by a config editor's fieldEditors.",
+      "displayName": "Global picklist values",
+      "events": [],
+      "icon": "list",
+      "key": "core.global-picklists.values",
+      "placements": [],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Closes the dialog without a change.",
             "keys": "Escape"
           }
@@ -1623,6 +1687,70 @@
         "root": "action-button"
       },
       "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Adds the countries.",
+            "keys": "Enter or Space"
+          }
+        ],
+        "notes": "The button is busy while the list loads; a failure is an alert.",
+        "pattern": "button"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "AddCountriesButton"
+      },
+      "description": "Adds every country to a picklist's values: the ISO code as the value, the country's name as the label and its flag as the icon. Values already there keep their place, label and icon.",
+      "displayName": "Add countries",
+      "events": [
+        {
+          "description": "The values with the countries merged in.",
+          "name": "change",
+          "payloadSchema": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "icon": "flag",
+      "key": "kn.add-countries-button",
+      "placements": [],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean",
+            "x-kn-order": 1
+          },
+          "values": {
+            "description": "The picklist's values.",
+            "items": {
+              "type": "object"
+            },
+            "title": "Values",
+            "type": "array",
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": "picklist-add-countries"
+      },
+      "version": "1.0.0"
     },
     {
       "a11y": {
@@ -2745,20 +2873,58 @@
                 "format": {
                   "additionalProperties": false,
                   "properties": {
+                    "accounting": {
+                      "default": false,
+                      "description": "currency only: a negative amount in parentheses.",
+                      "type": "boolean"
+                    },
+                    "age": {
+                      "default": true,
+                      "description": "datetime, date: show the relative age beside the value.",
+                      "type": "boolean"
+                    },
                     "currency": {
                       "description": "currency only: an ISO 4217 code.",
                       "pattern": "^[A-Z]{3}$",
                       "type": "string",
                       "x-kn-bindable": true
                     },
+                    "currencyDisplay": {
+                      "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                      "enum": [
+                        "symbol",
+                        "narrowSymbol",
+                        "code",
+                        "name"
+                      ],
+                      "type": "string"
+                    },
+                    "dateForm": {
+                      "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                      "enum": [
+                        "medium",
+                        "full",
+                        "time",
+                        "monthDay",
+                        "monthYear",
+                        "year",
+                        "weekday"
+                      ],
+                      "type": "string"
+                    },
                     "digits": {
-                      "description": "At most this many fractional digits.",
+                      "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
                       "maximum": 6,
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "grouping": {
+                      "default": true,
+                      "description": "number, integer, currency, percent, unit: group the thousands.",
+                      "type": "boolean"
+                    },
                     "kind": {
-                      "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                      "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
                       "enum": [
                         "number",
                         "integer",
@@ -2766,18 +2932,58 @@
                         "duration",
                         "bytes",
                         "currency",
+                        "unit",
                         "datetime",
+                        "date",
                         "text"
                       ],
                       "type": "string"
                     },
-                    "unit": {
-                      "description": "duration only: the unit of the value.",
+                    "minDigits": {
+                      "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                      "maximum": 6,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "notation": {
+                      "description": "number, integer, currency: compact shows 1.2M.",
                       "enum": [
-                        "ms",
-                        "s",
-                        "min",
-                        "h"
+                        "standard",
+                        "compact"
+                      ],
+                      "type": "string"
+                    },
+                    "scale": {
+                      "default": "fraction",
+                      "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                      "enum": [
+                        "fraction",
+                        "points"
+                      ],
+                      "type": "string"
+                    },
+                    "signDisplay": {
+                      "description": "number, integer, currency, percent, unit: when the sign shows.",
+                      "enum": [
+                        "auto",
+                        "always",
+                        "exceptZero",
+                        "negative"
+                      ],
+                      "type": "string"
+                    },
+                    "unit": {
+                      "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                      "maxLength": 40,
+                      "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                      "type": "string"
+                    },
+                    "unitDisplay": {
+                      "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                      "enum": [
+                        "short",
+                        "narrow",
+                        "long"
                       ],
                       "type": "string"
                     }
@@ -2786,7 +2992,8 @@
                     "kind"
                   ],
                   "title": "Format",
-                  "type": "object"
+                  "type": "object",
+                  "x-kn-value-format": true
                 },
                 "label": {
                   "maxLength": 200,
@@ -3025,7 +3232,7 @@
         ],
         "root": "kn-chart"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -4793,19 +5000,148 @@
               "additionalProperties": false,
               "properties": {
                 "format": {
-                  "default": "text",
-                  "description": "duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
-                  "enum": [
-                    "text",
-                    "number",
-                    "duration",
-                    "datetime",
-                    "bytes",
-                    "status",
-                    "reference"
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "text",
+                        "number",
+                        "duration",
+                        "datetime",
+                        "bytes",
+                        "status",
+                        "reference"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    }
                   ],
-                  "title": "Format",
-                  "type": "string"
+                  "default": "text",
+                  "description": "A cell format name, or a value format (kn-dev spec p8/14 R24). duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
+                  "title": "Format"
                 },
                 "label": {
                   "maxLength": 200,
@@ -5066,7 +5402,7 @@
         ],
         "root": "data-table"
       },
-      "version": "1.3.0"
+      "version": "1.4.0"
     },
     {
       "a11y": {
@@ -6255,6 +6591,362 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the format, icon, flag, alignment and each rule.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Activates a rule's Move up, Move down or Remove button.",
+            "keys": "Enter or Space"
+          }
+        ],
+        "notes": "Every control has a label; a rule's buttons name its position. The preview is a polite live region, and a problem is an alert.",
+        "pattern": "form"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "FieldDisplayEditor"
+      },
+      "description": "A field's display: the value format its type takes, a fixed icon, a country flag from the value, the alignment and up to 10 rules that set an icon and a tone, with a live preview of sample values.",
+      "displayName": "Field display editor",
+      "events": [
+        {
+          "description": "The edited display, or null when nothing is left.",
+          "name": "change",
+          "payloadSchema": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ],
+      "icon": "palette",
+      "key": "kn.field-display-editor",
+      "placements": [],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "collectionId": {
+            "title": "Collection ID",
+            "type": "string",
+            "x-kn-order": 3
+          },
+          "computedFields": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Computed field names",
+            "type": "array",
+            "x-kn-order": 5
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean",
+            "x-kn-order": 6
+          },
+          "error": {
+            "description": "The server's refusal, translated.",
+            "title": "Error",
+            "type": "string",
+            "x-kn-order": 7
+          },
+          "fieldSchema": {
+            "title": "Current logical field schema",
+            "type": "object",
+            "x-kn-order": 4
+          },
+          "fieldType": {
+            "maxLength": 100,
+            "title": "Field type",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "returnType": {
+            "description": "A FORMULA that returns NUMBER takes the number formats.",
+            "title": "Formula return type",
+            "type": "string",
+            "x-kn-order": 2
+          },
+          "value": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "align": {
+                    "description": "end aligns the value as a number (tabular figures).",
+                    "enum": [
+                      "start",
+                      "end"
+                    ],
+                    "type": "string"
+                  },
+                  "format": {
+                    "additionalProperties": false,
+                    "description": "The value format; its kind must fit the field's type.",
+                    "properties": {
+                      "accounting": {
+                        "default": false,
+                        "description": "currency only: a negative amount in parentheses.",
+                        "type": "boolean"
+                      },
+                      "age": {
+                        "default": true,
+                        "description": "datetime, date: show the relative age beside the value.",
+                        "type": "boolean"
+                      },
+                      "currency": {
+                        "description": "currency only: an ISO 4217 code.",
+                        "pattern": "^[A-Z]{3}$",
+                        "type": "string",
+                        "x-kn-bindable": true
+                      },
+                      "currencyDisplay": {
+                        "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                        "enum": [
+                          "symbol",
+                          "narrowSymbol",
+                          "code",
+                          "name"
+                        ],
+                        "type": "string"
+                      },
+                      "dateForm": {
+                        "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                        "enum": [
+                          "medium",
+                          "full",
+                          "time",
+                          "monthDay",
+                          "monthYear",
+                          "year",
+                          "weekday"
+                        ],
+                        "type": "string"
+                      },
+                      "digits": {
+                        "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                        "maximum": 6,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "grouping": {
+                        "default": true,
+                        "description": "number, integer, currency, percent, unit: group the thousands.",
+                        "type": "boolean"
+                      },
+                      "kind": {
+                        "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                        "enum": [
+                          "number",
+                          "integer",
+                          "percent",
+                          "duration",
+                          "bytes",
+                          "currency",
+                          "unit",
+                          "datetime",
+                          "date",
+                          "text"
+                        ],
+                        "type": "string"
+                      },
+                      "minDigits": {
+                        "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                        "maximum": 6,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "notation": {
+                        "description": "number, integer, currency: compact shows 1.2M.",
+                        "enum": [
+                          "standard",
+                          "compact"
+                        ],
+                        "type": "string"
+                      },
+                      "scale": {
+                        "default": "fraction",
+                        "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                        "enum": [
+                          "fraction",
+                          "points"
+                        ],
+                        "type": "string"
+                      },
+                      "signDisplay": {
+                        "description": "number, integer, currency, percent, unit: when the sign shows.",
+                        "enum": [
+                          "auto",
+                          "always",
+                          "exceptZero",
+                          "negative"
+                        ],
+                        "type": "string"
+                      },
+                      "unit": {
+                        "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                        "maxLength": 40,
+                        "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                        "type": "string"
+                      },
+                      "unitDisplay": {
+                        "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                        "enum": [
+                          "short",
+                          "narrow",
+                          "long"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "title": "Format",
+                    "type": "object",
+                    "x-kn-value-format": true
+                  },
+                  "icon": {
+                    "description": "A fixed icon drawn before the value (decorative).",
+                    "maxLength": 50,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-kn-icon": true
+                  },
+                  "rules": {
+                    "description": "Ordered: the first rule whose when is true sets the value's icon and tone; replaced whole.",
+                    "items": {
+                      "additionalProperties": false,
+                      "anyOf": [
+                        {
+                          "required": [
+                            "icon"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "tone"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "icon": {
+                          "maxLength": 50,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-kn-icon": true
+                        },
+                        "tone": {
+                          "description": "Drawn as a tone badge with its text.",
+                          "enum": [
+                            "success",
+                            "info",
+                            "warning",
+                            "danger",
+                            "neutral"
+                          ],
+                          "type": "string"
+                        },
+                        "when": {
+                          "description": "A BOOLEAN formula over the record.",
+                          "maxLength": 4096,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "when"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  },
+                  "valueIcon": {
+                    "description": "STRING and picklist fields: draw the value's country flag (an ISO 3166-1 alpha-2 code).",
+                    "enum": [
+                      "flag"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "title": "Display",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display",
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "value",
+          "fieldType",
+          "fieldSchema"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Adds a rule.",
+            "id": "field-display-editor-add-rule"
+          },
+          {
+            "description": "The alignment.",
+            "id": "field-display-editor-align"
+          },
+          {
+            "description": "Draws the value's country flag.",
+            "id": "field-display-editor-flag"
+          },
+          {
+            "description": "The format: its kind and members.",
+            "id": "field-display-editor-format"
+          },
+          {
+            "description": "The fixed icon.",
+            "id": "field-display-editor-icon"
+          },
+          {
+            "description": "The format's kind.",
+            "id": "field-display-editor-kind"
+          },
+          {
+            "description": "The sample values as they show.",
+            "id": "field-display-editor-preview"
+          },
+          {
+            "description": "One rule, from 0, and its controls (`…-when`, `-tone`, `-icon`, `-problem`, `-remove`).",
+            "id": "field-display-editor-rule-{index}"
+          },
+          {
+            "description": "The rules, in order.",
+            "id": "field-display-editor-rules"
+          },
+          {
+            "description": "A format member's control, named by the member (currency, digits, notation, …).",
+            "id": "field-display-editor-{member}"
+          }
+        ],
+        "root": "field-display-editor"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the rows and their actions.",
             "keys": "Tab"
           }
@@ -6404,6 +7096,12 @@
             "type": "object",
             "x-kn-order": 8
           },
+          "display": {
+            "description": "The shared core's display object for the value (kn.record-list.v1 $defs/display, kn-dev spec p8/14 R25): drawn as the core decided it, its icon before the text and its tone as a tone badge; nothing is formatted.",
+            "title": "Display",
+            "type": "object",
+            "x-kn-order": 9
+          },
           "field": {
             "description": "The field as the collection schema serves it (`GET /api/collection-definitions/{name}`).",
             "title": "Field",
@@ -6465,7 +7163,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -10361,20 +11059,58 @@
           "format": {
             "additionalProperties": false,
             "properties": {
+              "accounting": {
+                "default": false,
+                "description": "currency only: a negative amount in parentheses.",
+                "type": "boolean"
+              },
+              "age": {
+                "default": true,
+                "description": "datetime, date: show the relative age beside the value.",
+                "type": "boolean"
+              },
               "currency": {
                 "description": "currency only: an ISO 4217 code.",
                 "pattern": "^[A-Z]{3}$",
                 "type": "string",
                 "x-kn-bindable": true
               },
+              "currencyDisplay": {
+                "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                "enum": [
+                  "symbol",
+                  "narrowSymbol",
+                  "code",
+                  "name"
+                ],
+                "type": "string"
+              },
+              "dateForm": {
+                "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                "enum": [
+                  "medium",
+                  "full",
+                  "time",
+                  "monthDay",
+                  "monthYear",
+                  "year",
+                  "weekday"
+                ],
+                "type": "string"
+              },
               "digits": {
-                "description": "At most this many fractional digits.",
+                "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
                 "maximum": 6,
                 "minimum": 0,
                 "type": "integer"
               },
+              "grouping": {
+                "default": true,
+                "description": "number, integer, currency, percent, unit: group the thousands.",
+                "type": "boolean"
+              },
               "kind": {
-                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
                 "enum": [
                   "number",
                   "integer",
@@ -10382,18 +11118,58 @@
                   "duration",
                   "bytes",
                   "currency",
+                  "unit",
                   "datetime",
+                  "date",
                   "text"
                 ],
                 "type": "string"
               },
-              "unit": {
-                "description": "duration only: the unit of the value.",
+              "minDigits": {
+                "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notation": {
+                "description": "number, integer, currency: compact shows 1.2M.",
                 "enum": [
-                  "ms",
-                  "s",
-                  "min",
-                  "h"
+                  "standard",
+                  "compact"
+                ],
+                "type": "string"
+              },
+              "scale": {
+                "default": "fraction",
+                "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                "enum": [
+                  "fraction",
+                  "points"
+                ],
+                "type": "string"
+              },
+              "signDisplay": {
+                "description": "number, integer, currency, percent, unit: when the sign shows.",
+                "enum": [
+                  "auto",
+                  "always",
+                  "exceptZero",
+                  "negative"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                "maxLength": 40,
+                "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                "type": "string"
+              },
+              "unitDisplay": {
+                "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                "enum": [
+                  "short",
+                  "narrow",
+                  "long"
                 ],
                 "type": "string"
               }
@@ -10403,7 +11179,8 @@
             ],
             "title": "Format",
             "type": "object",
-            "x-kn-order": 6
+            "x-kn-order": 6,
+            "x-kn-value-format": true
           },
           "kind": {
             "default": "bar",
@@ -10528,7 +11305,7 @@
         ],
         "root": "kn-progress"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -11214,6 +11991,212 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "display": {
+            "additionalProperties": false,
+            "description": "How the value shows here: each member replaces the field's own display (kn-dev spec p8/14 R24); rules are replaced whole.",
+            "properties": {
+              "align": {
+                "description": "end aligns the value as a number (tabular figures).",
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              "format": {
+                "additionalProperties": false,
+                "description": "The value format; its kind must fit the field's type.",
+                "properties": {
+                  "accounting": {
+                    "default": false,
+                    "description": "currency only: a negative amount in parentheses.",
+                    "type": "boolean"
+                  },
+                  "age": {
+                    "default": true,
+                    "description": "datetime, date: show the relative age beside the value.",
+                    "type": "boolean"
+                  },
+                  "currency": {
+                    "description": "currency only: an ISO 4217 code.",
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "currencyDisplay": {
+                    "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                    "enum": [
+                      "symbol",
+                      "narrowSymbol",
+                      "code",
+                      "name"
+                    ],
+                    "type": "string"
+                  },
+                  "dateForm": {
+                    "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                    "enum": [
+                      "medium",
+                      "full",
+                      "time",
+                      "monthDay",
+                      "monthYear",
+                      "year",
+                      "weekday"
+                    ],
+                    "type": "string"
+                  },
+                  "digits": {
+                    "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "grouping": {
+                    "default": true,
+                    "description": "number, integer, currency, percent, unit: group the thousands.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                    "enum": [
+                      "number",
+                      "integer",
+                      "percent",
+                      "duration",
+                      "bytes",
+                      "currency",
+                      "unit",
+                      "datetime",
+                      "date",
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "minDigits": {
+                    "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "notation": {
+                    "description": "number, integer, currency: compact shows 1.2M.",
+                    "enum": [
+                      "standard",
+                      "compact"
+                    ],
+                    "type": "string"
+                  },
+                  "scale": {
+                    "default": "fraction",
+                    "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                    "enum": [
+                      "fraction",
+                      "points"
+                    ],
+                    "type": "string"
+                  },
+                  "signDisplay": {
+                    "description": "number, integer, currency, percent, unit: when the sign shows.",
+                    "enum": [
+                      "auto",
+                      "always",
+                      "exceptZero",
+                      "negative"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                    "maxLength": 40,
+                    "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                    "type": "string"
+                  },
+                  "unitDisplay": {
+                    "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                    "enum": [
+                      "short",
+                      "narrow",
+                      "long"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "title": "Format",
+                "type": "object",
+                "x-kn-value-format": true
+              },
+              "icon": {
+                "description": "A fixed icon drawn before the value (decorative).",
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string",
+                "x-kn-icon": true
+              },
+              "rules": {
+                "description": "Ordered: the first rule whose when is true sets the value's icon and tone; replaced whole.",
+                "items": {
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "icon"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "tone"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "icon": {
+                      "maxLength": 50,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-kn-icon": true
+                    },
+                    "tone": {
+                      "description": "Drawn as a tone badge with its text.",
+                      "enum": [
+                        "success",
+                        "info",
+                        "warning",
+                        "danger",
+                        "neutral"
+                      ],
+                      "type": "string"
+                    },
+                    "when": {
+                      "description": "A BOOLEAN formula over the record.",
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "when"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "valueIcon": {
+                "description": "STRING and picklist fields: draw the value's country flag (an ISO 3166-1 alpha-2 code).",
+                "enum": [
+                  "flag"
+                ],
+                "type": "string"
+              }
+            },
+            "title": "Display",
+            "type": "object",
+            "x-kn-order": 6
+          },
           "field": {
             "description": "The field's name in the record's collection.",
             "title": "Field",
@@ -11283,7 +12266,7 @@
         ],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -14353,20 +15336,58 @@
             "additionalProperties": false,
             "description": "The value's text for assistive technology.",
             "properties": {
+              "accounting": {
+                "default": false,
+                "description": "currency only: a negative amount in parentheses.",
+                "type": "boolean"
+              },
+              "age": {
+                "default": true,
+                "description": "datetime, date: show the relative age beside the value.",
+                "type": "boolean"
+              },
               "currency": {
                 "description": "currency only: an ISO 4217 code.",
                 "pattern": "^[A-Z]{3}$",
                 "type": "string",
                 "x-kn-bindable": true
               },
+              "currencyDisplay": {
+                "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                "enum": [
+                  "symbol",
+                  "narrowSymbol",
+                  "code",
+                  "name"
+                ],
+                "type": "string"
+              },
+              "dateForm": {
+                "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                "enum": [
+                  "medium",
+                  "full",
+                  "time",
+                  "monthDay",
+                  "monthYear",
+                  "year",
+                  "weekday"
+                ],
+                "type": "string"
+              },
               "digits": {
-                "description": "At most this many fractional digits.",
+                "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
                 "maximum": 6,
                 "minimum": 0,
                 "type": "integer"
               },
+              "grouping": {
+                "default": true,
+                "description": "number, integer, currency, percent, unit: group the thousands.",
+                "type": "boolean"
+              },
               "kind": {
-                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
                 "enum": [
                   "number",
                   "integer",
@@ -14374,18 +15395,58 @@
                   "duration",
                   "bytes",
                   "currency",
+                  "unit",
                   "datetime",
+                  "date",
                   "text"
                 ],
                 "type": "string"
               },
-              "unit": {
-                "description": "duration only: the unit of the value.",
+              "minDigits": {
+                "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notation": {
+                "description": "number, integer, currency: compact shows 1.2M.",
                 "enum": [
-                  "ms",
-                  "s",
-                  "min",
-                  "h"
+                  "standard",
+                  "compact"
+                ],
+                "type": "string"
+              },
+              "scale": {
+                "default": "fraction",
+                "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                "enum": [
+                  "fraction",
+                  "points"
+                ],
+                "type": "string"
+              },
+              "signDisplay": {
+                "description": "number, integer, currency, percent, unit: when the sign shows.",
+                "enum": [
+                  "auto",
+                  "always",
+                  "exceptZero",
+                  "negative"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                "maxLength": 40,
+                "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                "type": "string"
+              },
+              "unitDisplay": {
+                "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                "enum": [
+                  "short",
+                  "narrow",
+                  "long"
                 ],
                 "type": "string"
               }
@@ -14395,7 +15456,8 @@
             ],
             "title": "Format",
             "type": "object",
-            "x-kn-order": 10
+            "x-kn-order": 10,
+            "x-kn-value-format": true
           },
           "label": {
             "description": "The visible label and accessible name.",
@@ -14496,7 +15558,7 @@
         ],
         "root": "kn-slider-input"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -14943,20 +16005,58 @@
           "format": {
             "additionalProperties": false,
             "properties": {
+              "accounting": {
+                "default": false,
+                "description": "currency only: a negative amount in parentheses.",
+                "type": "boolean"
+              },
+              "age": {
+                "default": true,
+                "description": "datetime, date: show the relative age beside the value.",
+                "type": "boolean"
+              },
               "currency": {
                 "description": "currency only: an ISO 4217 code.",
                 "pattern": "^[A-Z]{3}$",
                 "type": "string",
                 "x-kn-bindable": true
               },
+              "currencyDisplay": {
+                "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                "enum": [
+                  "symbol",
+                  "narrowSymbol",
+                  "code",
+                  "name"
+                ],
+                "type": "string"
+              },
+              "dateForm": {
+                "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                "enum": [
+                  "medium",
+                  "full",
+                  "time",
+                  "monthDay",
+                  "monthYear",
+                  "year",
+                  "weekday"
+                ],
+                "type": "string"
+              },
               "digits": {
-                "description": "At most this many fractional digits.",
+                "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
                 "maximum": 6,
                 "minimum": 0,
                 "type": "integer"
               },
+              "grouping": {
+                "default": true,
+                "description": "number, integer, currency, percent, unit: group the thousands.",
+                "type": "boolean"
+              },
               "kind": {
-                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units.",
+                "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
                 "enum": [
                   "number",
                   "integer",
@@ -14964,18 +16064,58 @@
                   "duration",
                   "bytes",
                   "currency",
+                  "unit",
                   "datetime",
+                  "date",
                   "text"
                 ],
                 "type": "string"
               },
-              "unit": {
-                "description": "duration only: the unit of the value.",
+              "minDigits": {
+                "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notation": {
+                "description": "number, integer, currency: compact shows 1.2M.",
                 "enum": [
-                  "ms",
-                  "s",
-                  "min",
-                  "h"
+                  "standard",
+                  "compact"
+                ],
+                "type": "string"
+              },
+              "scale": {
+                "default": "fraction",
+                "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                "enum": [
+                  "fraction",
+                  "points"
+                ],
+                "type": "string"
+              },
+              "signDisplay": {
+                "description": "number, integer, currency, percent, unit: when the sign shows.",
+                "enum": [
+                  "auto",
+                  "always",
+                  "exceptZero",
+                  "negative"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                "maxLength": 40,
+                "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                "type": "string"
+              },
+              "unitDisplay": {
+                "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                "enum": [
+                  "short",
+                  "narrow",
+                  "long"
                 ],
                 "type": "string"
               }
@@ -14985,7 +16125,8 @@
             ],
             "title": "Format",
             "type": "object",
-            "x-kn-order": 2
+            "x-kn-order": 2,
+            "x-kn-value-format": true
           },
           "goodDirection": {
             "default": "up",
@@ -15053,7 +16194,7 @@
         ],
         "root": "kn-stat"
       },
-      "version": "1.2.0"
+      "version": "1.3.0"
     },
     {
       "a11y": {

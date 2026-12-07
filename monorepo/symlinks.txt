@@ -46,9 +46,11 @@ kn-sdk-web/packages/blocks/src/icon-names.json
 kn-sdk-web/packages/blocks/src/icon-picker/icon-set.json
 kn-sdk-web/packages/blocks/src/layout/conformance
 kn-sdk-web/packages/blocks/src/list/conformance
+kn-sdk-web/packages/blocks/src/picklist/countries.json
 kn-sdk-web/packages/blocks/src/relative-value
 kn-sdk-web/packages/blocks/src/rich-text-vectors.json
 kn-sdk-web/packages/blocks/src/tree/conformance
+kn-sdk-web/packages/blocks/src/units.json
 kn-sdk-web/packages/mfe-vite/test/vectors
 kn-sdk-web/packages/sdk/src/schemas/canonical-vectors.json
 kn-sdk-web/packages/sdk/src/schemas/component-compat-vectors.json

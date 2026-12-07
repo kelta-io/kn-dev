@@ -2,13 +2,15 @@
  * One value as the shared core displays it (`render-models/kn.record-list.v1` `$defs/display`,
  * kn-dev spec p2/46 R25): the core decided the text, the link and the flags (kn-dev spec
  * ops/ui-ledger R18, R19: badges, check, age, JSON rows, copy); this draws them with `FieldValue`'s
- * markup and `ValueParts`.
+ * markup and `ValueParts`. A field display's `icon` draws before the text (decorative) and its
+ * `tone` draws the value as Ledger's tone badge with its text (kn-dev spec p8/14 R23, ops/ui-ledger
+ * R5: never color alone); a picklist's badges take the tone too.
  */
 import type { RenderModelRecordListDisplay } from '@kn/protocol';
-import { cn } from '@kn/ui';
+import { Badge, cn } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { RouteLink } from '../context.tsx';
-import { AgeText, CheckValue, CopyButton, iconOf, JsonRows, LeadingIcon, ToneBadges } from '../ValueParts.tsx';
+import { AgeText, CheckValue, CopyButton, iconOf, JsonRows, LeadingIcon, ToneBadges, toneOf } from '../ValueParts.tsx';
 
 export interface DisplayValueProps {
   readonly value: RenderModelRecordListDisplay;
@@ -44,8 +46,10 @@ export function DisplayValue({ value, className, testId, interactive = true }: D
       </span>
     );
   }
+  const tone = value.tone === undefined ? undefined : toneOf(value.tone);
   if (value.badges !== undefined && value.badges.length > 0) {
-    return <ToneBadges badges={value.badges} testId={testId} className={className} />;
+    const badges = tone === undefined ? value.badges : value.badges.map((badge) => ({ ...badge, tone }));
+    return <ToneBadges badges={badges} testId={testId} className={className} />;
   }
   if (value.check !== undefined) {
     return <CheckValue checked={value.check} text={value.text} testId={testId} className={className} />;
@@ -101,6 +105,17 @@ export function DisplayValue({ value, className, testId, interactive = true }: D
       <pre data-testid={testId} className={cn('m-0 whitespace-pre-wrap font-mono text-xs', className)}>
         {value.text}
       </pre>
+    );
+  }
+  if (tone !== undefined) {
+    // R23: the rule's tone as a tone badge with the text; its icon in the dot's place.
+    return (
+      <span data-testid={testId} className={cn('inline-flex items-center', className)}>
+        <Badge tone={tone} icon={iconOf(value)} className={cn(value.numeric === true && 'tabular-nums')}>
+          {value.text}
+        </Badge>
+        <AgeText age={value.age} />
+      </span>
     );
   }
   return (

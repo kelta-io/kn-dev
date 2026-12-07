@@ -5,6 +5,7 @@
  */
 
 import { isIconName } from '../icon-names.ts';
+import units from '../units.json' with { type: 'json' };
 
 /** The subset of JSON Schema the state dialect and the props dialect both use. */
 export interface ValueSchema {
@@ -31,6 +32,8 @@ export interface ValueSchema {
   readonly 'x-kn-source'?: boolean;
   /** The prop is an icon name of the set (kn-dev spec p8/14 R5). */
   readonly 'x-kn-icon'?: boolean;
+  /** The prop is a value format whose members must fit its kind (kn-dev spec p8/14 R16). */
+  readonly 'x-kn-value-format'?: boolean;
 }
 
 /** Names a binding, a path or a named map may never use (spec p2/29 → Typed local state). */
@@ -51,6 +54,63 @@ export function ownValue(value: unknown, key: string | number): unknown {
   }
   const descriptor = Object.getOwnPropertyDescriptor(value, name);
   return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+}
+
+/** A duration's units, and kn-protocol `ui/units.json`'s simple units (kn-dev spec p8/14 R14). */
+const DURATION_UNITS: ReadonlySet<string> = new Set(['ms', 's', 'min', 'h']);
+const SIMPLE_UNITS: ReadonlySet<string> = new Set(units.units);
+
+/** The kinds each optional member of a value format fits (kn-core `core_views::value_format`). */
+const FITS: Readonly<Record<string, readonly string[]>> = {
+  currency: ['currency'],
+  digits: ['number', 'percent', 'currency', 'unit', 'bytes', 'duration'],
+  minDigits: ['number', 'currency', 'percent', 'unit'],
+  notation: ['number', 'integer', 'currency'],
+  grouping: ['number', 'integer', 'currency', 'percent', 'unit'],
+  signDisplay: ['number', 'integer', 'currency', 'percent', 'unit'],
+  currencyDisplay: ['currency'],
+  accounting: ['currency'],
+  scale: ['percent'],
+  unitDisplay: ['unit'],
+  dateForm: ['datetime', 'date'],
+  age: ['datetime', 'date'],
+  unit: ['duration', 'unit'],
+};
+
+/**
+ * The first member of a value format that does not fit its kind (kn-dev spec p8/14 R16): a member
+ * of another kind, `minDigits` above `digits`, a unit that is not its kind's, a date's `time` form,
+ * or a `unit` format with no unit. A pointer relative to the format, or null. A format with no
+ * string `kind` is the schema's to refuse.
+ */
+export function valueFormatProblem(format: Readonly<Record<string, unknown>>): string | null {
+  const kind = format.kind;
+  if (typeof kind !== 'string') {
+    return null;
+  }
+  for (const [member, value] of Object.entries(format)) {
+    const kinds = Object.hasOwn(FITS, member) ? FITS[member] : undefined;
+    if (kinds === undefined) {
+      continue;
+    }
+    if (!kinds.includes(kind)) {
+      return `/${member}`;
+    }
+    if (member === 'unit') {
+      const unit = typeof value === 'string' ? value : '';
+      if (!(kind === 'duration' ? DURATION_UNITS : SIMPLE_UNITS).has(unit)) {
+        return '/unit';
+      }
+    } else if (member === 'minDigits') {
+      const most = format.digits;
+      if (typeof value === 'number' && typeof most === 'number' && value > most) {
+        return '/minDigits';
+      }
+    } else if (member === 'dateForm' && value === 'time' && kind === 'date') {
+      return '/dateForm';
+    }
+  }
+  return kind === 'unit' && !Object.hasOwn(format, 'unit') ? '/unit' : null;
 }
 
 function matchesType(type: string, value: unknown): boolean {
@@ -151,6 +211,12 @@ export function valueProblem(schema: ValueSchema, value: unknown, pointer = ''):
     }
   }
   if (isRecord(value)) {
+    if (schema['x-kn-value-format'] === true) {
+      const problem = valueFormatProblem(value);
+      if (problem !== null) {
+        return `${pointer}${problem}`;
+      }
+    }
     for (const name of schema.required ?? []) {
       if (!Object.hasOwn(value, name)) {
         return `${pointer}/${name}`;

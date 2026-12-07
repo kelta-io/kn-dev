@@ -46,13 +46,15 @@ const DEFAULT_IN_MAX: u64 = 200;
 
 /// A condition, sort or field the list cannot use.
 const QUERY: &str = "query";
+/// `400`: a `columnDisplay` key that is not a column (kn-dev spec p8/14 R24).
+pub const COLUMN_UNKNOWN: &str = "columnUnknown";
 /// A mode field of the wrong type, or a mode with no field to use.
 const MODE_FIELD: &str = "modeField";
 /// A user past the limit of views per collection.
 const LIMIT: &str = "limit";
 
 /// The JSON fields and their schemas.
-const SHAPES: [(&str, &str); 4] = [
+const SHAPES: [(&str, &str); 5] = [
     (
         "columns",
         "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
@@ -68,6 +70,10 @@ const SHAPES: [(&str, &str); 4] = [
     (
         "modeConfig",
         "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
+    ),
+    (
+        "columnDisplay",
+        "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json",
     ),
 ];
 
@@ -281,6 +287,7 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
             format!("A page holds at most {} rows", limits.page_max),
         ));
     }
+    column_display_problems(collection, row, columns, &mut errors);
     let mode = text(row, "mode").unwrap_or("table");
     let config = row.get("modeConfig");
     for (section, attribute, types, needed) in MODE_FIELDS {
@@ -317,6 +324,48 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
         }
     }
     errors
+}
+
+/// Kn-dev spec p8/14 R24, R16, R18, R21, R22: each `columnDisplay` key is one of the columns
+/// (`columnUnknown`), and its display fits the column's field as a field's own display does.
+fn column_display_problems(collection: &Collection, row: &Record, columns: &[Value], errors: &mut Vec<FieldError>) {
+    use core_metadata::value_display as display;
+    let Some(entries) = row.get("columnDisplay").and_then(Value::as_object) else {
+        return;
+    };
+    for (key, entry) in entries {
+        let at = format!("columnDisplay/{key}");
+        if !columns.iter().any(|column| column.as_str() == Some(key)) {
+            errors.push(FieldError::new(
+                &at,
+                COLUMN_UNKNOWN,
+                format!("'{key}' is not a column of the view"),
+            ));
+            continue;
+        }
+        let field = collection.field(key).filter(|field| !field.spec.server_only);
+        if let Some(format) = entry.get("format").filter(|f| f.is_object()) {
+            errors.extend(match field {
+                Some(field) => display::field_format_problems(&format!("{at}/format"), format, field),
+                None => display::format_problems(&format!("{at}/format"), format),
+            });
+        }
+        if entry.get("valueIcon").is_some_and(|v| !v.is_null()) && field.is_some_and(|f| !display::takes_flag(&f.entry))
+        {
+            errors.push(display::mismatch(
+                &format!("{at}/valueIcon"),
+                "Only a text or picklist field takes a flag",
+            ));
+        }
+        if let Some(rules) = entry.get("rules") {
+            errors.extend(display::rule_problems(
+                &at,
+                collection,
+                rules,
+                core_formula::Limits::default(),
+            ));
+        }
+    }
 }
 
 /// The shapes the JSON fields' schemas state. A column listed twice is reported by its index,
@@ -505,6 +554,7 @@ impl ValidatorHook for Rules {
                     &[
                         "collectionId",
                         "columns",
+                        "columnDisplay",
                         "filters",
                         "groupBy",
                         "isDefault",

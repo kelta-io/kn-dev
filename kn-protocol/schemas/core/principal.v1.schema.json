@@ -56,6 +56,14 @@
       ],
       "maxLength": 64,
       "description": "(kn-dev spec p2/43 Q1) The IANA zone views compute in (time buckets, date ranges, `now`): the user's own `timezone`, else the tenant's `users.timezone.default`; null when neither is set, and the client uses the device's zone. Core always sends it; optional for readers of earlier answers."
+    },
+    "locale": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 35,
+      "description": "(kn-dev spec p8/14 R29) The BCP 47 locale views format in (`en-US`): the user's own `locale`, else the tenant's `users.locale.default`, with `_` turned into `-`; null when neither is set, and the client uses the device's locale. Core always sends it; optional for readers of earlier answers."
     }
   },
   "$defs": {

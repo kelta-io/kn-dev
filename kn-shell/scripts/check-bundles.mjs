@@ -45,7 +45,12 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // Kn-dev spec p8/18 raised it to its measured 1,097,844 plus 4%: `@kn/blocks`' relative-value binder (`relative.ts`:
 // `$user`, `$today`, `$now` in a list's fixed filters and list views) in the record blocks' chunk, and `kn.record-list`
 // 1.11.0's and `kn.stage-path` 1.1.0's contracts in `compiled.json`; the filter builder's relative row is view-runtime code.
-export const END_USER_JS_BUDGET = 1_141_758;
+// Kn-dev spec p8/14 PR 2 raised it to its measured 1,156,353 plus 4%: the value-format contracts in `compiled.json`
+// (`kn.record-field`'s display, `kn.data-table`'s format object, the value formats of `kn.stat`, `kn.chart`,
+// `kn.slider-input` and `kn.progress`; +5.6 kB), the format members, `units.json` and the member check in
+// `@kn/blocks`, the display's icon, tone and affix drawing, and `blocks.fieldDisplay.*` in the blocks' messages
+// (+4.6 kB). `FieldDisplayEditor` itself is a lazy chunk outside the walk.
+export const END_USER_JS_BUDGET = 1_202_607;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

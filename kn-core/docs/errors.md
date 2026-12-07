@@ -213,6 +213,19 @@ name, alias or listed `flag:<code>` of kn-protocol `ui/icons/icon-names.json`
 (`core_metadata::icons`). A name the stored row already holds at that pointer is not judged again.
 A config plan answers `422 ICON_UNKNOWN` instead.
 
+## Value formats and field display (kn-dev spec p8/14 PR 2)
+
+`formatMismatch` is a field code under `400 VALIDATION_FAILED` of a write that stores a value
+format: a field's `display.format`, a list view's `columnDisplay.<column>.format` and a metric's
+`format` (`core_metadata::value_format`, `value_display`). It points at the member that does not
+fit its kind (`/data/attributes/display/format/currencyDisplay`), at `minDigits` when it is above
+`digits`, at `unit` when it is not a unit of its kind, at `display/format/kind` when the field's
+type does not take the kind (R18), and at `display/valueIcon` on a field that is not text or a
+picklist (R21). A display rule's `when` that does not compile, does not return BOOLEAN or reads an
+encrypted field is `FORMULA_INVALID` at `/data/attributes/display/rules/<i>/when`, its
+diagnostics in `meta.diagnostics` (R22). `columnUnknown` is a `list-views` field code at
+`/data/attributes/columnDisplay/<key>` for a key that is not one of the view's columns (R24).
+
 ## View codes (spec p2/29)
 
 | Code | Status | Meaning |

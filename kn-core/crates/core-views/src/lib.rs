@@ -21,6 +21,7 @@ mod record;
 pub mod relative;
 mod state;
 mod value;
+pub mod value_format;
 
 pub use catalog::{Catalog, CollectionField, Descriptor, Metric, ModuleRoute, Slot};
 pub use chrome::{CHROME_VIEW, OUTLET, outlet_problem};

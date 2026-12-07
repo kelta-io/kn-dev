@@ -144,16 +144,54 @@ function Control({ aria, control, onChange, dispatch }: ControlProps): ReactNode
       return <ModelReference aria={aria} control={control} onChange={onChange} dispatch={dispatch} />;
     default:
       return (
-        <Input
-          {...aria}
-          testId={testId}
-          {...(control.decimal === true ? { type: 'text', inputMode: 'decimal' as const } : inputType(renderer))}
-          value={text}
-          onChange={(event) => onChange(event.target.value)}
-          disabled={disabled}
-        />
+        <Affixed affix={control.affix} testId={testId}>
+          <Input
+            {...aria}
+            testId={testId}
+            {...(control.decimal === true ? { type: 'text', inputMode: 'decimal' as const } : inputType(renderer))}
+            value={text}
+            onChange={(event) => onChange(event.target.value)}
+            disabled={disabled}
+          />
+        </Affixed>
       );
   }
+}
+
+/**
+ * The core's affix beside an input (kn-dev spec p8/14 R26): a currency's symbol in the user's
+ * locale, `%`, a unit's short name, each on the side the locale puts it. It is text beside the
+ * input, never part of the value: what the user types is sent as typed, never reformatted.
+ */
+function Affixed({
+  affix,
+  testId,
+  children,
+}: {
+  readonly affix: RenderModelRecordFormControl['affix'];
+  readonly testId: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  const start = affix?.start === undefined || affix.start === '' ? undefined : affix.start;
+  const end = affix?.end === undefined || affix.end === '' ? undefined : affix.end;
+  if (start === undefined && end === undefined) {
+    return children;
+  }
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {start === undefined ? null : (
+        <span data-testid={`${testId}-affix-start`} data-affix="start" className="shrink-0 text-muted-fg text-sm">
+          {start}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">{children}</span>
+      {end === undefined ? null : (
+        <span data-testid={`${testId}-affix-end`} data-affix="end" className="shrink-0 text-muted-fg text-sm">
+          {end}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function inputType(renderer: string): { type: string; step?: string; inputMode?: 'numeric' | 'decimal' } {
@@ -388,23 +426,25 @@ function ModelParts({ aria, control, renderer, value, onChange }: PartsProps): R
             <span id={partId} className="text-muted-fg text-xs">
               {t(part.labelKey)}
             </span>
-            <Input
-              {...aria}
-              id={id}
-              aria-labelledby={`${aria.id}-label ${partId}`}
-              testId={first ? `field-${field}` : `field-${field}-${part.key}`}
-              {...part.input}
-              className={part.inputClassName}
-              value={parts[part.key] ?? ''}
-              onChange={(event) => {
-                const next =
-                  renderer === 'currency' && part.key !== AMOUNT
-                    ? event.target.value.toUpperCase()
-                    : event.target.value;
-                onChange({ ...parts, [part.key]: next });
-              }}
-              disabled={disabled}
-            />
+            <Affixed affix={first ? control.affix : undefined} testId={`field-${field}`}>
+              <Input
+                {...aria}
+                id={id}
+                aria-labelledby={`${aria.id}-label ${partId}`}
+                testId={first ? `field-${field}` : `field-${field}-${part.key}`}
+                {...part.input}
+                className={part.inputClassName}
+                value={parts[part.key] ?? ''}
+                onChange={(event) => {
+                  const next =
+                    renderer === 'currency' && part.key !== AMOUNT
+                      ? event.target.value.toUpperCase()
+                      : event.target.value;
+                  onChange({ ...parts, [part.key]: next });
+                }}
+                disabled={disabled}
+              />
+            </Affixed>
           </div>
         );
       })}
