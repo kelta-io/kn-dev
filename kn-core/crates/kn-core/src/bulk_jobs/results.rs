@@ -1,10 +1,12 @@
 //! `GET /{slug}/api/bulk-jobs/{id}/results` (spec p6/09 C12): the job's results, once the job
 //! reads as the caller (else that read's `403` or `404`). JSON:API by default: the generic list
 //! of `bulk-job-results` with `filter[job]` forced, ordered by `row`, `page[size]` 100 unless
-//! asked (the collection's limit, 1000, caps it). CSV when `Accept` names `text/csv` and not the
-//! JSON:API type: the same list read in pages of 1000, so the same per-reader view (C22), every
-//! cell quoted and a formula's first character neutralized. `406` when neither is acceptable.
-
+//! asked (the list's page cap applies). CSV when `Accept` names `text/csv` and not the JSON:API
+//! type: the same list read page by page, following `links.next` (the list caps the 1000 asked),
+//! so the same per-reader view (C22), every cell quoted and a formula's first character
+//! neutralized. The CSV is streamed: the first page is read before the answer starts (its
+//! refusal is the answer), then each page is sent as it is read, one page in memory at a time; a
+//! later page that fails cuts the answer off. `406` when neither is acceptable.
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -165,39 +167,21 @@ pub(crate) async fn results(
         return core_api::records::list_with(State(records), request_id, head, BULK_JOB_RESULTS, &params).await;
     }
     params = with_param(params, "page[size]", &CSV_PAGE.to_string());
-    let mut out = String::from(HEADER);
-    out.push_str("\r\n");
-    for number in 1.. {
-        let page = with_param(params.clone(), "page[number]", &number.to_string());
-        let answer = core_api::records::list_with(
-            State(records.clone()),
-            request_id.clone(),
-            read_head.clone(),
-            BULK_JOB_RESULTS,
-            &page,
-        )
-        .await;
-        if answer.status() != StatusCode::OK {
-            return answer;
-        }
-        let Ok(body) = axum::body::to_bytes(answer.into_body(), PAGE_LIMIT).await else {
+    // The first page is read before the answer starts, so its refusal is the answer's status.
+    let reader = Pages {
+        records: records.clone(),
+        request_id: request_id.clone(),
+        head: read_head,
+        params,
+    };
+    let first = match reader.page(1).await {
+        Ok(rows) => rows,
+        Err(PageError::Answer(answer)) => return *answer,
+        Err(PageError::TooLarge) => {
             let ctx = core_api::records::context(request_id, &head, records.settings());
             return ctx.error(core_api::ApiError::internal(&"a results page over its limit"));
-        };
-        let document: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-        let rows = document
-            .get("data")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for resource in &rows {
-            out.push_str(&line(resource));
-            out.push_str("\r\n");
         }
-        if rows.len() < CSV_PAGE {
-            break;
-        }
-    }
+    };
     let disposition = format!("attachment; filename=\"bulk-job-{id}-results.csv\"");
     Response::builder()
         .status(StatusCode::OK)
@@ -205,8 +189,101 @@ pub(crate) async fn results(
         .header(header::CONTENT_DISPOSITION, disposition)
         .header(header::CACHE_CONTROL, "no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .body(Body::from(out))
+        .body(Body::from_stream(reader.stream(first)))
         .unwrap_or_else(|_| Response::new(Body::empty()))
+}
+
+/// A page read that did not answer rows.
+enum PageError {
+    /// The list's own non-`200` answer.
+    Answer(Box<Response>),
+    /// A page over [`PAGE_LIMIT`] bytes.
+    TooLarge,
+}
+
+/// The CSV's page reads (C12): the generic list as the caller, one page in memory at a time.
+struct Pages {
+    records: core_api::RecordsState<core_authz::RecordGate>,
+    request_id: RequestId,
+    head: RequestHead,
+    params: Vec<(String, String)>,
+}
+
+impl Pages {
+    /// Page `number`'s result resources, and whether the list links a next page. The list caps
+    /// `page[size]` at the collection's own limit, so the next page is the answer's
+    /// `links.next`, never inferred from the count.
+    async fn page(&self, number: usize) -> Result<(Vec<Value>, bool), PageError> {
+        let page = with_param(self.params.clone(), "page[number]", &number.to_string());
+        let answer = core_api::records::list_with(
+            State(self.records.clone()),
+            self.request_id.clone(),
+            self.head.clone(),
+            BULK_JOB_RESULTS,
+            &page,
+        )
+        .await;
+        if answer.status() != StatusCode::OK {
+            return Err(PageError::Answer(Box::new(answer)));
+        }
+        let body = axum::body::to_bytes(answer.into_body(), PAGE_LIMIT)
+            .await
+            .map_err(|_| PageError::TooLarge)?;
+        let document: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let next = document.pointer("/links/next").is_some_and(|next| !next.is_null());
+        let rows = match document {
+            Value::Object(mut document) => match document.remove("data") {
+                Some(Value::Array(rows)) => rows,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        Ok((rows, next))
+    }
+
+    /// The CSV as a stream of chunks: the header and `first`'s lines, then each later page's
+    /// lines as it is read, until a page links no next one. A later page that fails ends the
+    /// stream with an error, so the response is cut off rather than ending as a complete file.
+    fn stream(
+        self,
+        (first, more): (Vec<Value>, bool),
+    ) -> impl futures::Stream<Item = Result<axum::body::Bytes, std::io::Error>> + Send + 'static {
+        let mut chunk = String::from(HEADER);
+        chunk.push_str("\r\n");
+        let more = more && !first.is_empty();
+        push_lines(&mut chunk, &first);
+        let state = (self, Some(chunk), more.then_some(2_usize));
+        futures::stream::unfold(state, |(pages, ready, next)| async move {
+            if let Some(chunk) = ready {
+                return Some((Ok(axum::body::Bytes::from(chunk)), (pages, None, next)));
+            }
+            let number = next?;
+            match pages.page(number).await {
+                Ok((rows, more)) => {
+                    let mut chunk = String::new();
+                    push_lines(&mut chunk, &rows);
+                    let next = (more && !rows.is_empty()).then_some(number + 1);
+                    Some((Ok(axum::body::Bytes::from(chunk)), (pages, None, next)))
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        page = number,
+                        "bulk results: a later CSV page failed; the answer is cut off"
+                    );
+                    let error = std::io::Error::other("a results page could not be read");
+                    Some((Err(error), (pages, None, None)))
+                }
+            }
+        })
+    }
+}
+
+/// Appends each resource's CSV line.
+fn push_lines(out: &mut String, rows: &[Value]) {
+    for resource in rows {
+        out.push_str(&line(resource));
+        out.push_str("\r\n");
+    }
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use core_api::error::ApiError;
 use core_api::extension::{Computed, Reader, RecordExtension};
+use core_metadata::collection_schema::InputAttribute;
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
 use serde_json::{Map, Value, json};
@@ -76,12 +77,40 @@ async fn hidden_of(
     Ok(out)
 }
 
+/// A create's `file` (C5, C18): served as a write-only input, so `kn.file-input` in the seeded
+/// `core.bulk-jobs.new` form has a field to set. The create route reads it; no row stores it, so
+/// no answer, history entry or event carries it.
+pub(crate) const FILE_INPUT: InputAttribute = InputAttribute {
+    name: "file",
+    display_name: "File",
+    description: "The rows to write: the file's name, media type and bytes in standard base64 (C5).",
+    required: true,
+    schema: file_schema,
+};
+
+fn file_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["name", "mediaType", "content"],
+        "additionalProperties": false,
+        "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "mediaType": {"type": "string"},
+            "content": {"type": "string", "contentEncoding": "base64"}
+        }
+    })
+}
+
 /// `bulk-jobs`: `fileName` and `columns`.
 pub(crate) struct JobsExtension;
 
 impl RecordExtension for JobsExtension {
     fn input_only(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    fn served_inputs(&self) -> &'static [InputAttribute] {
+        &[FILE_INPUT]
     }
 
     fn computed<'a>(&'a self, tx: &'a mut TenantTx<'_>, ids: &'a [Uuid]) -> BoxFuture<'a, Result<Computed, ApiError>> {
@@ -192,6 +221,29 @@ impl RecordExtension for ResultsExtension {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// C18: the served definition of `bulk-jobs` lists `file` as a write-only input of the shape
+    /// `kn.file-input` writes; the create route reads it, so the record entry takes nothing out.
+    #[test]
+    fn jobs_serve_file_as_a_write_only_input() {
+        let jobs = JobsExtension;
+        assert!(jobs.input_only().is_empty());
+        let [file] = jobs.served_inputs() else {
+            panic!("one input")
+        };
+        assert_eq!(file.name, "file");
+        assert!(file.required);
+        let mut attributes = json!({"fields": [], "schema": {"type": "object", "properties": {}}});
+        core_metadata::collection_schema::serve_inputs(&mut attributes, jobs.served_inputs());
+        assert_eq!(attributes["fields"][0]["writeOnly"], true);
+        assert_eq!(attributes["fields"][0]["type"], "JSON");
+        let property = &attributes["schema"]["properties"]["file"];
+        assert_eq!(property["writeOnly"], true);
+        assert_eq!(property["required"], json!(["name", "mediaType", "content"]));
+        assert_eq!(property["additionalProperties"], false);
+        assert!(attributes["schema"].get("required").is_none());
+        assert!(ResultsExtension.served_inputs().is_empty());
+    }
 
     #[test]
     fn a_non_owner_loses_hidden_fields_and_rules() {

@@ -537,6 +537,13 @@ impl<G: Gate> RecordsState<G> {
         self.extensions.get(collection)
     }
 
+    /// The write-only inputs `collection`'s record extension serves in its definition (kn-dev
+    /// spec p6/09 C18); none without an extension.
+    pub fn served_inputs(&self, collection: &str) -> &'static [core_metadata::collection_schema::InputAttribute] {
+        self.extension(collection)
+            .map_or(&[], |extension| extension.served_inputs())
+    }
+
     /// The engine.
     pub fn engine(&self) -> &Engine {
         &self.engine

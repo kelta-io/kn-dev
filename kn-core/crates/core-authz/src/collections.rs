@@ -521,6 +521,11 @@ fn served_definition(
         attributes.insert("relatedLists".to_owned(), readable_related(inputs, related));
     }
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
+    // Kn-dev spec p6/09 C18: a record extension's write-only create inputs, before the caller's
+    // projection hashes the schema again.
+    if let Some(records) = &state.records {
+        core_metadata::collection_schema::serve_inputs(&mut schema, records.served_inputs(&name));
+    }
     let view = caller_view(state, caller, &name)?;
     if let Some(view) = &view {
         core_metadata::collection_schema::project(&mut schema, &view.view);

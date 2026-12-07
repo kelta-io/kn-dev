@@ -779,6 +779,7 @@ mod tests {
             "core.api.me.tokens.mint Root tenant=true /api/me/tokens POST -> kn-core Required api",
             "core.api.tenants Root tenant=true /api/tenants GET,HEAD -> kn-core Optional api",
             "core.api.tenants.one Root tenant=true /api/tenants/* GET,HEAD -> kn-core Optional api",
+            "core.bulk-jobs.create Root tenant=true /api/bulk-jobs POST -> kn-core Required api",
             "core.modules.routes Root tenant=true /modules/** * -> ModuleRoutes Public api",
             "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api",
             "edge.api Root tenant=false /api/** * -> NotFound Public api",

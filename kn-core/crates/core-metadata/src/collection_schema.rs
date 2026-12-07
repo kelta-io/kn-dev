@@ -320,6 +320,70 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
     }
 }
 
+/// A write-only input of a collection's create that no record stores (kn-dev spec p6/09 C18):
+/// what its form needs to hold and send it. A record extension declares its own
+/// (`core_api::extension::RecordExtension::served_inputs`); [`serve_inputs`] adds them to the
+/// served definition. Nothing reads it back: no answer, history entry or event carries it.
+#[derive(Clone, Copy, Debug)]
+pub struct InputAttribute {
+    /// The attribute's name in a create's `data.attributes`.
+    pub name: &'static str,
+    /// Its label.
+    pub display_name: &'static str,
+    /// What it takes.
+    pub description: &'static str,
+    /// A create needs it.
+    pub required: bool,
+    /// Its JSON Schema, served under the definition's `schema.properties` with `writeOnly`.
+    pub schema: fn() -> Value,
+}
+
+/// `attributes` (a served `collection-definitions` resource's) with `inputs` added: each a
+/// `fields` entry of type `JSON` with `writeOnly: true` (a form takes it, no read serves it) and a
+/// `writeOnly` property of `schema`, left out of `schema.required` since no stored record holds
+/// it; `schemaHash` is computed again. An input named like a served field changes nothing, so a
+/// field always wins. Run before [`project`], which hashes again over the caller's view.
+pub fn serve_inputs(attributes: &mut Value, inputs: &[InputAttribute]) {
+    if inputs.is_empty() {
+        return;
+    }
+    let taken: std::collections::BTreeSet<String> = attributes
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|field| field.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let fresh = inputs.iter().filter(|input| !taken.contains(input.name));
+    for input in fresh {
+        if let Some(Value::Array(fields)) = attributes.get_mut("fields") {
+            fields.push(json!({
+                "name": input.name,
+                "displayName": input.display_name,
+                "type": "JSON",
+                "required": input.required,
+                "unique": false,
+                "immutable": false,
+                "isRelationship": false,
+                "description": input.description,
+                "systemMaintained": false,
+                "writeOnly": true,
+            }));
+        }
+        if let Some(Value::Object(properties)) = attributes.pointer_mut("/schema/properties") {
+            let mut schema = (input.schema)();
+            if let Value::Object(map) = &mut schema {
+                map.insert("writeOnly".to_owned(), json!(true));
+            }
+            properties.insert(input.name.to_owned(), schema);
+        }
+    }
+    if let Some(schema) = attributes.get("schema") {
+        let hash = schema::schema_hash(schema);
+        attributes["schemaHash"] = json!(hash);
+    }
+}
+
 /// Whether `field`'s derivation reads a source `view` hides (R18): a field of its own collection
 /// its expression reads or a lookup's reference, or a lookup's field of the reference's target.
 /// A reference whose target is not served, or an expression that does not parse, hides it.
@@ -841,6 +905,83 @@ mod tests {
     fn record(value: Value) -> Record {
         let Value::Object(map) = value else { panic!("an object") };
         map
+    }
+
+    fn file_schema() -> Value {
+        json!({"type": "object", "required": ["name", "content"],
+            "properties": {"name": {"type": "string"}, "content": {"type": "string"}}})
+    }
+
+    const FILE: InputAttribute = InputAttribute {
+        name: "file",
+        display_name: "File",
+        description: "The rows to write.",
+        required: true,
+        schema: file_schema,
+    };
+
+    fn served() -> Value {
+        let schema = json!({"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]});
+        let hash = schema::schema_hash(&schema);
+        json!({"name": "jobs", "fields": [{"name": "status", "type": "STRING"}],
+            "schema": schema, "schemaHash": hash})
+    }
+
+    /// Kn-dev spec p6/09 C18: an extension's input is served as a write-only `JSON` field and a
+    /// write-only schema property, never required of a stored record, and the hash follows.
+    #[test]
+    fn inputs_are_served_write_only() {
+        let mut attributes = served();
+        let before = attributes["schemaHash"].clone();
+        serve_inputs(&mut attributes, &[FILE]);
+        assert_eq!(
+            attributes["fields"][1],
+            json!({"name": "file", "displayName": "File", "type": "JSON", "required": true,
+                "unique": false, "immutable": false, "isRelationship": false,
+                "description": "The rows to write.", "systemMaintained": false, "writeOnly": true})
+        );
+        let mut property = file_schema();
+        property["writeOnly"] = json!(true);
+        assert_eq!(attributes["schema"]["properties"]["file"], property);
+        assert_eq!(
+            attributes["schema"]["required"],
+            json!(["status"]),
+            "no stored record holds it"
+        );
+        assert_ne!(attributes["schemaHash"], before);
+        assert_eq!(
+            attributes["schemaHash"],
+            json!(schema::schema_hash(&attributes["schema"]))
+        );
+    }
+
+    #[test]
+    fn no_inputs_and_a_named_field_change_nothing() {
+        let mut attributes = served();
+        serve_inputs(&mut attributes, &[]);
+        assert_eq!(attributes, served());
+        let status = InputAttribute { name: "status", ..FILE };
+        serve_inputs(&mut attributes, &[status]);
+        assert_eq!(attributes, served(), "a field wins over an input of its name");
+    }
+
+    /// The caller's view still applies after: `project` hashes over what it shows, input included.
+    #[test]
+    fn a_projected_view_keeps_the_input() {
+        let mut attributes = served();
+        serve_inputs(&mut attributes, &[FILE]);
+        let view = DefinitionView {
+            hidden: ["status".to_owned()].into(),
+            ..DefinitionView::default()
+        };
+        project(&mut attributes, &view);
+        assert_eq!(attributes["fields"].as_array().map(Vec::len), Some(1));
+        assert_eq!(attributes["fields"][0]["name"], "file");
+        assert!(attributes["schema"]["properties"].get("file").is_some());
+        assert_eq!(
+            attributes["schemaHash"],
+            json!(schema::schema_hash(&attributes["schema"]))
+        );
     }
 
     fn reference(id: &str, child: &str, field: &str, target: &str) -> Record {

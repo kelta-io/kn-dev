@@ -28,6 +28,13 @@ pub trait RecordExtension: Send + Sync + 'static {
     /// The attributes a write accepts that no pipeline stage may see.
     fn input_only(&self) -> &'static [&'static str];
 
+    /// The write-only inputs a create takes that no record stores, served in the collection's
+    /// definition so a form can hold and send them (kn-dev spec p6/09 C18,
+    /// [`core_metadata::collection_schema::serve_inputs`]). The default is none.
+    fn served_inputs(&self) -> &'static [core_metadata::collection_schema::InputAttribute] {
+        &[]
+    }
+
     /// The computed attributes of the records `ids`, read in the request's transaction. Every
     /// id the answer renders gets an entry; a record without state gets the defaults.
     fn computed<'a>(&'a self, tx: &'a mut TenantTx<'_>, ids: &'a [Uuid]) -> BoxFuture<'a, Result<Computed, ApiError>>;

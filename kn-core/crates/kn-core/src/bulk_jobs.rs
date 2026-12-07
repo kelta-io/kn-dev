@@ -134,12 +134,14 @@ impl BulkSettings {
         }
     }
 
-    /// The batch queue kind's policy (C11).
+    /// The batch queue kind's policy (C11). The batch handler enforces `bulk.batch-timeout-seconds`
+    /// itself, so a timed-out batch is rolled back and retried like a busy one (it counts an
+    /// attempt); the queue's own timeout, [`BATCH_TIMEOUT_GRACE`] later, is only the backstop.
     pub(crate) fn policy(&self) -> JobPolicy {
         JobPolicy {
             max_attempts: self.retry_max_attempts,
             backoff: self.retry_backoff,
-            timeout: self.batch_timeout,
+            timeout: self.batch_timeout + BATCH_TIMEOUT_GRACE,
         }
     }
 
@@ -153,6 +155,10 @@ impl BulkSettings {
         }
     }
 }
+
+/// How long after the batch's own timeout (C11) the queue's timeout cancels it: the queue gives
+/// up on its first timeout (spec p3/01 C11), so the handler's must fire first.
+pub(crate) const BATCH_TIMEOUT_GRACE: Duration = Duration::from_secs(5);
 
 /// The routes' state: the record routes' and this process's count of creates parsing (C5).
 #[derive(Clone)]
