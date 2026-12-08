@@ -277,7 +277,7 @@ main artifact and final SDK commit must pass the live comparison before facade m
 The Phase 2 gate passed on 2026-11-11: kn-dev `gate.yml` workflow run
 [42879191033](https://github.com/kelta-io/kn-dev/actions/runs/42879191033), manual dispatch at
 kn-dev `d50134c` (`phase=2`), on the source candidate
-[`candidates/implemented-platform-cohort-p2-b13.yaml`](../../candidates/implemented-platform-cohort-p2-b13.yaml)
+[`candidates/implemented-platform-cohort-p2-b13.yaml`](https://github.com/kelta-io/kn-dev/blob/d770b32346a51dae3cc4c0708872d28037bf27df/candidates/implemented-platform-cohort-p2-b13.yaml)
 (sha256 `b170731e…`) with the list `acceptance/gate/p2.yaml` (sha256 `60e109ab…`). Every running
 image matched its pinned digest, every run was sealed and the secret scans were clean.
 

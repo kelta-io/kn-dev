@@ -28,7 +28,8 @@ type. Rows stay in the module tables below for history.
 **Decisions (2026-10-31):**
 - Identity is written in Rust, gated by the OpenID Foundation conformance suite and SAML
   interop tests. Never auto-merged.
-- Repos are **private** under `kelta-io`; public later, once there is a winner.
+- Repos are **private** under `kelta-io`; public later, once there is a winner. *Superseded
+  2026-12-08: kn-dev is public, full history, Apache-2.0 (Repos → Licenses).*
 - This supersedes the 2026-10-30 "no big-bang Rust, auth stays Java" direction **for the new
   project only**; today's repo finishes slice 9 as planned.
 
@@ -540,7 +541,7 @@ resolution (PAT lookup, user + profile + groups claims), tenant + custom-domain 
 route/module registry feed, compiled Cedar policy sets, rate-limit + IP-allowlist config, credential
 verification, JIT provisioning, session revocation. They may use NATS; tenant modules never do.
 
-## Repos (private, `kelta-io`)
+## Repos (`kelta-io`)
 
 The platform is one repository, **`kn-dev`** (spec ops/monorepo, 2026-11-16). The former platform
 repos are its top-level directories, imported with their history; their old repos are archived,
@@ -577,10 +578,11 @@ Security paths (`.github/security-paths.yaml`: `kn-identity/`, `kn-edge/`, `kn-n
 authz and module paths, …): CODEOWNERS generated from that list, and kn-dev's
 ruleset blocks the merge until a code owner approves.
 
-Licenses: `kn-protocol`, `kn-sdk-rust` and `kn-sdk-web` are **MIT**, the same as today's module
-protocol and SDKs (decided 2026-10-31, kelta-io/kelta#2131), so a third-party module in any
-language can use them. The license for core and the other repos is still open: today's platform
-is AGPL-3.0-only.
+Licenses (Craig, 2026-12-08): every part of kn-dev, the SDK mirrors included, is **Apache-2.0**,
+copyright RZWare LLC (root `LICENSE` and `NOTICE`), and kn-dev is public with its full history.
+This replaces the 2026-10-31 decision (MIT for `kn-protocol`, `kn-sdk-rust` and `kn-sdk-web`,
+core's license open): Apache-2.0 is as permissive for a third-party module and adds a patent
+grant. A fork PR's CI runs on the self-hosted runners only after a maintainer approves it.
 
 CI runners: every kn-dev and module workflow job, like every `kelta-io/kelta` job, runs on one of three shared
 homelab ARC sizes registered for the `kelta-io` org, `kelta-small`, `kelta-medium` and `kelta-large`
@@ -610,7 +612,7 @@ requires the one check `Quality Gate` and a code owner's review on a security pa
 
 | Today | Recommendation | Why |
 |---|---|---|
-| PostgreSQL (CNPG) + pgvector + `tsvector` | **keep** | RLS, transactions and the data model are the platform. Search stays in Postgres so RLS and FLS cover it. Spike k evaluated **ParadeDB `pg_search`** (BM25 on pgrx): better relevance, but the Community edition refuses queries on hot standbys and an index build crashed a standby (HA is Enterprise-only), so `core-search` ships `tsvector` behind a search-backend trait with tuned semantics (OR ranked by score, `ts_rank` normalization 1, per-collection text-search config). `pg_search` returns only with a WAL-safe replica story ([spike k](spikes/k-pg-search/RESULT.md)) |
+| PostgreSQL (CNPG) + pgvector + `tsvector` | **keep** | RLS, transactions and the data model are the platform. Search stays in Postgres so RLS and FLS cover it. Spike k evaluated **ParadeDB `pg_search`** (BM25 on pgrx): better relevance, but the Community edition refuses queries on hot standbys and an index build crashed a standby (HA is Enterprise-only), so `core-search` ships `tsvector` behind a search-backend trait with tuned semantics (OR ranked by score, `ts_rank` normalization 1, per-collection text-search config). `pg_search` returns only with a WAL-safe replica story ([spike k](https://github.com/kelta-io/kn-dev/blob/50de55f98e807901284f59a1371b0b34274abd72/spikes/k-pg-search/RESULT.md)) |
 | NATS JetStream | **keep, use more of it** | already the event backbone; official Rust client; its **KV** (per-key TTL, watch) takes over Redis's session and revocation jobs |
 | Redis | **drop** | sessions → NATS KV; PAT revocation → NATS KV *watch* (pushed to every edge instantly, no polling); caches → in-process `moka` with NATS invalidation (the pattern core already uses); rate limits → in-process GCRA (`governor`) with replica-aware budgets plus a 1 s usage sync through NATS KV; quota counters (AI tokens, video minutes) → Postgres, batched. Fallback if the Phase 0 spike fails: **Valkey** (BSD), not Redis (license changed twice since 2024) |
 | Cerbos PDP (Go, gRPC, 320 MiB, ~27 ms checks, fail-closed breaker, 50-resource batches) | **replace with embedded Cedar** (`cedar-policy`, Rust, Apache-2.0) | in-process evaluation in microseconds, no sidecar, no breaker, no batch limit. Typed policies validated against a schema generated from metadata. **Partial evaluation** turns a list query's policy into a SQL predicate, so row filtering happens in the database instead of after the fetch. **Policy analysis** shows, on the profile-change screen, whether an edit widens access. Compiles to WASM, which powers the permission simulator in the browser (Phase 8) |

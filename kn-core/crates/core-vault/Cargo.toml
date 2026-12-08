@@ -1,5 +1,6 @@
 [package]
 name = "core-vault"
+license = "Apache-2.0"
 description = "The credentials vault (spec p3/05): the envelope and its binding, the credential-types catalog."
 version.workspace = true
 edition.workspace = true

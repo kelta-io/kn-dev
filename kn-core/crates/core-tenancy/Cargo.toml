@@ -1,5 +1,6 @@
 [package]
 name = "core-tenancy"
+license = "Apache-2.0"
 description = "Tenants (spec p1/06): the tenant registry and the TenantScope it gives, the lifecycle rules, provisioning and the tenant reads of the internal API."
 version.workspace = true
 edition.workspace = true

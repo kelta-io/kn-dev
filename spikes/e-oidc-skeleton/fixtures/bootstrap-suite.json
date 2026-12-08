@@ -1,7 +1,0 @@
-{
-  "issuer": "https://kn-spike-e-op:8443",
-  "bind": "0.0.0.0:8443",
-  "tls": { "cert_pem": "/spike/fixtures/tls/op.crt", "key_pem": "/spike/fixtures/tls/op.key" },
-  "jwk_set_path": "/spike/fixtures/jwk_set.json",
-  "seed_path": "/spike/fixtures/seed.json"
-}

@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-platform",
+  "license": "Apache-2.0",
   "private": true,
   "description": "The acceptance/platform/ suite: black-box specs for Kelta Next's platform services (events first). Kelta Next only.",
   "type": "module",

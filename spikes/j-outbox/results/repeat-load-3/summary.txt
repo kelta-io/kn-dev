@@ -1,3 +1,0 @@
-writer done: committed=90638 rolled_back=4762 errors=0 slim=0 elapsed=90.0s committed_rate=1007/s
-load: wal_bytes=147525880 commits=90638 max_depth=21
-load: verify PASS: records=68038 committed_events=90638 stream_messages=90638 lost=0 duplicated=0 dup_msg_ids=0 phantom_versions=0 messages_for_unknown_records=0 rolled_back_leaks=0 header_mismatches=0 reordered_records=0 slim=0 outbox_live=0 outbox_dead=0

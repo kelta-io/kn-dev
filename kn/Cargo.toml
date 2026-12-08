@@ -1,5 +1,6 @@
 [package]
 name = "kn"
+license = "Apache-2.0"
 description = "Kelta Next all-in-one binary: every service in one process (dev, CI, small installs)."
 version = "0.1.0"
 edition = "2024"

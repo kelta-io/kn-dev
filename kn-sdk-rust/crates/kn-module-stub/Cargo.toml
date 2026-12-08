@@ -6,7 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 publish = false
 version = "0.45.0"
-license = "MIT"
+license = "Apache-2.0"
 
 [lints]
 workspace = true

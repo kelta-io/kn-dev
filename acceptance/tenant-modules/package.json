@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-tenant-modules",
+  "license": "Apache-2.0",
   "private": true,
   "description": "The acceptance/tenant-modules/ suite: black-box specs for Kelta Next's Phase 6 tenant modules (kn-alerting), each run against the real module beside the stack. Kelta Next only.",
   "type": "module",

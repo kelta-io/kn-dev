@@ -770,6 +770,10 @@ workflows. That keeps today's model.
 A part goes public as a **mirror repo**, never by making kn-dev public. Rule 0 already keeps every
 repo free of tenant data, and the license of core is still open (ROADMAP → Repos).
 
+> **Amended 2026-12-08 (Craig):** kn-dev itself goes public, with its full history, under
+> Apache-2.0 (RZWare LLC), the license of every part. The SDK mirrors below stay: out-of-tree
+> modules build on their release tags.
+
 - **Export.** `scripts/monorepo/export.sh <area> <out>` (`<area>` is `kn-sdk-rust` or
   `kn-sdk-web`) writes `git archive` of `<area>/` at `KN_EXPORT_REF` (default `HEAD`), with every
   symlink of `monorepo/symlinks.txt` dereferenced (`scripts/monorepo/export.py`). It adds the

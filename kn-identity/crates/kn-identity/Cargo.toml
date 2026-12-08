@@ -1,5 +1,6 @@
 [package]
 name = "kn-identity"
+license = "Apache-2.0"
 description = "Kelta Next identity: the per-tenant OIDC provider, password sign-in, claim links and direct login (spec p1/09a), and its split-topology binary."
 version.workspace = true
 edition.workspace = true

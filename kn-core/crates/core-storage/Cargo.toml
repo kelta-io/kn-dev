@@ -1,5 +1,6 @@
 [package]
 name = "core-storage"
+license = "Apache-2.0"
 description = "User tables (spec p1/07): the storage contract, the DDL planner and engine over kn-db's DDL session, the reconcile step and the user-collection registry."
 version.workspace = true
 edition.workspace = true

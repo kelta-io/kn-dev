@@ -1,5 +1,6 @@
 [package]
 name = "core-flow-runs"
+license = "Apache-2.0"
 description = "Flow runs (spec p3/03): the engine on the jobs queue, one state per queue job; flow-runs and flow-run-steps; launch, cancel and retry; subflows; the flow.run job type."
 version.workspace = true
 edition.workspace = true

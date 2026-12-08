@@ -1,5 +1,6 @@
 [package]
 name = "core-documents"
+license = "Apache-2.0"
 description = "Documents (spec p6/12): the vendored renderer and fonts, the template validator, the snapshot's shape and the stored PDFs. A security path."
 version.workspace = true
 edition.workspace = true

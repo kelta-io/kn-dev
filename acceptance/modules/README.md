@@ -24,7 +24,7 @@ reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
 `tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/09's 26 ([`specs/p4/09-modules-pages.md`](../../specs/p4/09-modules-pages.md), §6):
 `tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
-`tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's cases went with it too. Slice p4/16's 14 ([`specs/p4/16-retire-module-ui.md`](../../specs/p4/16-retire-module-ui.md), §6):
+`tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's cases went with it too. Slice p4/16's 14 ([`specs/p4/16-retire-module-ui.md`](../../specs/p4/16-retire-module-code-ui.md), §6):
 `tests/no-ui-code.spec.ts` (no door takes a `ui` member or a `components` file, nothing serves module code, and kn-files', kn-observability's and the generic HTML part's pages in the browser), below; they typecheck and list and have not run. Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
 `tests/billing.spec.ts` (kn-billing against `stripe-mock`: checkout, the portal, the Stripe webhook, its
 pages; and the module-route redirect answer), below. Slice p4/13's 26 ([`specs/p4/13-billing-entitlements.md`](../../specs/p4/13-billing-entitlements.md), §6):

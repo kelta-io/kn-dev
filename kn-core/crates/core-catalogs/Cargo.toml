@@ -1,5 +1,6 @@
 [package]
 name = "core-catalogs"
+license = "Apache-2.0"
 description = "The field-types catalog and the closed set of storage types it is built on (spec p1/03)."
 version.workspace = true
 edition.workspace = true

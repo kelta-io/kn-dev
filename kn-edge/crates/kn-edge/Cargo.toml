@@ -1,5 +1,6 @@
 [package]
 name = "kn-edge"
+license = "Apache-2.0"
 description = "Kelta Next edge: the Pingora adapter around kn-edge-core and the split-topology binary (spec p1/10)."
 version.workspace = true
 edition.workspace = true

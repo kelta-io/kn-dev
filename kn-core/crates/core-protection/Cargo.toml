@@ -1,5 +1,6 @@
 [package]
 name = "core-protection"
+license = "Apache-2.0"
 description = "Field protection (spec p2/21): the key ring, the envelope, the plaintext codec and the legacy readers."
 version.workspace = true
 edition.workspace = true

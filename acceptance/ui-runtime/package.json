@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-ui-runtime",
+  "license": "Apache-2.0",
   "private": true,
   "description": "Draft P2/29 authorized declarative view runtime contracts; Next only, not an implemented milestone.",
   "type": "module",

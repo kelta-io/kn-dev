@@ -1,5 +1,6 @@
 [package]
 name = "core-query"
+license = "Apache-2.0"
 description = "The record query engine (spec p1/08): the list grammar, sea-query SQL over the definition, pagination, get by id or display field, the write paths over the pipeline, cascades and the database error mapping."
 version.workspace = true
 edition.workspace = true

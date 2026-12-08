@@ -3,6 +3,7 @@
 # contains a guest's memory safety). `build.sh` builds it and writes `probe.wasm` and its sha256.
 [package]
 name = "core-wasm-probe"
+license = "Apache-2.0"
 version = "0.0.0"
 edition = "2024"
 publish = false

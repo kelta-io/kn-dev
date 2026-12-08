@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-modules",
+  "license": "Apache-2.0",
   "private": true,
   "description": "The acceptance/modules/ suite: black-box specs for Kelta Next's Phase 4 module host (manifests and the registry, install, invocation, events, routes, module UI, wasm). Kelta Next only.",
   "type": "module",
