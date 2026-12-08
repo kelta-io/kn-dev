@@ -12,9 +12,14 @@
 // Unsaved input is guarded (spec p2/19 R14): while the form holds it, leaving the page for another
 // path asks first (Stay or Leave, an alert dialog), and closing or reloading the tab asks the
 // browser's question. A save, or a change of query alone, never asks.
+// 1.3.0 (kn-dev spec p2/33 R32, R33): every list has a provenance column and every item a
+// provenance line, each with the "Modified" mark on a package row the tenant changed
+// (`provenance.tsx`); `columnLayout`, `filters` and `defaultSort` shape the list as `kn.record-list`'s
+// do; `startValues` fills a new item's fields (a key's prefix, say), each still the admin's to change.
 import {
   type FieldControlOptions,
   type FieldEditor,
+  type FilterSpec,
   type RecordAction,
   RecordDetail,
   RecordForm,
@@ -31,6 +36,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef
 import { useBlocker } from 'react-router';
 import { ConfigHistory } from './ConfigHistory.tsx';
 import { FIELD_EDITORS } from './fieldEditors.ts';
+import { ItemProvenance, useProvenanceColumn } from './provenance.tsx';
 
 interface ConfigType {
   readonly attributes: {
@@ -45,15 +51,39 @@ const NO_ACTIONS: readonly string[] = [];
 /** A read-only field's value as text: these are ids and names, never a formatted value. */
 const shownValue = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
-/** `fieldEditors`' entries whose key has code, as the record form's field options. */
-function editorsOf(value: unknown): FieldControlOptions | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const options: Record<string, { readonly editor: FieldEditor }> = {};
-  for (const [field, key] of Object.entries(value)) {
+const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * The record form's field options: `fieldEditors`' entries whose key has code, and on a create
+ * `startValues`' text entries as each field's starting value.
+ */
+function controlsOf(editors: unknown, starts: unknown, creating: boolean): FieldControlOptions | undefined {
+  const options: Record<string, { editor?: FieldEditor; value?: string }> = {};
+  for (const [field, key] of Object.entries(object(editors) ? editors : {})) {
     const editor = typeof key === 'string' ? FIELD_EDITORS[key] : undefined;
     if (editor !== undefined) options[field] = { editor };
   }
+  if (creating) {
+    for (const [field, value] of Object.entries(object(starts) ? starts : {})) {
+      if (typeof value === 'string') options[field] = { ...options[field], value };
+    }
+  }
   return Object.keys(options).length === 0 ? undefined : options;
+}
+/** The list's shape: `kn.record-list`'s own props, passed through as the view gives them. */
+interface ListShape {
+  readonly columnLayout?: readonly { readonly field: string; readonly label?: string }[];
+  readonly filters?: readonly FilterSpec[];
+  readonly defaultSort?: string;
+}
+function listShapeOf(props: Readonly<Record<string, unknown>>): ListShape {
+  return {
+    ...(Array.isArray(props.columnLayout)
+      ? { columnLayout: props.columnLayout as NonNullable<ListShape['columnLayout']> }
+      : {}),
+    ...(Array.isArray(props.filters) ? { filters: props.filters as readonly FilterSpec[] } : {}),
+    ...(typeof props.defaultSort === 'string' && props.defaultSort !== '' ? { defaultSort: props.defaultSort } : {}),
+  };
 }
 const keys = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : NO_ACTIONS;
@@ -66,7 +96,12 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
   const creating = props.mode === 'new';
   const actions = keys(props.actions);
   const readOnlyFields = keys(props.readOnlyFields);
-  const fieldControls = useMemo(() => editorsOf(props.fieldEditors), [props.fieldEditors]);
+  const fieldControls = useMemo(
+    () => controlsOf(props.fieldEditors, props.startValues, creating),
+    [props.fieldEditors, props.startValues, creating],
+  );
+  const { columnLayout, filters, defaultSort } = props;
+  const list = useMemo(() => listShapeOf({ columnLayout, filters, defaultSort }), [columnLayout, filters, defaultSort]);
   const listRoute = text(props.listRoute) ?? '';
   const routes: RouteNames = {
     list: listRoute,
@@ -105,6 +140,7 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
           actions={actions}
           readOnlyFields={readOnlyFields}
           fieldControls={fieldControls}
+          list={list}
         />
       )}
     </div>
@@ -121,6 +157,7 @@ interface EditorProps {
   readonly actions: readonly string[];
   readonly readOnlyFields: readonly string[];
   readonly fieldControls: FieldControlOptions | undefined;
+  readonly list: ListShape;
 }
 
 function Editor({
@@ -133,21 +170,14 @@ function Editor({
   actions,
   readOnlyFields,
   fieldControls,
+  list,
 }: EditorProps): ReactNode {
   if (id === undefined && !creating) {
-    return (
-      <div data-testid="config-list">
-        <RecordList
-          collection={configType}
-          title={title}
-          routes={readOnly ? { list: routes.list, detail: routes.detail } : routes}
-          rowActions={readOnly ? [] : ['edit', 'delete']}
-        />
-      </div>
-    );
+    return <ConfigList configType={configType} title={title} readOnly={readOnly} routes={routes} list={list} />;
   }
   return (
     <>
+      {id === undefined ? null : <ItemProvenance configType={configType} id={id} />}
       {id === undefined || (actions.length === 0 && readOnlyFields.length === 0) ? null : (
         <ConfigItemHeader configType={configType} id={id} actions={actions} readOnlyFields={readOnlyFields} />
       )}
@@ -224,6 +254,35 @@ function UnsavedGuard({ unsaved }: { readonly unsaved: RefObject<boolean> }): Re
       testId="config-unsaved-dialog"
       confirmTestId="config-unsaved-leave"
     />
+  );
+}
+
+/** A type's items: the generic record list with the provenance column (kn-dev spec p2/33 R32). */
+function ConfigList({
+  configType,
+  title,
+  readOnly,
+  routes,
+  list,
+}: {
+  readonly configType: string;
+  readonly title: string;
+  readonly readOnly: boolean;
+  readonly routes: RouteNames;
+  readonly list: ListShape;
+}): ReactNode {
+  const provenance = useProvenanceColumn(configType);
+  return (
+    <div data-testid="config-list">
+      <RecordList
+        collection={configType}
+        title={title}
+        routes={readOnly ? { list: routes.list, detail: routes.detail } : routes}
+        rowActions={readOnly ? [] : ['edit', 'delete']}
+        extraColumns={provenance}
+        {...list}
+      />
+    </div>
   );
 }
 

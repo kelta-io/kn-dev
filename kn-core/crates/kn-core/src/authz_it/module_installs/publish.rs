@@ -336,3 +336,68 @@ async fn one_modules_event_is_delivered_to_another_and_not_back(pool: PgPoolOpti
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(f.deliveries().len(), 1, "the publisher's own subscription gets nothing");
 }
+
+/// C23 with spec p3/09 C10: an event a module publishes naming a run starts runs one deeper than
+/// that run's root; past `flows.trigger.max-chain-depth` the run is created `FAILED`
+/// (`Flow.ChainDepthExceeded`), so a flow that makes the module publish what starts it stops.
+#[sqlx::test(migrations = false)]
+async fn a_module_event_past_the_chain_depth_fails_the_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_flow_runs::events::CHAIN_DEPTH_EXCEEDED;
+
+    let f = Fixture::new(pool, connect, &[("flows.trigger.max-chain-depth", "1")]).await;
+    let (_, principal) = f.publisher().await;
+    let flow = json!({
+        "name": "on-paid", "displayName": "On paid",
+        "trigger": {"type": "event", "config": {"event": PAID}},
+        "runAs": format!("admin@{}.example.com", f.h.b.slug), "active": true,
+        "definition": {"startAt": "Done", "states": {"Done": {"type": "succeed"}}},
+    });
+    let (status, body) = f.h.post(&f.h.b, f.h.b.admin, "flows", flow).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let mut cause: Option<Uuid> = None;
+    let mut chain = Vec::new();
+    for n in 0..3 {
+        let id = Uuid::now_v7();
+        let mut paid = event(Some(id), PAID, json!({"invoiceId": format!("inv-{n}")}));
+        if let Some(run) = cause {
+            paid["data"]["relationships"] = json!({"run": {"data": {"type": "flow-runs", "id": run}}});
+        }
+        let ok = f.publish(principal, SERVICE, &paid).await;
+        assert_eq!(ok.status, StatusCode::CREATED, "{}", ok.body);
+        let (run, status, error, depth) = f.run_started_by(id).await;
+        chain.push((depth, error, status));
+        cause = Some(run);
+    }
+    assert_eq!(
+        chain,
+        [
+            (0, None, "SUCCEEDED".to_owned()),
+            (1, None, "SUCCEEDED".to_owned()),
+            (2, Some(CHAIN_DEPTH_EXCEEDED.to_owned()), "FAILED".to_owned()),
+        ]
+    );
+}
+
+impl Fixture {
+    /// The run the event `id` started, once it ended: `(run, status, error name, chain depth)`.
+    async fn run_started_by(&self, id: Uuid) -> (Uuid, String, Option<String>, i32) {
+        for _ in 0..150 {
+            let mut admin = self.h.tdb.admin().await;
+            let run: Option<(Uuid, String, Option<String>, i32)> = sqlx::query_as(
+                "SELECT id, status, error ->> 'name', chain_depth FROM flow_run WHERE trigger_event = $1",
+            )
+            .bind(id.to_string())
+            .fetch_optional(&mut admin)
+            .await
+            .unwrap();
+            if let Some(run) = run
+                && ["SUCCEEDED", "FAILED", "CANCELLED"].contains(&run.1.as_str())
+            {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        panic!("no ended run for the event {id}");
+    }
+}

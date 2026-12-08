@@ -52,6 +52,28 @@ describe('RecordList', () => {
     expect(screen.getByTestId('new-button')).toHaveAttribute('href', '/app.record-new/tasks');
   });
 
+  it("adds a host's extra columns after the field columns, before the actions", async () => {
+    renderBlock(
+      <RecordList
+        collection="tasks"
+        routes={ROUTES}
+        columns={['title']}
+        rowActions={['edit']}
+        extraColumns={[{ key: 'origin', label: 'Origin', cell: (record) => `from ${record.id.slice(0, 4)}` }]}
+      />,
+    );
+    const table = await screen.findByTestId('data-table');
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((header) => header.getAttribute('data-testid'));
+    expect(headers.slice(0, 2)).toEqual(['header-title', 'header-origin']);
+    expect(screen.getByTestId('header-origin')).toHaveTextContent('Origin');
+    expect(screen.getByTestId('cell-origin-0')).toHaveTextContent(/^from /);
+    const cells = within(screen.getByTestId('row-0')).getAllByRole('cell');
+    expect(cells[1]).toBe(screen.getByTestId('cell-origin-0'));
+    expect(within(cells[2] as HTMLElement).getByTestId('edit-button-0')).toBeInTheDocument();
+  });
+
   it('has no New and no row Edit when the routes name no new or edit page', async () => {
     const routes = { list: ROUTES.list, detail: ROUTES.detail };
     renderBlock(<RecordList collection="tasks" routes={routes} rowActions={['edit', 'delete']} />);

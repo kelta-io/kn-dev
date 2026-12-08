@@ -69,7 +69,7 @@ import {
   wizardDescriptor,
   wizardStepDescriptor,
 } from './pages.ts';
-import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
+import { routeTargetDescriptor, setupTabsDescriptor } from './routes.ts';
 import { sandboxesDescriptor } from './sandboxes.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
@@ -89,7 +89,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   viewBuilderDescriptor,
   viewNewDescriptor,
   recordPageStartDescriptor,
-  routeFormDescriptor,
+  routeTargetDescriptor,
   setupTabsDescriptor,
   auditColumnDescriptor,
   auditFilterDescriptor,
