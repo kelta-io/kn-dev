@@ -29,6 +29,10 @@ describeDescriptors({
     'kn.record-conflict-dialog': {
       copy: "The prompt's words as the shared core resolved them, from a view node's model.",
     },
+    'kn.record-list': {
+      extraColumns:
+        "Columns a host's code adds, each a function of the record, such as the config editor's provenance.",
+    },
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
       onDirtyChange: "A function: kn-shell's config editor guards unsaved input with it (kn-dev spec p2/19 R14).",

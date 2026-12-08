@@ -4322,7 +4322,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Lists, creates and edits the items of one config type from the type's schema, with each item's history.",
+      "description": "Lists, creates and edits the items of one config type from the type's schema, with each item's provenance and history.",
       "displayName": "Config editor",
       "events": [],
       "icon": "settings",
@@ -4349,12 +4349,42 @@
             "uniqueItems": true,
             "x-kn-order": 6
           },
+          "columnLayout": {
+            "description": "The list's fields in order, each with an optional heading; the provenance column follows them.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "title": "Field",
+                  "type": "string"
+                },
+                "label": {
+                  "title": "Heading",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "title": "Column layout",
+            "type": "array",
+            "x-kn-order": 9
+          },
           "configType": {
             "description": "The config type; a route binds it to its path parameter.",
             "title": "Config type",
             "type": "string",
             "x-kn-bindable": true,
             "x-kn-order": 0
+          },
+          "defaultSort": {
+            "description": "One field, `-` first for descending; used until the user sorts.",
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "title": "Default sort",
+            "type": "string",
+            "x-kn-order": 11
           },
           "fieldEditors": {
             "additionalProperties": {
@@ -4370,6 +4400,69 @@
             "title": "Field editors",
             "type": "object",
             "x-kn-order": 8
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "control": {
+                  "enum": [
+                    "select",
+                    "text",
+                    "toggle"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                },
+                "filterValue": {
+                  "description": "The value the filter sends (any JSON value)."
+                },
+                "label": {
+                  "type": "string"
+                },
+                "op": {
+                  "description": "A query operator the field's type accepts.",
+                  "type": "string"
+                },
+                "options": {
+                  "description": "A select's options; the first is the default.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "filterValue": {
+                        "description": "The value this option sends; an option without one adds no filter."
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "whenOff": {
+                  "description": "A toggle's value when off; on adds no filter."
+                }
+              },
+              "required": [
+                "control",
+                "field",
+                "label",
+                "op"
+              ],
+              "type": "object"
+            },
+            "title": "Filters",
+            "type": "array",
+            "x-kn-order": 10
           },
           "id": {
             "description": "The item's id; empty lists the type.",
@@ -4427,6 +4520,15 @@
               "scope": "tenant",
               "type": "ui-routes"
             }
+          },
+          "startValues": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A new item's starting text per field, such as a name's prefix; the admin may change each.",
+            "title": "Start values",
+            "type": "object",
+            "x-kn-order": 12
           }
         },
         "required": [
@@ -4445,7 +4547,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.2.0"
+      "version": "1.3.0"
     },
     {
       "a11y": {
@@ -13741,67 +13843,6 @@
       "a11y": {
         "keyboard": [
           {
-            "action": "Moves through the fields; Enter on Save saves.",
-            "keys": "Tab"
-          }
-        ],
-        "notes": "Every control is labelled; an error is an alert at its field.",
-        "pattern": "form"
-      },
-      "bundle": "setup",
-      "category": "setup",
-      "codeExport": null,
-      "description": "Creates or edits one route: its path, area and target. Refusals show at their fields.",
-      "displayName": "Route form",
-      "events": [],
-      "icon": "route",
-      "key": "kn.route-form",
-      "placements": [
-        "view"
-      ],
-      "propsSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "description": "The row's id; a route binds it to a path parameter. Empty creates a row.",
-            "title": "Route",
-            "type": "string",
-            "x-kn-bindable": true,
-            "x-kn-order": 0
-          },
-          "listRoute": {
-            "description": "Where a save goes.",
-            "title": "List route",
-            "type": "string",
-            "x-kn-order": 1,
-            "x-kn-ref": {
-              "by": "key",
-              "onDelete": "restrict",
-              "scope": "tenant",
-              "type": "ui-routes"
-            }
-          }
-        },
-        "required": [
-          "listRoute"
-        ],
-        "type": "object"
-      },
-      "renderers": [
-        "web"
-      ],
-      "slots": [],
-      "surface": "authoring",
-      "testIds": {
-        "parts": [],
-        "root": null
-      },
-      "version": "1.0.0"
-    },
-    {
-      "a11y": {
-        "keyboard": [
-          {
             "action": "Follows the link.",
             "keys": "Enter"
           }
@@ -13865,6 +13906,77 @@
       "testIds": {
         "parts": [],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves from the kind to its picker or URL.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A fieldset with a legend; every control is labelled; the server's refusal shows below it as an alert.",
+        "pattern": "form"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits a route's target: its kind, then the component, view or route it opens, or an external URL. Placed in a record form or named by a config editor's fieldEditors.",
+      "displayName": "Route target",
+      "events": [],
+      "icon": "route",
+      "key": "kn.route-target",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "default": "target",
+            "description": "The JSON field that holds the target.",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The target kind: view, component, redirect or external.",
+            "id": "route-target-kind"
+          },
+          {
+            "description": "The view, component (placed on routes) or route the target opens.",
+            "id": "route-target-ref"
+          },
+          {
+            "description": "The choices could not be read; Retry reads them again.",
+            "id": "route-target-choices-error"
+          },
+          {
+            "description": "An external target's absolute URL.",
+            "id": "route-target-url"
+          },
+          {
+            "description": "Whether an external target opens in a new tab.",
+            "id": "route-target-new-tab"
+          },
+          {
+            "description": "Outside a record form, or the field is not on the collection.",
+            "id": "route-target-unknown"
+          }
+        ],
+        "root": "route-target"
       },
       "version": "1.0.0"
     },

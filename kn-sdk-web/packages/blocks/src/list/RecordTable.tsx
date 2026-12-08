@@ -38,6 +38,16 @@ export interface TableGroup {
   readonly sums?: ReadonlyArray<{ readonly label: string; readonly value: string }> | undefined;
 }
 
+/**
+ * A column a host adds after the field columns (code only): its own heading and cell per record,
+ * such as the config editor's provenance (kn-dev spec p2/33 R32). Not sortable.
+ */
+export interface ExtraColumn {
+  readonly key: string;
+  readonly label: string;
+  readonly cell: (record: JsonApiResource) => ReactNode;
+}
+
 export interface RecordTableProps {
   readonly collection: string;
   readonly label: string;
@@ -59,12 +69,15 @@ export interface RecordTableProps {
   readonly onOpen: (event: MouseEvent<HTMLTableRowElement>, record: JsonApiResource) => void;
   /** Rows by group, in order; without it the rows are `records`. */
   readonly groups?: readonly TableGroup[] | undefined;
+  /** Host columns after the field columns. */
+  readonly extraColumns?: readonly ExtraColumn[] | undefined;
 }
 
 export function groupTestId(key: string | null): string {
   return `group-header-${key ?? '—'}`;
 }
 
+const NO_EXTRA_COLUMNS: readonly ExtraColumn[] = [];
 const NUMERIC: ReadonlySet<string> = new Set(['integer', 'number', 'currency', 'percent']);
 
 export function RecordTable({
@@ -85,6 +98,7 @@ export function RecordTable({
   actions,
   onOpen,
   groups,
+  extraColumns = NO_EXTRA_COLUMNS,
 }: RecordTableProps): ReactNode {
   const t = useT();
   const { formatterOf } = useRenderers();
@@ -93,7 +107,7 @@ export function RecordTable({
   const messages = useMessages();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const includedById = new Map(included?.map((record) => [`${record.type}/${record.id}`, record] as const));
-  const width = shown.length + (actions === undefined ? 0 : 1);
+  const width = shown.length + extraColumns.length + (actions === undefined ? 0 : 1);
   let index = -1;
   const row = (record: JsonApiResource): ReactNode => {
     index += 1;
@@ -155,6 +169,11 @@ export function RecordTable({
             </TableCell>
           );
         })}
+        {extraColumns.map((column) => (
+          <TableCell key={`extra:${column.key}`} data-testid={`cell-${column.key}-${at}`}>
+            {column.cell(record)}
+          </TableCell>
+        ))}
         {actions === undefined ? null : (
           <TableCell className="whitespace-nowrap py-0 text-right">{actions(record, at)}</TableCell>
         )}
@@ -191,6 +210,11 @@ export function RecordTable({
               />
             );
           })}
+          {extraColumns.map((column) => (
+            <TableHeaderCell key={`extra:${column.key}`} testId={`header-${column.key}`}>
+              {column.label}
+            </TableHeaderCell>
+          ))}
           {actions === undefined ? null : (
             <TableHeaderCell>
               <span className="sr-only">{actionsLabel}</span>

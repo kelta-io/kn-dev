@@ -23,15 +23,47 @@ const TABLE_A11Y: ComponentDescriptor['a11y'] = {
   notes: 'A labelled table; loading, empty and error states are distinct, and an error has Retry.',
 };
 
-/** `kn.config-editor`: the list, form and history of any config type (spec p2/19 R1–R6, R12). */
+/** A list filter, as `kn.record-list`'s `filters` takes it. */
+const LIST_FILTER: NonNullable<ComponentDescriptor['propsSchema']['properties']>[string] = {
+  type: 'object',
+  properties: {
+    control: { enum: ['select', 'text', 'toggle'] },
+    field: { type: 'string' },
+    filterValue: { description: 'The value the filter sends (any JSON value).' },
+    label: { type: 'string' },
+    op: { type: 'string', description: "A query operator the field's type accepts." },
+    options: {
+      type: 'array',
+      description: "A select's options; the first is the default.",
+      items: {
+        type: 'object',
+        properties: {
+          filterValue: { description: 'The value this option sends; an option without one adds no filter.' },
+          label: { type: 'string' },
+          value: { type: 'string' },
+        },
+        additionalProperties: false,
+        required: ['label', 'value'],
+      },
+    },
+    whenOff: { description: "A toggle's value when off; on adds no filter." },
+  },
+  additionalProperties: false,
+  required: ['control', 'field', 'label', 'op'],
+};
+
+/**
+ * `kn.config-editor`: the list, form and history of any config type (spec p2/19 R1–R6, R12), with
+ * each item's provenance and "Modified" mark (kn-dev spec p2/33 R32, R33).
+ */
 export const configEditorDescriptor: ComponentDescriptor = {
   ...COMMON,
-  version: '1.2.0',
+  version: '1.3.0',
   key: 'kn.config-editor',
   icon: 'settings',
   displayName: 'Config editor',
   description:
-    "Lists, creates and edits the items of one config type from the type's schema, with each item's history.",
+    "Lists, creates and edits the items of one config type from the type's schema, with each item's provenance and history.",
   propsSchema: {
     type: 'object',
     properties: {
@@ -88,6 +120,33 @@ export const configEditorDescriptor: ComponentDescriptor = {
           'x-kn-ref': { type: COMPONENTS, by: 'key', scope: 'tenant', onDelete: 'restrict' },
         },
         'x-kn-order': 8,
+      },
+      columnLayout: {
+        type: 'array',
+        title: 'Column layout',
+        description: "The list's fields in order, each with an optional heading; the provenance column follows them.",
+        items: {
+          type: 'object',
+          properties: { field: { type: 'string', title: 'Field' }, label: { type: 'string', title: 'Heading' } },
+          required: ['field'],
+          additionalProperties: false,
+        },
+        'x-kn-order': 9,
+      },
+      filters: { type: 'array', title: 'Filters', items: LIST_FILTER, 'x-kn-order': 10 },
+      defaultSort: {
+        type: 'string',
+        title: 'Default sort',
+        description: 'One field, `-` first for descending; used until the user sorts.',
+        pattern: '^-?[a-zA-Z][a-zA-Z0-9_]*$',
+        'x-kn-order': 11,
+      },
+      startValues: {
+        type: 'object',
+        title: 'Start values',
+        description: "A new item's starting text per field, such as a name's prefix; the admin may change each.",
+        additionalProperties: { type: 'string' },
+        'x-kn-order': 12,
       },
     },
     required: ['configType', 'listRoute', 'recordRoute'],

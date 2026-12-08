@@ -107,7 +107,7 @@ async fn manifest_drops_setup_rows_that_bypassed_the_validator(pool: PgPoolOptio
             "acc.param",
             "/acc-param",
             "app",
-            r#"{"kind":"component","ref":"shell.app-home","params":{"page":"kn.route-form"}}"#,
+            r#"{"kind":"component","ref":"shell.app-home","params":{"page":"kn.setup-tabs"}}"#,
         ),
     ] {
         sqlx::query(

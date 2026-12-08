@@ -57,37 +57,44 @@ export const setupTabsDescriptor: ComponentDescriptor = {
   },
 };
 
-/** `kn.route-form`: a `ui-routes` row's form, with the target's picker (spec p2/33 R33). */
-export const routeFormDescriptor: ComponentDescriptor = {
+/**
+ * `kn.route-target`: a route's target in the generated config form (spec p2/33 R33), a field
+ * editor `kn.config-editor`'s `fieldEditors` names and a view block inside a `kn.record-form`.
+ */
+export const routeTargetDescriptor: ComponentDescriptor = {
   ...COMMON,
-  key: 'kn.route-form',
-  displayName: 'Route form',
-  description: 'Creates or edits one route: its path, area and target. Refusals show at their fields.',
+  key: 'kn.route-target',
+  displayName: 'Route target',
+  description:
+    "Edits a route's target: its kind, then the component, view or route it opens, or an external URL. Placed in a record form or named by a config editor's fieldEditors.",
   propsSchema: {
     type: 'object',
     properties: {
-      id: {
+      field: {
         type: 'string',
-        title: 'Route',
-        description: "The row's id; a route binds it to a path parameter. Empty creates a row.",
-        'x-kn-bindable': true,
+        title: 'Field',
+        description: 'The JSON field that holds the target.',
+        default: 'target',
         'x-kn-order': 0,
       },
-      listRoute: {
-        type: 'string',
-        title: 'List route',
-        description: 'Where a save goes.',
-        'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
-        'x-kn-order': 1,
-      },
     },
-    required: ['listRoute'],
     additionalProperties: false,
   },
   slots: [],
+  testIds: {
+    root: 'route-target',
+    parts: [
+      { id: 'route-target-kind', description: 'The target kind: view, component, redirect or external.' },
+      { id: 'route-target-ref', description: 'The view, component (placed on routes) or route the target opens.' },
+      { id: 'route-target-choices-error', description: 'The choices could not be read; Retry reads them again.' },
+      { id: 'route-target-url', description: "An external target's absolute URL." },
+      { id: 'route-target-new-tab', description: 'Whether an external target opens in a new tab.' },
+      { id: 'route-target-unknown', description: 'Outside a record form, or the field is not on the collection.' },
+    ],
+  },
   a11y: {
     pattern: 'form',
-    keyboard: [{ keys: 'Tab', action: 'Moves through the fields; Enter on Save saves.' }],
-    notes: 'Every control is labelled; an error is an alert at its field.',
+    keyboard: [{ keys: 'Tab', action: 'Moves from the kind to its picker or URL.' }],
+    notes: "A fieldset with a legend; every control is labelled; the server's refusal shows below it as an alert.",
   },
 };
