@@ -210,7 +210,7 @@ function fixedDiagnostics(transport) {
 	}
 }
 var manifest_default = {
-	sourceCommit: "9deb5e45712ce4e8a92e7988139ff1fb44a50087",
+	sourceCommit: "9fc0d99f151c48eab5063b4ec189e62c8a8c62b3",
 	engineVersion: "1.0.0",
 	tzdbVersion: "2026e",
 	rustc: "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -218,10 +218,10 @@ var manifest_default = {
 	files: {
 		"core_formula_wasm.d.ts": "4659bd3d297ce0626a63c46a5d42757e731c5dfdab94a1ffc58b8b9331551a6c",
 		"core_formula_wasm.js": "7aabd218a1a4338b9915b601c673679c9f29835b2305187f3368ad9ed4f0a691",
-		"core_formula_wasm_bg.wasm": "682982e67dd14bb8ce8b231c395bb9e68c4a3510d4c60b5c50857013ba2ab908",
+		"core_formula_wasm_bg.wasm": "5da0dc1d0f8f3930a9833199898f4ca3745b4bb574521f2b125c3ffbda417bc0",
 		"core_formula_wasm_bg.wasm.d.ts": "8c02eab23e4709f7055974b8dcc94b05ea768df1f1c08bd161d2825e8aa4bec2"
 	},
-	wasmBytes: 2581573,
+	wasmBytes: 2590478,
 	totalVectors: 365
 };
 // packages/formula/src/transport.ts
