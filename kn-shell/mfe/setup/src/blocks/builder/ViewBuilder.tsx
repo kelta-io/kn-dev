@@ -3,16 +3,16 @@
 // rearrange. The view being edited is an ordinary `ui-views` row, this block's own view included
 // (R24): no view is special here.
 import { RecordConflictDialog } from '@kn/blocks';
-import type { ViewComponentProps } from '@kn/blocks/view-runtime';
+import { CoreRuntimeContext, type ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
 import { AlertDialog, Button, ErrorMessage, LiveRegion, Skeleton, toast, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { useBlocker } from 'react-router';
 import { BuilderContext, useBuilder, useBuilderStore, useLiveDesign } from './context.tsx';
 import { HistoryPanel } from './History.tsx';
 import { PageDrawer } from './PageDrawer.tsx';
-import { startingDefinition } from './RecordPageStart.tsx';
+import { corePage, startingDefinition } from './RecordPageStart.tsx';
 import { FORM_PAGE } from './recordPage.ts';
 import { BuilderStore } from './store.ts';
 import { UpgradeDialog } from './Upgrade.tsx';
@@ -220,14 +220,19 @@ function StartFromDetail(): ReactNode {
   const store = useBuilderStore();
   const kind = useBuilder((state) => state.recordKind);
   const ready = useBuilder((state) => state.schema !== null);
+  // The generated detail page is the workspace's core's (kn-dev spec ops/ui-ledger R23).
+  const runtime = useContext(CoreRuntimeContext);
   const [busy, setBusy] = useState(false);
   if (kind?.slot !== FORM_PAGE) {
     return null;
   }
   const start = async () => {
+    if (runtime === null) {
+      return;
+    }
     setBusy(true);
     const done = await store.startFromDetail(
-      (schema) => startingDefinition(api, schema, FORM_PAGE),
+      (schema) => startingDefinition(api, schema, FORM_PAGE, corePage(runtime)),
       t('core.builder.startedFromDetail'),
     );
     setBusy(false);
@@ -236,7 +241,7 @@ function StartFromDetail(): ReactNode {
     }
   };
   return (
-    <Button variant="secondary" size="sm" disabled={!ready || busy} onClick={() => void start()}>
+    <Button variant="secondary" size="sm" disabled={!ready || busy || runtime === null} onClick={() => void start()}>
       {t('core.builder.startFromDetail')}
     </Button>
   );

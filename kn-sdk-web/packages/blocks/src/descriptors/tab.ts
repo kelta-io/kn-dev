@@ -8,10 +8,10 @@ export const tabDescriptor: ComponentDescriptor = {
   description: 'One tab of a tab set and the panel it shows.',
   category: 'layout',
   icon: 'square',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Tab' },
   propsSchema: {
     type: 'object',

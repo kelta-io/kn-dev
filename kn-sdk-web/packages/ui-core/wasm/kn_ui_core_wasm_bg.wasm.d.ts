@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_uicore_free: (a: number, b: number) => void;
+export const uicore_defaultRecordView: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const uicore_handle: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const uicore_importHtml: (a: number, b: number, c: number) => [number, number];
 export const uicore_matchRoute: (a: number, b: number, c: number) => [number, number];

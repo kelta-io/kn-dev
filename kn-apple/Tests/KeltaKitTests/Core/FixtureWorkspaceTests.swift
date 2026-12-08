@@ -124,6 +124,83 @@ import Testing
         #expect(manifest.coreTarget(route: "tenant.none", params: [:]) == nil)
     }
 
+    /// A record route opens what kn-shell's record page opens (spec p2/34, ops/ui-ledger R23): the
+    /// collection's assigned `detail.page` view when the row asks for slots, then the default
+    /// record page, then the generated detail; each gives way on not-found, the default page on
+    /// any failure. Any other route is its target alone.
+    @Test func aRecordRouteOpensItsPageThenTheDefaultThenTheGenerated() throws {
+        func row(_ name: String, _ target: JSONValue, area: String = "app") -> JSONValue {
+            ["type": "ui-routes", "id": .string(name),
+             "attributes": ["name": .string(name), "path": "/x/:id", "area": .string(area), "target": target]]
+        }
+        func slot(_ id: String, _ attributes: JSONValue) -> JSONValue {
+            ["type": "ui-slot-assignments", "id": .string(id), "attributes": attributes]
+        }
+        let detail: JSONValue = ["kind": "component", "ref": "kn.record-detail",
+                                 "params": ["collection": "deals", "id": ["$route": "id"], "slots": true]]
+        let document: JSONValue = [
+            "data": ["type": "ui-manifests", "attributes": ["version": "1"],
+                     "relationships": ["slotAssignments": ["data": [
+                        ["type": "ui-slot-assignments", "id": "s0"], ["type": "ui-slot-assignments", "id": "s1"],
+                        ["type": "ui-slot-assignments", "id": "s2"],
+                     ]]]],
+            "included": [
+                row("tenant.deal", detail),
+                row("tenant.deal.plain", ["kind": "component", "ref": "kn.record-detail",
+                                          "params": ["collection": "deals", "id": ["$route": "recordId"]]]),
+                row("tenant.deal.setup", detail, area: "setup"),
+                row("tenant.to-deal", ["kind": "redirect", "ref": "tenant.deal"]),
+                row("tenant.view", ["kind": "view", "ref": "tenant.page"]),
+                // A setup row and another collection's never apply; the first matching row wins.
+                slot("s0", ["name": "a", "slot": "detail.page", "area": "setup", "collection": "deals",
+                            "target": ["kind": "view", "ref": "tenant.deal.setup-page"]]),
+                slot("s1", ["name": "b", "slot": "detail.page", "area": "app", "collection": "deals",
+                            "target": ["kind": "view", "ref": "tenant.deal.page"]]),
+                slot("s2", ["name": "c", "slot": "detail.page", "area": "app", "collection": "notes",
+                            "target": ["kind": "view", "ref": "tenant.note.page"]]),
+            ],
+        ]
+        let manifest = try #require(WorkspaceManifest(document: document, settings: [:]))
+        #expect(manifest.slotAssignments.map(\.name) == ["a", "b", "c"])
+        let generated = try #require(manifest.coreTarget(route: "tenant.deal", params: ["id": "d1"]))
+        let page = RouteOpen(target: ["recordPage": ["collection": "deals"], "params": ["collection": "deals", "id": "d1"]],
+                             fallsBackOnFailure: true)
+        #expect(manifest.routeOpens(route: "tenant.deal", params: ["id": "d1"]) == [
+            RouteOpen(target: ["view": "tenant.deal.page", "params": ["id": "d1"]]), page, RouteOpen(target: generated),
+        ])
+        // P2/34 R9: a link's query rides on the view and the generated detail, not the default page.
+        #expect(manifest.routeOpens(route: "tenant.deal", params: ["id": "d1"], query: ["tab": "notes"]).map(\.target) == [
+            ["view": "tenant.deal.page", "params": ["id": "d1"], "query": ["tab": "notes"]], page.target,
+            try #require(manifest.coreTarget(route: "tenant.deal", params: ["id": "d1"], query: ["tab": "notes"])),
+        ])
+        #expect(manifest.routeOpens(route: "tenant.to-deal", params: ["id": "d1"]).map(\.target).first
+            == ["view": "tenant.deal.page", "params": ["id": "d1"]])
+        // No `slots: true`: no assigned view; the id from the route parameter the row binds.
+        #expect(manifest.routeOpens(route: "tenant.deal.plain", params: ["recordId": "d2"]).map(\.target) == [
+            ["recordPage": ["collection": "deals"], "params": ["collection": "deals", "id": "d2"]],
+            try #require(manifest.coreTarget(route: "tenant.deal.plain", params: ["recordId": "d2"])),
+        ])
+        #expect(manifest.routeOpens(route: "tenant.deal.setup", params: ["id": "d1"]).first?.target
+            == ["view": "tenant.deal.setup-page", "params": ["id": "d1"]])
+        #expect(manifest.routeOpens(route: "tenant.view", params: [:]) == [RouteOpen(target: ["view": "tenant.page", "params": [:]])])
+        #expect(manifest.routeOpens(route: "tenant.none", params: [:]).isEmpty)
+    }
+
+    /// The screen gives way only on its root's not-found, or a failure where the entry says so.
+    @Test func theScreenFallsBackOnTheRootsError() throws {
+        func root(_ status: String, _ code: String?) -> NodeRecord {
+            var members: [String: JSONValue] = ["kind": "root", "status": .string(status)]
+            if let code { members["error"] = ["code": .string(code), "retryable": true] }
+            return NodeRecord(id: "$root", members: members, slots: [:])
+        }
+        let opens = [RouteOpen(target: "a"), RouteOpen(target: "b", fallsBackOnFailure: true), RouteOpen(target: "c")]
+        #expect(CoreScreen.fallsBack(root: root("error", "VIEW_NOT_FOUND"), step: 0, opens: opens))
+        #expect(!CoreScreen.fallsBack(root: root("error", "VIEW_UNAVAILABLE"), step: 0, opens: opens))
+        #expect(CoreScreen.fallsBack(root: root("error", "VIEW_UNAVAILABLE"), step: 1, opens: opens))
+        #expect(!CoreScreen.fallsBack(root: root("ready", nil), step: 1, opens: opens))
+        #expect(!CoreScreen.fallsBack(root: root("error", "VIEW_NOT_FOUND"), step: 2, opens: opens))
+    }
+
     // MARK: The smoke routes through the core
 
     @Test func everySmokeRouteRendersThroughTheCore() async throws {
@@ -184,5 +261,69 @@ import Testing
         #expect(await Self.until { treeRows().contains { $0["key"] == "topic/topic-001-001" } }, "the expand never drew: \(treeRows().prefix(3))")
         // p2/42 R27: an expand makes at most two requests.
         #expect(rig.workspace.requests.count - before <= 2, "\(rig.workspace.requests.suffix(from: before))")
+    }
+    // MARK: The record pages through the core
+
+    /// A record route as the chrome opens it: the first entry of `routeOpens`.
+    func openRecord(_ rig: Rig, _ route: String, _ id: String) throws -> OpenView {
+        let runtime = try #require(rig.session.runtime)
+        let opens = try #require(rig.session.manifest?.routeOpens(route: route, params: ["id": id]))
+        return try runtime.open(target: try #require(opens.first).target, sizeClass: "regular")
+    }
+
+    /// The tasks' assigned page (spec p2/34): the stage path, `kn.tabs` with the selected panel
+    /// only, a tab chosen, the schedule's timeline, and a move that sends the one `PATCH`.
+    @Test func anAssignedRecordPageDrawsTabsAndAStagePath() async throws {
+        let rig = try Rig(sections: 1, topics: 1)
+        try await rig.session.start()
+        defer { rig.session.stop() }
+        let page = try openRecord(rig, FixtureWorkspace.Names.taskDetail, "task-002")
+        func model(_ id: String) -> JSONValue? { page.store.node(id)?.model }
+        #expect(await Self.until { model("task-stage")?["status"]?.string == "ready" },
+                "the stage path never drew: \(page.store.tree().text.prefix(3000)) \(rig.workspace.requests)")
+        let stage = try #require(StagePathModel(model("task-stage")))
+        #expect(stage.steps.map(\.key) == ["todo", "doing", "done"])
+        #expect(stage.steps.map(\.status) == [.complete, .current, .upcoming])
+        let tabs = try #require(page.store.node("task-tabs"))
+        #expect(TabsModel(tabs.model).tabs.map(\.key) == ["overview", "schedule"])
+        #expect(ComponentViews.shown(tabs) == ["task-tab-overview"])
+        #expect(page.store.node("task-schedule") == nil)
+
+        try page.dispatch(node: "task-tabs", name: "select", payload: ["key": "schedule"])
+        #expect(await Self.until { TimelineModel(model("task-schedule")).shape == .ready },
+                "the schedule never drew: \(String(describing: model("task-schedule")))")
+        let timeline = TimelineModel(model("task-schedule"))
+        #expect(timeline.days.flatMap(\.entries).map(\.key).prefix(2) == ["task-001", "task-002"])
+
+        // The accordion's item is closed by default: its card is not in the tree until opened.
+        #expect(page.store.node("task-about") == nil)
+        try page.dispatch(node: "task-more-about", name: "toggle")
+        #expect(await Self.until { page.store.node("task-about") != nil }, "the accordion never opened")
+
+        try page.dispatch(node: "task-stage", name: "choose", payload: ["key": "done"])
+        #expect(await Self.until { StagePathModel(model("task-stage"))?.moveLabel != nil })
+        try page.dispatch(node: "task-stage", name: "move")
+        #expect(await Self.until { rig.workspace.record("tasks", "task-002")?["status"] == "done" }, "the move never landed")
+        #expect(rig.workspace.patches.last?.ifMatch == "W/\"1\"")
+    }
+
+    /// The items' route has no assigned page: the default record page (ops/ui-ledger R23) through
+    /// the core's `recordPage` target, with the stage field's path and the related list's tab.
+    @Test func aRecordWithNoPageOpensTheDefaultRecordPage() async throws {
+        let rig = try Rig(sections: 1, topics: 1)
+        try await rig.session.start()
+        defer { rig.session.stop() }
+        let page = try openRecord(rig, FixtureWorkspace.Names.itemsDetail, "item-001")
+        #expect(await Self.until { page.store.node("stage")?.model?["status"]?.string == "ready" },
+                "the default page never drew: \(page.store.tree().text.prefix(3000)) \(rig.workspace.requests)")
+        #expect(page.store.node("$root")?.status == "ready")
+        #expect(StagePathModel(page.store.node("stage")?.model)?.steps.map(\.key) == ["open", "closed"])
+        let record = try #require(page.store.node("record"))
+        #expect(await Self.until {
+            (page.store.node("record")?.model?["groups"]?.array ?? []).contains { $0["count"] == 3 }
+        }, "the tasks tab never counted: \(String(describing: page.store.node("record")?.model?["groups"]))")
+        #expect(record.children("tabs") == ["related-0"])
+        // One read of the definition for the whole page.
+        #expect(rig.workspace.requests.filter { $0.hasPrefix("GET /api/collection-definitions/items") }.count == 1)
     }
 }

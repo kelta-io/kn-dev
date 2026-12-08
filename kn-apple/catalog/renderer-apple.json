@@ -11,9 +11,12 @@
       "kn.module-route-button"
     ],
     "view": [
+      "kn.accordion",
+      "kn.accordion-item",
       "kn.action-button",
       "kn.badge",
       "kn.button",
+      "kn.card",
       "kn.chart",
       "kn.choice-input",
       "kn.data-table",
@@ -40,14 +43,18 @@
       "kn.related-list",
       "kn.section",
       "kn.stack",
+      "kn.stage-path",
       "kn.stat",
+      "kn.tab",
       "kn.table",
       "kn.table-body",
       "kn.table-cell",
       "kn.table-head",
       "kn.table-header-cell",
       "kn.table-row",
+      "kn.tabs",
       "kn.text-input",
+      "kn.timeline",
       "kn.tree",
       "kn.upload-button"
     ]

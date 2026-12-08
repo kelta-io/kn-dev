@@ -369,8 +369,7 @@ struct RouteWindowScreen: View {
             if let session, let runtime = session.runtime {
                 CoreScreen(
                     runtime: runtime,
-                    target: session.manifest?.coreTarget(route: route.route, params: route.params)
-                        ?? ChromeRoute(route: route.route, params: route.params, title: "").target,
+                    opens: ChromeRoute(route: route.route, params: route.params, title: "").opens(session.manifest),
                     copy: RendererCopy(server: session.messages)
                 )
             } else if signedOut {

@@ -8,10 +8,10 @@ export const accordionDescriptor: ComponentDescriptor = {
   description: "Items that open and close. A closed item's content is not mounted, so it reads nothing.",
   category: 'layout',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Accordion' },
   propsSchema: {
     type: 'object',

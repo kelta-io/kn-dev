@@ -67,6 +67,9 @@ pub(crate) enum HttpCont {
     Manifest,
     /// The view's render read.
     Render { session: u64, generation: u64 },
+    /// A `recordPage` target's definition read (`record_view.rs`): the collection the default
+    /// record page is built from.
+    RecordPage { session: u64, generation: u64 },
     /// A source read.
     Source { controller: u64, serial: u64 },
     /// A source's next page.

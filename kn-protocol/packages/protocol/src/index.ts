@@ -4543,6 +4543,16 @@ export type CoreInputOpen = {
     area?: "app" | "setup";
     params?: CoreInputParams;
     messages?: CoreInputMessageTexts;
+  } | {
+    recordPage: {
+      collection: string;
+    };
+    area?: "app" | "setup";
+    params: {
+      collection: string;
+      id: string;
+      [key: string]: unknown;
+    };
   });
   sizeClass?: CoreInputSizeClass;
   area?: "app" | "setup";
