@@ -1,7 +1,7 @@
 {
   "name": "kn-protocol",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Kelta Next contracts: validation tooling only. The contracts themselves are the YAML and JSON files.",
   "engines": {

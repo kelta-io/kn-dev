@@ -68,8 +68,8 @@ Cases, by name (the name is what Playwright reports as passed, failed or skipped
 | `cascade-events.spec.ts › a cleared lookup publishes record.updated` | spec 08 C22 | 05 / 07 / 08 land |
 | `cascade-events.spec.ts › a lookup to a cascaded child is cleared with an event` | spec 08 C22 | 05 / 07 / 08 land |
 
-Two §6 rows name black-box drafts kept in kn-dev's `acceptance-drafts/` until their slices are
-built: R22 is `p1-03/kn/platform/config-broadcast.sh` and this folder's `settings-propagation.sh` (slice 04, below), and R24 is the Phase 3 flow slice's `flows/publish-event.spec.ts`. Every other row of §6
+Two §6 rows named black-box drafts of kn-dev's `acceptance-drafts/` (retired 2026-12-08; in history at
+`50de55f98`): R22 is `p1-03/kn/platform/config-broadcast.sh` and this folder's `settings-propagation.sh` (slice 04, below), and R24 is the Phase 3 flow slice's `flows/publish-event.spec.ts`. Every other row of §6
 is a kn-sdk-rust or kn-core test and is not repeated here: R12, R15–R21, R23, R25, C6, C11–C14,
 C17–C20, C22–C27, and the internal halves of the rows above.
 

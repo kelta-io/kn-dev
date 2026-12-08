@@ -49,4 +49,4 @@ cargo deny check
 
 ## License
 
-Not decided yet (ROADMAP → Repos). Today's platform is AGPL-3.0-only.
+Apache-2.0, like the rest of Kelta Next (the root [`LICENSE`](../LICENSE)).

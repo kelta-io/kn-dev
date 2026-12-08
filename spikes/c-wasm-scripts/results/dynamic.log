@@ -1,2 +1,0 @@
-dynamic: call=Ok(()) stdout={"ok":true,"result":5} stderr=
-dynamic trivial x2000: p50 185 us, p99 208 us (plugin 1341746 B + runner 12225 B)

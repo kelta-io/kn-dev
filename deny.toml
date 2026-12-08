@@ -38,7 +38,7 @@ ignore = [
 [licenses]
 version = 2
 confidence-threshold = 0.9
-# The kn crate is unpublished and unlicensed; only its dependencies are checked.
+# Our own crates are unpublished (publish = false); only their dependencies are checked.
 private = { ignore = true }
 allow = [
     "Apache-2.0",

@@ -340,7 +340,7 @@ kelta-io/kn-core#10).
 | `› an unknown or inactive collection is 404` | R22, R23 |
 
 Rules covered elsewhere (spec §6): R7 and C2's registry refresh are spec 03's drafts
-(`system-collections.spec.ts`, `config-broadcast.sh`, still in kn-dev `acceptance-drafts/p1-03/`);
+(`system-collections.spec.ts`, `config-broadcast.sh`, retired with the Phase 1 drafts; in history at kn-dev `50de55f98`);
 R19 is `record-crud.spec.ts › a duplicate unique value is refused` and `validation.spec.ts ›
 unique: an update that sends the record's own unique value back answers 200`; R26 is
 `../platform/tests/record-events.spec.ts`. The DDL lock timeout (`SCHEMA_BUSY`), concurrent field

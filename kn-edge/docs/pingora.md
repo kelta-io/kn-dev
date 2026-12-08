@@ -146,7 +146,7 @@ So the fallback trigger (resets with the patch while the first `ws` route is due
 
 ## Upstream issue (to file)
 
-Not filed yet: post it to cloudflare/pingora with a repro (kn-dev `spikes/i-pingora-edge`'s
+Not filed yet: post it to cloudflare/pingora with a repro (kn-dev [`spikes/i-pingora-edge`](https://github.com/kelta-io/kn-dev/tree/50de55f98e807901284f59a1371b0b34274abd72/spikes/i-pingora-edge)'s
 `bare-pingora`, or the fork's unit test).
 
 > **Title:** HTTP/1 proxy: an upgraded (WebSocket) connection is closed when the 101 is read

@@ -1,9 +1,0 @@
-{
-  "name": "kn-formula-harness",
-  "private": true,
-  "type": "module",
-  "description": "Runs the shared vectors through the WASM build (and the reference TS oracle) from Node 22; benchmarks.",
-  "devDependencies": {
-    "binaryen": "123.0.0"
-  }
-}

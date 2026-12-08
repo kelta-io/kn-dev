@@ -1,5 +1,6 @@
 [package]
 name = "core-jobs"
+license = "Apache-2.0"
 description = "Jobs and schedules (spec p3/01): the job-types catalog, the scheduled-jobs config type and its cron, the job-runs log and run now, the scheduler, the run handler on kn-jobs, the module job port, and the retention job types (spec p3/04)."
 version.workspace = true
 edition.workspace = true

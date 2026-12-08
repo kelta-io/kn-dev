@@ -28,7 +28,7 @@ Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 provenance, setting scopes `P T N`, `at-most-inherited`) are used as defined there. "Slice 01" to
 "slice 15" are the Phase 4 slices of [`README.md`](README.md); their terms (manifest, module
 version, install, service principal, consent, install plan) are used as the README defines them.
-Spike c is [`spikes/c-wasm-scripts/RESULT.md`](../../spikes/c-wasm-scripts/RESULT.md).
+Spike c is [`spikes/c-wasm-scripts/RESULT.md`](https://github.com/kelta-io/kn-dev/blob/50de55f98e807901284f59a1371b0b34274abd72/spikes/c-wasm-scripts/RESULT.md).
 
 ## 1. Scope
 

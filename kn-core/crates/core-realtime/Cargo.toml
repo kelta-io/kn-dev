@@ -1,5 +1,6 @@
 [package]
 name = "core-realtime"
+license = "Apache-2.0"
 description = "The realtime socket (spec p2/02): the kn.realtime.v1 protocol, the socket registry and routing index, the per-event check, the record-event consumer, scope recompute on config and principal changes, expiry and revocation, backpressure and shutdown."
 version.workspace = true
 edition.workspace = true

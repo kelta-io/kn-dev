@@ -8,18 +8,18 @@ parity report counts green inventory rows, not only passing tests. Background:
 
 | Path | What | Written by |
 |---|---|---|
-| `gen/extract_backend.py` | extracts backend lists (endpoints, system collections, flow handlers, jobs, NATS subjects, properties, tables, error codes, MCP tools, catalogs) | generated, never hand-edited output |
-| `gen/extract_frontend.py` | extracts UI routes, setup entries, UI registries, i18n, e2e tests, harness tests, router goldens, CLI commands, SDK exports, status rows, docs, test ids | generated |
-| `gen/check.py` | joins `features.yaml` with `sources/` and `../specs/`, and reports unowned items, rows without a decision, rows without a test plan | — |
-| `sources/<kind>.json` | one JSON array per kind; every item has a stable `id` | the extractors |
-| `features.yaml` | the inventory: one row per feature, owning source items by id or pattern | curated |
-| `gen/usage.py` | fills `usage.requests30d` from production request counts (Mimir, aggregate per endpoint template) and writes `usage/` | generated |
-| `gen/rowcounts.py` | fills `usage.rowCount` and `usage.tenantsUsing` from production table counts (aggregate per table) and writes `usage/rowcounts.json` | generated |
+| `features.yaml` | the inventory: one row per feature, owning source items of today's Kelta by id or pattern | curated |
 | `gen/extract_acceptance.py` | reads each `../acceptance/<suite>/README.md`'s `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-dev:acceptance/<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
-| `sources/reference-tests.json` | the `kn-acc:<suite>/<test>` ids of kn-acceptance's retired reference suites of today's Kelta, read at kn-acceptance `fad5533` (`_meta_reference.json`) | frozen, never regenerated |
 | `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, the frozen Phase 1 row mapping `../reports/p1-acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--phase n` for a later phase, per gate group from Phase 6; `--check` compares instead of writing | generated, never hand-edited output |
+| `gen/official_execution.py` | stdlib-only verification of a gate run's official execution receipt (Phase 2+), used by `acceptance/gate` | — |
 | `gen/test_parity.py` | `parity.py`'s tests (`python3 -m unittest discover -s inventory/gen -p 'test_*.py'`) | — |
-| `gen/bootstrap_features.py` | one-time script that drafted the first `features.yaml`; kept for provenance, never re-run | — |
+
+**Retired 2026-12-08.** The lists extracted from today's Kelta (`sources/<kind>.json`: its
+endpoints, collections, properties, tables, UI routes, tests), its production usage aggregates
+(`usage/`, and each row's `usage`), the extractors, `check.py` and its `REPORT.md` were taken out
+of the tree before the repository went public: they describe a private codebase and its
+production. They stay in history at [`50de55f98`](https://github.com/kelta-io/kn-dev/tree/50de55f98e807901284f59a1371b0b34274abd72/inventory).
+A row's `owns` patterns and `kn-acc:`/`e2e:` test ids still name those items, as history.
 
 ## Row schema (`features.yaml`)
 
@@ -36,7 +36,6 @@ parity report counts green inventory rows, not only passing tests. Background:
     - "endpoint:worker:* /api/list-views*"
     - "system-collection:list-views"
     - "ui-route:*/list-views*"
-  usage: { requests30d: null, tenantsUsing: null, rowCount: null }   # aggregate only, no tenant identifiers
   docs: [".claude/docs/specs/_archive/…"]
   tests:                            # e2e/harness/golden/reference/acceptance tests of this feature
     - "e2e:list-views.spec.ts › …"
@@ -48,10 +47,10 @@ parity report counts green inventory rows, not only passing tests. Background:
     deferred: `include` on a list — Phase 2 (spec p1/08 C33)
 ```
 
-**Notes lines.** `finding:` (collected into REPORT.md), `untestable: <why>`, `planned: …` (rule
-3, below) and `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)`: a part of the row that a
-later phase or slice builds, from the spec that defers it. `deferred:` lines are report-only: the
-parity report lists them under their row, and `check.py` warns on another form.
+**Notes lines.** `finding:` (a finding about today's Kelta, history), `untestable: <why>`,
+`planned: …` (rule 2, below) and `deferred: <what> — <Phase n | slice pn/m> (<spec ref>)`: a part
+of the row that a later phase or slice builds, from the spec that defers it. `deferred:` lines are
+report-only: the parity report lists them under their row.
 
 **No contract rows.** Until 2026-11-02 a row could be `contract: true` (outside code depended on
 it, and `@contract` tests ran it on both stacks). Kelta Next keeps no compatibility with today's
@@ -61,29 +60,18 @@ LiveKit are not in the core (2026-10-31): every telehealth row targets `kn-teleh
 own quotas, properties, audit events, NATS subjects and UI registry entries. Cutover is a
 per-tenant migration gate, so a `later` row a tenant uses holds back only that tenant.
 
-## Check rules
+## Row rules
 
-1. Every source item of an owned kind is owned by exactly one row (an unowned endpoint, route,
-   table or system collection fails the check; a doubly-owned one warns).
-2. Every row has a `decision`; `drop`, `later` and `change` rows have a `why`.
-3. Every `port` / `change` row has a plan for its Kelta Next tests, or a `notes` line
-   `untestable: <why>` saying why it cannot be tested black-box:
-   a slice: a phase README's slice table (`specs/<phase>/README.md`, the "Inventory rows"
-   column) or a slice spec's `Inventory rows:` line names it, or a `notes` line
-   `planned: slice <phase>/<n>` does. A phase whose README lists no slices yet takes
-   `planned: slice <phase>`.
-4. `usage` holds aggregate counts only. Never a tenant id, slug, hostname or email.
-5. Every row carries Craig's decision: `decisionSource: reviewed`.
+1. Every row has a `decision`; `drop`, `later` and `change` rows have a `why`.
+2. Every `port` / `change` row has a plan for its Kelta Next tests, or a `notes` line
+   `untestable: <why>` saying why it cannot be tested black-box: a phase README's slice table
+   (`specs/<phase>/README.md`, the "Inventory rows" column) or a slice spec's `Inventory rows:`
+   line names it, or a `notes` line `planned: slice <phase>/<n>` does.
+3. Every row carries Craig's decision: `decisionSource: reviewed`.
+4. Nothing tenant-specific: never a tenant id, slug, hostname or email.
 
-| Mode | Rule 3 gap | Rule 5 gap | Use |
-|---|---|---|---|
-| `check.py` | warning | — | drafting |
-| `check.py --reviewed` | error | error | inventory decided |
-
-An acceptance suite table that names an unknown row is an error. A row the table names that does not
-list the test under `tests` is a warning; `extract_acceptance.py --sync-features` fixes it. A
-slice that names an unknown row is an error; a slice that names a `drop` or `later` row is a
-warning.
+A row an acceptance suite's table names but that does not list the test under `tests` is fixed by
+`extract_acceptance.py --sync-features`.
 
 ## Acceptance suites
 
@@ -93,7 +81,7 @@ in this checkout (spec ops/acceptance-in-kn-dev):
 | Source | Test id | What it tests |
 |---|---|---|
 | `acceptance/<suite>/README.md` (`sources/acceptance-tests.json`) | `kn-dev:acceptance/<suite>/<test>` | Kelta Next only: a slice's black-box tests, written from its spec |
-| `sources/reference-tests.json` (frozen) | `kn-acc:<suite>/<test>` | today's Kelta: kn-acceptance's reference suites, retired with compatibility (Guiding rule 1) and readable in that repo's history |
+| a row's `tests` (history) | `kn-acc:<suite>/<test>` | today's Kelta: kn-acceptance's reference suites, retired with compatibility (Guiding rule 1) |
 
 `<test>` is the table's test cell: a spec path relative to the suite folder, optionally followed
 by ` › <describe> › <title>`. An acceptance test never counts as reference coverage of today's
@@ -102,27 +90,9 @@ by the slice that names them, as for any other row. A README below a suite folde
 
 ## Regenerate
 
-Read the reference from a fresh clone or a git worktree of kelta `main` (never edit a shared
-checkout); the extractors take the SHA from `git rev-parse HEAD`, or from a `.ref-sha` file in a
-plain snapshot.
-
 ```bash
-python3 inventory/gen/extract_backend.py  --ref <kelta checkout> --out inventory/sources/
-python3 inventory/gen/extract_frontend.py --ref <kelta checkout> --out inventory/sources/
 python3 inventory/gen/extract_acceptance.py --sync-features
-python3 inventory/gen/check.py --reviewed
-# usage: save the Mimir result of
-#   sum by (job, method, uri) (increase(http_server_requests_count[30d]))
-# to a file (Mimir is `svc/mimir:8080` in `observability`; the Prometheus API is under
-# /prometheus/api/v1/query), then
-python3 inventory/gen/usage.py --mimir-json <file>
-# row counts: run the generated read-only SQL as a superuser on the control-plane database
-python3 inventory/gen/rowcounts.py --print-sql > counts.sql
-psql -d <control-plane db> -At -f counts.sql > counts.json
-python3 inventory/gen/rowcounts.py --counts-json counts.json
 ```
-
-The reference SHA each run used is recorded in `sources/_meta_*.json`.
 
 ## Parity report
 

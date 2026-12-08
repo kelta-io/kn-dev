@@ -1,8 +1,0 @@
-# Downloaded BEIR datasets (re-fetched by scripts/fetch-datasets.sh) and Rust build output.
-data/
-target/
-# Raw pgbench and run logs are large and host-specific; the summaries in out/ are kept.
-out/bench-raw-*.txt
-out/*.log
-# Prod-clone data (rows, script bodies, queries, fixtures): never committed.
-/prod/

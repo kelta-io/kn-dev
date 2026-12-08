@@ -58,8 +58,8 @@ a failure there skips the rest of its file: select by tag.
   tooling's `no-code-print.test.mjs` refuses the latter in `auth` and `identity`.
 - `python3 inventory/gen/extract_acceptance.py --sync-features` reads the README tables into
   `inventory/sources/acceptance-tests.json` (ids `kn-dev:acceptance/<suite>/<test>`) and adds them
-  to the rows' `tests`. kn-acceptance's retired reference suites are frozen in
-  `inventory/sources/reference-tests.json` (`kn-acc:` ids).
+  to the rows' `tests`. The `kn-acc:` ids of kn-acceptance's retired reference suites stay in the
+  rows as history; their list left the tree with the reference extracts (2026-12-08).
 - The `acceptance` workflow runs the gate tooling's tests, `verdict.mjs validate`, `verdict.mjs
   counts` (every Playwright entry's `cases:` in each gate list equals `playwright test --list` at
   that list's `KN_PHASE`, `KN_SLICES` unset and the entry's grep) and `tsc --noEmit` in every suite.

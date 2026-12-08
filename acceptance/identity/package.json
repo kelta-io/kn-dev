@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-identity",
+  "license": "Apache-2.0",
   "private": true,
   "description": "The acceptance/identity/ suite: black-box specs for Kelta Next's OIDC provider, sign-in form, direct login and claim links (slice p1/09a), and refresh, revocation, end-session and password change (slice p1/09b). Kelta Next only.",
   "type": "module",

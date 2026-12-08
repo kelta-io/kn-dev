@@ -477,7 +477,7 @@ first; the rest are design calls this spec recommends.
 
 ## 6. Test map
 
-Black-box drafts are in [`../../acceptance-drafts/p1-07/`](../../acceptance-drafts/p1-07/README.md);
+Black-box drafts are in [`../../acceptance-drafts/p1-07/`](https://github.com/kelta-io/kn-dev/blob/50de55f98e807901284f59a1371b0b34274abd72/acceptance-drafts/p1-07/README.md);
 none has run yet. kn-core tests use `kn_db::testing::TestDatabase` (`postgres: true`).
 
 | Rule | Test | Where |

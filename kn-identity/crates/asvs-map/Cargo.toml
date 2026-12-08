@@ -1,5 +1,6 @@
 [package]
 name = "asvs-map"
+license = "Apache-2.0"
 description = "The asvs-map check (spec p1/09a Q15): docs/asvs.json maps every OWASP ASVS 5.0.0 level 2 requirement of kn-identity's chapters to tests that exist, or says why not. Tests only; nothing links it."
 version.workspace = true
 edition.workspace = true

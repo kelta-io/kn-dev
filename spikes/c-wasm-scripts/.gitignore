@@ -1,6 +1,0 @@
-target/
-build/*.wasm
-tools/javy-*/javy
-tools/javy-*/*.gz
-# Prod-clone data (rows, script bodies, queries, fixtures): never committed.
-/prod/

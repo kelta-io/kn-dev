@@ -37,8 +37,6 @@ AREAS = ["kn-sdk-rust", "kn-core", "kn-identity", "kn-edge", "kn-notify"]
 SDK = "kn-sdk-rust"
 # Their own workspaces: built for wasm32 or a separate engine build, each with its own lock.
 EXCLUDE = [
-    "spikes",
-    "gate0",
     "kn-sdk-rust/crates/kn-js-engine",
     "kn-core/crates/core-wasm/tests/guest",
 ]

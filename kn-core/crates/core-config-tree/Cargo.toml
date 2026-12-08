@@ -1,5 +1,6 @@
 [package]
 name = "core-config-tree"
+license = "Apache-2.0"
 description = "The portable config tree file format: paths, overlays, sidecars, manifest and digest (spec p2/20)."
 version.workspace = true
 edition.workspace = true

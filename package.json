@@ -1,5 +1,6 @@
 {
   "name": "kn-dev",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "The Kelta Next pnpm workspace (spec ops/monorepo D5): kn-protocol, kn-sdk-web, kn-shell and kn-cli.",

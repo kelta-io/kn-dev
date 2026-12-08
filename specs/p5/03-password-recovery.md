@@ -18,7 +18,7 @@ Reference prefixes: A = `kelta-auth/src/main/java/io/kelta/auth`, AT =
 E = `e2e-tests/tests`. Kelta Next prefixes: KI = `kn-identity/crates/kn-identity/src`, KIT =
 `kn-identity/crates/kn-identity/templates`, I = a tenant issuer (`<issuer base>/<slug>`). This spec
 extends [spec p5/02](02-sign-in-methods.md) (the password section), [spec p5/10](10-portal-sign-in.md)
-(the request pattern and the sign-in links) and [spec p2/17](17-invites-admin-reset.md) (mailed
+(the request pattern and the sign-in links) and [spec p2/17](../p2/17-invites-admin-reset.md) (mailed
 claim links and their redemption), and changes nothing they do not name.
 
 ## 1. Scope

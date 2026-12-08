@@ -1,5 +1,6 @@
 [package]
 name = "core-modules"
+license = "Apache-2.0"
 description = "The module host's core (Phase 4): manifest v2, module versions and the platform registry (spec p4/01), service principals and signed calls (spec p4/02)."
 version.workspace = true
 edition.workspace = true

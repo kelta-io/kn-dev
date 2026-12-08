@@ -1,5 +1,6 @@
 [package]
 name = "kn-identity-conformance"
+license = "Apache-2.0"
 description = "Test only: the OpenID conformance harness of kn-identity (spec p1/09a Q2). kn-core and kn-identity in one process behind an in-process TLS test edge, plus the one-shot jobs before serve. Never deployed; conformance/run.sh runs it."
 version.workspace = true
 edition.workspace = true

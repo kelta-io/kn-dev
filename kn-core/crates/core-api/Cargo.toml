@@ -1,5 +1,6 @@
 [package]
 name = "core-api"
+license = "Apache-2.0"
 description = "The record API of spec p1/08: JSON:API documents, the error envelope and its wording, the write body, the ETag, and the record routes generic over the access gate."
 version.workspace = true
 edition.workspace = true
