@@ -7,7 +7,16 @@ import type { UiRouteRow } from '../boot/loads.ts';
 import { RealtimeProvider } from '../realtime/provider.tsx';
 import { SLUG } from '../testing/fakes.ts';
 import { fakeSockets } from '../testing/realtime.ts';
-import { type ApiHandler, apiError, jsonApi, list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
+import {
+  type ApiHandler,
+  apiError,
+  jsonApi,
+  list,
+  renderShell,
+  renderWithShell,
+  SEED_ROUTES,
+} from '../testing/shell.tsx';
+import { DefaultRecordView } from './ViewPage.tsx';
 
 const LIMITS = {
   maxBytes: 262144,
@@ -478,5 +487,40 @@ describe('safe mode and the safe-mode link (kn-dev spec p2/41)', () => {
       sockets.flatMap((socket) => socket.sent as { type: string }[]).filter((f) => f.type === 'view.subscribe'),
     ).toEqual([]);
     expect(screen.queryByTestId('open-safe-mode')).not.toBeInTheDocument();
+  });
+});
+
+describe('the default record page (kn-dev spec ops/ui-ledger R23)', () => {
+  const STANDALONE = <p data-testid="standalone-page">standalone</p>;
+  const RECORD_API: Readonly<Record<string, ApiHandler>> = {
+    ...SCHEMA_API,
+    'GET /api/events/e1': () =>
+      jsonApi(200, {
+        data: { type: 'events', id: 'e1', attributes: { kind: 'one' }, links: { self: `/${SLUG}/api/events/e1` } },
+      }),
+  };
+  const definitionReads = (requests: readonly { method: string; path: string }[]) =>
+    requests.filter((request) => request.method === 'GET' && request.path === '/api/collection-definitions/events');
+
+  it("opens the core's recordPage target: the core's page, its definition read once", async () => {
+    const { requests } = renderWithShell(<DefaultRecordView collection="events" id="e1" fallback={STANDALONE} />, {
+      api: RECORD_API,
+    });
+    // The rail's collapsed activity is the core's default page.
+    expect(await screen.findByTestId('view-node-activity')).toBeInTheDocument();
+    expect(await screen.findByTestId('field-values')).toBeInTheDocument();
+    expect(definitionReads(requests)).toHaveLength(1);
+    expect(screen.queryByTestId('standalone-page')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [404, 'NOT_FOUND'],
+    [500, 'INTERNAL'],
+  ])('a definition read answered %i shows the standalone page', async (status, code) => {
+    renderWithShell(<DefaultRecordView collection="events" id="e1" fallback={STANDALONE} />, {
+      api: { ...RECORD_API, 'GET /api/collection-definitions/events': () => apiError(status, code) },
+    });
+    expect(await screen.findByTestId('standalone-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('view-node-record')).not.toBeInTheDocument();
   });
 });

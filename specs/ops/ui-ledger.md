@@ -153,7 +153,7 @@ free `color` as a dot only (C5); Q5 a dark artboard is approved before coding (R
 | R20 | `density.test.ts › built-in default is normal`; `themes.spec.ts › density follows the user value over the theme` (exists) | unit; black-box |
 | R21, C3 | `kn-shell` `chrome/parts.test.tsx › the app bar draws the default frame`; kn-core `settings::tests::slate_is_accepted_and_ignored` (N), `::slate_is_cleared` (N+1) | kn-shell unit; kn-core unit |
 | R22, C4 | `RecordHeader.test.tsx › statusField draws a badge`, `› highlightFields draw a labelled strip`, `› old props unchanged`; `kn-shell/scripts/check-catalog.test.mjs` | kn-sdk-web unit; catalog check |
-| R23, R24 | `record-view.test.ts › default view has stage path, tabs with counts and the side column`; `acceptance/ui/tests/record-page.spec.ts › default record page shows status and highlights`, `› side column wraps on a phone` | unit; black-box |
+| R23, R24 | kn-ui-core `record_view::tests::default_view_has_stage_path_tabs_with_counts_and_the_side_column`; `acceptance/ui/tests/record-page.spec.ts › default record page shows status and highlights`, `› side column wraps on a phone` | unit; black-box |
 | R25 | `acceptance/ui/tests/list-view.spec.ts › default list has view picker, filters and density` | black-box |
 | C5 | `Picklists.test.tsx › tone draws a tinted badge`, `› color draws a dot only`; kn-core `picklists::tests::tone_is_a_closed_enum` | unit |
 
@@ -296,8 +296,8 @@ own field list (`field-values`, inline edit). The page builder's start keeps the
 (`fields`), each field placed for the author to arrange.
 
 **The default page (R23).** A route's record page with no `detail.page` view (kn-shell
-`RecordDetailPage`) now opens `defaultRecordView(definition, {body: 'generated'})` through the core
-as a local definition (`ViewPage.tsx` `DefaultRecordView`, loaded with the view runtime's lazy
+`RecordDetailPage`) now opens the core's `recordPage` target, which reads the definition and opens
+`defaultRecordView(definition, generated)` as a local definition (`ViewPage.tsx` `DefaultRecordView`, loaded with the view runtime's lazy
 chunk by `slots.tsx` `DefaultRecordPage`); the standalone `RecordDetail` is its fallback when the
 definition cannot be read or the core cannot open it. A tenant's own `detail.page` view is untouched.
 Two core rules make the generated body fit a view that places things elsewhere: an empty body's
@@ -329,8 +329,8 @@ menu's choice is); without the port there is no control. `kn.record-list` 1.10.0
 ids. No summary tiles.
 
 **Tests.** kn-sdk-web `RecordHeader.test.tsx` (§6's three cases and the actions),
-`record-view.test.ts` (§6's case, the generated body, a picklist is the stage only when marked,
-every field placed once; `RecordPage.test.tsx`'s old `defaultRecordView` case moved here),
+kn-ui-core `record_view::tests` (§6's case, the generated body, a picklist is the stage only when marked,
+every field placed once; moved from `@kn/blocks`' `record-view.test.ts` in 2026-12; `RecordPage.test.tsx`'s old `defaultRecordView` case moved here),
 `RecordList.views.test.tsx › the default list page`; kn-apple `RecordHeaderTests`; the catalog
 check (`kn-shell/scripts/check-catalog.test.mjs`, `catalog.mjs --check`). Black-box:
 `acceptance/ui/tests/record-page.spec.ts` (`default record page shows status and highlights`,
@@ -340,9 +340,13 @@ picker, filters and density`), outside any slice's describe; `kn-ui`'s gate `cas
 activity case open Activity from the side column's item or the panel below the fields: the default
 page moved it.
 
-**Not built.** The Apple renderer draws `kn.record-header` 1.2.0 and the tab counts, but not
-`kn.tabs`, `kn.stage-path`, `kn.timeline` or `kn.accordion` (spec p8/02's follow-up), and it opens a
-record route as the generated `kn.record-detail`, not the default view. Reference icons (R18) still
+**Apple (2026-12-06).** The Apple renderer draws `kn.tabs`, `kn.stage-path`, `kn.timeline`,
+`kn.accordion` and `kn.card` from the core's models, and a record route opens the record page as
+`RecordDetailPage` does: the `detail.page` view, else the default view, else the generated detail
+(spec p8/02 §7 → The record page's blocks). `defaultRecordView` moved into kn-ui-core
+(`record_view.rs`, the open target `recordPage`), one copy for the web, the builder and the app.
+**Not built.** The record's activity on Apple (`kn.timeline` `activity` draws a notice until p2/30's
+activity model is in the core). Reference icons (R18) still
 wait: the record answer carries no target icon.
 
 **Security paths.** `kn-apple/` (whole: the header and the tab counts), kn-protocol's

@@ -60,7 +60,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -87,7 +88,7 @@
       ],
       "root": "kn-accordion"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -155,7 +156,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -169,7 +171,7 @@
       "parts": [],
       "root": null
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -550,7 +552,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -583,7 +586,7 @@
       ],
       "root": "kn-card"
     },
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   {
     "a11y": {
@@ -7531,7 +7534,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -7560,7 +7564,7 @@
       ],
       "root": "kn-stage-path"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -7867,7 +7871,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -7881,7 +7886,7 @@
       "parts": [],
       "root": null
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -7965,7 +7970,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -7996,7 +8002,7 @@
       ],
       "root": "kn-tabs"
     },
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   {
     "a11y": {
@@ -8635,7 +8641,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -8668,7 +8675,7 @@
       ],
       "root": "kn-timeline"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

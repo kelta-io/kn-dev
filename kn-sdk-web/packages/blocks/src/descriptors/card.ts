@@ -8,10 +8,10 @@ export const cardDescriptor: ComponentDescriptor = {
   description: 'A titled surface for a block of content. With a route, its title is its one link.',
   category: 'layout',
   icon: 'square',
-  version: '2.0.0',
+  version: '2.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'Card' },
   propsSchema: {
     type: 'object',

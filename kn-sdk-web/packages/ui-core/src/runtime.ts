@@ -31,7 +31,25 @@ export type OpenTarget =
       readonly params?: Readonly<Record<string, string>>;
       /** The author's unsaved copy, over the manifest's messages for this session only. */
       readonly messages?: Readonly<Record<string, string | Readonly<Record<string, string>>>>;
+    }
+  | {
+      /**
+       * A collection's default record page (kn-dev spec ops/ui-ledger R23): the core reads the
+       * collection's definition and opens the page it builds of it, named
+       * `default.record.<collection>`. A `404` is the root's not-found; any other failure its
+       * retryable `VIEW_UNAVAILABLE`.
+       */
+      readonly recordPage: { readonly collection: string };
+      readonly params: { readonly collection: string; readonly id: string } & Readonly<Record<string, string>>;
+      readonly area?: 'app' | 'setup';
     };
+
+/** The core's pure exports beside `handle` (the WASM's `UiCore`). */
+export interface CoreExports {
+  tree?(session: string): string | undefined;
+  /** The default record page of a definition's attributes, as JSON; `body` is `fields` or `generated`. */
+  defaultRecordView?(definition: string, body: string): string;
+}
 
 export interface OpenOptions {
   readonly sizeClass?: 'compact' | 'regular' | 'wide';
@@ -42,7 +60,7 @@ export interface OpenOptions {
 }
 
 export interface CoreRuntimeOptions {
-  readonly core: CoreHandle & { tree?(session: string): string | undefined };
+  readonly core: CoreHandle & CoreExports;
   readonly host: Host;
   readonly now?: () => string;
 }
@@ -61,6 +79,18 @@ export class CoreRuntime {
       onPatch: (patch) => this.patch(patch),
       ...(options.now === undefined ? {} : { now: options.now }),
     });
+  }
+
+  /**
+   * The default record page of a collection definition (the `attributes` of
+   * `/api/collection-definitions/{name}`) as a `view.v1` definition at the served catalog's
+   * versions (kn-dev spec ops/ui-ledger R23): the page builder's start (`body: 'fields'`, each
+   * field placed) or the page a collection gets with no view (`'generated'`). One copy, the core's,
+   * for every renderer. Throws when the core cannot build it (a key its catalog lacks).
+   */
+  defaultRecordView(definition: unknown, body: 'fields' | 'generated' = 'fields'): Record<string, unknown> {
+    if (this.core.defaultRecordView === undefined) throw new Error('ui core: no defaultRecordView');
+    return JSON.parse(this.core.defaultRecordView(JSON.stringify(definition), body)) as Record<string, unknown>;
   }
 
   /** Opens a session and answers its id and store; the store already holds the first tree. */

@@ -72,6 +72,9 @@ import Testing
                         let empty = (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
                             || node.model?["shown"]?.bool == false
                             || (node.key == "kn.record-section" && node.model?["shows"]?.bool == false)
+                            // A closed disclosure is one element on macOS, its trigger.
+                            || (node.key == "kn.accordion-item" && node.model?["open"]?.bool == false
+                                && snapshot.find("\(node.testId)-trigger") != nil)
                         #expect(empty, "\(name): \(node.key ?? "") \(node.testId) is not in the snapshot\n\(snapshot)")
                     }
                 } else {

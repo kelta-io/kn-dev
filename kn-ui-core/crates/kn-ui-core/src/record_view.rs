@@ -1,0 +1,635 @@
+//! The default record page as a view definition (spec p2/34, kn-dev spec ops/ui-ledger R22, R23):
+//! the page a collection gets without a record page of its own (the core's `recordPage` open
+//! target, `core.rs`), and the page builder's start (`UiCore::default_record_view`). Every
+//! renderer draws the same tree from this one copy (spec p2/46 R51: a renderer never reads a
+//! definition or a schema).
+//!
+//! - the header: the title with the stage field's badge and the key fields;
+//! - the stage path, when the collection has a stage field;
+//! - the Details tab (every other field: placed, or the detail's own list with [`Body::Generated`]),
+//!   then one tab per related list with its count; the record's History stays the last tab (the
+//!   detail's own);
+//! - the side column: one count per related list, the record's activity (collapsed, read once
+//!   opened) and its record info (the audit fields).
+//!
+//! Every count is an `aggregate` source over the child collection, filtered on the record, so the
+//! caller's own access decides it. Permissions are not applied here: the blocks apply them per
+//! caller. A collection definition is the `attributes` of `/api/collection-definitions/{name}`.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value, json};
+
+use crate::fields::{fields_of, is_audit_field, name_of};
+use crate::json::str_of;
+
+/// At most this many key fields under the title (R22, R23).
+pub(crate) const MAX_HIGHLIGHTS: usize = 6;
+
+/// Field types a key fields strip cannot show in one line: long text, documents, JSON and places.
+/// They stay in the Details tab.
+const LONG_TYPES: [&str; 6] = [
+    "TEXT",
+    "RICH_TEXT",
+    "JSON",
+    "ARRAY",
+    "ENTITLEMENTS",
+    "GEOLOCATION",
+];
+
+/// The Details tab's body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Body {
+    /// Each field placed in the Details section, so an author can arrange them (the page
+    /// builder's start).
+    Fields,
+    /// The body slot left empty: the detail draws its own field list (`field-values`, inline
+    /// edit, every readable field the view does not place elsewhere), as the record page a
+    /// collection gets with no view of its own does.
+    Generated,
+}
+
+impl Body {
+    /// `fields` or `generated`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "fields" => Some(Self::Fields),
+            "generated" => Some(Self::Generated),
+            _ => None,
+        }
+    }
+}
+
+/// The collection's stage or status field (R23): the first picklist whose options are marked
+/// `stage`, else none. A collection says which field is its lifecycle; the page never guesses.
+pub(crate) fn stage_field_of(schema: &Value) -> Option<&Value> {
+    fields_of(schema).iter().find(|field| {
+        str_of(field, "type") == Some("PICKLIST")
+            && field
+                .get("picklist")
+                .and_then(|picklist| picklist.get("stage"))
+                == Some(&Value::Bool(true))
+    })
+}
+
+/// The key fields under the title (R23): the first six fields that are not an audit field, the
+/// title, the stage field, write-only, or a long type; an empty one drops when the page draws.
+pub(crate) fn highlight_fields_of(schema: &Value, stage: Option<&Value>) -> Vec<String> {
+    let title = str_of(schema, "displayField");
+    let stage = stage.map(name_of);
+    fields_of(schema)
+        .iter()
+        .filter(|field| {
+            let name = name_of(field);
+            !is_audit_field(field)
+                && Some(name) != title
+                && Some(name) != stage
+                && field.get("writeOnly") != Some(&Value::Bool(true))
+                && !LONG_TYPES.contains(&str_of(field, "type").unwrap_or_default())
+        })
+        .take(MAX_HIGHLIGHTS)
+        .map(|field| name_of(field).to_owned())
+        .collect()
+}
+
+/// A related list's source name: `related<n>`, in the definition's order.
+fn source_name(index: usize) -> String {
+    format!("related{index}")
+}
+
+/// Builds nodes at the catalog's versions; a key the catalog lacks is named in the error.
+struct Nodes<'a> {
+    catalog: &'a BTreeMap<String, Value>,
+    missing: Option<String>,
+}
+
+impl Nodes<'_> {
+    fn node(&mut self, id: &str, key: &str, props: Value, slots: Map<String, Value>) -> Value {
+        let catalog = self.catalog;
+        let version = catalog
+            .get(key)
+            .and_then(|entry| str_of(entry, "version"))
+            .unwrap_or_else(|| {
+                self.missing.get_or_insert_with(|| key.to_owned());
+                ""
+            });
+        json!({
+            "kind": "component",
+            "id": id,
+            "type": key,
+            "componentVersion": version,
+            "props": props,
+            "slots": slots,
+            "events": {},
+        })
+    }
+
+    fn leaf(&mut self, id: &str, key: &str, props: Value) -> Value {
+        self.node(id, key, props, Map::new())
+    }
+}
+
+fn slot(name: &str, nodes: Vec<Value>) -> Map<String, Value> {
+    Map::from_iter([(name.to_owned(), Value::Array(nodes))])
+}
+
+/// The default record page of `schema` (a definition's attributes) as a `view.v1` definition,
+/// each node at the version `catalog` (the served compiled table, by key) has. `Err` names a key
+/// the catalog lacks.
+pub(crate) fn default_record_view(
+    schema: &Value,
+    body: Body,
+    catalog: &BTreeMap<String, Value>,
+) -> Result<Value, String> {
+    let mut nodes = Nodes {
+        catalog,
+        missing: None,
+    };
+    let stage = stage_field_of(schema);
+    let fields = fields_of(schema);
+    let own: Vec<&Value> = fields.iter().filter(|f| !is_audit_field(f)).collect();
+    let audit: Vec<&Value> = fields.iter().filter(|f| is_audit_field(f)).collect();
+    let related: Vec<&Value> = schema["relatedLists"]
+        .as_array()
+        .map(|entries| entries.iter().filter(|entry| entry.is_object()).collect())
+        .unwrap_or_default();
+    let label = |entry: &Value| -> String {
+        str_of(entry, "displayName")
+            .or_else(|| str_of(entry, "collection"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let count = |index: usize| json!({"$source": source_name(index), "path": ["data", "attributes", "total"]});
+
+    let mut header_props = Map::new();
+    if let Some(stage) = stage {
+        header_props.insert("statusField".to_owned(), Value::from(name_of(stage)));
+    }
+    header_props.insert(
+        "highlightFields".to_owned(),
+        Value::from(highlight_fields_of(schema, stage)),
+    );
+    let mut header = vec![nodes.leaf("header", "kn.record-header", Value::Object(header_props))];
+    if let Some(stage) = stage {
+        header.push(nodes.leaf("stage", "kn.stage-path", json!({"field": name_of(stage)})));
+    }
+
+    let mut rail: Vec<Value> = related
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            nodes.leaf(
+                &format!("count-{index}"),
+                "kn.stat",
+                json!({"label": label(entry), "value": count(index), "format": {"kind": "integer"}}),
+            )
+        })
+        .collect();
+    // The record's activity, collapsed: its timeline reads only once opened, as the page's own
+    // Activity panel does (#740).
+    let timeline = nodes.leaf(
+        "activity-timeline",
+        "kn.timeline",
+        json!({"activity": true}),
+    );
+    let item = nodes.node(
+        "activity-item",
+        "kn.accordion-item",
+        json!({"key": "activity", "title": {"$message": "blocks.detail.activity"}}),
+        slot("children", vec![timeline]),
+    );
+    rail.push(nodes.node(
+        "activity",
+        "kn.accordion",
+        json!({"label": {"$message": "blocks.detail.activity"}}),
+        slot("items", vec![item]),
+    ));
+    if !audit.is_empty() {
+        let info: Vec<Value> = audit
+            .iter()
+            .map(|field| {
+                let name = name_of(field);
+                nodes.leaf(
+                    &format!("field-{name}"),
+                    "kn.record-field",
+                    json!({"field": name}),
+                )
+            })
+            .collect();
+        let section = nodes.node(
+            "record-info-fields",
+            "kn.record-section",
+            json!({"columns": 1}),
+            slot("children", info),
+        );
+        rail.push(nodes.node(
+            "record-info",
+            "kn.card",
+            json!({"title": {"$message": "blocks.detail.recordInfo"}}),
+            slot("children", vec![section]),
+        ));
+    }
+
+    let tabs: Vec<Value> = related
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let mut props = Map::new();
+            props.insert(
+                "collection".to_owned(),
+                Value::from(str_of(entry, "collection").unwrap_or_default()),
+            );
+            props.insert(
+                "field".to_owned(),
+                Value::from(str_of(entry, "field").unwrap_or_default()),
+            );
+            if let Some(title) = str_of(entry, "displayName") {
+                props.insert("title".to_owned(), Value::from(title));
+            }
+            let list = nodes.leaf(
+                &format!("related-list-{index}"),
+                "kn.related-list",
+                Value::Object(props),
+            );
+            nodes.node(
+                &format!("related-{index}"),
+                "kn.record-section",
+                json!({"title": label(entry), "columns": 1, "count": count(index)}),
+                slot("children", vec![list]),
+            )
+        })
+        .collect();
+
+    let mut slots = slot("header", header);
+    if body == Body::Fields {
+        let placed: Vec<Value> = own
+            .iter()
+            .map(|field| {
+                let name = name_of(field);
+                nodes.leaf(
+                    &format!("field-{name}"),
+                    "kn.record-field",
+                    json!({"field": name}),
+                )
+            })
+            .collect();
+        let section = nodes.node(
+            "fields",
+            "kn.record-section",
+            json!({}),
+            slot("children", placed),
+        );
+        slots.insert("body".to_owned(), Value::Array(vec![section]));
+    }
+    slots.insert("tabs".to_owned(), Value::Array(tabs));
+    slots.insert("rail".to_owned(), Value::Array(rail));
+    let record = nodes.node(
+        "record",
+        "kn.record-detail",
+        json!({"collection": str_of(schema, "name").unwrap_or_default(), "id": {"$route": "id"}}),
+        slots,
+    );
+
+    let sources: Map<String, Value> = related
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let field = str_of(entry, "field").unwrap_or_default();
+            (
+                source_name(index),
+                json!({
+                    "kind": "aggregate",
+                    "collection": str_of(entry, "collection").unwrap_or_default(),
+                    "filter": {field: {"eq": {"$route": "id"}}},
+                }),
+            )
+        })
+        .collect();
+    if let Some(key) = nodes.missing {
+        return Err(format!("{key} is not in the catalog"));
+    }
+    Ok(json!({
+        "schemaVersion": 1,
+        "state": {},
+        "sources": sources,
+        "actions": {},
+        "nodes": [record],
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value, json};
+
+    use super::{Body, MAX_HIGHLIGHTS, default_record_view, highlight_fields_of, stage_field_of};
+    use crate::admission::{ServedCatalog, refusals};
+    use crate::check::DEFAULT_LIMITS;
+
+    /// The served catalog of the shared fixture `render/open/record-page.json`: the compiled
+    /// entries of every key the default page places.
+    fn catalog() -> BTreeMap<String, Value> {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/open/record-page.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let file: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("fixture")).expect("json");
+        file["catalog"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                (
+                    entry["key"].as_str().unwrap_or_default().to_owned(),
+                    entry.clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn field(name: &str, kind: &str) -> Value {
+        json!({"name": name, "type": kind, "required": false})
+    }
+
+    fn audit() -> Vec<Value> {
+        ["createdAt", "createdBy", "updatedAt", "updatedBy"]
+            .iter()
+            .map(|name| {
+                field(
+                    name,
+                    if name.ends_with("At") {
+                        "DATETIME"
+                    } else {
+                        "STRING"
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// `@kn/blocks`' test fixture `DEALS`: a picklist lane, a due time, a cover image.
+    fn deals(stage: bool) -> Value {
+        let mut fields = audit();
+        fields.extend([
+            field("title", "STRING"),
+            field("amount", "INTEGER"),
+            json!({"name": "stage", "type": "PICKLIST", "picklist": {"values": [], "stage": stage}}),
+            field("dueAt", "DATETIME"),
+            field("coverUrl", "URL"),
+        ]);
+        json!({"name": "deals", "displayName": "Deals", "displayField": "title", "fields": fields})
+    }
+
+    /// `DEALS` with its stage marked and two related lists.
+    fn staged() -> Value {
+        let mut schema = deals(true);
+        schema["relatedLists"] = json!([
+            {"collection": "tasks", "displayName": "Tasks", "field": "deal"},
+            {"collection": "notes", "field": "deal"},
+        ]);
+        schema
+    }
+
+    /// `TASKS`: no stage, long text and JSON.
+    fn tasks() -> Value {
+        let mut fields = audit();
+        fields.extend([
+            field("title", "STRING"),
+            field("notes", "TEXT"),
+            field("estimate", "INTEGER"),
+            field("budget", "DOUBLE"),
+            field("done", "BOOLEAN"),
+            field("dueOn", "DATE"),
+            field("remindAt", "DATETIME"),
+            field("details", "JSON"),
+            field("owner", "LOOKUP"),
+        ]);
+        json!({"name": "tasks", "displayName": "Tasks", "displayField": "title", "fields": fields})
+    }
+
+    fn slot<'a>(node: &'a Value, name: &str) -> &'a [Value] {
+        node["slots"][name].as_array().map_or(&[], Vec::as_slice)
+    }
+
+    fn walk(nodes: &[Value], out: &mut Vec<String>) {
+        for node in nodes {
+            out.push(node["type"].as_str().unwrap_or_default().to_owned());
+            for children in node["slots"]
+                .as_object()
+                .into_iter()
+                .flat_map(|s| s.values())
+            {
+                walk(children.as_array().map_or(&[], Vec::as_slice), out);
+            }
+        }
+    }
+
+    fn admitted(definition: &Value, catalog: &BTreeMap<String, Value>) {
+        let served = ServedCatalog::new(catalog);
+        assert_eq!(
+            refusals(definition, "app", &served, &DEFAULT_LIMITS),
+            Vec::<(&str, String)>::new()
+        );
+    }
+
+    #[test]
+    fn default_view_has_stage_path_tabs_with_counts_and_the_side_column() {
+        let catalog = catalog();
+        let definition = default_record_view(&staged(), Body::Fields, &catalog).expect("built");
+        admitted(&definition, &catalog);
+        let mut keys = Vec::new();
+        walk(definition["nodes"].as_array().expect("nodes"), &mut keys);
+        assert!(keys.iter().all(|key| catalog.contains_key(key)), "{keys:?}");
+        let detail = &definition["nodes"][0];
+        assert_eq!(detail["type"], "kn.record-detail");
+        assert_eq!(
+            detail["componentVersion"],
+            catalog["kn.record-detail"]["version"]
+        );
+        assert_eq!(
+            detail["props"],
+            json!({"collection": "deals", "id": {"$route": "id"}})
+        );
+
+        // The header: the stage field's badge and the key fields, then the stage path.
+        let header = slot(detail, "header");
+        assert_eq!(header[0]["type"], "kn.record-header");
+        assert_eq!(
+            header[0]["props"],
+            json!({"statusField": "stage", "highlightFields": ["amount", "dueAt", "coverUrl"]})
+        );
+        assert_eq!(header[1]["type"], "kn.stage-path");
+        assert_eq!(header[1]["props"], json!({"field": "stage"}));
+
+        // Details is the body (the detail's first tab); every other tab is a related list with
+        // its count.
+        let fields: Vec<&Value> = slot(&slot(detail, "body")[0], "children")
+            .iter()
+            .map(|field| &field["props"]["field"])
+            .collect();
+        assert_eq!(fields, ["title", "amount", "stage", "dueAt", "coverUrl"]);
+        let tabs = slot(detail, "tabs");
+        let titles: Vec<(&Value, &Value)> = tabs
+            .iter()
+            .map(|tab| (&tab["type"], &tab["props"]["title"]))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                (&json!("kn.record-section"), &json!("Tasks")),
+                (&json!("kn.record-section"), &json!("notes")),
+            ]
+        );
+        assert_eq!(
+            tabs[0]["props"]["count"],
+            json!({"$source": "related0", "path": ["data", "attributes", "total"]})
+        );
+        assert_eq!(
+            slot(&tabs[1], "children")[0]["props"],
+            json!({"collection": "notes", "field": "deal"})
+        );
+        assert_eq!(
+            definition["sources"],
+            json!({
+                "related0": {"kind": "aggregate", "collection": "tasks", "filter": {"deal": {"eq": {"$route": "id"}}}},
+                "related1": {"kind": "aggregate", "collection": "notes", "filter": {"deal": {"eq": {"$route": "id"}}}},
+            })
+        );
+
+        // The side column: the related counts, the record's activity and its record info.
+        let rail = slot(detail, "rail");
+        let types: Vec<&Value> = rail.iter().map(|item| &item["type"]).collect();
+        assert_eq!(types, ["kn.stat", "kn.stat", "kn.accordion", "kn.card"]);
+        assert_eq!(
+            rail[0]["props"],
+            json!({"label": "Tasks", "value": {"$source": "related0", "path": ["data", "attributes", "total"]}, "format": {"kind": "integer"}})
+        );
+        // The activity is collapsed: its timeline reads only once opened.
+        let activity = &slot(&rail[2], "items")[0];
+        assert!(activity["props"].get("defaultOpen").is_none());
+        assert_eq!(
+            slot(activity, "children")[0]["props"],
+            json!({"activity": true})
+        );
+        let info: Vec<&Value> = slot(&slot(&rail[3], "children")[0], "children")
+            .iter()
+            .map(|field| &field["props"]["field"])
+            .collect();
+        assert_eq!(info, ["createdAt", "createdBy", "updatedAt", "updatedBy"]);
+    }
+
+    #[test]
+    fn a_collection_without_a_stage_field_has_no_status_badge_and_no_stage_path() {
+        let catalog = catalog();
+        let definition = default_record_view(&tasks(), Body::Fields, &catalog).expect("built");
+        admitted(&definition, &catalog);
+        let detail = &definition["nodes"][0];
+        let header = slot(detail, "header");
+        assert_eq!(header.len(), 1);
+        assert_eq!(header[0]["type"], "kn.record-header");
+        assert!(header[0]["props"].get("statusField").is_none());
+        // Long text and JSON stay in Details; the title is the h1, never a key field.
+        assert_eq!(
+            header[0]["props"]["highlightFields"],
+            json!(["estimate", "budget", "done", "dueOn", "remindAt", "owner"])
+        );
+        assert!(slot(detail, "tabs").is_empty());
+        assert_eq!(definition["sources"], json!({}));
+    }
+
+    #[test]
+    fn a_generated_body_leaves_details_to_the_details_own_field_list() {
+        let catalog = catalog();
+        let definition = default_record_view(&staged(), Body::Generated, &catalog).expect("built");
+        admitted(&definition, &catalog);
+        let detail = &definition["nodes"][0];
+        assert!(detail["slots"].get("body").is_none());
+        // The rest of the page is the same.
+        let placed = default_record_view(&staged(), Body::Fields, &catalog).expect("built");
+        for name in ["header", "tabs", "rail"] {
+            assert_eq!(
+                detail["slots"][name], placed["nodes"][0]["slots"][name],
+                "{name}"
+            );
+        }
+        assert_eq!(definition["sources"], placed["sources"]);
+    }
+
+    #[test]
+    fn places_every_field_once() {
+        let schema = staged();
+        let definition = default_record_view(&schema, Body::Fields, &catalog()).expect("built");
+        let mut placed = Vec::new();
+        fn fields(node: &Value, out: &mut Vec<String>) {
+            if node["type"] == "kn.record-field" {
+                out.push(
+                    node["props"]["field"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
+            }
+            for children in node["slots"]
+                .as_object()
+                .into_iter()
+                .flat_map(|s| s.values())
+            {
+                for child in children.as_array().into_iter().flatten() {
+                    fields(child, out);
+                }
+            }
+        }
+        fields(&definition["nodes"][0], &mut placed);
+        let mut want: Vec<String> = schema["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|field| field["name"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        placed.sort();
+        want.sort();
+        assert_eq!(placed, want);
+    }
+
+    #[test]
+    fn a_picklist_is_the_stage_only_when_marked() {
+        assert!(stage_field_of(&deals(false)).is_none());
+        assert_eq!(
+            stage_field_of(&staged()).and_then(|field| field["name"].as_str()),
+            Some("stage")
+        );
+        assert!(highlight_fields_of(&tasks(), None).len() <= MAX_HIGHLIGHTS);
+    }
+
+    #[test]
+    fn write_only_fields_are_never_key_fields() {
+        let mut schema = tasks();
+        schema["fields"][6]["writeOnly"] = json!(true);
+        assert_eq!(schema["fields"][6]["name"], "estimate");
+        assert_eq!(
+            highlight_fields_of(&schema, None),
+            ["budget", "done", "dueOn", "remindAt", "owner"]
+        );
+    }
+
+    #[test]
+    fn a_key_the_catalog_lacks_is_an_error() {
+        let mut catalog = catalog();
+        catalog.remove("kn.stage-path");
+        assert_eq!(
+            default_record_view(&staged(), Body::Fields, &catalog),
+            Err("kn.stage-path is not in the catalog".to_owned())
+        );
+        // Without a stage field the page never places one.
+        assert!(default_record_view(&tasks(), Body::Fields, &catalog).is_ok());
+    }
+
+    #[test]
+    fn body_parses_its_two_names() {
+        assert_eq!(Body::parse("fields"), Some(Body::Fields));
+        assert_eq!(Body::parse("generated"), Some(Body::Generated));
+        assert_eq!(Body::parse("other"), None);
+    }
+}

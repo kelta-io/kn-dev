@@ -292,7 +292,8 @@ export async function assignedView(api: ApiClient, collection: string, slot: Pag
 
 /**
  * The detail page a form starts from (spec p2/34 Q1): the view assigned to the collection's
- * `detail.page` for every profile, else the generated page.
+ * `detail.page` for every profile, else the generated page (the core's default page of the
+ * definition, kn-dev spec ops/ui-ledger R23).
  */
 export async function detailPageOf(
   api: ApiClient,

@@ -68,6 +68,32 @@
                 "params": { "$ref": "#/$defs/params" },
                 "messages": { "$ref": "#/$defs/messageTexts" }
               }
+            },
+            {
+              "type": "object",
+              "required": ["recordPage", "params"],
+              "additionalProperties": false,
+              "description": "A collection's default record page (kn-dev spec ops/ui-ledger R23; the page a collection gets without a `detail.page` view of its own): the core reads `GET /api/collection-definitions/{collection}`, builds the default page of that definition (the detail's own field list as its body) at the served catalog's versions and opens it as a local definition under the view name `default.record.<collection>`; the read primes the page's shared `collection:<name>` catalog, so the page reads the definition once. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure or a timeout is a retryable `VIEW_UNAVAILABLE` (`$retry` on `$root` reads it again). `params` are the page's `$route` values: `collection` and the record's `id`. `area` is the target's (else the open's, default `app`).",
+              "properties": {
+                "recordPage": {
+                  "type": "object",
+                  "required": ["collection"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": { "type": "string", "minLength": 1 }
+                  }
+                },
+                "area": { "enum": ["app", "setup"] },
+                "params": {
+                  "type": "object",
+                  "required": ["collection", "id"],
+                  "additionalProperties": { "type": "string" },
+                  "properties": {
+                    "collection": { "type": "string" },
+                    "id": { "type": "string" }
+                  }
+                }
+              }
             }
           ]
         },

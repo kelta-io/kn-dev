@@ -25,6 +25,7 @@ mod normalize;
 mod project;
 mod query;
 mod read_only;
+mod record_view;
 mod relative;
 mod rich_text;
 mod routes;
@@ -33,3 +34,4 @@ mod values;
 
 pub use core::{Output, UiCore};
 pub use format::{FIXTURE_LOCALE, FixtureLocale, Locale};
+pub use record_view::Body as RecordViewBody;

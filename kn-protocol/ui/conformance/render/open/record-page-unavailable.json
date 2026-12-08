@@ -1,0 +1,268 @@
+{
+  "catalog": [],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A recordPage target whose definition read fails (a 5xx or a timeout) is the root's retryable VIEW_UNAVAILABLE: $retry on $root reads the definition again under a new generation; another generation's retry does nothing.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/deals",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "params": {
+            "collection": "deals",
+            "id": "r1"
+          },
+          "recordPage": {
+            "collection": "deals"
+          }
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "op": "add",
+                "path": "/error",
+                "value": {
+                  "code": "VIEW_UNAVAILABLE",
+                  "retryable": true
+                }
+              },
+              {
+                "id": "$root",
+                "op": "replace",
+                "path": "/status",
+                "value": "error"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "UNAVAILABLE",
+                "status": "503",
+                "title": "Unavailable"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 503
+        }
+      },
+      "note": "503: unavailable, retryable"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "9",
+        "kind": "event",
+        "name": "$retry",
+        "node": "$root",
+        "session": "s1"
+      },
+      "note": "another generation's retry"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/deals",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "generation": "1",
+        "kind": "event",
+        "name": "$retry",
+        "node": "$root",
+        "session": "s1"
+      },
+      "note": "the retry reads the definition again"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "id": "e3",
+            "kind": "cancel"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "op": "add",
+                "path": "/error",
+                "value": {
+                  "code": "VIEW_UNAVAILABLE",
+                  "retryable": true
+                }
+              },
+              {
+                "id": "$root",
+                "op": "replace",
+                "path": "/status",
+                "value": "error"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "error": {
+              "code": "VIEW_UNAVAILABLE",
+              "retryable": true
+            },
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": []
+            },
+            "status": "error",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      },
+      "note": "the guard fires first: a timeout is unavailable too"
+    }
+  ]
+}

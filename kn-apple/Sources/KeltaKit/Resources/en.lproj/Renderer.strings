@@ -5,3 +5,4 @@
    an `other`. */
 "shell.notFound.page" = "Page not found";
 "blocks.native.openWindow" = "Open in New Window";
+"blocks.native.activityUnavailable" = "The record's activity is not in this app yet.";

@@ -76,6 +76,18 @@ public final class FixtureWorkspace: @unchecked Sendable {
             }
         }
         collections["topics"] = topics
+        // The record pages' tasks (ops/ui-ledger R23, spec p8/02's follow-up): three on the first
+        // item, one on the second, each with a stage and a due day.
+        let statuses = ["todo", "doing", "done", "todo"]
+        collections["tasks"] = (1 ... 4).map { index in
+            let number = String(format: "%03d", index)
+            return Record(id: "task-\(number)", attributes: [
+                "title": .string("Task \(number)"),
+                "item": .string(index < 4 ? "item-001" : "item-002"),
+                "status": .string(statuses[index - 1]),
+                "due": .string(String(format: "2026-11-%02dT09:00:00Z", 20 + index)),
+            ])
+        }
     }
 
     // MARK: What a test reads and sets
@@ -102,6 +114,9 @@ public final class FixtureWorkspace: @unchecked Sendable {
         public static let itemsList = "tenant.items.list"
         public static let itemsDetail = "tenant.items.detail"
         public static let itemsEdit = "tenant.items.edit"
+        public static let taskDetail = "tenant.tasks.detail"
+        /// The tasks' assigned record page (`detail.page`, spec p2/34).
+        public static let taskPage = "tenant.tasks.page"
         public static let tree = "tenant.work.tree"
         public static let homeView = "tenant.home"
         public static let treeView = "tenant.work-tree"
@@ -139,9 +154,24 @@ public final class FixtureWorkspace: @unchecked Sendable {
                 "collection": "items", "id": ["$route": "id"], "routes": itemRoutes,
             ]],
         ]),
+        ("0190a0c0-0000-7000-8000-00000000a006", [
+            "name": .string(Names.taskDetail), "path": "/tasks/:id", "area": "app", "chrome": "app",
+            "target": ["kind": "component", "ref": "kn.record-detail", "params": [
+                "collection": "tasks", "id": ["$route": "id"], "slots": true,
+                "routes": ["detail": .string(Names.taskDetail)],
+            ]],
+        ]),
         ("0190a0c0-0000-7000-8000-00000000a005", [
             "name": .string(Names.tree), "path": "/work", "area": "app", "chrome": "app",
             "target": ["kind": "view", "ref": .string(Names.treeView)],
+        ]),
+    ]
+
+    /// The `ui-slot-assignments` rows: the tasks' record page is a view of its own.
+    static let slotAssignments: [(id: String, attributes: JSONValue)] = [
+        ("0190a0c0-0000-7000-8000-00000000e001", [
+            "name": "tenant.tasks.page", "slot": "detail.page", "area": "app", "collection": "tasks",
+            "target": ["kind": "view", "ref": .string(Names.taskPage)], "title": nil, "sortOrder": 0,
         ]),
     ]
 
@@ -170,6 +200,8 @@ public final class FixtureWorkspace: @unchecked Sendable {
                     ]],
                 ]],
             ]
+        case Names.taskPage:
+            return taskPage
         case Names.treeView:
             return [
                 "schemaVersion": 1, "sources": [:], "actions": [:],
@@ -191,6 +223,46 @@ public final class FixtureWorkspace: @unchecked Sendable {
             return nil
         }
     }
+
+    private static func node(_ id: String, _ type: String, _ version: String, _ props: JSONValue = [:],
+                             _ slots: JSONValue = [:]) -> JSONValue {
+        ["kind": "component", "id": .string(id), "type": .string(type), "componentVersion": .string(version),
+         "props": props, "slots": slots, "events": [:]]
+    }
+
+    /// The tasks' record page (kn-dev spec p2/44): the stage path in the header; the body's
+    /// `kn.tabs`, Overview (the fields) and Schedule (a `kn.timeline` of every task by due day);
+    /// the rail's `kn.accordion`, its one item a `kn.card`.
+    static let taskPage: JSONValue = [
+        "schemaVersion": 1, "state": [:], "actions": [:],
+        "sources": ["schedule": [
+            "kind": "query", "collection": "tasks", "pageSize": 20, "select": ["title", "due", "status"],
+        ]],
+        "nodes": [node("task", "kn.record-detail", "1.5.0", ["collection": "tasks", "id": ["$route": "id"]], [
+            "header": [node("task-stage", "kn.stage-path", "1.1.0", ["field": "status"])],
+            "body": [node("task-tabs", "kn.tabs", "2.0.0", ["label": "Task"], ["tabs": [
+                node("task-tab-overview", "kn.tab", "1.1.0", ["key": "overview", "label": "Overview"], ["children": [
+                    node("task-fields", "kn.record-section", "1.2.0", [:], ["children": [
+                        node("task-field-title", "kn.record-field", "1.1.0", ["field": "title"]),
+                        node("task-field-due", "kn.record-field", "1.1.0", ["field": "due"]),
+                    ]]),
+                ]]),
+                node("task-tab-schedule", "kn.tab", "1.1.0", ["key": "schedule", "label": "Schedule"], ["children": [
+                    node("task-schedule", "kn.timeline", "1.0.0", [
+                        "source": "schedule", "rows": ["data"], "time": ["attributes", "due"],
+                        "title": ["attributes", "title"], "detail": ["attributes", "status"], "order": "asc",
+                    ]),
+                ]]),
+            ]])],
+            "rail": [node("task-more", "kn.accordion", "1.0.0", ["label": "More"], ["items": [
+                node("task-more-about", "kn.accordion-item", "1.0.0", ["key": "about", "title": "About"], ["children": [
+                    node("task-about", "kn.card", "2.0.0", ["title": "About tasks"], ["children": [
+                        ["kind": "text", "id": "task-about-text", "value": "A task moves through its stages."],
+                    ]]),
+                ]]),
+            ]])],
+        ])],
+    ]
 
     // MARK: The collections' metadata
 
@@ -223,10 +295,24 @@ public final class FixtureWorkspace: @unchecked Sendable {
                     ["name": "name", "type": "string", "required": true, "maxLength": 80,
                      "operators": [["name": "eq"], ["name": "icontains"]]],
                     ["name": "amount", "type": "number"],
-                    ["name": "state", "type": "picklist", "picklist": ["values": [
+                    // The stage field (ops/ui-ledger R23): the default page draws its stage path.
+                    ["name": "state", "type": "PICKLIST", "picklist": ["stage": true, "values": [
                         ["label": "Open", "value": "open"], ["label": "Closed", "value": "closed"],
                     ]]],
                     ["name": "notes", "type": "string"],
+                ],
+                "relatedLists": [["collection": "tasks", "field": "item", "displayName": "Tasks"]],
+            ]
+        case "tasks":
+            return [
+                "name": "tasks", "displayName": "Tasks", "displayField": "title", "readOnly": false,
+                "fields": [
+                    ["name": "title", "type": "string"],
+                    ["name": "item", "type": "reference", "reference": ["target": "items"]],
+                    ["name": "status", "type": "PICKLIST", "picklist": ["stage": true, "values": [
+                        ["label": "To do", "value": "todo"], ["label": "Doing", "value": "doing"], ["label": "Done", "value": "done"],
+                    ]]],
+                    ["name": "due", "type": "datetime"],
                 ],
             ]
         case "sections":
@@ -338,6 +424,10 @@ public final class FixtureWorkspace: @unchecked Sendable {
             ["type": "ui-routes", "id": .string(route.id), "attributes": route.attributes,
              "links": ["self": .string(href("/api/ui-routes/\(route.id)"))]]
         }
+        included += Self.slotAssignments.map { row in
+            ["type": "ui-slot-assignments", "id": .string(row.id), "attributes": row.attributes,
+             "links": ["self": .string(href("/api/ui-slot-assignments/\(row.id)"))]]
+        }
         included.append([
             "type": "ui-menus", "id": .string(Self.menuId),
             "attributes": [
@@ -357,7 +447,7 @@ public final class FixtureWorkspace: @unchecked Sendable {
             "setupCategories": ["data": []],
             "menus": ["data": [["type": "ui-menus", "id": .string(Self.menuId)]]],
             "favorites": ["data": nil],
-            "slotAssignments": ["data": []],
+            "slotAssignments": ["data": .array(Self.slotAssignments.map { ["type": "ui-slot-assignments", "id": .string($0.id)] })],
             "theme": ["data": nil],
         ]
         // The stamp: the document without `version` and `links` (p2/33 R25).
@@ -477,8 +567,15 @@ public final class FixtureWorkspace: @unchecked Sendable {
 
     private func aggregate(_ collection: String, _ query: [URLQueryItem]) -> Answer {
         guard let records = lock.withLock({ collections[collection] }) else { return error(404, "NOT_FOUND") }
-        guard let field = value(query, "groupBy"), let matching = filtered(records, query) else {
-            return error(400, "INVALID_FILTER")
+        guard let matching = filtered(records, query) else { return error(400, "INVALID_FILTER") }
+        let total: JSONValue = .number(Double(matching.count))
+        // Without `groupBy` one group of every row, as `record-aggregate.v1` says (`{}` key).
+        guard let field = value(query, "groupBy") else {
+            let groups: [JSONValue] = matching.isEmpty ? [] : [["count": total, "key": [:]]]
+            return ok(["jsonapi": ["version": "1.1"], "data": [
+                "type": "record-aggregates", "id": "00000000000000000000000000000000",
+                "attributes": ["groupBy": [], "total": total, "groups": .array(groups)],
+            ]])
         }
         var counts: [String: Int] = [:]
         var order: [String] = []
@@ -490,7 +587,7 @@ public final class FixtureWorkspace: @unchecked Sendable {
         let groups: [JSONValue] = order.map { ["count": .number(Double(counts[$0] ?? 0)), "key": [field: .string($0)]] }
         return ok(["jsonapi": ["version": "1.1"], "data": [
             "type": "record-aggregates", "id": "00000000000000000000000000000000",
-            "attributes": ["groups": .array(groups)],
+            "attributes": ["groupBy": [.string(field)], "total": total, "groups": .array(groups)],
         ]])
     }
 
