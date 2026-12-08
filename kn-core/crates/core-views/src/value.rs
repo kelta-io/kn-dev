@@ -1,6 +1,7 @@
 //! Checks a value against a schema in the props or state dialect: `type`, `enum`, `const`,
 //! bounds, `pattern`, `items`, `properties`, `required`, `additionalProperties` (`false`, or a
-//! schema each undeclared member meets, kn-dev spec p8/18 R5) and `x-kn-icon` (kn-dev spec p8/14 R5).
+//! schema each undeclared member meets, kn-dev spec p8/18 R5) `x-kn-icon` (kn-dev spec p8/14 R5) and `x-kn-value-format` (p8/14 R16: a value format's
+//! members fit its kind, [`crate::value_format`]).
 
 use regex::Regex;
 use serde_json::Value;
@@ -91,6 +92,16 @@ pub(crate) fn check(
             }
         }
         Value::Object(members) => {
+            if schema.get("x-kn-value-format") == Some(&Value::Bool(true)) {
+                out.extend(
+                    crate::value_format::problems(value)
+                        .into_iter()
+                        .map(|problem| Mismatch {
+                            pointer: format!("{pointer}{}", problem.pointer),
+                            message: problem.detail.into(),
+                        }),
+                );
+            }
             let properties = schema.get("properties").and_then(Value::as_object);
             if let Some(required) = schema.get("required").and_then(Value::as_array) {
                 for name in required.iter().filter_map(Value::as_str) {

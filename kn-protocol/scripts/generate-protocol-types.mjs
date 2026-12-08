@@ -102,6 +102,8 @@ const TYPES = [
   ['ComponentDescriptor', 'schemas/ui/component.v1.schema.json', ''],
   ['CollectionSchema', 'schemas/metadata/collection-schema.v1.schema.json', ''],
   ['PicklistOptions', 'schemas/metadata/picklist-options.v1.schema.json', ''],
+  ['ValueFormat', 'schemas/ui/value-format.v1.schema.json', ''],
+  ['FieldDisplay', 'schemas/metadata/field-display.v1.schema.json', ''],
   ['FormulaDefinition', 'schemas/metadata/formula.v1.schema.json', ''],
   ['RollupDefinition', 'schemas/metadata/rollup.v1.schema.json', ''],
   ['AutoNumberDefinition', 'schemas/metadata/auto-number.v1.schema.json', ''],

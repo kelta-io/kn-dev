@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::clock::{SAMPLE, Sample};
+use super::ledger;
 
 /// How often the clock is sampled.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -161,6 +162,7 @@ async fn collect(tx: &mut PlatformTx<'_>, tick: i64, authority: &Authority) -> R
     .bind(COLLECT_BATCH)
     .fetch_all(tx.conn())
     .await?;
+    let mut realms: Vec<String> = Vec::new();
     for (context,) in fenced {
         let free: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(1802400353, rate_guard_key($1))")
             .bind(context)
@@ -169,19 +171,26 @@ async fn collect(tx: &mut PlatformTx<'_>, tick: i64, authority: &Authority) -> R
         if !free {
             continue;
         }
-        sqlx::query("DELETE FROM rate_ip_realm WHERE context_id = $1")
-            .bind(context)
-            .execute(tx.conn())
-            .await?;
+        let ip: Vec<String> =
+            sqlx::query_scalar("DELETE FROM rate_ip_realm WHERE context_id = $1 RETURNING context_id::text || ':ip'")
+                .bind(context)
+                .fetch_all(tx.conn())
+                .await?;
         sqlx::query("DELETE FROM rate_tenant_receipt WHERE context_id = $1")
             .bind(context)
             .execute(tx.conn())
             .await?;
-        sqlx::query("DELETE FROM rate_tenant_realm WHERE context_id = $1")
-            .bind(context)
-            .execute(tx.conn())
-            .await?;
+        let tenant: Vec<String> = sqlx::query_scalar(
+            "DELETE FROM rate_tenant_realm WHERE context_id = $1 RETURNING context_id::text || ':' || tenant_id::text",
+        )
+        .bind(context)
+        .fetch_all(tx.conn())
+        .await?;
+        realms.extend(ip);
+        realms.extend(tenant);
     }
+    release(tx, ledger::RECEIPT_SLOTS, &realms, ledger::WINDOW_SLOTS).await?;
+    reclaim(tx).await?;
     let idle_ns: i64 = sqlx::query_scalar(
         "SELECT COALESCE((SELECT (v.value #>> '{}')::bigint FROM setting_platform_value v \
                           WHERE v.scope = 'platform' AND v.key = 'edge.rate-limit.idle-seconds'), \
@@ -191,26 +200,74 @@ async fn collect(tx: &mut PlatformTx<'_>, tick: i64, authority: &Authority) -> R
     .fetch_one(tx.conn())
     .await?;
     let limit = tick.saturating_sub(idle_ns);
-    sqlx::query(
+    let mut heads: Vec<String> = sqlx::query_scalar(
         "DELETE FROM rate_ip_head WHERE id IN (SELECT id FROM rate_ip_head \
-         WHERE clock_epoch <> $1 OR COALESCE(tat_ns, 0) <= $2 ORDER BY id LIMIT $3)",
+         WHERE clock_epoch <> $1 OR COALESCE(tat_ns, 0) <= $2 ORDER BY id LIMIT $3) RETURNING key_hash",
     )
     .bind(authority.clock_epoch)
     .bind(limit)
     .bind(COLLECT_BATCH)
-    .execute(tx.conn())
+    .fetch_all(tx.conn())
     .await?;
-    sqlx::query(
+    let tenant_heads: Vec<String> = sqlx::query_scalar(
         "DELETE FROM rate_tenant_head WHERE id IN (SELECT id FROM rate_tenant_head \
          WHERE (clock_epoch <> $1 OR COALESCE(tat_ns, 0) <= $2) \
-           AND ($4 OR key_kind NOT IN ('guest-calls', 'guest-records')) ORDER BY id LIMIT $3)",
+           AND ($4 OR key_kind NOT IN ('guest-calls', 'guest-records')) ORDER BY id LIMIT $3) RETURNING key_hash",
     )
     .bind(authority.clock_epoch)
     .bind(limit)
     .bind(COLLECT_BATCH)
     .bind(authority.guest_open)
-    .execute(tx.conn())
+    .fetch_all(tx.conn())
     .await?;
+    heads.extend(tenant_heads);
+    release(tx, ledger::HEADS, &heads, 1).await
+}
+
+/// Gives back the capacity of what this pass deleted (migration 0125's `rate_capacity_release`).
+async fn release(tx: &mut PlatformTx<'_>, kind: &str, stripe_keys: &[String], each: i64) -> Result<(), kn_db::DbError> {
+    if stripe_keys.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("SELECT rate_capacity_release($1, $2, $3)")
+        .bind(kind)
+        .bind(stripe_keys)
+        .bind(each)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// Reclaims tombstones (spec p2/18 → Ledger capacity): a fenced context whose realms and receipts
+/// are collected, created through a retired internal credential. No create through that credential
+/// commits again (`ledger::create_context`), so no replay of the old create can find the incarnation
+/// missing, and an admission naming the context finds no context and debits nothing. A context of
+/// the current credential, or of none recorded, stays.
+async fn reclaim(tx: &mut PlatformTx<'_>) -> Result<(), kn_db::DbError> {
+    let retired: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT c.id FROM rate_context c JOIN rate_credential_generation g \
+           ON g.generation = c.credential_generation AND g.state = 'RETIRED' \
+         WHERE c.state = 'FENCED' \
+           AND NOT EXISTS (SELECT 1 FROM rate_ip_realm r WHERE r.context_id = c.id) \
+           AND NOT EXISTS (SELECT 1 FROM rate_tenant_realm r WHERE r.context_id = c.id) \
+           AND NOT EXISTS (SELECT 1 FROM rate_tenant_receipt r WHERE r.context_id = c.id) \
+         ORDER BY c.id LIMIT $1",
+    )
+    .bind(COLLECT_BATCH)
+    .fetch_all(tx.conn())
+    .await?;
+    for (context,) in retired {
+        let free: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(1802400353, rate_guard_key($1))")
+            .bind(context)
+            .fetch_one(tx.conn())
+            .await?;
+        if free {
+            sqlx::query("DELETE FROM rate_context WHERE id = $1 AND state = 'FENCED'")
+                .bind(context)
+                .execute(tx.conn())
+                .await?;
+        }
+    }
     Ok(())
 }
 

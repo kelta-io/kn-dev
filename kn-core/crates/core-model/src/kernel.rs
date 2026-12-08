@@ -643,6 +643,14 @@ fn fields() -> CollectionSpec {
                          record a reference points to. Stored on create and whenever a write supplies a source.",
                     )
                 },
+                // Kn-dev spec p8/14 R17: how the field's value shows.
+                FieldSpec {
+                    schema: Some(crate::protocol::FIELD_DISPLAY_SCHEMA_ID.into()),
+                    ..field("display", "JSON").describe(
+                        "How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered \
+                         display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.",
+                    )
+                },
                 FieldSpec {
                     schema: Some(
                         "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json".into(),

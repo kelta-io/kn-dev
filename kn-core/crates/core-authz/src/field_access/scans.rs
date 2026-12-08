@@ -362,6 +362,10 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p8/14 C2: migrate reads each tenant's rows of the types that mark an icon
             // member to clear unknown names; it serves no record field.
             "kn-core/src/migrate/unknown_icons.rs",
+            // Kn-dev spec p2/18 → Contracts: `kn rate-admission clear --tenant` reads the one
+            // `setting-values` row it writes, before and after, for its `record_version`; an operator
+            // command that serves no record field.
+            "kn-core/src/admission/operator.rs",
             // Kn-dev spec p6/12 Generate step 3: a generation reads its template, theme and assets,
             // config rows no caller reads through it; the record itself is read through the record
             // API (`core_api::records::documents_read`).

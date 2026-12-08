@@ -16,7 +16,7 @@ import Testing
     }
 
     @Test func theVectorsAreThere() {
-        #expect((Self.vectors["cases"]?.array?.count ?? 0) >= 36)
+        #expect((Self.vectors["cases"]?.array?.count ?? 0) >= 74)
         #expect((Self.vectors["plurals"]?.array?.count ?? 0) >= 18)
     }
 

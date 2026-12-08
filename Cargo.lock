@@ -3670,6 +3670,7 @@ dependencies = [
  "kn-telemetry",
  "mimalloc",
  "opentelemetry",
+ "opentelemetry_sdk",
  "percent-encoding",
  "reqwest",
  "rustls",

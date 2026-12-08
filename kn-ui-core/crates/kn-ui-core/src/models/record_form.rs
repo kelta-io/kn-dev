@@ -632,7 +632,7 @@ fn formula_type(field: &Value, types: &FieldTypes) -> ValueType {
 }
 
 /// The schema's fields as `core-formula` types them, every one nullable.
-fn formula_schema(schema: &Value, types: &FieldTypes) -> FieldSchema {
+pub(crate) fn formula_schema(schema: &Value, types: &FieldTypes) -> FieldSchema {
     fields_of(schema)
         .iter()
         .map(|field| {
@@ -2303,6 +2303,13 @@ pub(crate) fn control_of(
     {
         model["decimal"] = Value::Bool(true);
     }
+    // Kn-dev spec p8/14 R26: a currency, percent or unit amount shows its affix; the typed text
+    // stays as typed.
+    if matches!(renderer, "number" | "percent" | "integer" | "currency")
+        && let Some(affix) = crate::display::affix(env, field, types, &value)
+    {
+        model["affix"] = affix;
+    }
     match renderer {
         "picklist" | "multi_picklist" => {
             model["options"] = picklist_options(field, &value, values);
@@ -2722,6 +2729,7 @@ pub(crate) fn control(
                     &references,
                     false,
                     true,
+                    Some(&schema),
                 ),
             ),
         ]);
@@ -2756,6 +2764,7 @@ pub(crate) fn control(
                 &references,
                 false,
                 true,
+                Some(&schema),
             ),
         ),
     ])
@@ -3418,5 +3427,107 @@ mod tests {
             sent(&effects, "POST"),
             json!({"listPrice": 7, "name": "Widget", "quantity": 3})
         );
+    }
+
+    /// Formats a zero as `Intl` does in `en-US` and `de-DE`'s places: `€0`, `0%`, `0 kg`.
+    struct AffixLocale;
+
+    impl crate::Locale for AffixLocale {
+        fn format(&self, spec: &Value) -> String {
+            let value = spec["value"].as_str().unwrap_or_default();
+            match spec["kind"].as_str() {
+                Some("currency") => match spec["currency"].as_str() {
+                    Some("EUR") => format!("€{value}"),
+                    Some("SEK") => format!("{value}\u{a0}kr"),
+                    Some(code) => format!("{code}\u{a0}{value}"),
+                    None => value.to_owned(),
+                },
+                Some("percent") => format!("{value}%"),
+                Some("unit") => format!("{value} kg"),
+                _ => value.to_owned(),
+            }
+        }
+
+        fn plural(&self, _: &str) -> String {
+            "other".to_owned()
+        }
+    }
+
+    /// Kn-dev spec p8/14 R26: a currency control shows its code's symbol where the locale puts it
+    /// (the typed companion code first, else the display format's), a percent `%`, a unit amount
+    /// its short unit; a plain number none; the typed text stays as typed.
+    #[test]
+    fn currency_control_has_affix() {
+        let path = format!(
+            "{}/../../../kn-protocol/ui/conformance/render/models/kn.record-form.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        let fields = fixture["steps"][4]["input"]["result"]["body"]["data"]["attributes"]["fields"]
+            .as_array_mut()
+            .expect("fields");
+        fields.push(json!({"name": "price", "type": "currency",
+            "display": {"format": {"kind": "currency", "currency": "EUR"}}}));
+        fields.push(
+            json!({"name": "share", "type": "number", "display": {"format": {"kind": "percent"}}}),
+        );
+        fields.push(json!({"name": "weight", "type": "decimal",
+            "display": {"format": {"kind": "unit", "unit": "kilogram"}}}));
+        let now = fixture["context"]["now"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let mut core = crate::UiCore::with_locale(
+            &fixture["catalog"],
+            fixture["manifest"].clone(),
+            fixture["context"].clone(),
+            Box::new(AffixLocale),
+        );
+        for step in fixture["steps"].as_array().into_iter().flatten().take(5) {
+            core.handle(&step["input"], Some(&now));
+        }
+        let control = |core: &crate::UiCore, name: &str| -> Value {
+            let tree = core.tree("s1").expect("the session");
+            let mut found = Value::Null;
+            let mut stack = vec![&tree["root"]];
+            while let Some(node) = stack.pop() {
+                if node["key"] == "kn.record-form" {
+                    found = node["model"]["fields"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|control| control["field"] == name)
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                }
+                for children in node["slots"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|slots| slots.values())
+                {
+                    stack.extend(children.as_array().into_iter().flatten());
+                }
+            }
+            found
+        };
+        assert_eq!(
+            control(&core, "price")["affix"],
+            json!({"start": "€"}),
+            "{}",
+            control(&core, "price")
+        );
+        assert_eq!(control(&core, "share")["affix"], json!({"end": "%"}));
+        assert_eq!(control(&core, "weight")["affix"], json!({"end": "kg"}));
+        assert_eq!(control(&core, "amount").get("affix"), None);
+        // The typed companion code wins; the typed amount stays as typed.
+        core.handle(
+            &json!({"kind": "event", "session": "s1", "generation": "2", "node": "form", "name": "change",
+                "payload": {"field": "price", "value": {"$amount": "1234.50", "currency_code": "sek"}}}),
+            Some(&now),
+        );
+        let price = control(&core, "price");
+        assert_eq!(price["affix"], json!({"end": "kr"}), "{price}");
+        assert_eq!(price["value"]["$amount"], json!("1234.50"));
     }
 }

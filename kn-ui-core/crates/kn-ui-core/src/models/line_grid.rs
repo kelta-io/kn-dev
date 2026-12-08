@@ -2615,6 +2615,7 @@ fn totals_model(controller: &Controller, env: &Env<'_>, node: &str, ctx: &Ctx<'_
                 &References::new(),
                 false,
                 false,
+                Some(&ctx.schema),
             );
         }
         let _ = attributes;

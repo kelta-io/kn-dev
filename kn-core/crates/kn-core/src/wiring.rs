@@ -242,6 +242,8 @@ fn bind_authorization(
     let builder = core_metadata::conditions::bind(builder, settings);
     // Kn-dev spec p8/16: the `fields` derivation checks and write stage 6c.
     let builder = core_metadata::derive::bind(builder, settings);
+    // Kn-dev spec p8/14 R16–R18, R21, R22: a field's `display`.
+    let builder = core_metadata::value_display::bind(builder, settings);
     // Kn-dev spec p4/13 C5: the write checks of `member-quotas`.
     let builder = core_metadata::quota::member::bind(builder, settings);
     let builder = core_metadata::rollups::bind(builder, crate::settings::ddl_lock_timeout(settings));

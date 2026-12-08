@@ -44,6 +44,22 @@ function deviceZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/**
+ * The locale the core formats in (kn-dev spec p8/14 R29, C3): the principal's `locale` (the
+ * user's, else the tenant default), and the browser's only when it is null.
+ */
+export function runtimeLocale(principal: { readonly locale?: string | null }): string {
+  if (typeof principal.locale === 'string' && principal.locale !== '') {
+    try {
+      // A tag Intl cannot read falls back to the browser's, never a broken formatter.
+      return Intl.getCanonicalLocales(principal.locale)[0] ?? principal.locale;
+    } catch {
+      // fall through
+    }
+  }
+  return typeof navigator === 'undefined' ? 'en' : navigator.language;
+}
+
 interface Prompt {
   readonly testId: string;
   readonly title: string;
@@ -265,7 +281,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       inert: (session, action) => made?.inert(session, action),
     };
     const { settings, principal, permissions, workspace, manifestDocument, safeMode } = latest.current.shell;
-    const locale = typeof navigator === 'undefined' ? 'en' : navigator.language;
+    const locale = runtimeLocale(principal);
     // The setup bundle's contracts are their own chunk, read beside the WASM: a setup view is
     // admitted against them, and its code still loads only on a setup row (`pages/viewBlocks.ts`).
     void import('./setup-compiled.json', { with: { type: 'json' } })

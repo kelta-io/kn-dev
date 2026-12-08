@@ -519,6 +519,9 @@ mod tests {
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-max-concurrent", r#"4"#, "N", "admin", true),
+        // Kn-dev spec p2/18 → Ledger capacity.
+        ("rate.ledger.max-heads", r#"33554432"#, "P", "platform", false),
+        ("rate.ledger.max-receipt-slots", r#"67108864"#, "P", "platform", false),
         // Kn-dev spec p4/13 C20.
         ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
@@ -589,6 +592,8 @@ mod tests {
         // Kn-dev spec ops/ui-portability R20.
         ("ui.layout.collapsed", r#"{}"#, "U", "client", false),
         ("ui.layout.dismissed", r#"{}"#, "U", "client", false),
+        // Kn-dev spec p8/14 R30: a currency value's code when it names none.
+        ("formats.currency.default", r#"null"#, "P N", "client", false),
         // Kn-dev spec p8/14: the icon picker's recent names, a user's own.
         ("ui.icons.recent", r#"[]"#, "U", "client", false),
         // Kn-dev spec p2/45 R39: a split view's primary pane width, per user.

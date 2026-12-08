@@ -12,7 +12,7 @@
 //! `schemaHash`, the SHA-256 of its canonical compact form. [`all`] is every active collection's,
 //! sorted by name (K5).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_catalogs::FieldTypeCatalog;
 use core_model::kernel::{COLLECTIONS, FIELDS};
@@ -306,6 +306,9 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
                 let editable = derive.get("editable").and_then(Value::as_bool).unwrap_or(false);
                 *derive = json!({"editable": editable});
             }
+            // Kn-dev spec p8/14 R17: a display rule is shown only to a caller who can read what
+            // it reads (as a condition, R16 of p8/13).
+            hide_display_rules(field, &view.hidden);
             if view.read_only.contains(&name)
                 && let Value::Object(field) = field
             {
@@ -317,6 +320,30 @@ pub fn project(attributes: &mut Value, view: &DefinitionView) {
         without_names(schema, &view.hidden);
         let hash = schema::schema_hash(schema);
         attributes["schemaHash"] = json!(hash);
+    }
+}
+
+/// Leaves out each display rule of `field` that reads a `hidden` name or does not parse; a rule
+/// list left empty goes, and so does a display left empty.
+fn hide_display_rules(field: &mut Value, hidden: &BTreeSet<String>) {
+    let Some(Value::Object(display)) = field.get_mut(crate::value_display::ATTRIBUTE) else {
+        return;
+    };
+    if let Some(Value::Array(rules)) = display.get_mut("rules") {
+        rules.retain(|rule| {
+            rule.get("when")
+                .and_then(Value::as_str)
+                .and_then(crate::rules::field_refs)
+                .is_some_and(|reads| reads.is_disjoint(hidden))
+        });
+        if rules.is_empty() {
+            display.remove("rules");
+        }
+    }
+    if display.is_empty()
+        && let Value::Object(field) = field
+    {
+        field.remove(crate::value_display::ATTRIBUTE);
     }
 }
 
@@ -783,6 +810,14 @@ fn build(
                 field.insert("readOnly".into(), json!(true));
             }
             field.insert(crate::derive::ATTRIBUTE.into(), derive.clone());
+        }
+        // Kn-dev spec p8/14 R17: the field's display, as written; `project` leaves out a rule
+        // that reads a field the caller cannot read.
+        if let Some(display) = row
+            .get(crate::value_display::ATTRIBUTE)
+            .filter(|v| v.as_object().is_some_and(|d| !d.is_empty()))
+        {
+            field.insert(crate::value_display::ATTRIBUTE.into(), display.clone());
         }
         let entry = row
             .get("fieldType")

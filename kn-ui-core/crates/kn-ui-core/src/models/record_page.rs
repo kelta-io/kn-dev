@@ -249,6 +249,8 @@ pub(crate) fn field_model(
             ])
         };
     };
+    // Kn-dev spec p8/14 R24: the node's `display` lies over the field's, member by member.
+    let field = crate::display::with_display(&field, props.get("display"));
     let mut model = record_detail::field_model(controller, env, &detail, &field, editable);
     model["status"] = Value::from("ready");
     model["span"] = props.get("span").cloned().unwrap_or(Value::from(1));
@@ -359,6 +361,7 @@ pub(crate) fn header_model(
                             &references,
                             false,
                             true,
+                            Some(&schema),
                         ),
                     ),
                 ])
@@ -1145,6 +1148,7 @@ fn related_model(
                         &references,
                         false,
                         position != 0 || target.is_none(),
+                        Some(&schema),
                     )
                 }
             })

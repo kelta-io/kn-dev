@@ -99,6 +99,7 @@ fields validator user-definitions
 fields validator formulas
 fields validator conditions
 fields validator derive
+fields validator value-display
 fields validator rollups
 fields validator auto-number
 fields validator icon-check
@@ -152,6 +153,7 @@ job-runs effect enqueue-run
 job-types validator reference-guard
 job-types delete-guard reference-guard
 list-views validator list-view-rules
+list-views validator icon-check
 list-views validator reference-guard
 list-views delete-guard reference-guard
 member-quotas validator member-quota-rules

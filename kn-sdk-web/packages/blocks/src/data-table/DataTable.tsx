@@ -2,6 +2,7 @@ import type { RenderModelDataTable } from '@kn/protocol';
 import { Badge, Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog.tsx';
+import type { ValueFormat } from '../format/value.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import type { CellFormat, RowPath } from './format.ts';
 
@@ -9,7 +10,8 @@ export interface DataTableColumn {
   readonly label: string;
   /** A path into the row. */
   readonly path: RowPath;
-  readonly format?: CellFormat | undefined;
+  /** A cell format name, or a value format (kn-dev spec p8/14 R24, C4); the core formats the cell. */
+  readonly format?: CellFormat | 'reference' | ValueFormat | undefined;
 }
 
 export interface DataTableNavigate {

@@ -146,6 +146,11 @@ async fn metrics_carry_no_tenant_or_module_label(pool: PgPoolOptions, connect: P
 }
 
 #[sqlx::test(migrations = false)]
+async fn metrics_record_each_calls_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::metrics_record_each_calls_values(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn spans_carry_no_query_body_or_header_value(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::spans_carry_no_query_body_or_header_value(pool, connect).await;
 }
