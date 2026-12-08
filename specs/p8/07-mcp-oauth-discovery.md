@@ -402,7 +402,7 @@ rule now.
   kn-protocol by kn-routes (a copy under `tests/`), kn-edge (`resource::tests::resource_uri_vectors`)
   and kn-identity.
 - **Acceptance:** the `client-docs` host is `compose/client-docs.yaml` in the new overlay
-  `compose.p8.test.yaml` (its CA is the test CA bundle's sixth, and `/compose/client-docs/` is a
+  `compose/overlays/p8.test.yaml` (its CA is the test CA bundle's sixth, and `/compose/client-docs/` is a
   security path). For a URL client every refusal before consent is the same error page, so the
   black-box cases cannot tell `invalid_target` and `access_denied` apart; the
   unit tests do. The fetch bounds, cache lifetimes, the budget and Q7's session binding are unit

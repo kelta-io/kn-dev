@@ -755,7 +755,7 @@ type). kn-shell #47, #52, #69 (`$message` and the inline copy editor), #70 (the 
 the copy catalog, safe mode), #71 (the setup pages as view blocks). kn-dev #371 (the setup copy skew
 check). No version tag: Phase 2 tags once at the end (Craig, 2026-11-07).
 
-**The run.** Local all-in-one stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`), `KN_PHASE=2`,
+**The run.** Local all-in-one stack (`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`), `KN_PHASE=2`,
 `KN_SLICES=p2/22,p2/23,p2/29,p2/33,p2/34,p2/35,p2/41`, gate fixtures plus a Solution Manager user for
 `LIMITED_AUTHOR_TOKEN`, one worker. The `kn` image patched every kn-core crate to `main` with #153 and
 #154 and kn-sdk-rust to v0.22.3; the shell image was kn-shell `5cb10a6`; the clock provider was a local

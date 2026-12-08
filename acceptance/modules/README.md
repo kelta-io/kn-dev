@@ -229,13 +229,13 @@ against a stubbed kit.
 
 ```bash
 # against a local Phase 4 test stack, from the repo root: start the two targets, then run the probe
-STACK="docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml -f compose.p4.test.yaml"
+STACK="docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml -f compose/overlays/p4.test.yaml"
 GH_TOKEN=$(gh auth token) $STACK --profile conformance up --build -d kn-module-stub-conformance kn-billing-conformance
 COMPOSE="$STACK" acceptance/modules/conformance.sh
 ```
 
 The `kn-notify` target (spec p4/15 C6, `conformance-notify.sh`) runs on the split gate stack
-only, against `kn-notify-conformance` (`compose.split.p4.gate.yaml`). kn-notify is native, so the
+only, against `kn-notify-conformance` (`compose/overlays/split.p4.gate.yaml`). kn-notify is native, so the
 kit signs for `kn-native://kn-notify`, sends no token and serves its keys at
 `/internal/modules/module-call-jwks` behind the replica's internal token, which
 `KN_NOTIFY_MODULE_CALL_JWKS_URL` points the replica at. A native module serves no manifest:
@@ -249,7 +249,7 @@ wasm/settings/routes version checks skip (`conformance/kn-notify.json`).
 
 The `kn-mcp` and `kn-observability` targets (kn-dev spec p5/23 C9, `conformance-p5.sh`) run the
 same way on the split gate stack only, against `kn-mcp-conformance` and
-`kn-observability-conformance` (`compose.split.p5.gate.yaml`, profile `conformance`): the pinned
+`kn-observability-conformance` (`compose/overlays/split.p5.gate.yaml`, profile `conformance`): the pinned
 images as native modules whose issuer is the kit's (`KN_MODULE_ISSUER`) and whose JWKS is the kit's
 native route (`KN_MODULE_JWKS_URL`, behind the stack's test-only internal token in a content
 config). Each split binary reads its settings and tenant check from core's internal API
@@ -282,7 +282,7 @@ kn-support's twin gets no S3, SNS or egress host; its required `KN_SUPPORT_FILES
 filler nothing calls.
 
 The `kn-files` target (`conformance-files.sh`) runs as kn-mcp's does, on the split gate stack
-only, against `kn-files-conformance` (`compose.split.p6.gate.yaml`): the manifest is
+only, against `kn-files-conformance` (`compose/overlays/split.p6.gate.yaml`): the manifest is
 `conformance/inputs/kn-files/` (kn-protocol's `modules/kn-files/` `kn-module.json`,
 `kn-package.json` and `ui/`, byte for byte) and the fixtures `conformance/inputs/kn-files.json`
 (`kn-files/crates/kn-files/kn-conformance.json`) with tenant A added (`TENANT_ID`, `TENANT_SLUG`).

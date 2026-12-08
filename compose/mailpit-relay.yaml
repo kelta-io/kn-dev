@@ -1,6 +1,6 @@
 # The tenant relay stand-in (kn-dev spec p5/12 → The relay stand-in): a second Mailpit that plays a
 # tenant's own SMTP relay, so no test reaches a real one. One definition, which the Phase 5 test
-# overlays include (compose.p5.test.yaml; compose.split.p5.test.yaml gains it in slice p5/23).
+# overlays include (compose/overlays/p5.test.yaml; compose/overlays/split.p5.test.yaml gains it in slice p5/23).
 # TEST ONLY: no dev or install stack includes this file (kn/tests/compose.rs).
 #
 #   SMTP   mailpit-relay:587 on the stack's network, STARTTLS required, AUTH required with the one
@@ -15,7 +15,7 @@
 #          cases read what it received (RELAY_MAILPIT_URL); http://mailpit-relay:8025 from the gate
 #          runner.
 #
-# The image is the platform sink's (compose.p2.yaml, distribution.yaml `mailpit`), by digest.
+# The image is the platform sink's (compose/overlays/p2.yaml, distribution.yaml `mailpit`), by digest.
 x-kn-phase: 5
 
 services:

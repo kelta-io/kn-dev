@@ -534,7 +534,7 @@ answer's `statusChangedAt` (the user's, spec 09b X17) or the tenant's (the regis
   and one `security` line (`direct_login.enabled_changed`) whenever the setting's effective value
   changes. (review 2026-11-01, finding 24) `/actuator/info` shows both values
   (`identity.directLogin.allowed`, `identity.directLogin.enabled`). Only the test stack's
-  `compose.test.yaml` override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`; the dev stack's
+  `compose/overlays/test.yaml` override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`; the dev stack's
   `compose.yaml`, which small installs copy, never does.
 - A missing `username` or `password` → `400` `{"error":"username and password are required"}`.
   A `tenantSlug` field, which today's helpers send, is ignored when it equals the path's slug and
@@ -1517,14 +1517,14 @@ suites and the OIDF job run on this stack until slice 10 lands:
   or not routable), strips client identity headers, signs a `tid`-only assertion for
   kn-identity's public routes, and for `POST I/claim-links` and core's `/{slug}/api/…` checks
   the bearer token by 09a's bearer verification and adds `sub` and `amr`;
-- kn-dev's `compose.test.yaml` override (finding 24): the test edge and
+- kn-dev's `compose/overlays/test.yaml` override (finding 24): the test edge and
   `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`;
 - for the OIDF job: the suite image pinned by digest, the runner pinned by commit, the suite's
   clients in `identity.clients`, their secrets from `kn identity-client-secret --out`.
 
 When slice 10 lands, the same suites run through the real edge; no test names the test edge.
 (slice p1/10 wiring, 2026-11-01) It has landed: `kn serve` runs the edge on `SERVER_PORT`,
-`compose.test.yaml` is the dev stack plus `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the claim link,
+`compose/overlays/test.yaml` is the dev stack plus `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the claim link,
 clients use the one published port (`KN_DEV_HTTP_PORT`), and `tools/test-edge` with its workflow
 is gone. The list above records the stack as it ran before.
 kn-identity's Rust integration tests that need NATS run with the CI template's `nats: true`
@@ -1660,7 +1660,7 @@ input (X14).
 - (review 2026-11-01, finding 11) kn-dev `.github/workflows/rust-ci.yml`: the `nats: true` input
   (X14), with a `ci-template-selftest.yml` case, and kn-dev `CLAUDE.md` → CI lists the input. Added
   by the 09a build, not by this PR.
-- (review 2026-11-01, findings 11 and 24) kn-dev `compose.test.yaml`: the test stack's override,
+- (review 2026-11-01, findings 11 and 24) kn-dev `compose/overlays/test.yaml`: the test stack's override,
   with the test edge and `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`; `compose.yaml` never sets it.
   kn-dev `CLAUDE.md` → Dev stack says so.
 - `inventory/features.yaml`: `identity.oidc-provider` (owns: drop `/oauth2/introspect` and
@@ -1783,12 +1783,12 @@ Where the build differs from the text above:
     repo's `.v1` naming, not `clients.schema.json`), and the identity package lives in
     `packages/system-modules/kn-identity/` next to the `routes.json` slice 10 added, not in
     `packages/identity/`.
-13. **Dev stack.** (follow-up 2026-11-01: `compose.test.yaml` is built, kn-dev#56. See
+13. **Dev stack.** (follow-up 2026-11-01: `compose/overlays/test.yaml` is built, kn-dev#56. See
     Follow-ups.) `compose.yaml` gives `kn` the issuer base `http://localhost:<port>`, a
     well-known dev RSA key (`JWK_SET`, kid `kn-dev`) and a dev `KN_IDENTITY_HASH_KEY`, and runs
     `kn-bootstrap` (tenant `KN_DEV_TENANT_SLUG`, default `dev`; dev password
     `KN_DEV_ADMIN_PASSWORD`, at least 15 characters) before `kn`. Every identity route answers 401 until
-    the edge signs the `Kn-Assertion`. `compose.test.yaml` (the test edge,
+    the edge signs the `Kn-Assertion`. `compose/overlays/test.yaml` (the test edge,
     `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) is a follow-up.
 
 ### Follow-ups (build 2026-11-01)
@@ -1865,7 +1865,7 @@ and 13 above as marked; items 5 to 8 and 10 to 12 stand.
 - **The test edge lives in kn-dev** (`tools/test-edge`), not kn-identity: every slice's test
   stack uses it, and kn-identity stays a service repo. It signs the `Kn-Assertion` with a fixed,
   well-known test key (kid `veD4shPTKfgmsHcHe8RjM1xmOQdUHPumhmkc8IhRVa8`; the public half is
-  `compose.test.yaml`'s `KN_ASSERTION_PUBLIC_KEYS`) instead of `TestSigner`: the distroless `kn`
+  `compose/overlays/test.yaml`'s `KN_ASSERTION_PUBLIC_KEYS`) instead of `TestSigner`: the distroless `kn`
   image reads no key file, and a random key differs per process.
 
 **Built.**
@@ -1884,8 +1884,8 @@ and 13 above as marked; items 5 to 8 and 10 to 12 stand.
   `identity.direct-login.enabled` and the bucket sizes can be set, so a confidential client can
   exist (item 9).
 - kn-dev#56 (merged): `tools/test-edge` (38 tests, its own image and CI workflow),
-  `compose.test.yaml` and `kn/tests/compose.rs › only_the_test_override_allows_direct_login`
-  (item 13). `GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up
+  `compose/overlays/test.yaml` and `kn/tests/compose.rs › only_the_test_override_allows_direct_login`
+  (item 13). `GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose/overlays/test.yaml up
   --build --wait` serves the issuer `http://localhost:8090/auth/{slug}` and the API
   `http://localhost:8090/{slug}/api/…` (port `KN_TEST_EDGE_PORT`). The test edge verifies bearers
   as spec 10 check 8 does, routes `/auth/{slug}/…` to identity and `/{slug}/api/…` to core, and

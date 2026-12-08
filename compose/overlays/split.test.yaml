@@ -1,13 +1,13 @@
 # Kelta Next split test stack: the split stack (compose.split.yaml) as the acceptance/ suites need
-# it, the split counterpart of compose.test.yaml (spec p1/12).
+# it, the split counterpart of compose/overlays/test.yaml (spec p1/12).
 #
 #   eval "$(python3 scripts/distribution.py env)"
-#   docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait
+#   docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml up --wait
 #
-# This file changes two things, as compose.test.yaml does for the all-in-one stack: direct login
+# This file changes two things, as compose/overlays/test.yaml does for the all-in-one stack: direct login
 # may be enabled on kn-identity, and the admin's first access is by claim link.
 #
-# TEST ONLY. Only this file and compose.test.yaml set KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec
+# TEST ONLY. Only this file and compose/overlays/test.yaml set KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec
 # p1/09a Q8; kn/tests/compose.rs): never use it outside a test stack.
 #
 # First access (spec p1/09b Q9, X10): `kn-bootstrap` writes the admin's claim link to

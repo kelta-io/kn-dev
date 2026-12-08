@@ -392,7 +392,7 @@ cmd_run() {
   KN_GATE_POSTGRES_INIT="$(cat "$ROOT/compose/postgres/10-kelta-next.sh")"
   KN_GATE_EDGE_SIGNING_KEY="$(cat "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem")"
   export KN_GATE_POSTGRES_INIT KN_GATE_EDGE_SIGNING_KEY
-  # The GitHub stand-in's TEST ONLY CA, by content for compose.p3.gate.yaml (spec p3/16 C4).
+  # The GitHub stand-in's TEST ONLY CA, by content for compose/overlays/p3.gate.yaml (spec p3/16 C4).
   local content_env=(-e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY)
   if ((PHASE >= 3)); then
     KN_GATE_GITHUB_STAND_IN_CA="$(cat "$ROOT/github-stand-in/certs/ca.test-only.pem")" \
@@ -401,7 +401,7 @@ cmd_run() {
     content_env+=(-e KN_GATE_GITHUB_STAND_IN_CA)
   fi
   # Phase 4 (spec p4/15 C3): the CA bundle core trusts (the stand-in's CA, then the module
-  # fixture's), by content for compose.p4.gate.yaml and compose.split.p4.gate.yaml.
+  # fixture's), by content for compose/overlays/p4.gate.yaml and compose/overlays/split.p4.gate.yaml.
   if ((PHASE >= 4)); then
     KN_GATE_TEST_CA_BUNDLE="$(cat "$ROOT/compose/test-ca-bundle.test-only.pem")" \
       || die "cannot read the test CA bundle" 2
@@ -409,7 +409,7 @@ cmd_run() {
     content_env+=(-e KN_GATE_TEST_CA_BUNDLE)
   fi
   # Phase 5 (spec p5/23 C6): the committed test-only files the Phase 5 stand-ins mount, by content
-  # for compose.p5.gate.yaml and compose.split.p5.gate.yaml (Keycloak's leaf and key, LGTM's Tempo
+  # for compose/overlays/p5.gate.yaml and compose/overlays/split.p5.gate.yaml (Keycloak's leaf and key, LGTM's Tempo
   # config, the relay stand-in's leaf, key and login), and the pinned CLI files for the CLI cases
   # (C3: the runner has no distribution checkout), and the OpenID conformance probe's TLS front's leaf,
   # key and CA (C8, D2: compose/oidf.yaml, acceptance/identity/oidf.sh). The keys are committed test
@@ -531,8 +531,8 @@ cmd_run() {
   # The stack files, copied: on a homelab runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
   local -A copied=()
-  for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml \
-      compose.split.test.yaml compose.split.gate.yaml compose.split.authz-faults.yaml compose scripts/stack-origin.sh "${files[@]}"; do
+  # `compose` holds every overlay (compose/overlays/), the authz-fault one included.
+  for file in compose.yaml compose.split.yaml compose scripts/stack-origin.sh "${files[@]}"; do
     [[ -z "${copied[$file]:-}" ]] || continue
     copied[$file]=1
     timeout -k 30 "$(limit up)" docker cp "$ROOT/$file" "$RUNNER:$IN_RUNNER/$file"

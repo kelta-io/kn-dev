@@ -1,7 +1,7 @@
-# Phase 6 split additions, layered after compose.split.p5.yaml: kn-files, the native platform module
-# of attachments (kn-dev spec p6/04 C1, C17), by image (KN_FILES_IMAGE), as compose.split.p5.yaml
+# Phase 6 split additions, layered after compose/overlays/split.p5.yaml: kn-files, the native platform module
+# of attachments (kn-dev spec p6/04 C1, C17), by image (KN_FILES_IMAGE), as compose/overlays/split.p5.yaml
 # runs kn-observability and kn-mcp (spec p5/23 C5). `kn serve` composes it in the all-in-one stack,
-# so only the split stack names it; the shared overlay compose.p6.yaml would reach `kn` too.
+# so only the split stack names it; the shared overlay compose/overlays/p6.yaml would reach `kn` too.
 #
 # Its migrate one-shot (`kn-files migrate`: the schema `files`, its version's registration) runs
 # after kn-mcp's, as `kn migrate` orders them. It serves its module calls on SERVER_PORT 8080 under
@@ -59,7 +59,7 @@ services:
 
   kn-core:
     environment:
-      # compose.split.p5.yaml's value, then kn-files.
+      # compose/overlays/split.p5.yaml's value, then kn-files.
       KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify,kn-identity=http://kn-identity:8081/modules/kn-identity,kn-observability=http://kn-observability:8080/modules/kn-observability,kn-mcp=http://kn-mcp:8080/modules/kn-mcp,kn-files=http://kn-files:8080/modules/kn-files
     depends_on:
       kn-files-migrate:

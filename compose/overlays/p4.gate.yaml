@@ -1,4 +1,4 @@
-# Phase 4 all-in-one gate overlay (spec p4/01 C24), layered last, after compose.p4.test.yaml:
+# Phase 4 all-in-one gate overlay (spec p4/01 C24), layered last, after compose/overlays/p4.test.yaml:
 #
 #   python3 scripts/distribution.py --file <phase 4 file> stack-files all-in-one --phase 4
 #
@@ -6,7 +6,7 @@
 # `module-fixture` (spec p4/15's gate.sh), so `kn` loses the test overlay's host entry. The CA
 # bundle `kn` trusts reaches its container by content, from KN_GATE_TEST_CA_BUNDLE (gate.sh reads
 # compose/test-ca-bundle.test-only.pem): a CI runner's Docker daemon cannot see the runner's
-# checkout. The split stack's gate overlay is compose.split.p4.gate.yaml: this file changes `kn`,
+# checkout. The split stack's gate overlay is compose/overlays/split.p4.gate.yaml: this file changes `kn`,
 # which the split stack does not run.
 x-kn-phase: 4
 

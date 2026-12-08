@@ -528,7 +528,7 @@ through the API; the `rich-text-ast` migrate step and the read of such a value a
 (`records_it::rich_text_migration`).
 
 **Run (2026-11-02, slice p2/05 built):** the whole `acceptance/api` suite with `KN_PHASE=2
-KN_SLICES=p2/05` on a local test stack (`compose.yaml` + `compose.test.yaml`). Its `kn` image was
+KN_SLICES=p2/05` on a local test stack (`compose.yaml` + `compose/overlays/test.yaml`). Its `kn` image was
 built from kn-core `v0.20.0` plus kelta-io/kn-core#45, kn-edge `v0.1.7` and kn-identity `v0.4.3`,
 all on kn-sdk-rust `v0.12.0`. API_TOKEN was a tenant admin, PLATFORM_TOKEN the stack admin, and
 there was no member user. Result: 213 passed, 1 failed, 187 skipped (later slices, and cases that
@@ -601,7 +601,7 @@ a token follows its owner) needs `TENANCY_SLICES` as above, and slice p2/01: its
 that does not name `p2/01`, every case skips with "runs when p2/01 lands".
 
 **Run (2026-11-02, slice p2/01 built):** `KN_PHASE=2 KN_SLICES=p2/01 ALLOW_MUTATION=1` on a local test
-stack (`compose.yaml` + `compose.test.yaml`, `identity.direct-login.enabled` on) whose `kn` was built
+stack (`compose.yaml` + `compose/overlays/test.yaml`, `identity.direct-login.enabled` on) whose `kn` was built
 from kn-core#50 (with #48 and #49), kn-edge `v0.3.0` and kn-identity `v0.5.0` on kn-sdk-rust
 `v0.14.0`, with `API_TOKEN` a tenant A admin, `PLATFORM_TOKEN` the stack admin and a tenant B
 admin: 17 passed. The `pat.*` setting cases need kelta-io/kn-core#48 (`filter[key]` on
@@ -644,7 +644,7 @@ relationships, child records through the related link (no sub-resource routes), 
 for included resources, and `GET /api/{collection}/_aggregate`. Kelta Next only.
 
 **Run (2026-11-02, slice p2/03 built):** `KN_PHASE=2 KN_SLICES=p2-03 ALLOW_MUTATION=1` on a local
-test stack (`compose.yaml` + `compose.test.yaml`) whose `kn` was built from kn-dev `main` with
+test stack (`compose.yaml` + `compose/overlays/test.yaml`) whose `kn` was built from kn-dev `main` with
 kn-core's crates patched to kelta-io/kn-core#59 (kn-identity `v0.5.4`, kn-edge `v0.3.1`, kn-sdk-rust
 `v0.15.0`), `API_TOKEN` the stack admin and no member user: `include.spec.ts` and
 `aggregate.spec.ts` 34 passed, 2 skipped (`› an include the caller may not read is left out` and
@@ -763,7 +763,7 @@ own profile access to its collection (the fixture's grant is the admin's alone).
 The describe takes `forSlice('p8/15')` (tag `@p8-15`). Not yet run against a stack.
 
 **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8 KN_SLICES=p8/13 ALLOW_MUTATION=1` on a local
-all-in-one test stack (`compose.yaml` + `compose.test.yaml`) built from the slice's branch,
+all-in-one test stack (`compose.yaml` + `compose/overlays/test.yaml`) built from the slice's branch,
 `API_TOKEN` a tenant admin's session token (the fixture's object grant refuses a PAT) and
 `MEMBER_TOKEN` a Standard User's PAT: 15 passed.
 

@@ -1,4 +1,4 @@
-# Phase 5 all-in-one gate overlay (kn-dev spec p5/23 C6), layered last, after compose.p5.test.yaml:
+# Phase 5 all-in-one gate overlay (kn-dev spec p5/23 C6), layered last, after compose/overlays/p5.test.yaml:
 #
 #   python3 scripts/distribution.py --file <phase 5 file> stack-files all-in-one --phase 5
 #
@@ -8,7 +8,7 @@
 # reads each file into its KN_GATE_* variable (as it does KN_GATE_TEST_CA_BUNDLE). The test-only
 # keys are committed test files, not run secrets. In the gate the runner container is
 # `sns-fixture` on the stack's network (gate.sh, spec C4), so `kn` loses the test overlay's host
-# entry. The split stack's gate overlay is compose.split.p5.gate.yaml: this file changes `kn`,
+# entry. The split stack's gate overlay is compose/overlays/split.p5.gate.yaml: this file changes `kn`,
 # which the split stack does not run.
 x-kn-phase: 5
 

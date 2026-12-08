@@ -60,7 +60,7 @@ The platform is one repository. Each top-level `kn-*` directory is one component
 | [`acceptance/`](acceptance/) | The black-box acceptance suites (Playwright) and the phase gate tooling |
 | [`specs/`](specs/) | One spec per slice of work, written before the code |
 | [`inventory/`](inventory/) | The feature inventory: every job the original platform does, and its decision here |
-| `compose*.yaml`, [`compose/`](compose/) | The dev, test, split and gate stacks |
+| [`compose.yaml`](compose.yaml), [`compose.split.yaml`](compose.split.yaml), [`compose/`](compose/) | The two base stacks (all-in-one and split) at the root; their test, gate and phase overlays in [`compose/overlays/`](compose/overlays/) |
 | [`scripts/`](scripts/), [`monorepo/`](monorepo/) | Tooling, the CI affected-set map |
 
 ## Documentation

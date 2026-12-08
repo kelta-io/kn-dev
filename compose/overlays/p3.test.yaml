@@ -1,8 +1,8 @@
-# Phase 3 all-in-one test overlay (spec p3/15 C18), layered after compose.test.yaml and
-# compose.p2.yaml:
+# Phase 3 all-in-one test overlay (spec p3/15 C18), layered after compose/overlays/test.yaml and
+# compose/overlays/p2.yaml:
 #
-#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml \
-#     -f compose.p2.yaml -f compose.p3.test.yaml up --build --wait
+#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose/overlays/test.yaml \
+#     -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml up --build --wait
 #
 # It adds the GitHub stand-in (compose/github-stand-in.yaml, the definition the split overlay
 # shares) and makes `kn`'s outbound TLS trust the stand-in's test-only CA besides the webpki
@@ -27,7 +27,7 @@ services:
         mode: 0444
 
 configs:
-  # A config, not a bind mount, so the gate overlay hands it over by content (compose.p3.gate.yaml,
+  # A config, not a bind mount, so the gate overlay hands it over by content (compose/overlays/p3.gate.yaml,
   # spec p3/16 C4).
   github-stand-in-ca:
     file: ./github-stand-in/certs/ca.test-only.pem

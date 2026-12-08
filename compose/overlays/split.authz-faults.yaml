@@ -1,4 +1,4 @@
-# P2/14 isolated fault observers. Baseline routing remains compose.split.gate.yaml's.
+# P2/14 isolated fault observers. Baseline routing remains compose/overlays/split.gate.yaml's.
 # Each auxiliary Edge uses the exact candidate image and one explicit existing Core replica.
 # The fixture verifies source labels/digests before requests and removes both on every exit.
 services:

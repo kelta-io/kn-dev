@@ -1,6 +1,6 @@
 # The GitHub stand-in (github-stand-in/, spec p3/15 C17, C18): the subset of GitHub's REST API the
 # git connector calls, in memory, so no test reaches github.com. One definition, which the Phase 3
-# test overlays include: compose.p3.test.yaml (all-in-one) and compose.split.p3.test.yaml (split).
+# test overlays include: compose/overlays/p3.test.yaml (all-in-one) and compose/overlays/split.p3.test.yaml (split).
 # TEST ONLY: no dev stack includes this file, and only those overlays trust the stand-in's CA
 # (kn/tests/compose.rs).
 #
@@ -10,10 +10,10 @@
 #          p3/05 C22): scripts/stack-origin.sh and acceptance/gate/fixtures.sh add it with
 #          KN_PHASE=3. Not published. From spec p6/10 C20 the same port serves the echo API for
 #          the names `api.stand-in.test` and `api-private.stand-in.test` (the leaf names all three), which
-#          the Phase 6 test overlays add as network aliases (compose.p6.test.yaml).
+#          the Phase 6 test overlays add as network aliases (compose/overlays/p6.test.yaml).
 #   Admin  http://localhost:${KN_DEV_GITHUB_PORT:-8027} (port 8080), the tests' admin API (spec
 #          Annex A); http://github-stand-in:8080 from the gate runner. The gate stacks publish
-#          neither port (compose.p3.gate.yaml, spec p3/16 C4).
+#          neither port (compose/overlays/p3.gate.yaml, spec p3/16 C4).
 #
 # The image is the one the github-stand-in workflow pushed from main, by digest. Phase 3 only: a
 # released Phase 1 or Phase 2 distribution leaves this file out (scripts/distribution.py).

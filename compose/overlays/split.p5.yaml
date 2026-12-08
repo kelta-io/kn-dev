@@ -1,4 +1,4 @@
-# Phase 5 split additions (spec p5/19 C25), layered after compose.p5.yaml: the edge routes
+# Phase 5 split additions (spec p5/19 C25), layered after compose/overlays/p5.yaml: the edge routes
 # `/cli/**` (`cli.files`) to kn-cli, and kn-cli's sign-in config names the split stack's issuer
 # base. A kn-edge before p5/19 refuses KN_CLI_URL (an unknown KN_* name), so it lives here.
 #
@@ -10,7 +10,7 @@
 # replicas call them there (`KN_NATIVE_MODULE_URLS`, the whole value: compose merges the
 # environment by key). Core reads the registry's distribution versions at startup only (spec
 # p4/07 D7), so it starts after both migrates; the bootstrap does too, as it does after kn-notify's
-# (compose.split.p4.yaml). Neither module opens its database in `serve`; kn-config's bootstrap
+# (compose/overlays/split.p4.yaml). Neither module opens its database in `serve`; kn-config's bootstrap
 # still reads the stack's values. kn-mcp calls the platform API with the caller's delegated token
 # at the edge (KN_MODULE_API_BASE, required in its split binary); kn-observability calls none.
 x-kn-phase: 5
@@ -95,7 +95,7 @@ services:
 
   kn-core:
     environment:
-      # compose.split.p4.yaml's kn-notify and kn-identity, then kn-observability and kn-mcp.
+      # compose/overlays/split.p4.yaml's kn-notify and kn-identity, then kn-observability and kn-mcp.
       KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify,kn-identity=http://kn-identity:8081/modules/kn-identity,kn-observability=http://kn-observability:8080/modules/kn-observability,kn-mcp=http://kn-mcp:8080/modules/kn-mcp
     depends_on:
       kn-observability-migrate:

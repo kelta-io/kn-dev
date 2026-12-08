@@ -204,7 +204,7 @@ Craig, 2026-11-14: "i will accept your recommendations".
   tenant login test. kn-egress then checks the address with the same list.
 - **D12. An egress client that cannot be built is `TLS_FAILED`.** It fails only when the TLS roots
   cannot load, which is a TLS failure, retried like one; it never connects without the guard.
-- **D13. The stand-in is in the all-in-one Phase 5 test overlay only.** `compose.p5.test.yaml`
+- **D13. The stand-in is in the all-in-one Phase 5 test overlay only.** `compose/overlays/p5.test.yaml`
   includes `compose/mailpit-relay.yaml`; `kn` already trusts `compose/test-ca-bundle.test-only.pem`,
   which gains the stand-in's CA third. The split stack has no Phase 5 test overlay yet, and there
   `kn-notify` also needs the bundle: slice 23 adds both. The login is committed in

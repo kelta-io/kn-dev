@@ -981,7 +981,7 @@ PR #135; kelta-io/kn-edge#45, #47 (v0.6.1), the test-map PR #48 (v0.6.2) and #50
 v0.6.3); kelta-io/kn-notify#34; kelta-io/kn-dev#357 and this slice's kn-dev PR, which pins `kn` to
 that cohort.
 
-**Live.** On a local all-in-one stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`, the
+**Live.** On a local all-in-one stack (`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`, the
 gate's fixtures, a `kn` image built from these sources with `core.api` set to `guest`):
 `rate-limits.spec.ts` 10 of 10 and `guest-access.spec.ts` 25 of 25. The first run found two defects,
 both fixed: the edge applied an exempt address only to preauth keys (kn-edge#47), and a cold tenant
@@ -1078,7 +1078,7 @@ kn-sdk-rust v0.22.0; Core, Edge, Identity, Notify and `kn` now take every SDK cr
 so a released distribution can pin the cohort. The same `kn` bump carries p2/21's field-key ring
 into `kn serve` and embeds `kn protection`. The ledger
 lives in kn-core `admission/` (migrations `0030_migrate_once.sql`, `0031_rate_admission.sql`). The
-provider stack is a `postgres` override in `compose.p2.yaml` plus the one-shot `kn-rate-admission`,
+provider stack is a `postgres` override in `compose/overlays/p2.yaml` plus the one-shot `kn-rate-admission`,
 which `mailpit` waits on so `up --wait` succeeds. The edge's context task starts before ready and
 readiness does not wait for it: a finite path answers `503` until it holds a context. A preauth
 `429` carries no CORS headers.
@@ -1086,7 +1086,7 @@ readiness does not wait for it: a finite path answers `503` until it holds a con
 
 The compose stacks run stock PostgreSQL, which has no provider, so every finite case answers `503`
 there. Finite acceptance therefore needs a stack with the provider and a step that runs `kn
-rate-admission install`: `compose.p2.yaml` overrides `postgres` with the provider image, pinned in
+rate-admission install`: `compose/overlays/p2.yaml` overrides `postgres` with the provider image, pinned in
 the candidate, and adds the one-shot `kn-rate-admission` service after `kn-bootstrap`, both
 delivered with this slice. Unlimited cases run
 on the stock stack too, and prove it needs neither. Compose's dev stack stays stock. A guest case that

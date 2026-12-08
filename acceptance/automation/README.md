@@ -7,7 +7,7 @@ with `forSlice('p3/NN')` (`support/slices.ts`, a re-export of `../support/slices
 
 **Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/14 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
 all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one
-test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
+test stack (`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`; fixtures from
 `../gate/fixtures.sh` with `KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with
 `KN_PHASE=3 KN_SLICES=p3/05`). p3/02's 16 cases (`tests/flow-definitions.spec.ts`) ran the same way
 with `KN_PHASE=3`: 15 passed, and the wait case skipped until p3/08; with p3/08 built it expects
@@ -25,17 +25,17 @@ and `wait-resume`, all green. p3/13's 18 browser cases
 (`tests/flow-designer.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one test stack
 built from the slice's kn-core and kn-shell branches, with the `UI_*` variables of tenant A's admin.
 p3/09's 10 cases (`tests/event-triggers.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
-test stack (with `compose.p3.test.yaml`) of the `kn` pin on kn-core v0.43.0, run with `--grep @p3-09`;
+test stack (with `compose/overlays/p3.test.yaml`) of the `kn` pin on kn-core v0.43.0, run with `--grep @p3-09`;
 `acceptance/platform/tests/streams.spec.ts` passed beside them with `KELTA_EVENTS` due.
 p3/06's 17 cases (`tests/record-tools.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
-test stack (with `compose.p3.test.yaml`) of the `kn` pin on kn-core v0.45.0, run with `KN_SLICES`
+test stack (with `compose/overlays/p3.test.yaml`) of the `kn` pin on kn-core v0.45.0, run with `KN_SLICES`
 naming p3/01 to p3/03 and p3/06, and again in a run of the whole suite with `KN_SLICES` naming p3/01
 to p3/06, p3/08 and p3/09: 138 passed, none failed.
 p3/11's 23 cases (`tests/approvals.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one
-test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures with `KN_PHASE=3`) built
+test stack (`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`; fixtures with `KN_PHASE=3`) built
 from the slice's kn-core branch.
 p3/14's 11 cases (`tests/webhooks.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one
-test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures and variables as for
+test stack (`compose.yaml`, `compose/overlays/test.yaml`, `compose/overlays/p2.yaml`; fixtures and variables as for
 p3/05) whose `kn` was built with kn-core v0.46.0.
 p3/12's 20 cases (`tests/approvals-ui.spec.ts`: API cases, and browser cases with the `UI_*`
 variables of tenant A's admin) passed twice with `KN_PHASE=3` on a local all-in-one test stack

@@ -195,7 +195,7 @@ check "a passing run exits 0" code_is 0
 check "every docker call has a timeout -k 30 (R21)" all_timed
 check "a leftover stack is removed first and the stack torn down last (R23)" torn_down
 check "the stack comes up from images, never built (R12)" has "up --no-build --wait"
-check "the stack is the split gate stack (R11)" has "-f $ROOT/compose.split.yaml -f $ROOT/compose.split.test.yaml -f $ROOT/compose.split.gate.yaml up"
+check "the stack is the split gate stack (R11)" has "-f $ROOT/compose.split.yaml -f $ROOT/compose/overlays/split.test.yaml -f $ROOT/compose/overlays/split.gate.yaml up"
 check "every Playwright run has --retries=0 (R3)" bash -c '! grep "playwright test" <<<"$0" | grep -vq -- "--retries=0"' "$LOG"
 check "  listed first, then run, with the plan's arguments (R4)" has "npx playwright test --list --reporter=json --retries=0 --grep=@direct-login-off"
 own_timeout() { grep -F -- "/work/acceptance/gate/env.sh kn-api -- npx playwright test --reporter=/work/acceptance/gate/redact-reporter.mjs,json,line --retries=0" <<<"$LOG" | grep -q "^docker\[timeout\] exec .* timeout -k 30 1800 "; }
@@ -219,7 +219,7 @@ pinned_core="$(sed -n 's/.*kn-core@\(sha256:[0-9a-f]*\).*/\1/p' "$T/distribution
 check "images.json has the container's pinned digest" json_ok "$T/out/split/run-1/images.json" ".[0].digest == \"$pinned_core\""
 
 gate run all-in-one 2
-check "all-in-one: the all-in-one gate stack (R10), forwarding to kn" bash -c 'grep -q -- "-f $1/compose.yaml -f $1/compose.test.yaml -f $1/compose.gate.yaml" <<<"$0" && grep -q "loopback.mjs --target kn:8080" <<<"$0"' "$LOG" "$ROOT"
+check "all-in-one: the all-in-one gate stack (R10), forwarding to kn" bash -c 'grep -q -- "-f $1/compose.yaml -f $1/compose/overlays/test.yaml -f $1/compose/overlays/gate.yaml" <<<"$0" && grep -q "loopback.mjs --target kn:8080" <<<"$0"' "$LOG" "$ROOT"
 
 gone="$(grep -o 'ghcr.io/kelta-io/kn-core@sha256:[0-9a-f]*' "$T/distribution.yaml" | head -n 1)"
 check "  every step finds its pinned images in the daemon first" has "image inspect -f {{.Id}} $gone"
@@ -372,7 +372,7 @@ check "a malformed KN_GATE_GROUPS is a usage error" code_is 2
 # An isolated second-phase list exercises selection without pretending the real
 # incomplete Phase 2 has a runnable full gate list.
 phase_root="$T/phase-root"
-mkdir -p "$phase_root/scripts" "$phase_root/acceptance/gate"
+mkdir -p "$phase_root/scripts" "$phase_root/acceptance/gate" "$phase_root/compose/overlays"
 cp "$GATE" "$phase_root/scripts/gate.sh"
 cp "$ROOT/scripts/distribution.py" "$ROOT/scripts/oci_verify.py" "$phase_root/scripts/"
 cp "$T/distribution.yaml" "$T/distribution.p1.yaml"
@@ -386,10 +386,10 @@ data['services']['kn-notify'] = {'repo': 'kelta-io/kn-notify', 'commit': 'a'*40,
                                 'image': 'ghcr.io/kelta-io/kn-notify@sha256:' + 'c'*64}
 path.write_text(yaml.safe_dump(data))
 PYTHON
-for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml compose.split.test.yaml compose.split.gate.yaml; do
+for file in compose.yaml compose/overlays/test.yaml compose/overlays/gate.yaml compose.split.yaml compose/overlays/split.test.yaml compose/overlays/split.gate.yaml; do
   printf 'services: {}\n' > "$phase_root/$file"
 done
-for file in compose.p2.yaml compose.split.p2.yaml compose.p2.gate.yaml; do
+for file in compose/overlays/p2.yaml compose/overlays/split.p2.yaml compose/overlays/p2.gate.yaml; do
   printf 'x-kn-phase: 2\nservices: {}\n' > "$phase_root/$file"
 done
 "$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p2.yaml" <<'PY'
@@ -421,9 +421,9 @@ check "  resolve uses phase two" has "verdict.mjs resolve --list acceptance/gate
 check "  verdict uses phase two" has "verdict.mjs verdict --list acceptance/gate/p2.yaml"
 check "  fixtures receive phase two" has "-e KN_PHASE=2"
 check "  compose projects are isolated by phase" has "kn-gate-p2-split"
-check "  shared phase overlay is selected" has "-f $phase_root/compose.p2.yaml"
-check "  split phase overlay is selected" has "-f $phase_root/compose.split.p2.yaml"
-check "  phase gate overlay is last" has "-f $phase_root/compose.p2.gate.yaml"
+check "  shared phase overlay is selected" has "-f $phase_root/compose/overlays/p2.yaml"
+check "  split phase overlay is selected" has "-f $phase_root/compose/overlays/split.p2.yaml"
+check "  phase gate overlay is last" has "-f $phase_root/compose/overlays/p2.gate.yaml"
 check "  new platform images reach the runner without a hardcoded allowlist" has "-e KN_NOTIFY_IMAGE"
 check "  phase two mail suites receive the disposable sink endpoint" has "-e MAILPIT_URL=http://mailpit:8025"
 check "  the stand-in CA stays out of a phase two run" bash -c \
@@ -435,7 +435,7 @@ check "  and says the gate phase is above the distribution's" grep -q 'gate phas
 
 # Phase 3 (spec p3/16 C4): each topology's test overlay joins before the phase's gate overlay, and
 # the GitHub stand-in's CA reaches compose and the runner container by content.
-for file in compose.p3.test.yaml compose.split.p3.test.yaml compose.p3.gate.yaml; do
+for file in compose/overlays/p3.test.yaml compose/overlays/split.p3.test.yaml compose/overlays/p3.gate.yaml; do
   printf 'x-kn-phase: 3\nservices: {}\n' > "$phase_root/$file"
 done
 STAND_IN_CA="github-stand-in/certs/ca.test-only.pem"
@@ -462,7 +462,7 @@ same_ca() { [[ "$(cat "$ROOT/$STAND_IN_CA")" == "$(cat "$T/log.ca-$1")" ]]; }
 EXTRA='KN_GATE_PHASE=3' gate run split 1
 check "phase three split run passes" code_is 0
 check "  the split test overlay comes before the phase three gate overlay" \
-  has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.split.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"
+  has "-f $phase_root/compose/overlays/p2.gate.yaml -f $phase_root/compose/overlays/split.p3.test.yaml -f $phase_root/compose/overlays/p3.gate.yaml up"
 check "the stand-in CA reaches the runner by content" has "-e KN_GATE_GITHUB_STAND_IN_CA"
 check "  the runner receives the CA file's content" same_ca run
 check "  and so does the host's compose" same_ca up
@@ -489,10 +489,10 @@ cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
 EXTRA='KN_GATE_PHASE=2' gate run split 1
 check "  and a phase two run on it passes" code_is 0
 check "  with phase two's stack, not phase three's" bash -c \
-  'grep -qF -- "-f $1/compose.p2.gate.yaml up" <<<"$0" && ! grep -qF compose.p3 <<<"$0"' "$LOG" "$phase_root"
+  'grep -qF -- "-f $1/compose/overlays/p2.gate.yaml up" <<<"$0" && ! grep -qF overlays/p3 <<<"$0"' "$LOG" "$phase_root"
 EXTRA='KN_GATE_PHASE=3' gate run all-in-one 1
 check "phase three all-in-one: the test overlay comes before the gate overlay" \
-  has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"
+  has "-f $phase_root/compose/overlays/p2.gate.yaml -f $phase_root/compose/overlays/p3.test.yaml -f $phase_root/compose/overlays/p3.gate.yaml up"
 check "  the runner receives the CA by content" same_ca run
 check "  phase three sends no test CA bundle" lacks "KN_GATE_TEST_CA_BUNDLE"
 check "  and the runner receives none" bash -c '[[ $(cat "$1") == "<unset>" ]]' _ "$T/log.bundle-run"
@@ -500,7 +500,7 @@ check "  and gives the runner no module-fixture alias" lacks "network-alias modu
 
 # Phase 4 (spec p4/15 C3): the runner is `module-fixture` on the stack's network, with no isolated
 # UI host (spec p4/16 C19); the test CA bundle reaches compose and the runner by content.
-for file in compose.p4.test.yaml compose.p4.gate.yaml compose.split.p4.yaml compose.split.p4.test.yaml compose.split.p4.gate.yaml; do
+for file in compose/overlays/p4.test.yaml compose/overlays/p4.gate.yaml compose/overlays/split.p4.yaml compose/overlays/split.p4.test.yaml compose/overlays/split.p4.gate.yaml; do
   printf 'x-kn-phase: 4\nservices: {}\n' > "$phase_root/$file"
 done
 CA_BUNDLE="compose/test-ca-bundle.test-only.pem"
@@ -525,7 +525,7 @@ same_bundle() { [[ "$(cat "$ROOT/$CA_BUNDLE")" == "$(cat "$T/log.bundle-$1")" ]]
 EXTRA='KN_GATE_PHASE=4' gate run split 1
 check "phase four split run passes" code_is 0
 check "  the split gate overlay of phase four comes last" \
-  has "-f $phase_root/compose.split.p4.test.yaml -f $phase_root/compose.split.p4.gate.yaml up"
+  has "-f $phase_root/compose/overlays/split.p4.test.yaml -f $phase_root/compose/overlays/split.p4.gate.yaml up"
 check "  the runner is module-fixture on the stack's network" has "--network stub_default --network-alias module-fixture"
 check "  and maps no isolated origin host" lacks "module-ui.localhost"
 check "  the test CA bundle reaches the runner by content" has "-e KN_GATE_TEST_CA_BUNDLE"
@@ -536,7 +536,7 @@ check "  the plan uses phase four" has "verdict.mjs plan --list acceptance/gate/
 check "  compose projects are isolated by phase" has "kn-gate-p4-split"
 EXTRA='KN_GATE_PHASE=4' gate run all-in-one 1
 check "phase four all-in-one: its test overlay comes before its gate overlay" \
-  has "-f $phase_root/compose.p3.gate.yaml -f $phase_root/compose.p4.test.yaml -f $phase_root/compose.p4.gate.yaml up"
+  has "-f $phase_root/compose/overlays/p3.gate.yaml -f $phase_root/compose/overlays/p4.test.yaml -f $phase_root/compose/overlays/p4.gate.yaml up"
 check "  the runner receives the bundle by content" same_bundle run
 check "  phase four gives the runner no sns-fixture alias" lacks "network-alias sns-fixture"
 check "  nor the Phase 5 addresses and content variables" bash -c \
@@ -545,7 +545,7 @@ check "  nor the Phase 5 addresses and content variables" bash -c \
 # Phase 5 (spec p5/23 C4, C6): the runner is also `sns-fixture` on the stack's network, reaches
 # Keycloak and the relay stand-in's Mailpit there, and the Phase 5 stand-ins' committed test-only
 # files and the pinned CLI files reach compose and the runner by content.
-for file in compose.p5.yaml compose.p5.test.yaml compose.p5.gate.yaml compose.split.p5.yaml compose.split.p5.test.yaml compose.split.p5.gate.yaml; do
+for file in compose/overlays/p5.yaml compose/overlays/p5.test.yaml compose/overlays/p5.gate.yaml compose/overlays/split.p5.yaml compose/overlays/split.p5.test.yaml compose/overlays/split.p5.gate.yaml; do
   printf 'x-kn-phase: 5\nservices: {}\n' > "$phase_root/$file"
 done
 for file in compose/keycloak/certs/keycloak.test-only.pem compose/keycloak/certs/keycloak-key.test-only.pem \
@@ -575,7 +575,7 @@ PYTHON
 EXTRA='KN_GATE_PHASE=5' gate run split 1
 check "phase five split run passes" code_is 0
 check "  the split gate overlay of phase five comes last" \
-  has "-f $phase_root/compose.split.p5.test.yaml -f $phase_root/compose.split.p5.gate.yaml up"
+  has "-f $phase_root/compose/overlays/split.p5.test.yaml -f $phase_root/compose/overlays/split.p5.gate.yaml up"
 check "  the runner is module-fixture and sns-fixture on the stack's network" \
   has "--network stub_default --network-alias module-fixture --network-alias sns-fixture"
 check "  the runner reaches Keycloak on the stack's network" has "-e KEYCLOAK_URL=https://keycloak:8443"
@@ -593,7 +593,7 @@ check "  the pinned CLI files reach the runner" bash -c \
 check "  the plan uses phase five" has "verdict.mjs plan --list acceptance/gate/p5.yaml"
 EXTRA='KN_GATE_PHASE=5' gate run all-in-one 1
 check "phase five all-in-one: its test overlay comes before its gate overlay" \
-  has "-f $phase_root/compose.p5.test.yaml -f $phase_root/compose.p5.gate.yaml up"
+  has "-f $phase_root/compose/overlays/p5.test.yaml -f $phase_root/compose/overlays/p5.gate.yaml up"
 check "  the runner is sns-fixture on the stack's network" has "--network-alias sns-fixture"
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 GATE="$original_gate"

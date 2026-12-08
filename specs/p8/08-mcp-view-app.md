@@ -453,7 +453,7 @@ Every written p8 MCP black-box case ran against a stack for the first time: this
 `mcp-view.spec.ts`, [p8/12](12-mcp-2026-07-28.md)'s (`mcp.spec.ts`) and
 [p8/17](17-mcp-view-authoring.md)'s (`mcp-view-authoring.spec.ts`, `mcp-view-authoring-ui.spec.ts`),
 all in `acceptance/platform-modules/`. The stack was the **all-in-one** Phase 5 test stack plus
-`compose.p8.test.yaml`, built from the branch, with `KN_PHASE=8` and one Playwright worker. Each
+`compose/overlays/p8.test.yaml`, built from the branch, with `KN_PHASE=8` and one Playwright worker. Each
 selection passed twice in a row on a fresh stack: `@p8-08|@p8-10|@p8-11|@p8-17` (103 cases) and
 `@p8-12` (17 cases, one of them the proposed exclusion below). They are the Phase 8 gate list
 [`acceptance/gate/p8.yaml`](../../acceptance/gate/p8.yaml) (groups `mcp-views` and `mcp-transport`).

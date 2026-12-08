@@ -327,7 +327,7 @@ pnpm = "kn-cli"
 [images.kn-github-stand-in]
 dockerfile = "github-stand-in/Dockerfile"
 context = "github-stand-in"
-# The rate admission clock: compose.p2.yaml and distribution.yaml pin ghcr.io/kelta-io/kn-postgres-clock.
+# The rate admission clock: compose/overlays/p2.yaml and distribution.yaml pin ghcr.io/kelta-io/kn-postgres-clock.
 [images.kn-postgres-clock]
 dockerfile = "clock-provider/Dockerfile"
 context = "clock-provider"

@@ -1,6 +1,6 @@
 # Kelta Next test stack: the dev stack (compose.yaml) as the acceptance/ suites need it.
 #
-#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait
+#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose/overlays/test.yaml up --build --wait
 #
 # The stack is compose.yaml's: `kn serve` runs the edge (spec p1/10) on its one published port,
 # KN_DEV_HTTP_PORT, which clients use for everything:

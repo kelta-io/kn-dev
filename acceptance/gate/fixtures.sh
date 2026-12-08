@@ -73,10 +73,10 @@
 # `observability.metrics.query-url` at the telemetry backends (compose/lgtm.yaml, spec p5/17 C32,
 # p5/18 C19). Phase 6 (spec p6/10 C20): `api.stand-in.test:443` in apis.call.private-hosts (not in
 # net.egress.allowed-hosts), so a tenant's API calls reach the GitHub stand-in's echo API
-# (compose.p6.test.yaml); its second name `api-private.stand-in.test` is in neither list. From
+# (compose/overlays/p6.test.yaml); its second name `api-private.stand-in.test` is in neither list. From
 # phase 5, when kn-identity defines it (spec p8/07 C8): `client-docs.test:443` in
 # identity.client-metadata-documents.private-hosts, so kn-identity fetches the URL clients'
-# documents from the client document host (compose.p8.test.yaml).
+# documents from the client document host (compose/overlays/p8.test.yaml).
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -153,14 +153,14 @@ RETIRED_MODULE_VERSION=1.0.0
 # the relay stand-in's SMTP as kn-notify reaches it (compose/mailpit-relay.yaml).
 TENANT_RELAY=gate-relay
 RELAY_STAND_IN_HOST=mailpit-relay:587
-# Phase 6: the echo API of the GitHub stand-in as an API call reaches it (compose.p6.test.yaml).
+# Phase 6: the echo API of the GitHub stand-in as an API call reaches it (compose/overlays/p6.test.yaml).
 API_STAND_IN_HOST=api.stand-in.test:443
 SNS_FIXTURE_NAME=sns-fixture
 SNS_FIXTURE_HOST=sns-fixture:8444
 # Phase 5 (spec p5/06): the test IdP's HTTPS as core and kn-identity reach it (compose/keycloak.yaml).
 KEYCLOAK_HOST=keycloak:8443
 # Spec p8/07 §6: the client document host as kn-identity fetches a URL client's document
-# (compose/client-docs.yaml, which compose.p8.test.yaml runs).
+# (compose/client-docs.yaml, which compose/overlays/p8.test.yaml runs).
 CLIENT_DOCS_HOST=client-docs.test:443
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test

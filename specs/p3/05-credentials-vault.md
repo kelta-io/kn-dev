@@ -433,7 +433,7 @@ above.
   allows across services, and `kn serve` still refuses an explicit value (`78`). kn-notify's relay
   roots are `kn_egress::Roots`: lettre takes no rustls `ClientConfig`, so kn-notify adds
   `Roots::extra()` to lettre's webpki roots. The split stack's `KN_NOTIFY_INTERNAL_URL` for
-  `kn-core` is a new Phase 3 overlay, `compose.split.p3.yaml`, not `compose.split.p2.yaml`: a
+  `kn-core` is a new Phase 3 overlay, `compose/overlays/split.p3.yaml`, not `compose/overlays/split.p2.yaml`: a
   released Phase 2 kn-core refuses the unknown name. `kn/tests/notify.rs ›
   notify_reads_its_smtp_credential_through_the_loopback_listener` runs a STARTTLS relay with
   kn-notify's test-only CA (`kn/tests/fixtures/`).

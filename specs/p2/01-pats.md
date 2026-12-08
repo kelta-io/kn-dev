@@ -785,7 +785,7 @@ Built 2026-11-02 by the implementer session.
   - `src/chrome/UserMenu.test.tsx`: the API tokens entry.
 
 **Acceptance run (2026-11-02).** The run used a local test stack (`compose.yaml` +
-`compose.test.yaml`) under its own project name, with these environment values:
+`compose/overlays/test.yaml`) under its own project name, with these environment values:
 `KN_PHASE=2 KN_SLICES=p2/01`, a tenant A admin, the platform admin, a tenant B admin, and
 `identity.direct-login.enabled` on.
 

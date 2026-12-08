@@ -154,7 +154,7 @@ permitted;DNS:api.stand-in.test,permitted;DNS:api-private.stand-in.test`, with
 private key existed only in a `mktemp -d` directory while `gen-certs.sh` ran, and was never written
 under the repository or committed: no one can mint another certificate under it. To rotate, run
 `./gen-certs.sh` (it replaces all three files with a new CA), rebuild
-`compose/test-ca-bundle.test-only.pem` as `compose.p4.test.yaml` says, and commit them; the test
+`compose/test-ca-bundle.test-only.pem` as `compose/overlays/p4.test.yaml` says, and commit them; the test
 stacks trust the new CA only once `compose/github-stand-in.yaml` pins an image built with the new
 leaf. Only test overlays
 mount the CA; a dev stack never trusts it (spec C18).

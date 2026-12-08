@@ -307,9 +307,9 @@ is new:
   entry again, then the new suites `acceptance/auth/` and `acceptance/platform-modules/`.
 - **Later-phase cases by rule** (Craig, 2026-11-02): a case tagged `forSlice('p6/…')` or later is
   out of the Phase 5 gate.
-- **The stacks**: Phase 5 overlays (`compose.p5.yaml`, `compose.p5.test.yaml`,
-  `compose.split.p5.yaml`, `compose.split.p5.test.yaml`, and the gate overlays
-  `compose.p5.gate.yaml` and `compose.split.p5.gate.yaml`, each `x-kn-phase: 5`; spec p5/23 C5,
+- **The stacks**: Phase 5 overlays (`compose/overlays/p5.yaml`, `compose/overlays/p5.test.yaml`,
+  `compose/overlays/split.p5.yaml`, `compose/overlays/split.p5.test.yaml`, and the gate overlays
+  `compose/overlays/p5.gate.yaml` and `compose/overlays/split.p5.gate.yaml`, each `x-kn-phase: 5`; spec p5/23 C5,
   C6) add the following, each by digest in `distribution.yaml`:
   - kn-mcp and kn-observability (in `kn` for all-in-one, their own images for split);
   - Keycloak, as the test IdP;

@@ -1,5 +1,5 @@
 //! The stacks' compose files (spec p1/09a Q8 and §6, spec p1/10, spec p1/12): only the test
-//! overrides (`compose.test.yaml`, `compose.split.test.yaml`) allow direct login; the edge signs
+//! overrides (`compose/overlays/test.yaml`, `compose/overlays/split.test.yaml`) allow direct login; the edge signs
 //! `Kn-Assertion` with the dev stack's edge key, a file, and core and identity trust nothing else
 //! in any stack; the issuer base sits under a path on the one published port (all-in-one) or on
 //! its own `*.localhost` origin (split). The test stacks' admin gets first access by claim link,
@@ -35,17 +35,17 @@ const STAND_IN_FILE: &str = "compose/github-stand-in.yaml";
 const STAND_IN_CA: &str = "github-stand-in/certs/ca.test-only.pem";
 /// The Phase 3 test overlays and the service that runs core in each topology.
 const PHASE_THREE_TEST_OVERLAYS: [(&str, &str); 2] = [
-    ("compose.p3.test.yaml", "kn"),
-    ("compose.split.p3.test.yaml", "kn-core"),
+    ("compose/overlays/p3.test.yaml", "kn"),
+    ("compose/overlays/split.p3.test.yaml", "kn-core"),
 ];
 /// The Phase 3 gate overlay, which both topologies' gate stacks layer last (spec p3/16 C4), and
 /// the variable `scripts/gate.sh` hands the stand-in's CA over in, by content.
-const PHASE_THREE_GATE_OVERLAY: &str = "compose.p3.gate.yaml";
+const PHASE_THREE_GATE_OVERLAY: &str = "compose/overlays/p3.gate.yaml";
 const STAND_IN_CA_CONTENT: &str = "KN_GATE_GITHUB_STAND_IN_CA";
 
 /// Spec p6/10 C20: the Phase 6 test overlays, which give the stand-in the echo API's two names on
 /// the stack's network, and nothing else of it.
-const PHASE_SIX_TEST_OVERLAYS: [&str; 2] = ["compose.p6.test.yaml", "compose.split.p6.test.yaml"];
+const PHASE_SIX_TEST_OVERLAYS: [&str; 2] = ["compose/overlays/p6.test.yaml", "compose/overlays/split.p6.test.yaml"];
 const ECHO_ALIASES: [&str; 2] = ["api.stand-in.test", "api-private.stand-in.test"];
 
 /// Spec p4/01 C24: the module fixture's test-only CA, and the bundle of the test CAs the Phase 4
@@ -70,19 +70,19 @@ const CLIENT_DOCS_FILE: &str = "compose/client-docs.yaml";
 const CLIENT_DOCS_CA: &str = "compose/client-docs/certs/ca.test-only.pem";
 const CLIENT_DOCS: &str = "client-docs";
 const CLIENT_DOCS_HOST: &str = "client-docs.test";
-const CLIENT_DOCS_OVERLAY: &str = "compose.p8.test.yaml";
+const CLIENT_DOCS_OVERLAY: &str = "compose/overlays/p8.test.yaml";
 /// The Phase 5 test overlays that run Keycloak, with the services each gives the bundle (the split
-/// stack's kn-core replicas have it from compose.split.p4.test.yaml).
+/// stack's kn-core replicas have it from compose/overlays/split.p4.test.yaml).
 const PHASE_FIVE_TEST_OVERLAYS: [(&str, &[&str]); 2] = [
-    ("compose.p5.test.yaml", &[]),
-    ("compose.split.p5.test.yaml", &["kn-identity", "kn-notify"]),
+    ("compose/overlays/p5.test.yaml", &[]),
+    ("compose/overlays/split.p5.test.yaml", &["kn-identity", "kn-notify"]),
 ];
 /// The Phase 5 gate overlays (kn-dev spec p5/23 C6), each with the service that runs core in its
 /// topology, and the variable `scripts/gate.sh` hands each stand-in's committed test-only file over
 /// in, by content, keyed by the config the test overlays mount it as.
 const PHASE_FIVE_GATE_OVERLAYS: [(&str, &str); 2] = [
-    ("compose.p5.gate.yaml", "kn"),
-    ("compose.split.p5.gate.yaml", "kn-core"),
+    ("compose/overlays/p5.gate.yaml", "kn"),
+    ("compose/overlays/split.p5.gate.yaml", "kn-core"),
 ];
 /// Spec p5/23 C9: the conformance twins of the split gate overlay, with their image variables, and
 /// the config that holds the internal token they send to the kit's native JWKS route.
@@ -108,12 +108,12 @@ const FIXTURE_HOST_ENTRY: &str = "module-fixture:host-gateway";
 /// The Phase 4 test overlays and gate overlays, with the service that runs core in each topology,
 /// and the variable `scripts/gate.sh` hands the bundle over in, by content.
 const PHASE_FOUR_TEST_OVERLAYS: [(&str, &str); 2] = [
-    ("compose.p4.test.yaml", "kn"),
-    ("compose.split.p4.test.yaml", "kn-core"),
+    ("compose/overlays/p4.test.yaml", "kn"),
+    ("compose/overlays/split.p4.test.yaml", "kn-core"),
 ];
 const PHASE_FOUR_GATE_OVERLAYS: [(&str, &str); 2] = [
-    ("compose.p4.gate.yaml", "kn"),
-    ("compose.split.p4.gate.yaml", "kn-core"),
+    ("compose/overlays/p4.gate.yaml", "kn"),
+    ("compose/overlays/split.p4.gate.yaml", "kn-core"),
 ];
 const TEST_CA_BUNDLE_CONTENT: &str = "KN_GATE_TEST_CA_BUNDLE";
 
@@ -154,8 +154,8 @@ const KIT_ISSUER: &str = "http://kn-conformance:9000/api/modules";
 /// (`distribution.py env` names each from its `modules` key, C7); the conformance twins of C6 in
 /// `compose/modules.yaml`; and kn-files' twin, which the split overlay alone defines.
 const PHASE_SIX_GATE_OVERLAYS: [(&str, &str); 2] = [
-    ("compose.p6.gate.yaml", "kn"),
-    ("compose.split.p6.gate.yaml", "kn-edge"),
+    ("compose/overlays/p6.gate.yaml", "kn"),
+    ("compose/overlays/split.p6.gate.yaml", "kn-edge"),
 ];
 const TENANT_MODULES: [(&str, &str); 4] = [
     ("kn-alerting", "KN_ALERTING_IMAGE"),
@@ -190,12 +190,12 @@ const NOTIFY_NATS: &str = "nats://nats-conformance:4222";
 /// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
 const FILES: [&str; 7] = [
     "compose.yaml",
-    "compose.test.yaml",
-    "compose.gate.yaml",
+    "compose/overlays/test.yaml",
+    "compose/overlays/gate.yaml",
     "compose/infra.yaml",
     "compose.split.yaml",
-    "compose.split.test.yaml",
-    "compose.split.gate.yaml",
+    "compose/overlays/split.test.yaml",
+    "compose/overlays/split.gate.yaml",
 ];
 
 /// The repo root, where the compose files are.
@@ -269,8 +269,10 @@ fn only_the_test_overrides_allow_direct_login() {
     for name in FILES {
         let set = settings_of(&load(name), DIRECT_LOGIN);
         let expected = match name {
-            "compose.test.yaml" => vec![(format!("services.kn.environment.{DIRECT_LOGIN}"), "true".to_owned())],
-            "compose.split.test.yaml" => vec![(
+            "compose/overlays/test.yaml" => {
+                vec![(format!("services.kn.environment.{DIRECT_LOGIN}"), "true".to_owned())]
+            }
+            "compose/overlays/split.test.yaml" => vec![(
                 format!("services.kn-identity.environment.{DIRECT_LOGIN}"),
                 "true".to_owned(),
             )],
@@ -291,7 +293,7 @@ fn only_the_test_overrides_allow_direct_login() {
 #[test]
 fn the_edge_signs_with_the_dev_key_file_and_kn_trusts_no_other() {
     let dev = load("compose.yaml");
-    let test = load("compose.test.yaml");
+    let test = load("compose/overlays/test.yaml");
     let path = env(&dev, "kn", SIGNING_KEY_FILE);
     let secret = path
         .strip_prefix("/run/secrets/")
@@ -310,7 +312,7 @@ fn the_edge_signs_with_the_dev_key_file_and_kn_trusts_no_other() {
     let pem = std::fs::read_to_string(root().join(file)).unwrap();
     p256::SecretKey::from_pkcs8_pem(&pem).expect("a P-256 PKCS#8 private key");
 
-    for (name, file) in [("compose.yaml", &dev), ("compose.test.yaml", &test)] {
+    for (name, file) in [("compose.yaml", &dev), ("compose/overlays/test.yaml", &test)] {
         for variable in [PUBLIC_KEYS, SIGNING_KEY] {
             let set = settings_of(file, variable);
             assert!(set.is_empty(), "{name} sets {variable}: {set:?}");
@@ -333,7 +335,7 @@ fn the_issuer_base_is_under_a_path_on_the_one_published_port() {
         Some("127.0.0.1:${KN_DEV_HTTP_PORT:-8080}:8080")
     );
 
-    let test = load("compose.test.yaml");
+    let test = load("compose/overlays/test.yaml");
     assert!(
         settings_of(&test, ISSUER).is_empty(),
         "the test override moves the issuer"
@@ -352,7 +354,7 @@ fn kn_bootstrap_hashes_with_the_key_kn_checks() {
     let key = env(&dev, "kn", HASH_KEY);
     assert!(!key.is_empty());
     assert_eq!(env(&dev, "kn-bootstrap", HASH_KEY), key);
-    assert!(settings_of(&load("compose.test.yaml"), HASH_KEY).is_empty());
+    assert!(settings_of(&load("compose/overlays/test.yaml"), HASH_KEY).is_empty());
 }
 
 /// The `command` of a service, as strings (empty when the file does not set one).
@@ -382,9 +384,9 @@ fn the_edge_serves_the_shell_on_the_stack_origin() {
 fn the_kn_cli_service_is_in_the_phase_5_overlays_only_unpublished_with_kn_cli_url_on_the_edge() {
     const CLI: &str = "kn-cli";
     const CLI_URL: &str = "KN_CLI_URL";
-    const SHARED: &str = "compose.p5.yaml";
-    const ALL_IN_ONE: &str = "compose.p5.test.yaml";
-    const SPLIT: &str = "compose.split.p5.yaml";
+    const SHARED: &str = "compose/overlays/p5.yaml";
+    const ALL_IN_ONE: &str = "compose/overlays/p5.test.yaml";
+    const SPLIT: &str = "compose/overlays/split.p5.yaml";
 
     for name in compose_files() {
         let file = load(&name);
@@ -452,8 +454,8 @@ fn command(file: &Value, service: &str) -> Vec<String> {
 #[test]
 fn the_test_stacks_give_first_access_by_claim_link() {
     for (dev_name, test_name) in [
-        ("compose.yaml", "compose.test.yaml"),
-        ("compose.split.yaml", "compose.split.test.yaml"),
+        ("compose.yaml", "compose/overlays/test.yaml"),
+        ("compose.split.yaml", "compose/overlays/split.test.yaml"),
     ] {
         let test = load(test_name);
         let args = command(&test, "kn-bootstrap");
@@ -595,9 +597,9 @@ fn the_split_stack_trusts_the_dev_edge_key_alone() {
     assert_eq!(set_on(&service_settings(&split, SIGNING_KEY_FILE)), ["kn-edge"]);
     assert!(service_settings(&split, SIGNING_KEY).is_empty());
     for name in [
-        "compose.split.test.yaml",
-        "compose.split.gate.yaml",
-        "compose.gate.yaml",
+        "compose/overlays/split.test.yaml",
+        "compose/overlays/split.gate.yaml",
+        "compose/overlays/gate.yaml",
     ] {
         for variable in [PUBLIC_KEYS, SIGNING_KEY, SIGNING_KEY_FILE] {
             let set = settings_of(&load(name), variable);
@@ -625,7 +627,7 @@ fn the_split_stack_runs_the_dev_stacks_values() {
             assert_eq!(value, expected, "{path} is not compose.yaml's value");
         }
     }
-    for name in ["compose.split.test.yaml", "compose.split.gate.yaml"] {
+    for name in ["compose/overlays/split.test.yaml", "compose/overlays/split.gate.yaml"] {
         for variable in [INTERNAL_TOKEN, JWK_SET, HASH_KEY, ENCRYPTION_KEY, ISSUER] {
             let set = settings_of(&load(name), variable);
             assert!(set.is_empty(), "{name} sets {variable}: {set:?}");
@@ -665,7 +667,7 @@ fn the_split_stack_has_two_loopback_origins_on_one_port() {
     );
     assert_eq!(env(&split, "kn-edge", "KN_SHELL_URL"), "http://kn-shell:8080");
 
-    let test = load("compose.split.test.yaml");
+    let test = load("compose/overlays/split.test.yaml");
     assert_eq!(
         services(&test),
         ["kn-bootstrap", "kn-identity"],
@@ -731,7 +733,7 @@ fn the_gate_stacks_run_only_pinned_images() {
     }
 
     let dev = load("compose.yaml");
-    let gate = load("compose.gate.yaml");
+    let gate = load("compose/overlays/gate.yaml");
     for service in services(&dev) {
         if dev["services"][&service].get("build").is_none() {
             continue;
@@ -740,9 +742,9 @@ fn the_gate_stacks_run_only_pinned_images() {
         assert_eq!(
             definition.get("build"),
             Some(&Value::Null),
-            "compose.gate.yaml does not reset {service}'s build"
+            "compose/overlays/gate.yaml does not reset {service}'s build"
         );
-        check("compose.gate.yaml", &service, &definition["image"]);
+        check("compose/overlays/gate.yaml", &service, &definition["image"]);
     }
     for secret in ["github_token", "GIT_AUTH_TOKEN"] {
         assert_eq!(
@@ -751,7 +753,7 @@ fn the_gate_stacks_run_only_pinned_images() {
             "the build secret {secret}"
         );
     }
-    let split_gate = load("compose.split.gate.yaml");
+    let split_gate = load("compose/overlays/split.gate.yaml");
     for service in services(&split_gate) {
         let definition = &split_gate["services"][&service];
         assert!(
@@ -769,8 +771,8 @@ fn the_gate_stacks_run_only_pinned_images() {
 fn the_gate_stacks_publish_no_port_and_mount_no_file() {
     let infra = load("compose/infra.yaml");
     for (base_name, gate_name) in [
-        ("compose.yaml", "compose.gate.yaml"),
-        ("compose.split.yaml", "compose.split.gate.yaml"),
+        ("compose.yaml", "compose/overlays/gate.yaml"),
+        ("compose.split.yaml", "compose/overlays/split.gate.yaml"),
     ] {
         let base = load(base_name);
         let gate = load(gate_name);
@@ -814,7 +816,10 @@ fn the_gate_stacks_publish_no_port_and_mount_no_file() {
 /// twice in the all-in-one gate stack, `kn-core` twice in the split stack.
 #[test]
 fn the_registries_run_twice() {
-    assert_eq!(load("compose.gate.yaml")["services"]["kn"]["deploy"]["replicas"], 2);
+    assert_eq!(
+        load("compose/overlays/gate.yaml")["services"]["kn"]["deploy"]["replicas"],
+        2
+    );
     assert_eq!(
         load("compose.split.yaml")["services"]["kn-core"]["deploy"]["replicas"],
         2
@@ -833,9 +838,9 @@ fn the_registries_run_twice() {
 /// The new modules are explicit Phase 2 overlays; released Phase 1 stacks retain their pins.
 #[test]
 fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed() {
-    let common = load("compose.p2.yaml");
-    let split = load("compose.split.p2.yaml");
-    let gate = load("compose.p2.gate.yaml");
+    let common = load("compose/overlays/p2.yaml");
+    let split = load("compose/overlays/split.p2.yaml");
+    let gate = load("compose/overlays/p2.gate.yaml");
     for file in [&common, &split, &gate] {
         assert_eq!(file["x-kn-phase"], serde_json::json!(2));
     }
@@ -919,15 +924,15 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
 /// value is a Phase 3 overlay, since a released Phase 2 kn-core refuses the unknown name.
 #[test]
 fn phase_three_split_core_reaches_notify_internal_listener() {
-    let three = load("compose.split.p3.yaml");
+    let three = load("compose/overlays/split.p3.yaml");
     assert_eq!(three["x-kn-phase"], serde_json::json!(3));
     assert_eq!(services(&three), ["kn-core"]);
     assert_eq!(
         three["services"]["kn-core"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
-        load("compose.split.p2.yaml")["services"]["kn-identity"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
+        load("compose/overlays/split.p2.yaml")["services"]["kn-identity"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
         "core and identity call the same Notify intake"
     );
-    for name in ["compose.split.yaml", "compose.split.p2.yaml"] {
+    for name in ["compose.split.yaml", "compose/overlays/split.p2.yaml"] {
         assert!(
             load(name)["services"]["kn-core"]["environment"]
                 .get("KN_NOTIFY_INTERNAL_URL")
@@ -942,7 +947,7 @@ fn phase_three_split_core_reaches_notify_internal_listener() {
 /// Phase 3 kn-core refuses the unknown name.
 #[test]
 fn phase_four_split_core_reaches_identity_internal_listener() {
-    let four = load("compose.split.p4.yaml");
+    let four = load("compose/overlays/split.p4.yaml");
     assert_eq!(four["x-kn-phase"], serde_json::json!(4));
     assert_eq!(services(&four), ["kn-bootstrap", "kn-core", "kn-identity"]);
     assert_eq!(
@@ -950,7 +955,11 @@ fn phase_four_split_core_reaches_identity_internal_listener() {
         load("compose.split.yaml")["services"]["kn-edge"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
         "core and the edge call the same identity internal listener"
     );
-    for name in ["compose.split.yaml", "compose.split.p2.yaml", "compose.split.p3.yaml"] {
+    for name in [
+        "compose.split.yaml",
+        "compose/overlays/split.p2.yaml",
+        "compose/overlays/split.p3.yaml",
+    ] {
         assert!(
             load(name)["services"]["kn-core"]["environment"]
                 .get("KN_IDENTITY_INTERNAL_URL")
@@ -961,21 +970,21 @@ fn phase_four_split_core_reaches_identity_internal_listener() {
 }
 
 /// Spec p4/07 C16, C25, D7: Phase 4's split kn-core and kn-identity refuse `KN_NOTIFY_INTERNAL_URL`,
-/// which the Phase 2 and 3 overlays set. `compose.split.p4.yaml` restates both services'
+/// which the Phase 2 and 3 overlays set. `compose/overlays/split.p4.yaml` restates both services'
 /// `environment` with `!override` (compose cannot drop one key): every value is
 /// `compose.split.yaml`'s, kn-core adds only `KN_IDENTITY_INTERNAL_URL` and the native addresses
 /// of kn-notify and kn-identity on their internal listeners, and no service of the Phase 4 split stack sets
 /// `KN_NOTIFY_INTERNAL_URL`. The values the override drops from the test overlays before it come
-/// back in `compose.split.p4.test.yaml`. Core starts once kn-notify's migrate registered its
+/// back in `compose/overlays/split.p4.test.yaml`. Core starts once kn-notify's migrate registered its
 /// version, since core reads the registry's distribution versions at startup only.
 #[test]
 fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_url() {
     const NOTIFY_INTERNAL_URL: &str = "KN_NOTIFY_INTERNAL_URL";
     const NATIVE_MODULE_URLS: &str = "KN_NATIVE_MODULE_URLS";
     let released = load("compose.split.yaml");
-    let two = load("compose.split.p2.yaml");
-    let four = load("compose.split.p4.yaml");
-    let text = std::fs::read_to_string(root().join("compose.split.p4.yaml")).unwrap();
+    let two = load("compose/overlays/split.p2.yaml");
+    let four = load("compose/overlays/split.p4.yaml");
+    let text = std::fs::read_to_string(root().join("compose/overlays/split.p4.yaml")).unwrap();
     for (service, added) in [
         ("kn-core", vec!["KN_IDENTITY_INTERNAL_URL", NATIVE_MODULE_URLS]),
         ("kn-identity", Vec::new()),
@@ -987,7 +996,7 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
         }
         assert_eq!(
             &restated, base,
-            "{service}: compose.split.p4.yaml restates compose.split.yaml's environment, no more"
+            "{service}: compose/overlays/split.p4.yaml restates compose.split.yaml's environment, no more"
         );
     }
     assert_eq!(
@@ -1020,20 +1029,20 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
         "service_completed_successfully",
         "the bootstrap mints the admin's claim link after kn-notify's migrate"
     );
-    // The test overlay restores what the override drops from compose.split.test.yaml.
-    let test = load("compose.split.test.yaml");
-    let four_test = load("compose.split.p4.test.yaml");
+    // The test overlay restores what the override drops from compose/overlays/split.test.yaml.
+    let test = load("compose/overlays/split.test.yaml");
+    let four_test = load("compose/overlays/split.p4.test.yaml");
     assert_eq!(
         four_test["services"]["kn-identity"]["environment"], test["services"]["kn-identity"]["environment"],
-        "compose.split.p4.test.yaml sets kn-identity's test values again, no more"
+        "compose/overlays/split.p4.test.yaml sets kn-identity's test values again, no more"
     );
-    // No Phase 4 file layered after compose.split.p4.yaml sets the name again, and only the
+    // No Phase 4 file layered after compose/overlays/split.p4.yaml sets the name again, and only the
     // Phase 2 and 3 overlays before it set it.
     for name in compose_files() {
         let set = settings_of(&load(&name), NOTIFY_INTERNAL_URL);
         let expected: &[&str] = match name.as_str() {
-            "compose.split.p2.yaml" => &["services.kn-identity.environment.KN_NOTIFY_INTERNAL_URL"],
-            "compose.split.p3.yaml" => &["services.kn-core.environment.KN_NOTIFY_INTERNAL_URL"],
+            "compose/overlays/split.p2.yaml" => &["services.kn-identity.environment.KN_NOTIFY_INTERNAL_URL"],
+            "compose/overlays/split.p3.yaml" => &["services.kn-core.environment.KN_NOTIFY_INTERNAL_URL"],
             _ => &[],
         };
         assert_eq!(
@@ -1043,7 +1052,7 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
         );
         if !matches!(
             name.as_str(),
-            "compose.split.p4.yaml" | "compose.split.p5.yaml" | "compose.split.p6.yaml"
+            "compose/overlays/split.p4.yaml" | "compose/overlays/split.p5.yaml" | "compose/overlays/split.p6.yaml"
         ) {
             assert!(
                 settings_of(&load(&name), NATIVE_MODULE_URLS).is_empty(),
@@ -1060,7 +1069,7 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
 /// 8080 and their health on the probe listener 8081; kn-mcp reaches the platform API at the edge.
 #[test]
 fn the_phase_five_split_stack_serves_kn_mcp_and_kn_observability_by_image() {
-    let five = load("compose.split.p5.yaml");
+    let five = load("compose/overlays/split.p5.yaml");
     assert_eq!(five["x-kn-phase"], serde_json::json!(5));
     for (service, variable, after) in [
         ("kn-observability", "KN_OBSERVABILITY_IMAGE", "kn-notify-migrate"),
@@ -1114,8 +1123,8 @@ fn the_phase_five_split_stack_serves_kn_mcp_and_kn_observability_by_image() {
 /// the one before, and no Phase 5 or 6 file sets `KN_NOTIFY_INTERNAL_URL`.
 #[test]
 fn both_topologies_serve_the_same_native_modules() {
-    let five = load("compose.split.p5.yaml");
-    let six = load("compose.split.p6.yaml");
+    let five = load("compose/overlays/split.p5.yaml");
+    let six = load("compose/overlays/split.p6.yaml");
     let value = env(&six, "kn-core", "KN_NATIVE_MODULE_URLS");
     let split: Vec<(String, String)> = value
         .split(',')
@@ -1141,7 +1150,7 @@ fn both_topologies_serve_the_same_native_modules() {
         "the split value names kn's native modules, in its order"
     );
     // Each one is a service of the split stack, on the port it serves module calls on.
-    let four = load("compose.split.p4.yaml");
+    let four = load("compose/overlays/split.p4.yaml");
     let four_value = env(&four, "kn-core", "KN_NATIVE_MODULE_URLS");
     let five_value = env(&five, "kn-core", "KN_NATIVE_MODULE_URLS");
     assert!(
@@ -1153,9 +1162,9 @@ fn both_topologies_serve_the_same_native_modules() {
         "Phase 6 extends Phase 5's value"
     );
     for (id, port, file, name) in [
-        ("kn-observability", 8080, &five, "compose.split.p5.yaml"),
-        ("kn-mcp", 8080, &five, "compose.split.p5.yaml"),
-        ("kn-files", 8080, &six, "compose.split.p6.yaml"),
+        ("kn-observability", 8080, &five, "compose/overlays/split.p5.yaml"),
+        ("kn-mcp", 8080, &five, "compose/overlays/split.p5.yaml"),
+        ("kn-files", 8080, &six, "compose/overlays/split.p6.yaml"),
     ] {
         assert!(value.contains(&format!("{id}=http://{id}:{port}/modules/{id}")), "{id}");
         assert!(file["services"].get(id).is_some(), "{id} runs in {name}");
@@ -1177,7 +1186,7 @@ fn both_topologies_serve_the_same_native_modules() {
 /// test overlays run the store, MinIO, and only by digest.
 #[test]
 fn the_phase_six_split_stack_serves_kn_files_by_image() {
-    let six = load("compose.split.p6.yaml");
+    let six = load("compose/overlays/split.p6.yaml");
     assert_eq!(six["x-kn-phase"], serde_json::json!(6));
     for name in ["kn-files", "kn-files-migrate"] {
         let image = six["services"][name]["image"].as_str().unwrap();
@@ -1236,7 +1245,7 @@ fn the_phase_six_split_stack_serves_kn_files_by_image() {
 /// test-only CAs, which holds the relay stand-in's, and the split test overlay runs the stand-in.
 #[test]
 fn split_kn_notify_mounts_the_test_ca_bundle() {
-    const OVERLAY: &str = "compose.split.p5.test.yaml";
+    const OVERLAY: &str = "compose/overlays/split.p5.test.yaml";
     let file = load(OVERLAY);
     assert_eq!(stand_in_ca_config(OVERLAY, &file, "kn-notify"), "test-ca-bundle");
     assert!(
@@ -1254,8 +1263,8 @@ fn split_kn_notify_mounts_the_test_ca_bundle() {
 #[test]
 fn fault_observers_keep_the_complete_phase_two_edge_bootstrap() {
     let base = load("compose.split.yaml");
-    let phase_two = load("compose.split.p2.yaml");
-    let faults = load("compose.split.authz-faults.yaml");
+    let phase_two = load("compose/overlays/split.p2.yaml");
+    let faults = load("compose/overlays/split.authz-faults.yaml");
     let base_env = base["services"]["kn-edge"]["environment"].as_object().unwrap();
     let mut expected = base_env.clone();
     expected.extend(
@@ -1592,7 +1601,7 @@ fn stand_in_ca_config(overlay: &str, file: &Value, core: &str) -> String {
 /// Spec p3/16 C4: the Phase 3 gate overlay, which both topologies' gate stacks layer after the
 /// phase's test overlay, publishes no port of what the test overlays add (the stand-in's admin
 /// API) and hands the CA core trusts over by content, from `KN_GATE_GITHUB_STAND_IN_CA`, as
-/// `compose.gate.yaml` hands over the role script: a CI runner's daemon cannot see the checkout.
+/// `compose/overlays/gate.yaml` hands over the role script: a CI runner's daemon cannot see the checkout.
 /// It changes nothing else, so one file serves both topologies. Only test and gate stacks run the
 /// stand-in.
 #[test]
@@ -1676,7 +1685,7 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     assert_eq!(
         bundle,
         format!("{stand_in}{fixture}{relay}{sns}{keycloak}{client_docs}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, then {CLIENT_DOCS_CA} (compose.p4.test.yaml says how to rebuild it)"
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, then {CLIENT_DOCS_CA} (compose/overlays/p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
@@ -1696,8 +1705,8 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
             [MODULES_FILE],
             "{overlay} includes the module services alone"
         );
-        // compose.split.p4.yaml's `!override` of kn-identity's environment drops the split test
-        // overlay's direct login, which compose.split.p4.test.yaml sets again (spec p4/07 C16).
+        // compose/overlays/split.p4.yaml's `!override` of kn-identity's environment drops the split test
+        // overlay's direct login, which compose/overlays/split.p4.test.yaml sets again (spec p4/07 C16).
         let expected: &[&str] = if core == "kn" {
             &["kn"]
         } else {
@@ -1738,7 +1747,7 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
     let relay = &shared["services"][SERVICE];
     assert_eq!(
         relay["image"],
-        load("compose.p2.yaml")["services"]["mailpit"]["image"],
+        load("compose/overlays/p2.yaml")["services"]["mailpit"]["image"],
         "{RELAY_FILE}: the platform sink's image"
     );
     assert!(relay["image"].as_str().unwrap().contains("@sha256:"), "by digest");
@@ -1791,7 +1800,7 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
 /// name, and no CA key is committed beside it.
 #[test]
 fn only_the_phase_five_test_overlay_resolves_the_sns_fixture() {
-    const OVERLAY: &str = "compose.p5.test.yaml";
+    const OVERLAY: &str = "compose/overlays/p5.test.yaml";
     for name in compose_files() {
         let named = mentions_of(&load(&name), SNS_HOST);
         if name == OVERLAY {
@@ -1854,7 +1863,7 @@ fn only_the_phase_five_test_overlay_resolves_the_sns_fixture() {
 /// services that call it trust the bundle that holds its CA. `kn` (all-in-one) and the split
 /// stack's kn-core replicas already trust the bundle from the Phase 4 test overlays; the split
 /// overlay gives it to kn-identity, through the config the Phase 4 overlay defines and does not
-/// redefine (so compose.split.p4.gate.yaml's by-content source stays). Keycloak itself: Phase 5,
+/// redefine (so compose/overlays/split.p4.gate.yaml's by-content source stays). Keycloak itself: Phase 5,
 /// `quay.io/keycloak/keycloak:26.x` by digest, `start-dev`, HTTPS on 8443 with the committed
 /// test-only leaf, one fixed hostname `https://keycloak:8443`, health on the management port and
 /// only 8443 published, on loopback. Its CA is the bundle's fifth, and no CA key is committed.
@@ -1885,9 +1894,9 @@ fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
         }
     }
     // The Phase 4 test overlay before the split one gives both kn-core replicas the bundle.
-    let split_four = load("compose.split.p4.test.yaml");
+    let split_four = load("compose/overlays/split.p4.test.yaml");
     assert_eq!(
-        stand_in_ca_config("compose.split.p4.test.yaml", &split_four, "kn-core"),
+        stand_in_ca_config("compose/overlays/split.p4.test.yaml", &split_four, "kn-core"),
         "test-ca-bundle"
     );
     assert_eq!(
@@ -1896,9 +1905,9 @@ fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
             .map(|f| f.trim_start_matches("./")),
         Some(TEST_CA_BUNDLE)
     );
-    let all_in_one_four = load("compose.p4.test.yaml");
+    let all_in_one_four = load("compose/overlays/p4.test.yaml");
     assert_eq!(
-        stand_in_ca_config("compose.p4.test.yaml", &all_in_one_four, "kn"),
+        stand_in_ca_config("compose/overlays/p4.test.yaml", &all_in_one_four, "kn"),
         "test-ca-bundle"
     );
 
@@ -2013,7 +2022,7 @@ fn no_install_includes_keycloak() {
 }
 
 /// Spec p8/07 §6: the client document host is one definition, `x-kn-phase: 8`, that only
-/// compose.p8.test.yaml includes: the suite-pinned nginx of the OpenID conformance suite
+/// compose/overlays/p8.test.yaml includes: the suite-pinned nginx of the OpenID conformance suite
 /// (scripts/distribution.py SHARED_IMAGES), HTTPS on 443 as `client-docs.test` on the stack's
 /// network, no published port, no build. Its CA permits that one name, is the bundle's sixth and
 /// has no committed key; no other file defines the service or names its files.
@@ -2496,7 +2505,7 @@ fn only_the_p4_test_overlays_run_the_module_services() {
 /// sink. Its images are the pinned kn-core and kn-notify ones and the infrastructure's digests.
 #[test]
 fn the_notify_conformance_replica_shares_no_state_with_the_platform() {
-    let gate_name = "compose.split.p4.gate.yaml";
+    let gate_name = "compose/overlays/split.p4.gate.yaml";
     let gate = load(gate_name);
     let infra = load("compose/infra.yaml");
     for service in NOTIFY_REPLICA {
@@ -2586,9 +2595,9 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
     const SERVICE: &str = "lgtm";
     const ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
     const OVERLAYS: [(&str, &[&str]); 2] = [
-        ("compose.p5.test.yaml", &["kn"]),
+        ("compose/overlays/p5.test.yaml", &["kn"]),
         (
-            "compose.split.p5.test.yaml",
+            "compose/overlays/split.p5.test.yaml",
             &[
                 "kn-core",
                 "kn-edge",
@@ -2771,9 +2780,9 @@ fn the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_b
 /// nothing, publish no port and send no telemetry.
 #[test]
 fn the_phase_five_conformance_twins_trust_the_kit() {
-    let gate_name = "compose.split.p5.gate.yaml";
+    let gate_name = "compose/overlays/split.p5.gate.yaml";
     let gate = load(gate_name);
-    let token = env(&load("compose.split.p5.yaml"), "kn-mcp", INTERNAL_TOKEN).to_owned();
+    let token = env(&load("compose/overlays/split.p5.yaml"), "kn-mcp", INTERNAL_TOKEN).to_owned();
     assert_eq!(
         gate["configs"][TWIN_TOKEN_CONFIG],
         serde_json::json!({ "content": token }),
@@ -2820,7 +2829,7 @@ fn the_phase_five_conformance_twins_trust_the_kit() {
         );
     }
     assert!(
-        load("compose.p5.gate.yaml")["services"]
+        load("compose/overlays/p5.gate.yaml")["services"]
             .as_object()
             .unwrap()
             .keys()
@@ -2915,7 +2924,7 @@ fn only_the_phase_five_gate_overlays_run_the_openid_conformance_suite() {
     }
 }
 
-/// The edge's module variables on split (`compose.split.p4.gate.yaml`'s): the platform's issuer on
+/// The edge's module variables on split (`compose/overlays/split.p4.gate.yaml`'s): the platform's issuer on
 /// the split origin, and its JWKS and API at `kn-edge` on the stack's network.
 fn split_module_environment() -> Value {
     serde_json::json!({
@@ -3121,7 +3130,7 @@ fn kn_support_has_no_host_entry_in_the_gate() {
 /// API holds no mailbox, so every inbound call is `404` before any fetch; its required files host
 /// is the filler kn-support's own conformance.yml uses. They are in the profile `conformance`
 /// locally and run by digest in the gate. kn-files' twin is split only (core's internal API), in
-/// `compose.split.p6.gate.yaml`, by its pinned image, trusting the kit's issuer and its native
+/// `compose/overlays/split.p6.gate.yaml`, by its pinned image, trusting the kit's issuer and its native
 /// JWKS route behind the stack's internal token, as kn-mcp's twin does.
 #[test]
 fn the_phase_6_conformance_twins_name_no_stack_service() {
@@ -3175,10 +3184,12 @@ fn the_phase_6_conformance_twins_name_no_stack_service() {
         }
     }
     assert!(
-        load("compose.p6.gate.yaml")["services"].get(FILES_TWIN.0).is_none(),
+        load("compose/overlays/p6.gate.yaml")["services"]
+            .get(FILES_TWIN.0)
+            .is_none(),
         "the all-in-one overlay runs no kn-files twin"
     );
-    let gate_name = "compose.split.p6.gate.yaml";
+    let gate_name = "compose/overlays/split.p6.gate.yaml";
     let gate = load(gate_name);
     let (twin, variable) = FILES_TWIN;
     assert_eq!(required_image(&gate, gate_name, twin), variable);
@@ -3188,12 +3199,12 @@ fn the_phase_6_conformance_twins_name_no_stack_service() {
     for key in ["build", "ports", "extra_hosts", "volumes"] {
         assert!(definition.get(key).is_none(), "{twin} has {key}");
     }
-    let token = env(&load("compose.split.p5.yaml"), "kn-mcp", INTERNAL_TOKEN).to_owned();
+    let token = env(&load("compose/overlays/split.p5.yaml"), "kn-mcp", INTERNAL_TOKEN).to_owned();
     assert_eq!(env(&gate, twin, INTERNAL_TOKEN), token);
     assert_eq!(
-        load("compose.split.p5.gate.yaml")["configs"][TWIN_TOKEN_CONFIG],
+        load("compose/overlays/split.p5.gate.yaml")["configs"][TWIN_TOKEN_CONFIG],
         serde_json::json!({ "content": token }),
-        "the token file the twin mounts is compose.split.p5.gate.yaml's, layered before this one"
+        "the token file the twin mounts is compose/overlays/split.p5.gate.yaml's, layered before this one"
     );
     assert_eq!(env(&gate, twin, "KN_CORE_INTERNAL_URL"), "http://kn-core:8080");
     assert_eq!(env(&gate, twin, "KN_MODULE_ISSUER"), KIT_ISSUER);

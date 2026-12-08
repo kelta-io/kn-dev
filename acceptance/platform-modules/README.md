@@ -71,7 +71,7 @@ The observability cases (spec p5/17) and the metrics cases (spec p5/18, [`suppor
   restores them, and skips without both.
 
 The stack's services export to the LGTM backends of the Phase 5 test overlays
-(`compose.p5.test.yaml`, `compose.split.p5.test.yaml`, both including `compose/lgtm.yaml`), and
+(`compose/overlays/p5.test.yaml`, `compose/overlays/split.p5.test.yaml`, both including `compose/lgtm.yaml`), and
 `scripts/stack-origin.sh` with `KN_PHASE=5` (which `../gate/fixtures.sh` runs) sets the backend
 URLs (spec p5/17 C32). A case finds its own request by the `X-Request-Id`
 the edge answered with and waits up to 90 s for its telemetry.
@@ -110,10 +110,10 @@ read `API_BASE_URL` and `API_TOKEN`, `OIDC_ISSUER_BASE` (tenant A's issuer is `<
 `beforeAll` upgrades tenant A's kn-mcp install to 1.6.0 or later (its route sets `oauthResource`)
 through the admin's plan and apply when it is older; one case disables and enables the install. The
 URL client's document comes from the client document host `client-docs.test`
-(`compose.p8.test.yaml`; acceptance/auth's README lists its documents), which the stack lists in
+(`compose/overlays/p8.test.yaml`; acceptance/auth's README lists its documents), which the stack lists in
 `identity.client-metadata-documents.private-hosts`. Run them with
 `KN_PHASE=8 KN_SLICES=p8/07 npx playwright test tests/mcp.spec.ts` on a Phase 5 or 6 test stack
-with `compose.p8.test.yaml` layered last.
+with `compose/overlays/p8.test.yaml` layered last.
 
 The CLI command cases (spec p5/21) read the same variables, and also `API_TOKEN` (tenant A's admin,
 which makes their collection, flow and user fixtures and connects through `KN_BASE_URL` and
@@ -184,8 +184,8 @@ users, connected app, scratch collection, profile, fixture modules and sandbox; 
 `MANAGE_USERS` for the length of the case and removes it. `kelta approve` itself needs a terminal (spec R13), so the
 cases send what it sends after its confirmation; its own steps are kn-cli's unit tests.
 
-The kn-files cases (spec p6/04) run against a Phase 6 test stack (`compose.p6.test.yaml` or
-`compose.split.p6.test.yaml`, [`stacks.md`](../../.claude/docs/stacks.md)) whose store is MinIO
+The kn-files cases (spec p6/04) run against a Phase 6 test stack (`compose/overlays/p6.test.yaml` or
+`compose/overlays/split.p6.test.yaml`, [`stacks.md`](../../.claude/docs/stacks.md)) whose store is MinIO
 (`compose/minio.yaml`), after `../gate/fixtures.sh` with `KN_PHASE=6` has written the
 `files.store.*` settings, the store's platform credential and tenant A's `kn-files-sweep` every
 minute. They read `API_BASE_URL` and `API_TOKEN` (tenant A's admin), `MEMBER_TOKEN` (a Standard User; the

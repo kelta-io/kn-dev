@@ -26,7 +26,7 @@ API_BASE_URL=http://localhost:8080/<slug> API_TOKEN=<tenant admin token> \
 OIDC_ISSUER_BASE=http://localhost:8080/auth KN_PHASE=2 KN_SLICES=p2/04 npx playwright test
 ```
 
-On kn-dev's test stack (`compose.test.yaml`): the admin is the stack admin after
+On kn-dev's test stack (`compose/overlays/test.yaml`): the admin is the stack admin after
 `../platform/identity-first-access.sh`, its token from `../platform/identity-token.sh`. Most cases
 make a user on a profile they create: the admin mints its claim link and the user signs in by
 direct login, which the test stacks allow. Users are moved to Minimum Access and deactivated at
@@ -107,7 +107,7 @@ The gate environment id `kn-authz-runtime` automatically wraps its command, so u
 The ordinary config excludes this destructive fixture; its explicit runtime config selects only
 this case with zero retries. The wrapper's `--list` discovery creates no containers or other runtime state.
 
-On split, `compose.split.authz-faults.yaml` starts two project-scoped auxiliary Edge services
+On split, `compose/overlays/split.authz-faults.yaml` starts two project-scoped auxiliary Edge services
 from the candidate digest, each bound to one existing Core container. On all-in-one it uses
 the two existing kn listeners, each with its own Edge/Core. The fixture verifies running
 image IDs against candidate digest pins and OCI source/revision labels, and attaches only

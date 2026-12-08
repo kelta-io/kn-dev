@@ -449,7 +449,7 @@ the P1.01 pattern), so `COMPOSE` must name the stack's compose project and files
 | `identity-startup.sh` | bash + docker compose + curl + jq + node 20+ (test keys) | R15, R22, C4, C17, Q8 |
 
 **Status (2026-11-01):** each ran once on kn-dev's test stack (`compose.yaml` of kelta-io/kn-dev#54
-plus `compose.test.yaml`, the all-in-one `kn` behind the test edge):
+plus `compose/overlays/test.yaml`, the all-in-one `kn` behind the test edge):
 
 - `identity-bootstrap.sh`: 9 passed, 4 skipped. The bcrypt case needs `DIRECT_LOGIN=1`, and the
   three client-secret cases need `CONFIDENTIAL_CLIENT_ID`. Neither is possible on any stack yet:
@@ -511,8 +511,8 @@ Neither prints a claim link, password, key or secret: a FAIL detail with the com
 has token-shaped text replaced.
 
 ```bash
-# kn-dev's test stack: compose.yaml + compose.test.yaml, under its own project name
-export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose.test.yaml --project-directory <kn-dev>"
+# kn-dev's test stack: compose.yaml + compose/overlays/test.yaml, under its own project name
+export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose/overlays/test.yaml --project-directory <kn-dev>"
 export PGHOST=127.0.0.1 PGPORT=<postgres port> PGDATABASE=<database> ADMIN_USER=<superuser> ADMIN_PASSWORD=<password>
 export ISSUER_BASE=http://localhost:<KN_DEV_HTTP_PORT>/auth   # the edge in kn (slice 10)
 export KN_SLICES=01,02,03,04,05,06,07,09a ALLOW_MUTATION=1   # throwaway stack only
@@ -572,7 +572,7 @@ FORCED_PASSWORD=<a new password> OIDC_REDIRECT_URI=http://127.0.0.1:53682/<slug>
 
 `identity-first-access.sh` is a setup step, not a suite (bash + docker compose + tar + curl + jq;
 no database variables). From 09b a password set by `kn bootstrap` must be changed at the first
-sign-in (spec "Bootstrap", Q9), so kn-dev's `compose.test.yaml` runs its `kn-bootstrap` with
+sign-in (spec "Bootstrap", Q9), so kn-dev's `compose/overlays/test.yaml` runs its `kn-bootstrap` with
 `--claim-link-out /tmp/kn-claim-link` and no password: the stack admin gets a claim link in a
 file of the exited container, and nowhere else. The script:
 
@@ -597,7 +597,7 @@ Environment: `OIDC_PASSWORD` (required; 09a's password rules: at least 15 charac
 `LINK_PATH` (default `/tmp/kn-claim-link`), `TENANT_SLUG`, `AUTH_BASE_URL` and `RUN_TIMEOUT`.
 
 ```bash
-export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose.test.yaml --project-directory <kn-dev>"
+export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose/overlays/test.yaml --project-directory <kn-dev>"
 export OIDC_PASSWORD=<a new password>
 ./identity-first-access.sh                                  # the stack admin (platform admin)
 export $(TENANT_SLUG=<new slug> ./identity-first-access.sh)  # a tenant admin: OIDC_ISSUER, OIDC_USERNAME
@@ -992,7 +992,7 @@ The [slice18 spec](../../specs/p2/18-rate-limits.md) records the reference jobs,
 Next spike findings, proposed settings/behavior, product decisions and full unit/integration
 map. Every budget defaults to unlimited (Craig, 2026-11-06), so each finite case sets its own
 limit and restores it. The default-unlimited case's read of `quota.api-calls-per-day` needs the
-spec's kn-core seed change, which has landed. Finite cases need the `compose.p2.yaml` stack, whose
+spec's kn-core seed change, which has landed. Finite cases need the `compose/overlays/p2.yaml` stack, whose
 PostgreSQL has the clock provider and whose `kn-rate-admission` service installs the authority.
 No fleet accuracy result is claimed: spec p2/18's status line says what has run.
 

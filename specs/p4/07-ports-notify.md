@@ -129,7 +129,7 @@ p4/03 C29's `MODULE_PORT_IN_USE`. It moves no gate suite: its black-box cases ar
 |---|---|---|---|
 | C14 | **`runtime: native` is dispatched.** Spec p4/04 C9 stored and ignored it. An action, a job, a port operation (and a credential test, C23) whose runtime is `native` is a signed call to the module's native address (C16). Everything above the transport is spec p4/04's and this spec's: the tool row and the flow engine (spec p4/04 C1–C6), the job engine (C17 there), the broker (C10). | yes | One protocol for every module: kn-notify runs the same calls a tenant module does, and `kn-conformance` can check it (README → gate) |
 | C15 | **The native call** (kn-core `core_modules::native`). The request goes to `{native address}/{path}` over HTTP or HTTPS on the operator's network: not through `kn-egress`, which guards tenant-chosen destinations; with no redirect, `modules.calls.connect-timeout-ms`, the call's deadline and the caps of the call kind. It is signed with the `module-call` ring by spec p4/02 C8's claims with three changes: `aud` is the native base `kn-native://<id>`; `htu` is the native base followed by the path below the native address and the query, exactly as sent (spec p4/02 C9's rules for the path below the base); `sub` is the module id. It carries no `Kn-Access-Token` and so no `ath`: a native module has no install and no principal, and reads what it needs from core itself (C26). The native base is not an `https` URL, so a native assertion can never pass an `http` module's `aud` check, and no `http` module's assertion passes a native one. **One platform-scope call exists:** a credential test (C23) of a `platform`-scope type has no tenant, so its assertion has no `tenant_id` or `tenant_slug` and carries `scope: "platform"`. A native module accepts such a call only on `POST /credential-tests/{type}` and refuses `scope` on every other path (spec p4/02 C8 and M13, amended; kn-protocol vectors for both). Rule 4 holds: there is no sentinel tenant, and the call reaches no tenant data. `kn-jose`'s `call` and `verify` accept a `kn-native` base (kn-sdk-rust; vectors in kn-protocol). | yes (module authors) | Spec p4/01 C7: native code is linked into the distribution and deployed by the operator; its address is not the internet's, and the loopback of `kn serve` is one `kn-egress` refuses by design (spec p4/02 C11) |
-| C16 | **The native address is bootstrap config.** kn-core reads `KN_NATIVE_MODULE_URLS`: comma-separated `<module id>=<url>` (an absolute `http` or `https` URL with no userinfo, query or fragment, stored without a trailing `/`; each id once). A bad value refuses startup (`78`). An id that no non-withdrawn distribution version declares a native capability for is warned once, at the startup task `module registry seed`. It replaces kn-core's `KN_NOTIFY_INTERNAL_URL` (spec p3/04 C15, p3/05 C17): no kn-core code names a module. `kn serve` hands core one entry per native module it composes (`kn-notify=http://127.0.0.1:<loopback>/modules/kn-notify`) and refuses an explicit value (`78`), as for the other loopback addresses. The split stack sets `kn-notify=http://kn-notify:8081/modules/kn-notify` on both `kn-core` replicas (`compose.split.p4.yaml`). Compose's merge cannot remove one key, so `compose.split.p4.yaml` restates `kn-core`'s and `kn-identity`'s `environment` with `!override`, without `KN_NOTIFY_INTERNAL_URL`, and `kn/tests/compose.rs` asserts that the Phase 4 split stack sets it on no service. | yes (operators) | Rule 6: an address is a deploy fact, not a runtime setting. Rule 0: no module-specific variable in core |
+| C16 | **The native address is bootstrap config.** kn-core reads `KN_NATIVE_MODULE_URLS`: comma-separated `<module id>=<url>` (an absolute `http` or `https` URL with no userinfo, query or fragment, stored without a trailing `/`; each id once). A bad value refuses startup (`78`). An id that no non-withdrawn distribution version declares a native capability for is warned once, at the startup task `module registry seed`. It replaces kn-core's `KN_NOTIFY_INTERNAL_URL` (spec p3/04 C15, p3/05 C17): no kn-core code names a module. `kn serve` hands core one entry per native module it composes (`kn-notify=http://127.0.0.1:<loopback>/modules/kn-notify`) and refuses an explicit value (`78`), as for the other loopback addresses. The split stack sets `kn-notify=http://kn-notify:8081/modules/kn-notify` on both `kn-core` replicas (`compose/overlays/split.p4.yaml`). Compose's merge cannot remove one key, so `compose/overlays/split.p4.yaml` restates `kn-core`'s and `kn-identity`'s `environment` with `!override`, without `KN_NOTIFY_INTERNAL_URL`, and `kn/tests/compose.rs` asserts that the Phase 4 split stack sets it on no service. | yes (operators) | Rule 6: an address is a deploy fact, not a runtime setting. Rule 0: no module-specific variable in core |
 | C17 | **Native admission.** A native call is admitted when the tenant is `ACTIVE`, a non-withdrawn distribution version of the module declares the capability, and its native address is configured in this process; else the action raises `Module.Unavailable` (`cause`: `not deployed`), the job run is transient (`MODULE_UNAVAILABLE`, spec p4/04 C18) and the port call is `503 PORT_PROVIDER_UNAVAILABLE` (`not-deployed`). A native module has no install, no breaker and no health probe: its availability is its process's readiness, which the operator watches. A transport failure maps as for an `http` module (spec p4/04 C5, C17; C12). A native call carries `settings: {}`: a native module reads its own settings (C26). | yes | A platform-tier module is platform-scoped and never a tenant install (spec p4/01 C4, p4/03 C2), so spec p4/04's per-install health rows do not apply |
 | C18 | **A native module verifies every call.** It runs spec p4/02 M1–M12 with `kn-jose`'s `verify`, its native base as the audience, and `iss` = `{platform.public-base-url}/api/modules` (the setting it reads). It takes core's keys from **`GET /internal/modules/module-call-jwks`** (core's internal listener, `KN_INTERNAL_TOKEN`; the `module-call` ring's `next`, `current` and `previous`, as spec p4/02 C20 (4)'s `principal-grant-jwks`), with a deadline, a 64 KiB cap, a refetch in its `ConfigChanged` handler for `module-signing-keys` that drops a `kid` no longer listed (rule 3), and on an unknown `kid` at most once per 10 s, single-flight (M3). M13 becomes: `sub` is the module's id, and `tenant_id` names an `ACTIVE` tenant, or the call is C15's platform-scope credential test. A refused call is `401` with no body, or `503` while a `kid` is unknown and the last fetch failed. | yes (module authors) | The public JWKS sits behind the edge, which a split service does not call; the internal route is the one identity already uses for the other ring |
 
@@ -200,7 +200,7 @@ reason in this spec:
   handler proves too wide (C28), the fallback keeps the same source: core reads the registry's
   distribution versions at startup only, both topologies run kn-notify's migrate before core serves
   (`kn migrate` already does; the split stack adds `kn-notify-migrate` to `kn-core`'s `depends_on` in
-  `compose.split.p4.yaml`, and a Kubernetes install orders its Jobs the same way), and a kn-notify package change needs core's replicas
+  `compose/overlays/split.p4.yaml`, and a Kubernetes install orders its Jobs the same way), and a kn-notify package change needs core's replicas
   restarted, which the runbook says. Record the choice in §9.
 
 Hand-offs to other slices:
@@ -216,7 +216,7 @@ Hand-offs to other slices:
   authenticated request and which the body and the `caller` claim carry (R2); and the choice of the
   provider whose port a platform contract uses, by data (D2's `implements` plus a setting), so no
   core code names `kn-billing.entitlements` (rules 0, 1; C16).
-- **X4. Slice 15**: the gate stacks carry C16's variables (`compose.split.p4.yaml`).
+- **X4. Slice 15**: the gate stacks carry C16's variables (`compose/overlays/split.p4.yaml`).
 - **X5. Phase 7** (`kn-migrate-from-kelta`): an `EMAIL_ALERT` step becomes a `kn-notify.email` task
   (spec p3/10 C4).
 
@@ -325,7 +325,7 @@ kn-sdk-rust: `kn-jose` `call` and `verify` take a native base and the platform-s
   and `native.rs` and C9's handler in `crates/kn-core/src/edge/internal.rs`, kn-sdk-rust
   `crates/kn-jose/src/system_call.rs`, and kn-notify's `src/module_calls.rs` and `src/ports.rs`, with
   `.github/CODEOWNERS` in each repo to match; → All-in-one binary (the native address on the loopback, no
-  `KN_NOTIFY_INTERNAL_URL`), → Split stack (`compose.split.p4.yaml`'s variables), → Phase 2 Notify
+  `KN_NOTIFY_INTERNAL_URL`), → Split stack (`compose/overlays/split.p4.yaml`'s variables), → Phase 2 Notify
   integration (the job and tool through native calls).
 - kn-dev `acceptance/automation/`: `email-step.spec.ts`, `support/mail.ts` and `support/retention.ts`
   take the tool `kn-notify.email` and the job type `kn-notify.email-log.retention` once
@@ -364,7 +364,7 @@ Every finding is accepted and fixed in this PR:
 | 9 | major: the cap's scope and the case's count | C22: the tenant's module mail in the last hour, scopes as p3/10 C13; `moduleMailInLastHour` pages the log |
 | 10 | minor: `CallKind::Port`, `core-api/src/modules/` | `CallKind::Provides`, `crates/core-modules/src/api.rs` |
 | 11 | minor: an overlay cannot drop `KN_NOTIFY_INTERNAL_URL` | C16: `!override`, and `kn/tests/compose.rs` asserts it is gone |
-| 12 | minor: D7's migrate order is false in split | D7: `kn-core` depends on `kn-notify-migrate` in `compose.split.p4.yaml`, and Jobs are ordered the same way |
+| 12 | minor: D7's migrate order is false in split | D7: `kn-core` depends on `kn-notify-migrate` in `compose/overlays/split.p4.yaml`, and Jobs are ordered the same way |
 | 13 | minor: the UUIDv5 namespace is not a UUID | C11 gives `5fe5ef97-380a-4c88-8200-b3f11752057a`, in kn-protocol with vectors |
 | 14 | minor: the upgrade case checks only the code | It asserts `meta.dependants` and covers the lowered version |
 | 15 | minor: trust decisions outside rule 10's paths | The status line and §8 name C9's handler, `kn-jose`'s `system_call` and kn-notify's `ports.rs` |
@@ -393,7 +393,7 @@ the note is the build.
   acquire timeout, kelta-io/kn-core#250); a database that does not answer leaves core's compiled
   index, and serve's `module registry seed` then waits for a restart if the registry holds modules
   outside it. A kn-notify package change needs core's replicas restarted. The split stack orders
-  `kn-core` after `kn-notify-migrate` (`compose.split.p4.yaml`). So a `kn serve` started on an
+  `kn-core` after `kn-notify-migrate` (`compose/overlays/split.p4.yaml`). So a `kn serve` started on an
   empty schema needs a restart after `kn migrate`: `kn/tests/process.rs ›
   serve_names_kn_migrate_until_migrated` restarts it (spec p1/02 R13, C16 still hold: 503 and
   "run `kn migrate`" before, 200 after). Its `module registry seed` names the restart ("restart it
@@ -435,9 +435,9 @@ the note is the build.
   opens, not in `delivery::notify::tests`.
 - **The Phase 4 split stack drops `KN_NOTIFY_INTERNAL_URL` with `!override`** (C16): a `!reset` of
   the one key does not hold across compose's chain of override files (checked on Compose 2.29), so
-  `compose.split.p4.yaml` restates kn-core's and kn-identity's whole `environment`, and
-  `compose.split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again, since
-  the override drops `compose.split.test.yaml`'s value. `kn/tests/compose.rs ›
+  `compose/overlays/split.p4.yaml` restates kn-core's and kn-identity's whole `environment`, and
+  `compose/overlays/split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again, since
+  the override drops `compose/overlays/split.test.yaml`'s value. `kn/tests/compose.rs ›
   phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_url` checks every
   restated value against `compose.split.yaml`'s.
 - **`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`** checks two sends: the

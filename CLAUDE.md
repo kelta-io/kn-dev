@@ -67,7 +67,7 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
 | `kn-apple/` | the apple renderer: one SwiftUI app for iPhone, iPad and Mac (spec p8/02) |
 | `kn/` | the all-in-one binary that links every service ([`kn-binary.md`](.claude/docs/kn-binary.md)) |
 | `acceptance/`, `specs/`, `inventory/`, `reports/` | the black-box suites, the specs, the inventory, the gate evidence |
-| `compose*.yaml`, `compose/`, `github-stand-in/`, `clock-provider/` | the stacks and their test services |
+| `compose.yaml`, `compose.split.yaml`, `compose/`, `github-stand-in/`, `clock-provider/` | the two base stacks, their overlays (`compose/overlays/`) and fragments, and their test services |
 | `scripts/`, `monorepo/`, `schemas/` | the tooling, the affected-set map and symlink list, the distribution schema |
 
 - **One Cargo workspace** at the root: one `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,

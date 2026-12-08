@@ -3,6 +3,25 @@
 Part of the kn-dev agent guide ([`CLAUDE.md`](../../CLAUDE.md)). If this file and the code disagree,
 trust the code and fix this file in the same PR.
 
+## Layout
+
+- **The root holds the two base stacks only**: `compose.yaml` (all-in-one) and
+  `compose.split.yaml` (split). Each is the first `-f` file of every stack of its topology.
+- **`compose/overlays/`** holds every overlay layered on them: the test and gate overlays
+  (`test.yaml`, `gate.yaml`, `split.test.yaml`, `split.gate.yaml`), the phase overlays (`p<n>.yaml`,
+  `split.p<n>.yaml`, `p<n>.test.yaml`, `split.p<n>.test.yaml`, `p<n>.gate.yaml`,
+  `split.p<n>.gate.yaml`; each declares `x-kn-phase: <n>`), and `split.authz-faults.yaml`
+  (`acceptance/authz/runtime-faults.sh`). `scripts/distribution.py stack-files <topology> --phase <n>`
+  prints a gate stack's files in order (`OVERLAYS` there names the directory).
+- **`compose/*.yaml`** are the fragments an overlay `include`s (infrastructure, the stand-ins), with
+  their files in `compose/<name>/`.
+- **Paths are written from the repo root.** Compose resolves every relative path of every file
+  (`include`, `extends.file`, build contexts, `configs`/`secrets` files) against the project
+  directory, the first file's directory, so an overlay in `compose/overlays/` names
+  `./compose/keycloak/…` or `compose.split.yaml`, never `../`. An overlay is never the first `-f`
+  file; pass `--project-directory <kn-dev>` when the base file is not given by a path in the
+  checkout.
+
 ## Dev stack (`compose.yaml`)
 
 `docker compose up --build --wait` runs `kn` on Postgres 15 and NATS. `kn/Dockerfile` builds the
@@ -107,9 +126,9 @@ so switching between the two keeps the admin's password.
   stack origin; without it, it says to run that once.
 - The script waits on its children (the static server and serve) and stops both on exit.
 
-## Test stack (`compose.test.yaml`)
+## Test stack (`compose/overlays/test.yaml`)
 
-`docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
+`docker compose -f compose.yaml -f compose/overlays/test.yaml up --build --wait`
 runs the dev stack as the `acceptance/` suites need it: the real edge in `kn serve` (spec
 p1/10; the test edge of spec p1/09a §6 is retired).
 
@@ -136,8 +155,8 @@ p1/10; the test edge of spec p1/09a §6 is retired).
 - **The shell's origin** (spec p1/11 X4): after first access, `ADMIN_PASSWORD=<the admin's new
   password> scripts/stack-origin.sh` (with the stack's `KN_DEV_HTTP_PORT`) adds the stack origin
   to the SPA client and `identity.cors.allowed-origins`, as on the dev stack (above).
-- Only this override and the split ones (`compose.split.test.yaml`, and again
-  `compose.split.p4.test.yaml`, below) set `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml` and `compose.split.yaml`, which installs
+- Only this override and the split ones (`compose/overlays/split.test.yaml`, and again
+  `compose/overlays/split.p4.test.yaml`, below) set `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml` and `compose.split.yaml`, which installs
   copy, never do (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge signs with the
   dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key, that the issuer
   base is under `/auth` on the one published port, that `kn-shell` is in the default stack behind
@@ -150,22 +169,22 @@ p1/10; the test edge of spec p1/09a §6 is retired).
 ```bash
 eval "$(python3 scripts/distribution.py env)"
 docker compose -f compose.split.yaml up --wait                            # dev
-docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait # for the suites
+docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml up --wait # for the suites
 ```
 
-Phase 3 adds `compose.split.p3.yaml` (`x-kn-phase: 3`) after the Phase 2 overlays: `kn-core`'s
+Phase 3 adds `compose/overlays/split.p3.yaml` (`x-kn-phase: 3`) after the Phase 2 overlays: `kn-core`'s
 `KN_NOTIFY_INTERNAL_URL=http://kn-notify:8081` for `smtp-login` credential tests (spec p3/05
-C17). It is not in `compose.split.p2.yaml`, since a released Phase 2 kn-core refuses the name.
-Phase 4 adds `compose.split.p4.yaml` (`x-kn-phase: 4`) after it: `kn-core`'s
+C17). It is not in `compose/overlays/split.p2.yaml`, since a released Phase 2 kn-core refuses the name.
+Phase 4 adds `compose/overlays/split.p4.yaml` (`x-kn-phase: 4`) after it: `kn-core`'s
 `KN_IDENTITY_INTERNAL_URL=http://kn-identity:8081`, the edge's JWKS address, for principal-token
 grants (spec p4/02 C22), and `KN_NATIVE_MODULE_URLS=kn-notify=http://kn-notify:8081/modules/kn-notify`,
 kn-notify's module routes on its internal listener, for core's signed native calls (spec p4/07
 C16). A Phase 4 split `kn-core serve` exits `78` without `KN_IDENTITY_INTERNAL_URL`, and a released
 Phase 3 kn-core refuses both. Phase 4's kn-core and kn-identity refuse `KN_NOTIFY_INTERNAL_URL`,
-which `compose.split.p2.yaml` (kn-identity) and `compose.split.p3.yaml` (kn-core) set, and compose
-cannot drop one key an earlier file set: so `compose.split.p4.yaml` restates both services'
+which `compose/overlays/split.p2.yaml` (kn-identity) and `compose/overlays/split.p3.yaml` (kn-core) set, and compose
+cannot drop one key an earlier file set: so `compose/overlays/split.p4.yaml` restates both services'
 `environment` with `!override` (compose.split.yaml's values, then Phase 4's), and
-`compose.split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again. It also
+`compose/overlays/split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again. It also
 makes `kn-core` depend on `kn-notify-migrate` (spec p4/07 D7: core reads the registry's
 distribution versions at startup only, so it starts once kn-notify registered its version), and
 `kn-bootstrap` too: kn-notify's migrate installs kn-notify into every tenant (spec p4/07 C27), adding
@@ -201,27 +220,27 @@ Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
   core and identity; identity's `JWK_SET` and `KN_IDENTITY_HASH_KEY` (also in `kn-bootstrap`, for
   `kn identity-client-secret`) and `KELTA_ENCRYPTION_KEY` are the dev stack's. The
   `x-encryption-key` anchor also passes `KELTA_ENCRYPTION_KEY_PREVIOUS` (blank by default) to
-  core and identity, the ring's retired keys (specs p2/21, p5/05 C5); `compose.split.p4.yaml`'s
+  core and identity, the ring's retired keys (specs p2/21, p5/05 C5); `compose/overlays/split.p4.yaml`'s
   restated environments carry it too.
-- **`compose.split.test.yaml`**: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, and
-  first access by claim link on `kn-bootstrap`, as `compose.test.yaml` does. The
+- **`compose/overlays/split.test.yaml`**: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, and
+  first access by claim link on `kn-bootstrap`, as `compose/overlays/test.yaml` does. The
   `acceptance/platform/` scripts take the split service names (`kn-core`, `kn-identity`, `kn-edge`, `kn-core-migrate`,
   `kn-bootstrap`, `nats`).
 - `kn/tests/compose.rs` checks the public half matches the PEM, the shared token and dev values,
   the origins, that only the edge is published, and that the stack names only
   `distribution.yaml`'s image variables.
 
-## Phase 3 test stacks (`compose.p3.test.yaml`, `compose.split.p3.test.yaml`)
+## Phase 3 test stacks (`compose/overlays/p3.test.yaml`, `compose/overlays/split.p3.test.yaml`)
 
 Spec p3/15 C17, C18: the git connector's cases push to a GitHub stand-in, never to github.com.
 
 ```bash
 # all-in-one
-docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
-  -f compose.p3.test.yaml up --build --wait
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/p3.test.yaml up --build --wait
 # split: Phase 3 images in the *_IMAGE variables (`eval "$(python3 scripts/distribution.py env)"`)
-docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
-  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml up --wait
+docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml up --wait
 ```
 
 - **`github-stand-in/`** (its `README.md` is the manual): `server.mjs`, one Node 24 file with no
@@ -240,8 +259,8 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   leave it out): the one stand-in definition, pinned by digest, `sysctls` so `node` binds 443,
   healthy once `/_admin/health` answers. Only the admin API is published, on
   `127.0.0.1:${KN_DEV_GITHUB_PORT:-8027}`; port 443 is reached on the stack's network.
-- **The overlays** (`x-kn-phase: 3`): `compose.p3.test.yaml` follows `compose.test.yaml` and
-  `compose.p2.yaml`; `compose.split.p3.test.yaml` follows `compose.split.p3.yaml`. Each includes
+- **The overlays** (`x-kn-phase: 3`): `compose/overlays/p3.test.yaml` follows `compose/overlays/test.yaml` and
+  `compose/overlays/p2.yaml`; `compose/overlays/split.p3.test.yaml` follows `compose/overlays/split.p3.yaml`. Each includes
   the stand-in and mounts its CA as the compose config `github-stand-in-ca` on core's service
   (`kn`, `kn-core`), with `KN_TLS_EXTRA_CA_FILE` naming the file. Both need Phase 3 images: a
   released Phase 1 or 2 core refuses the variable (`78`). `kn/tests/compose.rs` checks them, and
@@ -257,14 +276,14 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   caller sets it: `gate.sh` gives a Phase 3 runner `http://github-stand-in:8080`) and
   `GITHUB_STAND_IN_API` (`https://github-stand-in`).
 - The gate (spec p3/16 C4): `distribution.py stack-files` layers, for each phase from 3,
-  `compose.p<m>.yaml`, the topology's test overlay (`compose.p<m>.test.yaml`, or
-  `compose.split.p<m>.yaml` and `compose.split.p<m>.test.yaml`), then `compose.p<m>.gate.yaml`,
-  each optional and each marked `x-kn-phase: m`. `compose.p3.gate.yaml` resets the stand-in's ports
+  `compose/overlays/p<m>.yaml`, the topology's test overlay (`compose/overlays/p<m>.test.yaml`, or
+  `compose/overlays/split.p<m>.yaml` and `compose/overlays/split.p<m>.test.yaml`), then `compose/overlays/p<m>.gate.yaml`,
+  each optional and each marked `x-kn-phase: m`. `compose/overlays/p3.gate.yaml` resets the stand-in's ports
   and sources the config `github-stand-in-ca` from `KN_GATE_GITHUB_STAND_IN_CA`, which `gate.sh`
   reads from `github-stand-in/certs/ca.test-only.pem` from phase 3 and forwards to compose and the
   runner, as the role script and edge key are.
 
-## Phase 4 test stacks (`compose.p4.test.yaml`, `compose.split.p4.test.yaml`)
+## Phase 4 test stacks (`compose/overlays/p4.test.yaml`, `compose/overlays/split.p4.test.yaml`)
 
 Spec p4/01 C24: the module host's cases fetch module versions from the module fixture
 (`acceptance/modules/support/module-fixture.mjs`), an HTTPS server the Playwright worker runs for
@@ -272,11 +291,11 @@ the one host `module-fixture` on port 8443. The overlays (`x-kn-phase: 4`) follo
 overlays:
 
 ```bash
-GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
-  -f compose.p3.test.yaml -f compose.p4.test.yaml up --build --wait
-docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
-  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
-  -f compose.split.p4.yaml -f compose.split.p4.test.yaml up --wait
+GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/p3.test.yaml -f compose/overlays/p4.test.yaml up --build --wait
+docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml \
+  -f compose/overlays/split.p4.yaml -f compose/overlays/split.p4.test.yaml up --wait
 ```
 
 - **Trust**: core's service (`kn`, both `kn-core` replicas) gets `KN_TLS_EXTRA_CA_FILE` naming the
@@ -285,10 +304,10 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   (the relay stand-in's, the SNS fixture's and Keycloak's, below), each permitting only its
   stand-in's names (one each, but the GitHub stand-in's three, spec p6/10 C20).
   `kn/tests/compose.rs` checks the bundle is exactly those five files, in that order
-  (`compose.p4.test.yaml` says how to rebuild it).
+  (`compose/overlays/p4.test.yaml` says how to rebuild it).
 - **Name**: `extra_hosts: ["module-fixture:host-gateway"]` on core's service, so the fixture on
-  this machine answers. In the gate, `compose.p4.gate.yaml` (all-in-one) and
-  `compose.split.p4.gate.yaml` (split, which `distribution.py stack-files` layers in place of the
+  this machine answers. In the gate, `compose/overlays/p4.gate.yaml` (all-in-one) and
+  `compose/overlays/split.p4.gate.yaml` (split, which `distribution.py stack-files` layers in place of the
   shared gate overlay) reset it and take the bundle by content from `KN_GATE_TEST_CA_BUNDLE`; the
   runner container joins the stack's network as `module-fixture` (spec p4/15 wires both in
   `gate.sh`).
@@ -370,12 +389,12 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
     `docker compose run --rm --use-aliases kn-conformance run …` starts it, one run per target
     (`acceptance/modules/conformance.sh`); `up` never does.
 
-  `compose.split.p4.test.yaml` declares the two build secrets, since the split stack builds
+  `compose/overlays/split.p4.test.yaml` declares the two build secrets, since the split stack builds
   nothing else. Only this file sets `KN_BILLING_STRIPE_INSECURE_HTTP` or names `stripe-mock`, and
   only it and the Phase 4 and Phase 6 gate overlays define a module service
   (`kn/tests/compose.rs › only_the_p4_test_overlays_run_the_module_services`).
-- **The module services in the gate** (spec p4/15 C4, C5): `compose.p4.gate.yaml` and
-  `compose.split.p4.gate.yaml` run them by `KN_BILLING_IMAGE`, `KN_MODULE_STUB_IMAGE` and
+- **The module services in the gate** (spec p4/15 C4, C5): `compose/overlays/p4.gate.yaml` and
+  `compose/overlays/split.p4.gate.yaml` run them by `KN_BILLING_IMAGE`, `KN_MODULE_STUB_IMAGE` and
   `KN_CONFORMANCE_IMAGE` (`distribution.yaml`; the stub and the kit come from kn-sdk-rust's image
   jobs at the SDK tag every service builds with, which `distribution.py check` enforces), reset
   their builds and the build secrets, publish no port, and clear the profiles of all but the kit,
@@ -386,7 +405,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   compose config` (`conformance.sh` `stack_config`) refuse the project (gate pair 45286621949).
   `kn/tests/compose.rs ›
   the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content` pins both.
-- **kn-notify's conformance replica** (spec p4/15 C6; `compose.split.p4.gate.yaml` only, since
+- **kn-notify's conformance replica** (spec p4/15 C6; `compose/overlays/split.p4.gate.yaml` only, since
   the all-in-one stack's core keeps its internal API on `kn`'s loopback): `kn-notify-conformance`
   sets `KN_NOTIFY_MODULE_CALL_JWKS_URL` to the kit's native JWKS route
   (`http://kn-conformance:9000/internal/modules/module-call-jwks`), which no other compose file
@@ -398,28 +417,28 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   database and recreates it before the kit's run (`kn/tests/compose.rs ›
   the_notify_conformance_replica_shares_no_state_with_the_platform`).
 
-## Phase 5 overlays (`compose.p5.yaml`, `compose.split.p5.yaml`, `compose.p5.test.yaml`, `compose.split.p5.test.yaml`)
+## Phase 5 overlays (`compose/overlays/p5.yaml`, `compose/overlays/split.p5.yaml`, `compose/overlays/p5.test.yaml`, `compose/overlays/split.p5.test.yaml`)
 
-Spec p5/19 C25: the CLI's files. `compose.p5.yaml` (both topologies) runs `kn-cli` from
+Spec p5/19 C25: the CLI's files. `compose/overlays/p5.yaml` (both topologies) runs `kn-cli` from
 `KN_CLI_IMAGE` (a Phase 5 distribution's pin, or a local `docker build` of kn-cli tagged and
 exported as `KN_CLI_IMAGE`): nothing built, nothing published, read-only with a `/tmp` tmpfs,
-`KELTA_AUTH_ISSUER_URI` the all-in-one issuer base. `compose.split.p5.yaml` gives it the split
-stack's issuer base and sets `KN_CLI_URL=http://kn-cli:8080` on `kn-edge`; `compose.p5.test.yaml`
+`KELTA_AUTH_ISSUER_URI` the all-in-one issuer base. `compose/overlays/split.p5.yaml` gives it the split
+stack's issuer base and sets `KN_CLI_URL=http://kn-cli:8080` on `kn-edge`; `compose/overlays/p5.test.yaml`
 sets it on `kn` (all-in-one test and gate stacks). The edge serves `/cli/**` (`cli.files`) from
 it. A kn-edge before p5/19 refuses `KN_CLI_URL`, so only Phase 5 overlays set it
 (`kn/tests/compose.rs › the_kn_cli_service_is_in_the_phase_5_overlays_only_unpublished_with_kn_cli_url_on_the_edge`).
 
 ```bash
-docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
-  -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
+  -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml up --build --wait
 ```
 
-Spec p5/12 → The relay stand-in: `compose.p5.test.yaml` includes `compose/mailpit-relay.yaml`, a
+Spec p5/12 → The relay stand-in: `compose/overlays/p5.test.yaml` includes `compose/mailpit-relay.yaml`, a
 second Mailpit (the platform sink's image, by digest) that plays a tenant's own relay:
 `mailpit-relay:587` with STARTTLS and AUTH required, the one test-only login in
 `compose/mailpit-relay/auth.test-only.txt`, its leaf certificate under a CA that permits only
 `DNS:mailpit-relay` (`compose/mailpit-relay/gen-certs.sh`; the CA is the third in
-`compose/test-ca-bundle.test-only.pem`, which `kn` trusts through `compose.p4.test.yaml`), and its
+`compose/test-ca-bundle.test-only.pem`, which `kn` trusts through `compose/overlays/p4.test.yaml`), and its
 API on `127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}`. `scripts/stack-origin.sh` and
 `acceptance/gate/fixtures.sh` with `KN_PHASE=5` add `mailpit-relay:587` to
 `net.egress.allowed-hosts`; `fixtures.sh` also bootstraps the relay tenant `gate-relay`, and
@@ -443,8 +462,8 @@ for `acceptance/auth`).
 
 - **Trust**: `kn` (core's discovery job and kn-identity's token and JWKS calls in one process) and
   the split stack's `kn-core` replicas already trust the bundle through the Phase 4 test overlays.
-  `compose.split.p5.test.yaml` gives it to `kn-identity` as `KN_TLS_EXTRA_CA_FILE`, through the
-  config `test-ca-bundle` that `compose.split.p4.test.yaml` defines and it does not redefine, so
+  `compose/overlays/split.p5.test.yaml` gives it to `kn-identity` as `KN_TLS_EXTRA_CA_FILE`, through the
+  config `test-ca-bundle` that `compose/overlays/split.p4.test.yaml` defines and it does not redefine, so
   the Phase 4 split gate overlay's by-content source stays.
 - **Address**: `KN_PHASE=5` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
   `keycloak:8443` to `net.egress.allowed-hosts`, keeping its entries.
@@ -457,20 +476,20 @@ for `acceptance/auth`).
 
 ```bash
 eval "$(python3 scripts/distribution.py env)"
-docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
-  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
-  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
-  -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
+docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml \
+  -f compose/overlays/split.p4.yaml -f compose/overlays/split.p4.test.yaml -f compose/overlays/p5.yaml \
+  -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml up --wait
 ```
 
 Spec p5/17 C32, C33 → the telemetry backends: `compose/lgtm.yaml` defines `lgtm`
 (`grafana/otel-lgtm` by digest, distribution.yaml `infrastructure.lgtm`): OTLP/HTTP on 4318, Tempo
-on 3200, Loki on 3100, on the stack's network only, no published port. `compose.p5.test.yaml`
-(all-in-one) and `compose.split.p5.test.yaml` (split, layered after `compose.split.p5.yaml`)
+on 3200, Loki on 3100, on the stack's network only, no published port. `compose/overlays/p5.test.yaml`
+(all-in-one) and `compose/overlays/split.p5.test.yaml` (split, layered after `compose/overlays/split.p5.yaml`)
 include it and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` on the platform's own services
 only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`, `kn-mcp`, `kn-observability`).
 
-Spec p5/23 C5 → the Phase 5 native modules on split: `compose.split.p5.yaml` runs `kn-observability`
+Spec p5/23 C5 → the Phase 5 native modules on split: `compose/overlays/split.p5.yaml` runs `kn-observability`
 (`KN_OBSERVABILITY_IMAGE`) and `kn-mcp` (`KN_MCP_IMAGE`) by image. Each has a migrate one-shot that
 registers its module version after kn-notify's (`kn-notify-migrate`, then
 `kn-observability-migrate`, then `kn-mcp-migrate`, the order of `kn migrate`), and both `kn-core`
@@ -507,8 +526,8 @@ nginx with this file's `nginx.conf`, terminates TLS for `op.conformance.test` on
 content from `KN_GATE_OIDF_CERT` and `KN_GATE_OIDF_KEY`, and proxies to the edge twin. The CA
 (`KN_GATE_OIDF_CA`) is in no CA bundle: only `oidf.sh` checks the front with it.
 
-Spec p5/23 C6 → the Phase 5 gate overlays: `compose.p5.gate.yaml` (all-in-one) and
-`compose.split.p5.gate.yaml` (split, layered in place of the shared one by `distribution.py
+Spec p5/23 C6 → the Phase 5 gate overlays: `compose/overlays/p5.gate.yaml` (all-in-one) and
+`compose/overlays/split.p5.gate.yaml` (split, layered in place of the shared one by `distribution.py
 stack-files`), each last, close the published ports of `keycloak` and `mailpit-relay` (`lgtm`
 publishes none) and take every committed test-only file those stand-ins and `lgtm` mount by content:
 `keycloak-cert`, `keycloak-key`, `lgtm-tempo`, `mailpit-relay-cert`, `mailpit-relay-key` and
@@ -536,22 +555,22 @@ meets C23's separate org only in that those carry no `kn_tenant_id`; `kn/tests/c
 checks the mounted config.
 
 ```bash
-docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
-  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
-  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
-  -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
+docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml \
+  -f compose/overlays/split.p4.yaml -f compose/overlays/split.p4.test.yaml -f compose/overlays/p5.yaml \
+  -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml up --wait
 ```
 
-## Phase 6 overlays (`compose.p6.test.yaml`, `compose.split.p6.yaml`, `compose.split.p6.test.yaml`)
+## Phase 6 overlays (`compose/overlays/p6.test.yaml`, `compose/overlays/split.p6.yaml`, `compose/overlays/split.p6.test.yaml`)
 
 Spec p6/04 C1, C17 → kn-files and its store. Each file declares `x-kn-phase: 6`, so
 `distribution.py` reads them only for a Phase 6 distribution, and `stack-files --phase 6` layers
-them after Phase 5's (there is no shared `compose.p6.yaml`: kn-files is a split-only service, and a
+them after Phase 5's (there is no shared `compose/overlays/p6.yaml`: kn-files is a split-only service, and a
 shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate overlays). The
 kn-ui-runtime suite's signature cases (`controls-input.spec.ts`, spec p2/45) need this stack: they
 are `forSlice('p6/04')`, so they run at the Phase 6 gate, not Phase 5's.
 
-- **kn-files on split** (`compose.split.p6.yaml`): `kn-files-migrate` (`migrate`, after
+- **kn-files on split** (`compose/overlays/split.p6.yaml`): `kn-files-migrate` (`migrate`, after
   `kn-mcp-migrate`, the order of `kn migrate`) and `kn-files` (`serve`) from `KN_FILES_IMAGE`,
   with kn-observability's bootstrap values (`KN_CORE_INTERNAL_URL=http://kn-core:8080`, the
   stack's module issuer); module calls on 8080 under `/modules/kn-files`, health on the probe
@@ -610,23 +629,23 @@ are `forSlice('p6/04')`, so they run at the Phase 6 gate, not Phase 5's.
 
 ```bash
 # all-in-one
-docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
-  -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml -f compose.p6.test.yaml \
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
+  -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml -f compose/overlays/p6.test.yaml \
   up --build --wait
 # split
 eval "$(python3 scripts/distribution.py env)"
-docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
-  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
-  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
-  -f compose.split.p5.yaml -f compose.split.p5.test.yaml -f compose.split.p6.yaml \
-  -f compose.split.p6.test.yaml up --wait
+docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
+  -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml \
+  -f compose/overlays/split.p4.yaml -f compose/overlays/split.p4.test.yaml -f compose/overlays/p5.yaml \
+  -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml -f compose/overlays/split.p6.yaml \
+  -f compose/overlays/split.p6.test.yaml up --wait
 ```
 
-### Phase 6 gate overlays (`compose.p6.gate.yaml`, `compose.split.p6.gate.yaml`)
+### Phase 6 gate overlays (`compose/overlays/p6.gate.yaml`, `compose/overlays/split.p6.gate.yaml`)
 
 Spec p6/11 C5, C6. Both declare `x-kn-phase: 6`; `distribution.py stack-files --phase 6` layers
-the all-in-one one after `compose.p6.test.yaml` and, on split, `compose.split.p6.gate.yaml` in its
-place after `compose.split.p6.test.yaml`, so the split file carries everything the shared one does.
+the all-in-one one after `compose/overlays/p6.test.yaml` and, on split, `compose/overlays/split.p6.gate.yaml` in its
+place after `compose/overlays/split.p6.test.yaml`, so the split file carries everything the shared one does.
 
 - **The tenant modules by digest**: `kn-alerting`, `kn-alerting-previous`, `kn-support` and
   `kn-campaigns` (spec C9) from `KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE`,
@@ -638,14 +657,14 @@ place after `compose.split.p6.test.yaml`, so the split file carries everything t
 - **kn-support** loses its `sns-fixture:host-gateway` entry (the runner container is
   `sns-fixture` on the stack's network from phase 5), and its `support-test-ca-bundle` comes by
   content from `KN_GATE_TEST_CA_BUNDLE`, which `gate.sh` sets from phase 4.
-- **MinIO** and `minio-init` publish no port. kn-files runs from `compose.split.p6.yaml`'s
+- **MinIO** and `minio-init` publish no port. kn-files runs from `compose/overlays/split.p6.yaml`'s
   pinned image already.
 - **The twins**: `kn-alerting-conformance`, `kn-support-conformance` and `kn-campaigns-conformance` from the modules' image
   variables, build reset, profile cleared so `up` starts them. `kn-files-conformance`, split only
-  (`compose.split.p6.gate.yaml`, profile `conformance`), from `KN_FILES_IMAGE`, as
-  `compose.split.p5.gate.yaml`'s kn-mcp twin: a native module trusting the kit's issuer and native
+  (`compose/overlays/split.p6.gate.yaml`, profile `conformance`), from `KN_FILES_IMAGE`, as
+  `compose/overlays/split.p5.gate.yaml`'s kn-mcp twin: a native module trusting the kit's issuer and native
   JWKS route behind the stack's internal token (the config `conformance-internal-token` of
-  `compose.split.p5.gate.yaml`, layered before it), reading core's internal API, which the
+  `compose/overlays/split.p5.gate.yaml`, layered before it), reading core's internal API, which the
   all-in-one stack keeps on `kn`'s loopback. `acceptance/modules/conformance-files.sh` starts it.
 - The build secrets are reset; nothing else changes. `kn/tests/compose.rs ›
   the_phase_six_gate_overlays_publish_no_port_build_nothing_and_read_configs_by_content`,
@@ -653,9 +672,9 @@ place after `compose.split.p6.test.yaml`, so the split file carries everything t
   `› kn_support_has_no_host_entry_in_the_gate` and
   `› the_phase_6_conformance_twins_name_no_stack_service` pin them.
 
-## Phase 8 test overlay (`compose.p8.test.yaml`)
+## Phase 8 test overlay (`compose/overlays/p8.test.yaml`)
 
-Spec p8/07 §6 → the client document host. `compose.p8.test.yaml` (`x-kn-phase: 8`, both
+Spec p8/07 §6 → the client document host. `compose/overlays/p8.test.yaml` (`x-kn-phase: 8`, both
 topologies, layered last after a Phase 5 or 6 test stack) includes `compose/client-docs.yaml`, the
 only file that defines `client-docs`: the OpenID conformance suite's pinned nginx
 (`infrastructure.oidf-nginx`'s image; `scripts/distribution.py` `SHARED_IMAGES` checks it) with
@@ -673,19 +692,19 @@ C8). No gate stack runs at phase 8 yet, so no gate overlay hands its files over 
 (`kn/tests/compose.rs › only_the_phase_eight_test_overlay_runs_the_client_document_host`).
 
 ```bash
-# all-in-one (split: the Phase 5 split test stack's files, then compose.p8.test.yaml)
-docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
-  -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml -f compose.p8.test.yaml \
+# all-in-one (split: the Phase 5 split test stack's files, then compose/overlays/p8.test.yaml)
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
+  -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml -f compose/overlays/p8.test.yaml \
   up --build --wait
 ```
 
-## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
+## Gate stacks (`compose/overlays/gate.yaml`, `compose/overlays/split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:
-`compose.yaml compose.test.yaml compose.gate.yaml` (all-in-one) and `compose.split.yaml
-compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --wait`.
+`compose.yaml compose/overlays/test.yaml compose/overlays/gate.yaml` (all-in-one) and `compose.split.yaml
+compose/overlays/split.test.yaml compose/overlays/split.gate.yaml` (split), with `up --no-build --wait`.
 
-- `compose.gate.yaml` replaces every build of `compose.yaml` with `distribution.yaml`'s image
+- `compose/overlays/gate.yaml` replaces every build of `compose.yaml` with `distribution.yaml`'s image
   (`KN_IMAGE` for `kn`, `kn-migrate` and `kn-bootstrap`; `KN_SHELL_IMAGE`), drops the build
   secrets and runs `kn` ×2 (each replica its own edge, core and identity).
 - Both publish **no host port** (`ports: !reset []`): gate stacks and developers' stacks on one

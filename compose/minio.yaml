@@ -1,6 +1,6 @@
 # kn-files' object store in the Phase 6 test stacks (kn-dev spec p6/04 C17; README design call 11:
 # real software, pinned, no internet): MinIO and a one-shot that prepares it. One definition, which
-# the Phase 6 test overlays include (compose.p6.test.yaml for `kn`, compose.split.p6.test.yaml for
+# the Phase 6 test overlays include (compose/overlays/p6.test.yaml for `kn`, compose/overlays/split.p6.test.yaml for
 # the split stack).
 # TEST ONLY: no dev or install stack includes this file.
 #

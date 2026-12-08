@@ -1,9 +1,9 @@
-# The all-in-one gate stack (spec p1/12, R10, R13): compose.yaml + compose.test.yaml + this file,
+# The all-in-one gate stack (spec p1/12, R10, R13): compose.yaml + compose/overlays/test.yaml + this file,
 # run by scripts/gate.sh from distribution.yaml's images.
 #
 #   eval "$(python3 scripts/distribution.py env)"
-#   docker compose -p kn-gate-all-in-one -f compose.yaml -f compose.test.yaml \
-#     -f compose.gate.yaml up --no-build --wait
+#   docker compose -p kn-gate-all-in-one -f compose.yaml -f compose/overlays/test.yaml \
+#     -f compose/overlays/gate.yaml up --no-build --wait
 #
 # `kn`, `kn-migrate` and `kn-bootstrap` run the pinned `kn` image and `kn-shell` the pinned shell
 # image, by digest: the gate builds nothing (R12). `kn` runs twice (spec p1/12 D3), each replica

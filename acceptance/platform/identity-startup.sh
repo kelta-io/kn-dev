@@ -38,7 +38,7 @@
 #                           a platform admin (direct-login case).
 #   STACK_DIRECT_LOGIN_ALLOWED
 #                           "true" or "false": the running stack's KN_IDENTITY_DIRECT_LOGIN_ALLOWED
-#                           (only kn-dev's compose.test.yaml sets it true, finding 24).
+#                           (only kn-dev's compose/overlays/test.yaml sets it true, finding 24).
 #   INFO_URL                the running stack's /actuator/info of the kn-identity process.
 #   ALLOW_MUTATION          "1" runs the direct-login case, which changes a platform setting for a
 #                           moment and restores it.

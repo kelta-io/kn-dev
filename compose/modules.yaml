@@ -1,15 +1,15 @@
 # The module services beside the Phase 4 test stacks (spec p4/12 C25, p4/15 C4, C7). One
-# definition, which the Phase 4 test overlays include: compose.p4.test.yaml (all-in-one) and
-# compose.split.p4.test.yaml (split). TEST ONLY: no dev stack includes this file, and only it sets
+# definition, which the Phase 4 test overlays include: compose/overlays/p4.test.yaml (all-in-one) and
+# compose/overlays/split.p4.test.yaml (split). TEST ONLY: no dev stack includes this file, and only it sets
 # KN_BILLING_STRIPE_INSECURE_HTTP or names stripe-mock (kn/tests/compose.rs).
 #
 # On a local Phase 4 test stack every service here is in a compose profile, so the stack starts
-# them only when asked. The gate overlays (compose.p4.gate.yaml, compose.split.p4.gate.yaml) run
+# them only when asked. The gate overlays (compose/overlays/p4.gate.yaml, compose/overlays/split.p4.gate.yaml) run
 # them by digest, from distribution.yaml's KN_*_IMAGE variables, and start all but the kit with
 # `up`:
 #
-#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml \
-#     -f compose.p2.yaml -f compose.p3.test.yaml -f compose.p4.test.yaml \
+#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose/overlays/test.yaml \
+#     -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml -f compose/overlays/p4.test.yaml \
 #     --profile modules up --build --wait
 #
 # Profile `modules`, the services the stack installs (acceptance/modules):
@@ -55,7 +55,7 @@
 #                    store.localhost:${KN_DEV_MINIO_PORT:-9000}, the name the Phase 6 test overlay
 #                    gives MinIO on the stack's network (so only the default port 9000 works there).
 #                    It fetches the SNS fixture's signing certificate and subscription confirmations
-#                    at sns-fixture:8444 (this machine, as for `kn` in compose.p5.test.yaml) and
+#                    at sns-fixture:8444 (this machine, as for `kn` in compose/overlays/p5.test.yaml) and
 #                    trusts it through its own copy of compose/test-ca-bundle.test-only.pem.
 #                    KN_SUPPORT_INSECURE_HTTP admits MinIO's plain HTTP; KN_SUPPORT_EGRESS_ALLOWED_HOSTS
 #                    lets those three names resolve to private addresses. Without the Phase 6 overlay
@@ -76,7 +76,7 @@
 # How a module service reaches the stack: it verifies calls against the platform's module issuer,
 # `{platform.public-base-url}/api/modules`, and fetches the JWKS and calls the API at the edge's
 # address on the stack's network (spec p4/10 C4: the overrides may be `http` because the issuer
-# is). The defaults are the all-in-one stack's; compose.split.p4.gate.yaml sets the split values
+# is). The defaults are the all-in-one stack's; compose/overlays/split.p4.gate.yaml sets the split values
 # in the gate. A local split stack sets, before `up`:
 #
 #   KN_DEV_MODULES_PLATFORM_ORIGIN=http://app.localhost:${KN_DEV_HTTP_PORT:-8080}
@@ -383,7 +383,7 @@ volumes:
   kn-campaigns-conformance-state:
 
 configs:
-  # kn-support's copy of the test CA bundle (compose.p4.test.yaml's `test-ca-bundle` for `kn`):
+  # kn-support's copy of the test CA bundle (compose/overlays/p4.test.yaml's `test-ca-bundle` for `kn`):
   # it trusts the SNS fixture's CA in it (spec p6/05 C27, p5/13 Annex B).
   support-test-ca-bundle:
     file: ./test-ca-bundle.test-only.pem

@@ -1,8 +1,8 @@
-# Phase 6 all-in-one gate overlay (kn-dev spec p6/11 C5), layered last, after compose.p6.test.yaml:
+# Phase 6 all-in-one gate overlay (kn-dev spec p6/11 C5), layered last, after compose/overlays/p6.test.yaml:
 #
 #   python3 scripts/distribution.py --file <phase 6 file> stack-files all-in-one --phase 6
 #
-# As compose.p4.gate.yaml does for kn-billing: the Phase 6 tenant modules of compose/modules.yaml
+# As compose/overlays/p4.gate.yaml does for kn-billing: the Phase 6 tenant modules of compose/modules.yaml
 # (kn-alerting, kn-alerting-previous for the upgrade case, kn-support, kn-campaigns) run from
 # distribution.yaml's images by digest, nothing built, no port published, each started by `up` once
 # `kn` is healthy.
@@ -11,7 +11,7 @@
 # KN_GATE_TEST_CA_BUNDLE (scripts/gate.sh): a CI runner's Docker daemon cannot see the runner's
 # checkout. MinIO and its one-shot publish no port. The conformance twins of kn-alerting,
 # kn-support and kn-campaigns (profile `conformance`, spec C6, C9) run from the same images. The
-# split stack's gate overlay is compose.split.p6.gate.yaml: this file waits on `kn`, which the
+# split stack's gate overlay is compose/overlays/split.p6.gate.yaml: this file waits on `kn`, which the
 # split stack does not run.
 x-kn-phase: 6
 

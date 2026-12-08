@@ -12,7 +12,7 @@ Slice p1/09b's specs (refresh, revocation, end-session, the refresh cookie and p
 are in this folder too: see [Sessions and password change](#sessions-and-password-change-slice-p109b).
 
 **These suites run on kn-dev's test stack** (spec §6, review finding 11): kn-dev's
-`compose.yaml` plus `compose.test.yaml`, the all-in-one `kn`, which runs the real edge since
+`compose.yaml` plus `compose/overlays/test.yaml`, the all-in-one `kn`, which runs the real edge since
 slice 10 (kelta-io/kn-dev#81). Before that a test edge stood in for it; no test named it, so the
 suites ran unchanged.
 
@@ -194,7 +194,7 @@ The full list, with defaults, is the header of `support/identity.ts`.
 | `SETTLE_MS` | how long a change may take to reach every replica and the edge (default 2000) | |
 
 No stack can turn direct login on yet: it needs `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` (only
-`compose.test.yaml` sets it) **and** the platform setting `identity.direct-login.enabled`, which
+`compose/overlays/test.yaml` sets it) **and** the platform setting `identity.direct-login.enabled`, which
 cannot be written until kn-core installs module setting definitions (spec 09a §9, item 2). Run
 with `DIRECT_LOGIN=0` until then.
 
@@ -228,9 +228,9 @@ a container on its network:
 ```bash
 npm ci
 npx playwright install chromium   # the "a real browser …" cases: Playwright's Chromium
-# kn-dev: GH_TOKEN=$(gh auth token) docker compose -p <project> -f compose.yaml -f compose.test.yaml up --build --wait
+# kn-dev: GH_TOKEN=$(gh auth token) docker compose -p <project> -f compose.yaml -f compose/overlays/test.yaml up --build --wait
 # First access by claim link (Fixtures): sets OIDC_ISSUER and OIDC_USERNAME for a tenant admin.
-export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose.test.yaml --project-directory <kn-dev>"
+export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose/overlays/test.yaml --project-directory <kn-dev>"
 export OIDC_PASSWORD=<a new password, at least 15 characters>
 export $(TENANT_SLUG=<new slug> ../platform/identity-first-access.sh)
 export OIDC_CLIENT_ID=kelta-cli OIDC_REDIRECT_URI=http://127.0.0.1:53682/<slug>/auth/callback

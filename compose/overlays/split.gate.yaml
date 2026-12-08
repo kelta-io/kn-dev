@@ -1,9 +1,9 @@
-# The split gate stack (spec p1/12, R11, R13): compose.split.yaml + compose.split.test.yaml + this
+# The split gate stack (spec p1/12, R11, R13): compose.split.yaml + compose/overlays/split.test.yaml + this
 # file, run by scripts/gate.sh from distribution.yaml's images.
 #
 #   eval "$(python3 scripts/distribution.py env)"
-#   docker compose -p kn-gate-split -f compose.split.yaml -f compose.split.test.yaml \
-#     -f compose.split.gate.yaml up --no-build --wait
+#   docker compose -p kn-gate-split -f compose.split.yaml -f compose/overlays/split.test.yaml \
+#     -f compose/overlays/split.gate.yaml up --no-build --wait
 #
 # No gate stack publishes a host port: parallel gate stacks and developers' stacks on one Docker
 # daemon never collide. The runner container joins the stack's network and forwards its own

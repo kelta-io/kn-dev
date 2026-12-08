@@ -4,7 +4,7 @@
  *
  * A URL client is a `client_id` that is the `https` URL of its client ID metadata document (spec
  * C7). The documents are published by the client document host `client-docs.test`
- * (compose/client-docs.yaml, which compose.p8.test.yaml runs): the fixed ones of
+ * (compose/client-docs.yaml, which compose/overlays/p8.test.yaml runs): the fixed ones of
  * ../fixtures/client-docs/ and two generated families, `/family/<id>` (valid) and `/loopback/<id>`
  * (loopback redirect URIs only), whose `client_id` is their own URL, so a case takes a fresh client
  * with no cached document and no consent row by choosing a new id (`familyClient`). kn-identity

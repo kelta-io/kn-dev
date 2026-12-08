@@ -493,7 +493,7 @@ class ModuleGatesTest(Base):
 
     def setUp(self) -> None:
         super().setUp()
-        self.repo.add({"compose.p6.gate.yaml": P6_GATE})
+        self.repo.add({"compose/overlays/p6.gate.yaml": P6_GATE})
         for repo, tag, commit in (
             ("kelta-io/kn-alerting", "v0.2.0", ALERTING),
             ("kelta-io/kn-alerting", "v0.1.0", ALERTING_PREVIOUS),

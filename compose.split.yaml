@@ -35,7 +35,7 @@
 # Dev only: the passwords, the encryption key, the internal token, the edge's signing key and its
 # public half, identity's signing key and hash key are compose.yaml's well-known dev values
 # (kn/tests/compose.rs checks they match). Never put real data in this stack. The stack never
-# sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a Q8): compose.split.test.yaml does.
+# sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a Q8): compose/overlays/split.test.yaml does.
 
 name: kelta-next-split
 

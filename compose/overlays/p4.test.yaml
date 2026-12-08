@@ -1,7 +1,7 @@
-# Phase 4 all-in-one test overlay (spec p4/01 C24), layered after compose.p3.test.yaml:
+# Phase 4 all-in-one test overlay (spec p4/01 C24), layered after compose/overlays/p3.test.yaml:
 #
-#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml \
-#     -f compose.p2.yaml -f compose.p3.test.yaml -f compose.p4.test.yaml up --build --wait
+#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose/overlays/test.yaml \
+#     -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml -f compose/overlays/p4.test.yaml up --build --wait
 #
 # It lets `kn` fetch module versions from the module fixture (acceptance/modules/support/
 # module-fixture.mjs), the HTTPS server the Playwright worker runs for the one host
@@ -13,7 +13,7 @@
 #   stacks run) and, from spec p5/13, the SNS fixture's (acceptance/platform-modules/support/
 #   sns-fixture.ts) and, from spec p5/06, the test IdP's (compose/keycloak.yaml, which only Phase 5
 #   test stacks run) and, from spec p8/07, the client document host's (compose/client-docs.yaml, which
-#   only compose.p8.test.yaml runs). Each CA's name constraint permits its stand-in's names only (`github-stand-in`
+#   only compose/overlays/p8.test.yaml runs). Each CA's name constraint permits its stand-in's names only (`github-stand-in`
 #   with, from spec p6/10 C20, `api.stand-in.test` and `api-private.stand-in.test`; `module-fixture`,
 #   `mailpit-relay`, `sns-fixture`, `keycloak`, `client-docs.test`), so none vouches for any other host. compose/test-ca-bundle.test-only.pem is the six files, concatenated in that order
 #   (kn/tests/compose.rs checks it):
@@ -25,7 +25,7 @@
 #       > compose/test-ca-bundle.test-only.pem
 #
 # - Name: `module-fixture` resolves to this machine, where the fixture listens. The gate overlay
-#   compose.p4.gate.yaml resets it: in the gate the runner container is `module-fixture` on the
+#   compose/overlays/p4.gate.yaml resets it: in the gate the runner container is `module-fixture` on the
 #   stack's network.
 # - Address: the fixture's address is private, so acceptance/gate/fixtures.sh and
 #   scripts/stack-origin.sh with KN_PHASE=4 add `module-fixture:8443` to net.egress.allowed-hosts.
@@ -52,6 +52,6 @@ services:
       - "module-fixture:host-gateway"
 
 configs:
-  # A config, not a bind mount, so the gate overlay hands it over by content (compose.p4.gate.yaml).
+  # A config, not a bind mount, so the gate overlay hands it over by content (compose/overlays/p4.gate.yaml).
   test-ca-bundle:
     file: ./compose/test-ca-bundle.test-only.pem

@@ -1755,7 +1755,7 @@ kn-sdk-rust `v0.11.4` (one copy of each crate in `kn/Cargo.lock`).
   issuer base without a path takes its whole host, Matching 1). The edge's dev signing key is the
   file `compose/kn/edge-assertion-signing-key.test-only.pem`, a compose secret behind
   `KN_EDGE_ASSERTION_SIGNING_KEY_FILE`; no stack file sets `KN_ASSERTION_PUBLIC_KEYS`.
-  `compose.test.yaml` is the dev stack plus `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the claim link;
+  `compose/overlays/test.yaml` is the dev stack plus `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the claim link;
   spec 09a's test edge (`tools/test-edge`, its workflow) is retired, and `KN_TEST_EDGE_PORT` is
   dropped: clients use the one published port, `KN_DEV_HTTP_PORT`.
 - The shell (spec 11, X1, X20): `kn-shell` leaves the compose profile `shell` and joins the
@@ -1778,7 +1778,7 @@ kn-sdk-rust `v0.11.4` (one copy of each crate in `kn/Cargo.lock`).
   internal settings layers from the database, so a setting written once applies on every
   service (the first test-stack run on kn-core `v0.17.0` needed a second write).
 
-- Test-stack run (2026-11-01, kn-edge `v0.1.3`, a fresh `compose.test.yaml` stack, real tokens
+- Test-stack run (2026-11-01, kn-edge `v0.1.3`, a fresh `compose/overlays/test.yaml` stack, real tokens
   from kn-acceptance's `identity-first-access.sh` and `identity-token.sh`): `acceptance/edge` 51 passed, 1 failed, 1 skipped of 53. The failure is `limits.spec.ts › a chunked
   body over the limit is 413`: core's own body limit (axum's 2 MiB default) answers first, with a
   plain-text `413`; the fix is in kn-core and kn-sdk-rust. The skip is the revoked-token

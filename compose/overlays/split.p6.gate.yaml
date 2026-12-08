@@ -1,9 +1,9 @@
-# Phase 6 split gate overlay (kn-dev spec p6/11 C5), layered last, after compose.split.p6.test.yaml,
-# in place of compose.p6.gate.yaml:
+# Phase 6 split gate overlay (kn-dev spec p6/11 C5), layered last, after compose/overlays/split.p6.test.yaml,
+# in place of compose/overlays/p6.gate.yaml:
 #
 #   python3 scripts/distribution.py --file <phase 6 file> stack-files split --phase 6
 #
-# The split counterpart of compose.p6.gate.yaml, as compose.split.p4.gate.yaml is for kn-billing:
+# The split counterpart of compose/overlays/p6.gate.yaml, as compose/overlays/split.p4.gate.yaml is for kn-billing:
 # the Phase 6 tenant modules of compose/modules.yaml (kn-alerting, kn-alerting-previous for the
 # upgrade case, kn-support, kn-campaigns) run from distribution.yaml's images by digest, nothing
 # built, no port published, each started by `up` once `kn-edge` is healthy, verifying and calling
@@ -13,16 +13,16 @@
 # KN_GATE_TEST_CA_BUNDLE (scripts/gate.sh): a CI runner's Docker daemon cannot see the runner's
 # checkout. MinIO and its one-shot publish no port. The conformance twins of kn-alerting,
 # kn-support and kn-campaigns (profile `conformance`, spec C6, C9) run from the same images.
-# kn-files runs from compose.split.p6.yaml's pinned image already and builds nothing.
+# kn-files runs from compose/overlays/split.p6.yaml's pinned image already and builds nothing.
 #
 # kn-files' conformance twin (spec C6; profile `conformance`, which acceptance/modules/
 # conformance-files.sh starts with `up --force-recreate` before its run), split only, as
-# compose.split.p5.gate.yaml's kn-mcp and kn-observability twins: the pinned image as a native
+# compose/overlays/split.p5.gate.yaml's kn-mcp and kn-observability twins: the pinned image as a native
 # module that trusts the conformance kit's issuer and its native module-call JWKS route, never the
 # platform's. It reads its settings layers and checks the call's tenant at core's internal API,
 # which the kit does not serve and the all-in-one stack keeps on kn's loopback. The internal token
 # the kit's JWKS route checks is the stack's test-only literal, also the token file
-# KN_MODULE_JWKS_TOKEN_FILE names (compose.split.p5.gate.yaml's `conformance-internal-token`).
+# KN_MODULE_JWKS_TOKEN_FILE names (compose/overlays/split.p5.gate.yaml's `conformance-internal-token`).
 # It never calls the store: the kit's records hold no attachment.
 x-kn-phase: 6
 

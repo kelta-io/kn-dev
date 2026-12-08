@@ -1,12 +1,12 @@
-# Phase 6 all-in-one test additions (kn-dev spec p6/04 C17), layered after compose.p5.test.yaml in
+# Phase 6 all-in-one test additions (kn-dev spec p6/04 C17), layered after compose/overlays/p5.test.yaml in
 # the all-in-one test stacks: kn-files' object store (compose/minio.yaml), MinIO and its one-shot.
 # `kn serve` composes kn-files itself (spec C1), so `kn` needs no variable here: acceptance/gate/
 # fixtures.sh with KN_PHASE=6 points the `files.store.*` settings at http://minio:9000 and signs
 # links for http://store.localhost:${KN_DEV_MINIO_PORT:-9000}.
 #
-#   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
-#     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml \
-#     -f compose.p6.test.yaml up --build --wait
+#   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
+#     -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml \
+#     -f compose/overlays/p6.test.yaml up --build --wait
 #
 # The GitHub stand-in (compose/github-stand-in.yaml, which the Phase 3 test overlay runs) also
 # answers as `api.stand-in.test` and `api-private.stand-in.test` on the stack's network: the echo API of
