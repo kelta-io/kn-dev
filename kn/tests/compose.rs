@@ -157,14 +157,17 @@ const PHASE_SIX_GATE_OVERLAYS: [(&str, &str); 2] = [
     ("compose.p6.gate.yaml", "kn"),
     ("compose.split.p6.gate.yaml", "kn-edge"),
 ];
-const TENANT_MODULES: [(&str, &str); 3] = [
+const TENANT_MODULES: [(&str, &str); 4] = [
     ("kn-alerting", "KN_ALERTING_IMAGE"),
     ("kn-alerting-previous", "KN_ALERTING_PREVIOUS_IMAGE"),
     ("kn-support", "KN_SUPPORT_IMAGE"),
+    // Spec p6/11 C9: the `campaigns` group's module.
+    ("kn-campaigns", "KN_CAMPAIGNS_IMAGE"),
 ];
-const PHASE_SIX_TWINS: [(&str, &str); 2] = [
+const PHASE_SIX_TWINS: [(&str, &str); 3] = [
     ("kn-alerting-conformance", "KN_ALERTING_IMAGE"),
     ("kn-support-conformance", "KN_SUPPORT_IMAGE"),
+    ("kn-campaigns-conformance", "KN_CAMPAIGNS_IMAGE"),
 ];
 const FILES_TWIN: (&str, &str) = ("kn-files-conformance", "KN_FILES_IMAGE");
 const MINIO_FILE: &str = "compose/minio.yaml";
@@ -2262,6 +2265,7 @@ fn only_the_p4_test_overlays_run_the_module_services() {
             "kn-billing",
             "kn-billing-conformance",
             "kn-campaigns",
+            "kn-campaigns-conformance",
             "kn-conformance",
             "kn-module-stub",
             "kn-module-stub-conformance",

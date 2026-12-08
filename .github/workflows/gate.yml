@@ -28,9 +28,10 @@ name: gate
 # Never on a pull request: an attempt takes hours (D10). Every job and step has a timeout (R21);
 # gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
 #
-# Secrets: KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY, KN_SUPPORT_DEPLOY_KEY and
-# KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the out-of-tree modules kn-billing, kn-alerting
-# and kn-support (spec p6/11 C7) and the kn-sdk-rust mirror, which `distribution.py check` reads
+# Secrets: KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY, KN_SUPPORT_DEPLOY_KEY,
+# KN_CAMPAIGNS_DEPLOY_KEY and KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the out-of-tree
+# modules kn-billing, kn-alerting, kn-support and kn-campaigns (spec p6/11 C7, C9) and the
+# kn-sdk-rust mirror, which `distribution.py check` reads
 # (a module builds on a released mirror tag, spec ops/monorepo D8). The suites and the runner image
 # come from this checkout's acceptance/ (spec ops/acceptance-in-kn-dev); the gate host builds the
 # installed-package probe's Node SDK from this checkout (D9). The job's token pulls the GHCR images
@@ -188,6 +189,7 @@ jobs:
           KN_BILLING_DEPLOY_KEY: ${{ secrets.KN_BILLING_DEPLOY_KEY }}
           KN_ALERTING_DEPLOY_KEY: ${{ secrets.KN_ALERTING_DEPLOY_KEY }}
           KN_SUPPORT_DEPLOY_KEY: ${{ secrets.KN_SUPPORT_DEPLOY_KEY }}
+          KN_CAMPAIGNS_DEPLOY_KEY: ${{ secrets.KN_CAMPAIGNS_DEPLOY_KEY }}
           KN_SDK_RUST_DEPLOY_KEY: ${{ secrets.KN_SDK_RUST_DEPLOY_KEY }}
         run: |
           set -euo pipefail
@@ -195,7 +197,8 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
           for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-alerting:KN_ALERTING_DEPLOY_KEY \
-              kn-support:KN_SUPPORT_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
+              kn-support:KN_SUPPORT_DEPLOY_KEY kn-campaigns:KN_CAMPAIGNS_DEPLOY_KEY \
+              kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
             repo=${pair%%:*} var=${pair#*:}
             [ -n "${!var:-}" ] || { echo "::warning::$var is not set: kelta-io/$repo is read with the job's token only"; continue; }
             key=~/.ssh/deploy-$repo

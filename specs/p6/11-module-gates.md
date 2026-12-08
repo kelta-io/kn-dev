@@ -2,7 +2,9 @@
 
 > **Status:** 🟡 Built, 2026-11-23, in one security PR (§10 → As built). Craig approved the spec
 > with D1–D5 and decided Q1 and Q2 as recommended (2026-11-23). Not yet gated: the orchestrator
-> pins phase 6 and starts the first diagnostic after this build merges (C7).
+> pins phase 6 and starts the first diagnostic after this build merges (C7). C9's two groups,
+> `campaigns` (p6/08) and `bulk-jobs` (p6/09), were added on 2026-12-08 in one security PR (§10 →
+> C9's groups).
 > **Security:** the build (§10) is a security PR: it changes `.github/workflows/gate.yml` (CODEOWNERS always covers `/.github/`) and
 > adds one entry to [`.github/security-paths.yaml`](../../.github/security-paths.yaml) (C11). It
 > reads kn-alerting's and kn-support's `kn-conformance.json` and `kn-files/crates/kn-files/kn-conformance.json`
@@ -41,9 +43,10 @@ The slice changes no product behaviour and asserts nothing new: its Playwright c
 slices' own (288, all measured, §1 → The groups). Its only new assertions are the probes'
 expected conformance outcomes (C6) and the inbound-route cases C8 adds to the module suites.
 
-Slices 08 (campaigns) and 09 (bulk jobs) are built (README → Status: Craig un-parked them on 2026-11-23) and not gated yet: they wait in `notGated:` until C9's one-PR gate for each.
-They are not gated. C9 keeps their room: each joins as a group of its own, with no change to the
-groups already passed.
+Slices 08 (campaigns) and 09 (bulk jobs) are built (README → Status: Craig un-parked them on
+2026-11-23). C9 kept their room, and each joined as a group of its own on 2026-12-08 (`campaigns`,
+`bulk-jobs`; §10 → C9's groups), with no change to the groups before them. Slice 12 (documents) waits
+in `notGated:` until a tenant needs it at its move.
 
 ### Terms
 
@@ -68,8 +71,10 @@ Counts are `npx playwright test --list` at `KN_PHASE=6`, `KN_SLICES` unset, with
 | `files` | p6/04 | — | `acceptance/platform-modules`, `--grep @p6-04`: `files.spec.ts` 28; `conformance-files.sh` (split only) | 28 + kn-files' passes (split) |
 | `support` | p6/05, p6/06, p6/07 | `files` | `acceptance/tenant-modules`, `--grep "@p6-05\|@p6-06\|@p6-07"`: `kn-support/mailboxes.spec.ts` 9, `inbound.spec.ts` 54, `console.spec.ts` 23, `sla-auto-reply.spec.ts` 21; `conformance.sh` with `TARGETS=kn-support` | 107 + 42 probe passes |
 | `api-calls` | p6/10 | — | `acceptance/automation`, `--grep @p6-10`: `api-operations.spec.ts` 46 | 46 |
+| `campaigns` | p6/08 | — | `acceptance/tenant-modules`, `--grep @p6-08`: `kn-campaigns/campaigns.spec.ts` 26; `conformance.sh` with `TARGETS=kn-campaigns` | 26 + 41 probe passes (C9, 2026-12-08) |
+| `bulk-jobs` | p6/09 | — | `acceptance/automation`, `--grep @p6-09`: `bulk-jobs.spec.ts` 36 | 36 (C9, 2026-12-08) |
 
-Playwright total: 288. The probe counts are each module's own `conformance.yml` report at the tag
+Playwright total: 288 for the first five groups; C9's two groups add 62 (2026-12-08). The probe counts are each module's own `conformance.yml` report at the tag
 the gate pins: kn-alerting `v0.2.0` (run 44792758692: 43 passed, 14 skipped) and kn-support
 `v0.3.0` (run 45196803345: 42 passed, 12 skipped). kn-files' count is measured by the implementer
 from its in-process conformance test (C6). C8 adds 3 cases to `alerting`'s entry.
@@ -151,7 +156,7 @@ R4, R10):
 | C6 | **`kn-conformance` against each Phase 6 module.** `compose/modules.yaml`'s `conformance` profile gains `kn-alerting-conformance` and `kn-support-conformance`, twins that trust the kit's issuer and name no stack service, as `kn-billing-conformance` does. kn-support's twin gets no S3, SNS or files host: the kit's records API holds no mailbox, so every inbound call is `404` before auth (spec p6/05 C25). `conformance.sh` gains the targets `kn-alerting` and `kn-support` (http modules) and `kn-files` (`--native`, its manifest copied under `inputs/kn-files/`, as kn-mcp's). `kn-files` runs split only, from `compose.split.p6.gate.yaml`'s `kn-files-conformance`, through the wrapper `conformance-files.sh`, as `conformance-p5.sh` does for kn-mcp. `acceptance/modules/conformance/<target>.json` lists every check the kit reports, `passed` or `skipped` with its reason, taken from the module's own report at the pinned tag (kn-files: from `kn-files`' in-process conformance test at `platform.commit`). `distribution.py check` refuses a target file whose module version is not the pinned one. The list's probe counts are the files' passes. | no | README → Definition of done ("A module passes `kn-conformance` … in its gate (11)"); spec p5/23 C9's twin pattern |
 | C7 | **The pin.** `distribution.yaml` at `phase: 6` pins `modules.kn-alerting` (`v0.2.0`), `modules.kn-alerting-previous` (repo `kelta-io/kn-alerting`, `v0.1.0`) and `modules.kn-support` (`v0.3.0`), each by tag, peeled commit and image digest, and kn-files' image and MinIO as `images` and `infrastructure`. `distribution.py env` names a module's variable from its key (`KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE`, `KN_SUPPORT_IMAGE`), so two keys may share a repo. `pin --phase 6` discovers them from the Phase 6 overlays, as `--phase 4` does kn-billing. `gate.yml`'s topology jobs and `distribution.yml` pass `KN_ALERTING_DEPLOY_KEY` and `KN_SUPPORT_DEPLOY_KEY` beside kn-billing's; the job token pulls the images (`packages: read`), which needs each package to grant kn-dev read access (§9, Craig's UI step if not already granted). The gate ignores `KN_DEV_*_REF`: those are the local test stacks' build refs. **The implementer never pushes a `distribution.yaml` change**: a push of a phase 6 pin starts a gate run, so the pin is the orchestrator's step (spec p5/23 Q1's answer). | yes (operators) | R5; CLAUDE.md → Releases (`distribution.yaml` pins each module's image) |
 | C8 | **Every inbound route has its five negative cases** (README → Definition of done). kn-dev's Phase 6 inbound routes are kn-support's mailbox route (SES through SNS, HMAC) and kn-alerting's ingest route (a machine token, no signature). The audit against §6's map: kn-support's has all five (bad signature, wrong or missing key, replayed id, oversized body, another tenant's route). kn-alerting's lacks three, which this slice adds to `kn-alerting/ingest.spec.ts` under `forSlice('p6/02')`: **no `Authorization` header is `401`**; **an expired machine token is `401`**; **a body over the route's `maxBodyBytes` (262144) is `413`** and applies nothing (spec p6/02 C2: the edge checks the cap first). A repeated observation is already `unchanged` (the replay rule for a route without an event id). `alerting`'s count rises by 3. | no | README → Definition of done; spec p6/02 C2 |
-| C9 | **How 08 and 09 join.** `p6.yaml` names them in `notGated:` with a reason that says they are built and not gated yet (`acceptance/gate/p6.yaml`). A case tagged `@p6-08` or `@p6-09` is then recorded as not gated, counted apart (`counts.notGated`), and needs no exclusion. When a slice is built, its gate is one PR: move the slice from `notGated:` to a new group (`campaigns` with its `acceptance/tenant-modules/kn-campaigns/` entry and `TARGETS=kn-campaigns`, pinned as C7 does; `bulk-jobs` with `acceptance/api`'s `--grep @p6-09` entry), and dispatch with `groups: <it>`. Every other group's hash, and so its report, stays valid (C3). If a slice is renumbered into a later phase instead, it leaves `notGated:` and its cases become later-phase by rule. | no | The brief: leave room, gate nothing unbuilt; R2 |
+| C9 | **How 08 and 09 join.** `p6.yaml` names them in `notGated:` with a reason that says they are built and not gated yet (`acceptance/gate/p6.yaml`). A case tagged `@p6-08` or `@p6-09` is then recorded as not gated, counted apart (`counts.notGated`), and needs no exclusion. When a slice is built, its gate is one PR: move the slice from `notGated:` to a new group (`campaigns` with its `acceptance/tenant-modules/kn-campaigns/` entry and `TARGETS=kn-campaigns`, pinned as C7 does; `bulk-jobs` with `acceptance/automation`'s `--grep @p6-09` entry, where spec p6/09 §6 put its cases), and dispatch with `groups: <it>`. Every other group's hash, and so its report, stays valid (C3). If a slice is renumbered into a later phase instead, it leaves `notGated:` and its cases become later-phase by rule. | no | The brief: leave room, gate nothing unbuilt; R2 |
 | C10 | **The runner reaches the tenant modules.** The runner image runs `npm ci` in `acceptance/tenant-modules`. `env.sh` maps a new fixture id `kn-tenant-modules` (both tenant-modules entries name it) with every variable its README lists: `API_BASE_URL`, `API_TOKEN`, `PLATFORM_*`, `TENANT_B_*`, `OIDC_ISSUER`, `TENANT_B_ISSUER`, `AUTH_BASE_URL`, `MAILPIT_URL`, the module fixture's variables, `KN_ALERTING_URL=http://kn-alerting:8080`, `KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080`, `KN_SUPPORT_URL=http://kn-support:8080`, `KN_BILLING_URL=http://kn-billing:8080`, `MINIO_URL=http://minio:9000` with `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` (the test-only literal of `compose/minio.yaml`, registered as a secret), `SNS_FIXTURE_HOST=sns-fixture`, `SNS_FIXTURE_BIND=0.0.0.0`, `UI_*` and `UI_MEMBER_*` (tenant A's PORTAL user, as for `kn-ui-runtime`). The `fixture` enum gains `kn-auth`, `kn-automation`, `kn-platform-modules` and `kn-tenant-modules`, so the Phase 6 entries of those folders get their folder's mapping under their own ids. `run.mjs` normalizes `testDir: "."` before its `rootDir` check. | no | R3, R8; acceptance/tenant-modules/README → Environment |
 | C11 | **The test senders' keys are a security path.** `acceptance/tenant-modules/support/certs/` (the SNS fixture's CA, leaf and signing keys, a copy of spec p5/13 Annex B's) joins `.github/security-paths.yaml` beside `acceptance/platform-modules/support/certs/`: it decides which SNS signer the gate's kn-support trusts. The mailbox HMAC secrets are per-run, minted by the suite, never committed. No new CA enters `compose/test-ca-bundle.test-only.pem`. | no | README row 11 → Security paths; rule 10 |
 | C12 | **Budgets.** The list's 288 cases run on one worker per entry. The longest waits are kn-support's redrive (two minutes idle, twice), the SLA due times (one and two minutes) and kn-files' sweep (200 s). Starting values: `tenant-modules` entries `timeout: 3600` each; `config`, `auth`, `platform-modules` and `automation` entries `1800`; `timeouts.probe: 900` (three conformance targets at 180 s each); `timeouts.run: 240`; the rest as `p5.yaml`. The first diagnostic measures them and the implementer adjusts them in a kn-dev PR with the numbers in §9. `timeouts` changes no group hash (C3). | no | spec p5/23 C12; D4 |
@@ -163,7 +168,7 @@ R4, R10):
 | What | Why | Evidence |
 |---|---|---|
 | A cumulative Phase 6 list (every Phase 1–5 entry again) | Craig decided per-module groups without Phases 1–5 (README Q3); the Phase 5 gate covers those cases | README → Decisions |
-| Gates for 08 (campaigns) and 09 (bulk jobs) | Not built: both slices are built, their gates are not. C9 is their seam | README → Status |
+| A gate for 12 (documents) | Built, and gated when a tenant needs it at its move (Craig, 2026-11-24); it waits in `notGated:`. 08 and 09 joined through C9 (2026-12-08) | README → Status |
 | Gates for kn-telehealth, kn-analytics, kn-ai, SCIM | Not planned, or no slice in Phase 6 | README → Decisions, Q2; Craig 2026-11-17, 2026-11-19 |
 | A per-group list file (`p6-<group>.yaml`) | One list keeps one `KN_PHASE`, one fixture set and one `exclude`, and C3's group hash gives each group independent evidence | D1 |
 | A gate against real SES, S3, SNS or a real poller | MinIO, the SNS fixture and the suites' own HMAC sender and poller app stand in (R6) | README design call 11 |
@@ -338,6 +343,58 @@ Changes from the spec, each the implementer's call:
   `KN_GATE_MODULE_READY` adds kn-alerting's, kn-alerting-previous' and kn-support's `/livez`.
 - **specs/p6/04's §3 C1 row is one line again**: it was broken across three, which parity's
   table parser reads as three rows.
+
+### C9's groups (2026-12-08)
+
+One security PR (it changes `.github/workflows/gate.yml` and `distribution.yml`) moved p6/08 and
+p6/09 out of `notGated:` into two groups. No earlier group's entries, exclusions or `env` changed,
+so their hashes and any report of theirs stay valid (C3).
+
+- **`campaigns`** (p6/08): `kn-campaigns` (`acceptance/tenant-modules`, `--grep @p6-08`, fixture
+  `kn-tenant-modules`, 26 cases) and `kn-conformance-campaigns` (`conformance.sh` with
+  `TARGETS=kn-campaigns`, 41 passes). Wired as C5–C7 wired kn-support: `kn-campaigns` and its twin
+  `kn-campaigns-conformance` by `KN_CAMPAIGNS_IMAGE` in both Phase 6 gate overlays (the twin's build
+  is also reset in the Phase 4 gate overlays, as kn-support's is); the twin in `compose/modules.yaml`'s
+  `conformance` profile, naming no stack service; `fixtures.sh` waits for its `/livez` from phase 6;
+  `env.sh` maps `kn-conformance-campaigns` as the other targets; `gate.yml` and `distribution.yml`
+  pass `KN_CAMPAIGNS_DEPLOY_KEY` (the secret exists since 2026-11-24). The target file
+  `acceptance/modules/conformance/kn-campaigns.json` takes kn-campaigns' own conformance report at
+  `v0.1.0` (run 45322748800, kit 0.45.0: 40 passed, 17 skipped), with `version.ui` (skipped, "no
+  UI") read as `version.no-ui` (passed), the name the gate's kit reports (spec p4/16 C11), so 41
+  passes and 16 skips; its inputs are kn-campaigns' `kn-conformance.json` at `v0.1.0`. `pin --phase 6`
+  finds the module from the overlays (`--module kn-campaigns=v0.1.0`, repo `kelta-io/kn-campaigns`
+  by default); the pin stays the orchestrator's step (C7).
+- **`bulk-jobs`** (p6/09): `kn-bulk-jobs` (`acceptance/automation`, `--grep @p6-09`, fixture
+  `kn-automation`, 36 cases). C9 named `acceptance/api`; the cases are in `acceptance/automation`
+  (spec p6/09 §6), so the entry is there. Nothing else changes: core serves bulk jobs on both
+  topologies.
+- **Counts**: `verdict.mjs counts` matches all twelve entries.
+- **Checked locally**: `verdict.mjs validate` and `counts`; the gate tooling's tests in a Linux
+  container (no failure that `main` does not have in the same container); `scripts/gate_test.sh`;
+  `cargo test -p kn --test compose` (45 passed); `distribution.py check` against a scratch phase 6
+  pin at `33bad0a5` (never committed).
+- **Local runs** (2026-12-08, `gate.sh pair` from a Linux container on an arm64 Mac, the amd64 images
+  emulated; a scratch phase 6 pin at `33bad0a5`, never committed; local runs are evidence, never a
+  gate pass, `.claude/docs/gate.md`):
+  - **At the pin, kn-campaigns v0.1.0** (all-in-one, run 1): `kn-conformance-campaigns` passed (41);
+    `kn-campaigns` failed at install, so its 25 other cases did not run: v0.1.0's package names
+    `kn_campaigns_recipients.send`'s inverse `recipients`, a field `kn_campaigns_sends` already has
+    (spec p6/08, Status). `kn-bulk-jobs` failed 6 of 36 cases, all of them the cases' own drift (spec
+    p6/09 §1); this PR corrects them.
+  - **With the cases corrected and a local kn-campaigns image** (v0.1.0 without that one
+    `inverseName`, `KN_GATE_LOCAL_IMAGES=1`, every other image the pin's): split pair, two runs in a
+    row passed, 103 of 103 gate cases each (`kn-campaigns` 26, `kn-conformance-campaigns` 41,
+    `kn-bulk-jobs` 36); all-in-one pair likewise, two runs in a row passed, 103 of 103 each. Two cases of `kn-campaigns` were corrected on the way (spec
+    p6/08, Gate suites).
+  - **A core defect the fixtures meet** (not this PR's): on the all-in-one stack's two kn pods, a
+    platform-scope `PATCH /api/admin/setting-values/{id}` of `identity.clients` reached both pods'
+    kn-identity at once (`clients.changed` within 5 ms), yet `GET /api/admin/settings/identity.clients`
+    on the pod that did not take the write still answered the old list 2.5 s later. The fixtures'
+    `acceptance/platform/identity-refresh-client.sh` writes back what it reads, so when its read
+    lands there it drops every gate client and the next sign-in fails (`kn-gate-tokens`, authorize
+    `400`). Three of the five local all-in-one runs without a workaround failed in the fixtures this way. The
+    runs above used a local, uncommitted change to that script (base the write on the stored
+    `setting-values` row); a core fix (rule 3) is its own change.
 
 ## Annex A — draft `acceptance/gate/p6.yaml`
 

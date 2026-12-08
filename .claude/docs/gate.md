@@ -41,8 +41,10 @@ waits for Keycloak, LGTM and, on split, kn-mcp and kn-observability before any f
 Phase 6's is `acceptance/gate/p6.yaml` (spec p6/11), the first list with **gate groups** and the
 first that is not cumulative: the Phase 6 slices' cases only, each entry selecting its slices by
 their `@p6-NN` tags. `groups:` maps a name to its slices, the groups it `needs` and why; every entry
-names its `group`, and `notGated:` lists the slices with no group yet (p6/08, p6/09), whose cases are
-recorded and never gated. `verdict.mjs validate` refuses a slice in two groups, a `needs` cycle or an
+names its `group`, and `notGated:` lists the slices with no group yet (p6/12), whose cases are
+recorded and never gated. Its groups: `alerting`, `sandboxes`, `files`, `support` (needs `files`),
+`api-calls`, and, joined by spec p6/11 C9 once built, `campaigns` (p6/08, with the kit against
+kn-campaigns' twin) and `bulk-jobs` (p6/09, `acceptance/automation`). `verdict.mjs validate` refuses a slice in two groups, a `needs` cycle or an
 entry with no group; `counts` refuses a selected case of another group's slice or of a slice in no
 group. Each group has a hash (its entries without their `timeout`, the exclusions that pertain to
 them, the list's phase and env), a verdict per run (`groups:` in `verdict.json`: it passes when its
@@ -56,7 +58,7 @@ topologies on a platform whose Phase 5 gate passed: `reports/p5-gate.json` with 
 --exit-groups`; Craig, 2026-11-23, spec p6/11 Q1). Runs are counted per dispatch: up to three
 diagnostics, then the pair; a group that fails in the pair gets one re-pair of itself alone (Q2).
 At phase 6 the gate stacks add `compose.p6.gate.yaml` / `compose.split.p6.gate.yaml` (kn-alerting,
-kn-alerting-previous and kn-support by digest, `stacks.md`), `fixtures.sh` also waits for their
+kn-alerting-previous, kn-support and kn-campaigns by digest, `stacks.md`), `fixtures.sh` also waits for their
 `/livez`, and the runner gets `kn-tenant-modules`' variables (`env.sh`, `acceptance/gate/README.md`).
 Phase 8's is `acceptance/gate/p8.yaml`, grouped as p6.yaml is: kn-mcp's `mcp-views` (p8/08,
 p8/10, p8/11, p8/17) and `mcp-transport` (p8/12), all `acceptance/platform-modules` cases;
@@ -136,9 +138,9 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   token, `actions: read`, lists every attempt's artifacts; without a token only the current
   attempt's), and uploads `p<n>-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
   On a grouped list `report` merges once per group and uploads every `p<n>-<group>-gate.json`.
-  Secrets: `KN_BILLING_DEPLOY_KEY`, `KN_ALERTING_DEPLOY_KEY`, `KN_SUPPORT_DEPLOY_KEY` and
-  `KN_SDK_RUST_DEPLOY_KEY`, the read-only deploy keys of kn-billing, kn-alerting, kn-support and
-  the kn-sdk-rust mirror that `distribution.py check` reads
+  Secrets: `KN_BILLING_DEPLOY_KEY`, `KN_ALERTING_DEPLOY_KEY`, `KN_SUPPORT_DEPLOY_KEY`,
+  `KN_CAMPAIGNS_DEPLOY_KEY` and `KN_SDK_RUST_DEPLOY_KEY`, the read-only deploy keys of kn-billing,
+  kn-alerting, kn-support, kn-campaigns and the kn-sdk-rust mirror that `distribution.py check` reads
   ([`distribution.md`](distribution.md)); the job's token pulls the GHCR images (`packages: read`);
   `report` needs none. The topology jobs run on `kelta-large` by default (the dispatch input
   `runner`).

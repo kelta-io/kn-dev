@@ -3,7 +3,8 @@
 > **Status:** ✅ Built 2026-11-23: [#819](https://github.com/kelta-io/kn-dev/pull/819), merged after Craig's review. The
 > gaps §10 listed (the revoked-credential check, the crash, timeout, busy and pool-of-one tests,
 > the pages' Cancel and Download, the served `file` input, the streamed CSV) were closed on
-> 2026-12-06 (§10, the lines dated 2026-12-06). Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
+> 2026-12-06 (§10, the lines dated 2026-12-06). In the Phase 6 gate list since 2026-12-08: the group
+> `bulk-jobs` (spec p6/11 C9), its 36 cases; not gated until that group passes its pair. Drafted 2026-11-23. Craig decided on 2026-11-23 to build slices 08 and 09 in
 > Phase 6 although no tenant due to move uses them (`README.md` → Decisions, Q1 had left them
 > `later`). §5 holds this slice's product questions. **Security slice**: the reviewer bot reviews
 > this spec on its PR, and §9 records the disposition of each finding. Its code PRs write records
@@ -61,9 +62,12 @@ The slice adds:
 
 Black-box cases: `acceptance/automation/tests/bulk-jobs.spec.ts` with `support/bulk.ts`,
 `forSlice('p6/09')`: drafts that typecheck and list. Routes, attribute names and error codes are
-this spec's; the implementer may correct a case in the slice's PR with the spec. They join the
-Phase 6 gate through slice 11 if a moving tenant needs them (11's D2), else they wait in
-`notGated:`.
+this spec's; the implementer may correct a case in the slice's PR with the spec. The Phase 6 gate
+runs them as the group `bulk-jobs` (spec p6/11 C9, 2026-12-08). Their first run on a stack (that PR)
+corrected six cases, none of them a rule: `fileSha256` is not asserted (review B2 dropped it); the
+three member cases use a user of a custom profile of their own (`bulkMember`), since a built-in
+profile's system permissions cannot change (spec p2/04); the history case sets `trackHistory` on
+its collection (spec p2/30); the retention case reads `/api/admin/settings/{key}`.
 
 ### Production usage (read 2026-11-23, aggregates only)
 
