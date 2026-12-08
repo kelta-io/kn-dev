@@ -2,7 +2,7 @@
   "name": "@kn/mcp-view",
   "version": "0.1.0",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "kn-mcp's view app (kn-dev spec p8/08): one HTML document that draws a Kelta view inside an MCP Apps host. Built and committed; not released to the mirror.",
   "scripts": {

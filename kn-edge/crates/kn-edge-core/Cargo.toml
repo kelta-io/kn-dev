@@ -1,5 +1,6 @@
 [package]
 name = "kn-edge-core"
+license = "Apache-2.0"
 description = "The edge's whole request pipeline without Pingora: tenant resolution, routing, credentials, principal, Cedar route check, assertion, headers, CORS, limits, errors, registries and their config handlers (spec p1/10)."
 version.workspace = true
 edition.workspace = true

@@ -1,6 +1,6 @@
 # P6.08 — kn-campaigns: mass email to the records a filter selects (security)
 
-> **Status:** ✅ Built, 2026-11-24: kn-campaigns v0.1.0 (`kelta-io/kn-campaigns`, beside the test stacks, kn-dev #821); C16 (module quotas, #816) and C14 (`statuses`, #817) in kn-dev. Not in the Phase 6 gate yet: p6/08 waits in `notGated:` until the `campaigns` group of spec p6/11 C9 is added. Drafted 2026-11-23. Craig un-parked slices 08 and 09 on
+> **Status:** ✅ Built, 2026-11-24: kn-campaigns v0.1.0 (`kelta-io/kn-campaigns`, beside the test stacks, kn-dev #821); C16 (module quotas, #816) and C14 (`statuses`, #817) in kn-dev. In the Phase 6 gate list since 2026-12-08: the group `campaigns` (spec p6/11 C9), its 26 cases and kn-conformance against kn-campaigns v0.1.0's twin; not gated until that group passes its pair. **v0.1.0 cannot be installed** (found by the group's first local run, spec p6/11 §10): its package gives `kn_campaigns_recipients.send` the `inverseName` `recipients`, which `kn_campaigns_sends` already has as a count field (C3), so core refuses the install (`'recipients' is already a field or relationship of 'kn_campaigns_sends'`). C4 names no inverse and nothing reads one: a kn-campaigns release without it passes all 26 cases locally, and that release, pinned, is what the group needs. Drafted 2026-11-23. Craig un-parked slices 08 and 09 on
 > 2026-11-23 ("do 8 and 9", `README.md` → Status), so campaigns are built although no tenant due to
 > move sends one. **Security slice:** the module holds `VIEW_ALL_DATA` and mails what it reads
 > (C1, C4), and the slice adds module quotas to kn-core's module host (C16) and a status read to
@@ -72,9 +72,12 @@ p5/13). kn-campaigns keeps no suppression list, unsubscribe link or tracking tok
 
 **Gate suites:** this slice moves none. Its black-box cases are
 `acceptance/tenant-modules/kn-campaigns/campaigns.spec.ts` (`forSlice('p6/08')`), written with this
-spec; they skip until the slice is built and kn-campaigns runs beside the stack
-(`KN_CAMPAIGNS_URL`). `acceptance/gate/p6.yaml` keeps p6/08 in `notGated:` until then; the
-implementer adds a `campaigns` group (spec p6/11) when it is built.
+spec; they skip without kn-campaigns beside the stack (`KN_CAMPAIGNS_URL`).
+`acceptance/gate/p6.yaml` runs them as the group `campaigns` (spec p6/11 C9, 2026-12-08), with
+kn-conformance against kn-campaigns' twin. Their first run on a stack corrected two cases, neither
+a rule: `filter-shape` is a validation rule, so its refusal is `422 VALIDATION_RULE_FAILED` (spec
+p2/26 R2); the unknown-variable case declares `firstName` too, which its template's subject uses
+(kn-notify refuses an undeclared variable, spec p2/07 C4).
 
 ### Production usage (README, prod aggregates)
 
@@ -205,7 +208,8 @@ Craig, 2026-11-23: "Yes, as recommended".
 ### Hand-offs
 
 - **Slice 11 (the gate):** a `campaigns` group, `slices: [p6/08]`, the `kn-campaigns` entry with
-  grep `@p6-08`, and `kn-conformance` against kn-campaigns' twin, when it is built.
+  grep `@p6-08`, and `kn-conformance` against kn-campaigns' twin, when it is built. Done on
+  2026-12-08 (spec p6/11 C9).
 - **Phase 7:** the converter turns each reference campaign into a campaign plus a bulk template
   (`transactional: false`), and maps its filter's `op` names (any case) to spec p1/08 R13's.
 

@@ -62,11 +62,7 @@ impl Fixture {
 
     /// Installs the ledger with `manifest` and waits for its consumer.
     async fn installed(&self, manifest: &Value) -> Uuid {
-        let version = self.stored_with(&ledger("1.0.0"), manifest).await;
-        let (install, _) = self.install(&version).await;
-        self.settled(install).await;
-        self.consuming(install).await;
-        install
+        self.installed_version(&ledger("1.0.0"), manifest).await
     }
 
     /// Waits until the install's durable exists.
@@ -886,4 +882,203 @@ async fn an_event_no_row_names_is_acked_and_counted(pool: PgPoolOptions, connect
         .await
         .unwrap();
     assert_eq!(fanout_letters, 0);
+}
+
+// Kn-dev spec p4/05 C12: the record a delivery carries is the one the install's principal reads at
+// the attempt (`record_tools::principal_projection`, `ToolProjection::admits`).
+
+/// A collection of the projection's version whose rows only their creator reads (spec p2/25).
+const OWNED: &str = "ledger_owned";
+
+/// A version whose `COLLECTION` has `amount`, `secret` and `note`, with an owner-scoped `OWNED`
+/// beside it; the principal reads both, and none of `COLLECTION`'s fields in `hidden`.
+fn projected<'a>(version: &'a str, hidden: &[&str]) -> Version<'a> {
+    let field = |name: &str, kind: &str| json!({ "collectionId": COLLECTION, "name": name, "fieldType": kind, "displayName": name });
+    let owned = json!({ "name": OWNED, "displayName": "Owned", "ownerField": "createdBy",
+        "ownerScope": "ALL", "ownerScopeReads": true });
+    let fields: Vec<Value> = hidden
+        .iter()
+        .map(|name| json!({ "collection": COLLECTION, "field": name, "visibility": "HIDDEN" }))
+        .collect();
+    Version {
+        id: MODULE,
+        version,
+        files: vec![
+            records("collections", json!([collection_row(COLLECTION, "Invoices"), owned])),
+            records(
+                "fields",
+                json!([
+                    field("amount", "INTEGER"),
+                    field("secret", "STRING"),
+                    field("note", "TEXT")
+                ]),
+            ),
+        ],
+        permissions: json!({
+            "system": [],
+            "objects": [
+                { "collection": COLLECTION, "actions": ["read"] },
+                { "collection": OWNED, "actions": ["read"] },
+            ],
+            "fields": fields,
+        }),
+    }
+}
+
+/// One subscription `orders` to `types` of `collections`.
+fn watching(types: &[&str], collections: &[&str]) -> Value {
+    json!({ "subscriptions": [
+        {"key": "orders", "eventTypes": types, "collections": collections, "timeoutMs": 5000}
+    ]})
+}
+
+impl Fixture {
+    /// Installs `version` with `manifest` and waits for its consumer. The apply allows
+    /// destructive steps: an owner-scoped collection is one (it hides rows from readers).
+    async fn installed_version(&self, version: &Version<'_>, manifest: &Value) -> Uuid {
+        let stored = self.stored_with(version, manifest).await;
+        let applied = self.applied(&install_of(&stored), true).await;
+        let install = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        self.settled(install).await;
+        self.consuming(install).await;
+        install
+    }
+
+    /// Creates a record of `collection` with `attributes` as the tenant's admin (retried while
+    /// authorization converges after the install); its id.
+    async fn admin_created(&self, collection: &str, attributes: Value) -> Uuid {
+        let (status, body) = self.create(collection, attributes).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        resource_id(&body).parse().unwrap()
+    }
+}
+
+/// The delivered `event`s, oldest first.
+fn events_of(seen: &[Seen]) -> Vec<Value> {
+    seen.iter().map(|seen| body_of(seen)["event"].clone()).collect()
+}
+
+/// C12: a field the principal's grants hide is absent from `record`, from `previous` and from
+/// `changedFields`; the fields it reads are there.
+#[sqlx::test(migrations = false)]
+async fn a_hidden_field_is_absent_from_record_previous_and_changed_fields(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = Fixture::new(pool, connect, FAST).await;
+    let manifest = watching(&["record.created", "record.updated"], &[COLLECTION]);
+    f.installed_version(&projected("1.0.0", &["secret"]), &manifest).await;
+    let id = f
+        .admin_created(COLLECTION, json!({"amount": 1, "secret": "first"}))
+        .await;
+    f.delivered(1).await;
+    let (status, body) =
+        f.h.patch(
+            &f.h.b,
+            f.h.b.admin,
+            COLLECTION,
+            &id.to_string(),
+            json!({"amount": 2, "secret": "second"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let events = events_of(&f.delivered(2).await);
+    let (created, updated) = (&events[0], &events[1]);
+    assert_eq!(created["change"], "created", "{created}");
+    assert_eq!(created["record"]["attributes"]["amount"], 1, "{created}");
+    assert_eq!(updated["change"], "updated", "{updated}");
+    assert_eq!(updated["record"]["attributes"]["amount"], 2, "{updated}");
+    assert_eq!(updated["previous"]["attributes"]["amount"], 1, "{updated}");
+    let changed = updated["changedFields"].as_array().unwrap();
+    assert!(changed.contains(&json!("amount")), "{updated}");
+    assert!(!changed.contains(&json!("secret")), "{updated}");
+    for event in &events {
+        assert!(event["record"]["attributes"].get("secret").is_none(), "{event}");
+        assert!(
+            !event.to_string().contains("first") && !event.to_string().contains("second"),
+            "{event}"
+        );
+    }
+    assert!(updated["previous"]["attributes"].get("secret").is_none(), "{updated}");
+}
+
+/// C12: a record outside the principal's read scope (an owner-scoped collection, a row another user
+/// created) is acked and dropped, with no dead letter; a readable one after it is delivered.
+#[sqlx::test(migrations = false)]
+async fn an_unreadable_record_is_dropped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, FAST).await;
+    let manifest = watching(&["record.created"], &[OWNED, COLLECTION]);
+    let install = f.installed_version(&projected("1.0.0", &[]), &manifest).await;
+    f.admin_created(OWNED, json!({})).await;
+    let readable = f.admin_created(COLLECTION, json!({"amount": 1})).await;
+    let info = until(
+        || f.durable(install),
+        |info| info.ack_floor.consumer_sequence >= 2 && info.num_ack_pending == 0 && info.num_pending == 0,
+    )
+    .await;
+    assert_eq!(info.num_redelivered, 0, "acked, not retried: {info:#?}");
+    let events = events_of(&f.deliveries());
+    assert_eq!(events.len(), 1, "{events:#?}");
+    assert_eq!(events[0]["record"]["type"], COLLECTION);
+    assert_eq!(events[0]["record"]["id"], readable.to_string());
+    assert!(f.dead_letters(install).await.is_empty());
+}
+
+/// C12: a slim event (spec p1/05 R10) is delivered with `payloadOmitted`, a `record` of its type
+/// and id only, and no `previous`: the module reads the record with its token.
+#[sqlx::test(migrations = false)]
+async fn a_slim_event_carries_type_and_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let settings = [FAST, &[("events.max-payload-bytes", "2000")]].concat();
+    let f = Fixture::new(pool, connect, &settings).await;
+    let manifest = watching(&["record.created"], &[COLLECTION]);
+    f.installed_version(&projected("1.0.0", &[]), &manifest).await;
+    let id = f
+        .admin_created(COLLECTION, json!({"amount": 1, "note": "n".repeat(3000)}))
+        .await;
+    let event = events_of(&f.delivered(1).await).remove(0);
+    assert_eq!(event["payloadOmitted"], true, "{event}");
+    assert_eq!(
+        event["record"],
+        json!({"type": COLLECTION, "id": id.to_string()}),
+        "{event}"
+    );
+    assert_eq!(event["previous"], Value::Null, "{event}");
+    assert_eq!(event["change"], "created", "{event}");
+}
+
+/// C12, C16, C18: a dead letter keeps the event, not what was sent, so its replay is projected
+/// under the grants of the replay: a field an upgrade hid since is absent.
+#[sqlx::test(migrations = false)]
+async fn a_replay_is_projected_under_the_grants_of_now(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, FAST).await;
+    let manifest = watching(&["record.created"], &[COLLECTION]);
+    let install = f.installed_version(&projected("1.0.0", &[]), &manifest).await;
+    f.module.answer(Answer {
+        status: 400,
+        ..Answer::ok("{}")
+    });
+    f.admin_created(COLLECTION, json!({"amount": 1, "secret": "then"}))
+        .await;
+    let first = events_of(&f.delivered(1).await).remove(0);
+    assert_eq!(first["record"]["attributes"]["secret"], "then", "{first}");
+    let letter = f.dead_letter_id(install).await;
+
+    // The module answers again before the upgrade: its `upgraded` notice must be taken.
+    f.module.answer(Answer::ok("{}"));
+    let narrower = f.stored_with(&projected("1.1.0", &["secret"]), &manifest).await;
+    f.applied(&upgrade_of(install, &narrower), true).await;
+    assert_eq!(f.settled(install).await.status, "active");
+    let replayed = f.replay(f.h.b.admin, "oidc", &letter).await;
+    assert_eq!(replayed.status, StatusCode::CREATED, "{}", replayed.body);
+    let seen = f.delivered(2).await;
+    assert_eq!(seen[0].header("idempotency-key"), seen[1].header("idempotency-key"));
+    let again = events_of(&seen).remove(1);
+    assert_eq!(again["id"], first["id"], "the same event");
+    assert_eq!(again["record"]["attributes"]["amount"], 1, "{again}");
+    assert!(again["record"]["attributes"].get("secret").is_none(), "{again}");
+    assert!(!again.to_string().contains("then"), "{again}");
 }

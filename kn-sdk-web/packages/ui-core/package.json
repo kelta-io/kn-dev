@@ -1,7 +1,7 @@
 {
   "name": "@kn/ui-core",
   "version": "0.1.0",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "The shared UI core (kn-dev spec p2/46) for the web: the committed WASM and its TS driver.",
   "sideEffects": false,

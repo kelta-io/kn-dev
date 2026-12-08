@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as its spec or docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security issues: please do not file them here. Use the Security tab's "Report a vulnerability".
+  - type: input
+    id: component
+    attributes:
+      label: Component
+      description: kn-core, kn-identity, kn-edge, kn-shell, kn-cli, kn-apple, an SDK, …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or platform version
+      description: The kn-dev commit, or the platform/v… release.
+    validations:
+      required: true
+  - type: dropdown
+    id: topology
+    attributes:
+      label: Topology
+      options: [all-in-one (kn), split (one service per binary), not applicable]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest steps, request or config that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+      description: What you expected (and the spec or doc that says so, if any), and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error documents
+      description: Remove any token, password, key or personal data first.
+      render: text

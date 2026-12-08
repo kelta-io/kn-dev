@@ -1,3 +1,0 @@
-read_buffer_kib=null idle_rss=7936 KiB, with 2500 downstream / 2500 upstream conns rss=153344 KiB => 58 KiB per downstream conn; {"ws":2000,"wsd":0,"sse":500}
-read_buffer_kib=16 idle_rss=7424 KiB, with 2500 downstream / 2500 upstream conns rss=152832 KiB => 58 KiB per downstream conn; {"ws":2000,"wsd":0,"sse":500}
-read_buffer_kib=4 idle_rss=7936 KiB, with 2500 downstream / 2500 upstream conns rss=142592 KiB => 53 KiB per downstream conn; {"ws":2001,"wsd":1,"sse":500}

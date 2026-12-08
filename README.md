@@ -1,57 +1,101 @@
-# kn-dev — Kelta Next developer hub
+# Kelta Next
 
-Kelta Next is a rewrite of the Kelta platform as a small Rust **core** plus **modules**, with a UI
-**shell** that loads micro-frontends. It is built in parallel to today's Kelta
-(`kelta-io/kelta`), which keeps running production until the new stack passes the acceptance
-suite end to end. Then a decision is made about which one to use.
+Kelta Next is a multi-tenant, metadata-driven application platform: tenants define their own
+collections, fields, views, flows, approvals and permissions as data, and the platform serves
+them through a standard JSON:API, a web shell, a CLI, native Apple apps and an MCP server. It is
+written as a small Rust **core** plus **modules**, with a UI **shell** that loads
+micro-frontends declared by those modules.
 
-This repository is the hub: the roadmap, the feature inventory, the slice specs, the shared
-agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
-`distribution.yaml`.
+It is a ground-up rebuild of the original Kelta platform (called "today's Kelta" or "the
+reference" throughout the docs; it is not public). The rebuild keeps every job its users need
+done and redesigns how each is done; it is not API-compatible with the original.
 
-| Path | What |
+> **Status: pre-1.0, under active development.** APIs, schemas and configuration change without
+> notice, and there are no stability guarantees yet. Do not run it in production.
+
+## What is in it
+
+| Area | Highlights |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | The approved plan: architecture, stack, phases, gates, risks |
-| [`CLAUDE.md`](CLAUDE.md) | Agent guide for every `kn-*` repo: operating procedure, critical rules, pitfalls; the kn-dev topics (CI, `kn`, stacks, gate, distribution, acceptance, candidates) are in [`.claude/docs/`](.claude/docs/) |
-| [`inventory/`](inventory/) | Feature inventory: one row per feature of today's Kelta, generated from its code |
-| [`specs/`](specs/) | Slice specs, one per slice, written just before the slice is built |
-| [`spikes/`](spikes/) | Phase 0 spikes a–l: code, results and the verdict in each `RESULT.md` |
-| [`gate0/`](gate0/) | Phase 0 gate reviews, starting with the 9f review (step 1) |
-| [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) | Org CI template every `kn-*` Rust repo calls (one required check, `Quality Gate`) |
-| [`kn/`](kn/) | The all-in-one `kn` binary: every service in one process (dev, CI, small installs), the edge in front |
-| [`compose.yaml`](compose.yaml) | The dev stack: `kn` on Postgres and NATS ([`compose/infra.yaml`](compose/infra.yaml)), with the role init script and the edge's dev signing key in [`compose/`](compose/), and the `kn-migrate` and `kn-bootstrap` one-shot services |
-| [`compose.test.yaml`](compose.test.yaml) | The test stack override: the dev stack with direct login allowed and first access by claim link (spec p1/09a §6, p1/09b) |
-| [`compose.split.yaml`](compose.split.yaml), [`compose.split.test.yaml`](compose.split.test.yaml) | The split stack, one service per binary from `distribution.yaml`'s images, and its test override (spec p1/12) |
-| [`compose.gate.yaml`](compose.gate.yaml), [`compose.split.gate.yaml`](compose.split.gate.yaml) | The gate overrides of both topologies: pinned images only, no published port (spec p1/12) |
-| `compose.p<n>.yaml`, `compose.split.p<n>.yaml`, `compose.*.p<n>.test.yaml`, `compose.*.p<n>.gate.yaml` | The later phases' overlays of both topologies: each declares its phase with `x-kn-phase`, and `scripts/distribution.py stack-files <topology> --phase <n>` prints the ordered stack |
-| [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
-| [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: the gate list [`acceptance/gate/p1.yaml`](acceptance/gate/p1.yaml) against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kelta-large`) (spec p1/12) |
-| [`acceptance/`](acceptance/) | The black-box acceptance suites of Kelta Next (one Playwright package per suite) and the gate tooling ([`acceptance/gate/`](acceptance/gate/README.md)); moved from kn-acceptance (spec [ops/acceptance-in-kn-dev](specs/ops/acceptance-in-kn-dev.md)) |
-| [`reports/`](reports/) | Phase gate results: `p<n>-gate.json` (the merged gate result) and the generated parity report, [`p1-parity.md`](reports/p1-parity.md) and [`p2-parity.md`](reports/p2-parity.md). Phase 1 gate passed 2026-11-02 (spec p1/12), Phase 2 gate 2026-11-11 (spec p2/39) |
+| Data | Collections and fields defined at runtime, row-level tenant isolation in Postgres, field-level security and encryption, formulas, search, versioned records |
+| Automation | Flows (a state-machine language with tasks, timeouts and retries), approvals, scheduled jobs, a transactional outbox to NATS JetStream |
+| Security | Built-in OpenID Connect provider (`kn-identity`), OIDC federation, TOTP MFA, Cedar policies at the edge, a vault for credentials |
+| Modules | A versioned module protocol: modules add collections, routes, flow tools and UI, and run out of process (Rust SDK) or as WASM |
+| Clients | The web shell and setup UI, `@kn/*` web SDK and components, the `kelta` CLI, a SwiftUI app for iPhone, iPad and Mac, an MCP server for AI agents |
+| Operations | One all-in-one binary (`kn`) or one service per binary, configuration as code (`kn config plan/apply`, git workflow), OpenTelemetry traces, logs and metrics |
 
-## Status
+## Quick start
 
-**Phase 1 — walking skeleton: gate passed 2026-11-02.** `@contract` and every Phase 1 Kelta
-Next suite green twice in a row on both topologies (all-in-one and split), on `distribution.yaml`
-`phase-1`; tag `phase-1`. Report: [`reports/p1-parity.md`](reports/p1-parity.md).
+You need Docker with Compose v2. From the repository root:
 
-**Phase 2 — core breadth: gate passed 2026-11-11.** Every Phase 1 and Phase 2 suite green twice
-in a row on both topologies, on the source candidate `implemented-platform-cohort-p2-b13`; tag
-`phase-2`. Report: [`reports/p2-parity.md`](reports/p2-parity.md). The coordinated Phase 2
-release follows (spec p2/39 R19); see the [delivery status](specs/p2/README.md#delivery-status-2026-11-02).
+```bash
+docker compose up --build --wait
+```
 
-**Phase 3 — automation: closed by Craig's decision 2026-11-12.** Every slice is built; no gate run
-passed twice on both topologies, and the Phase 4 gate re-runs every Phase 3 case; tag `phase-3`.
-See [`specs/p3/README.md`](specs/p3/README.md).
+This builds `kn` (every service in one process) and the shell, and runs them on Postgres and
+NATS. Open <http://localhost:8080/dev/> and sign in as `admin@example.test` with the dev password
+`kn-dev-correct-horse-battery`; the first sign-in asks you to choose a new one. Every value is a
+dev default you can override (`KN_DEV_TENANT_SLUG`, `KN_DEV_ADMIN_EMAIL`,
+`KN_DEV_ADMIN_PASSWORD`, `KN_DEV_HTTP_PORT`). The stack and its options are described in
+[`.claude/docs/stacks.md`](.claude/docs/stacks.md).
 
-**Phase 4 — modules: building.** See [`specs/p4/README.md`](specs/p4/README.md).
+To build and test from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Repos (planned, all private under `kelta-io`)
+## Repository layout
 
-`kn-protocol` · `kn-sdk-rust` · `kn-sdk-web` · `kn-core` · `kn-edge` · `kn-identity` ·
-`kn-shell` · `kn-cli` · `kn-dev` · one repo per module (`kn-notify`,
-`kn-files`, `kn-ai`, `kn-mcp`, `kn-observability`, `kn-webhooks`, `kn-billing`, `kn-telehealth`,
-`kn-alerting`, `kn-support`, `kn-campaigns`, `kn-analytics`, `kn-documents`, `kn-scim`,
-`kn-environments`, `kn-dataops`, `kn-external-data`). See `ROADMAP.md` → Repos.
+The platform is one repository. Each top-level `kn-*` directory is one component with its own
+`README.md` and `CLAUDE.md` (its package map, idioms and test commands).
 
-Repos are created when the phase that needs them starts, not up front.
+| Directory | What |
+|---|---|
+| [`kn-core/`](kn-core/) | The core service: metadata, records, query, flows, approvals, authorization, settings, vault, jobs |
+| [`kn-identity/`](kn-identity/) | The identity service: OpenID provider, sessions, MFA, federation |
+| [`kn-edge/`](kn-edge/) | The edge proxy (on a fork of Cloudflare's Pingora): routing, authentication, rate admission |
+| [`kn-notify/`](kn-notify/), [`kn-files/`](kn-files/), [`kn-mcp/`](kn-mcp/), [`kn-observability/`](kn-observability/) | Platform modules: notifications, files, the MCP server, the observability query port |
+| [`kn/`](kn/) | The all-in-one `kn` binary that links every service |
+| [`kn-protocol/`](kn-protocol/) | The contracts: OpenAPI, JSON Schema, AsyncAPI, WIT and module packages |
+| [`kn-sdk-rust/`](kn-sdk-rust/), [`kn-sdk-web/`](kn-sdk-web/) | The module SDKs, also released to read-only mirrors for out-of-tree modules |
+| [`kn-shell/`](kn-shell/), [`kn-ui-core/`](kn-ui-core/), [`kn-apple/`](kn-apple/) | The web shell, the shared UI core (WASM and native), the SwiftUI app |
+| [`kn-cli/`](kn-cli/) | The `kelta` command line |
+| [`acceptance/`](acceptance/) | The black-box acceptance suites (Playwright) and the phase gate tooling |
+| [`specs/`](specs/) | One spec per slice of work, written before the code |
+| [`inventory/`](inventory/) | The feature inventory: every job the original platform does, and its decision here |
+| `compose*.yaml`, [`compose/`](compose/) | The dev, test, split and gate stacks |
+| [`scripts/`](scripts/), [`monorepo/`](monorepo/) | Tooling, the CI affected-set map |
+
+## Documentation
+
+- [`ROADMAP.md`](ROADMAP.md): the architecture, the stack and the phased plan, with every major
+  decision and why.
+- [`CLAUDE.md`](CLAUDE.md): the engineering rules every change follows (tenant isolation by type,
+  config changes broadcast, secrets as types, contracts first, …). It is written for coding
+  agents and humans alike.
+- [`specs/`](specs/): the slice specs. Each records the rules, the design calls and the test map of
+  one piece of work; [`specs/_template.md`](specs/_template.md) is the format.
+- [`.claude/docs/`](.claude/docs/): CI, the `kn` binary, the stacks, the gate, releases and the
+  acceptance suites.
+- Each component's `README.md`, `CLAUDE.md` and `docs/`.
+
+## How it is built
+
+Work is planned in phases (see `ROADMAP.md` → Phases). Each slice of a phase starts with a spec
+in `specs/`, is built with its unit and black-box tests, and a phase ends when its gate, the
+acceptance suites against a pinned `distribution.yaml`, passes twice in a row on both the
+all-in-one and the split topology. Phase gate results and parity reports are in
+[`reports/`](reports/). Much of the code is written by AI coding agents working from those specs,
+and every change touching a security path is reviewed by a maintainer.
+
+## Contributing
+
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. Everyone taking part
+follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Please do not open a public issue for a vulnerability. Report it privately as described in
+[SECURITY.md](SECURITY.md).
+
+## License
+
+Kelta Next is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 RZWare
+LLC; see [NOTICE](NOTICE).

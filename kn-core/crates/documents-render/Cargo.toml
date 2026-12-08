@@ -10,7 +10,7 @@ description = "kn's document renderer: the world kn:render/renderer on Typst, as
 version = "1.0.0"
 edition = "2024"
 rust-version = "1.99"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/kelta-io/kn-dev"
 publish = false
 

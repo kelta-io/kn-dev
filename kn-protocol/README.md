@@ -200,7 +200,8 @@ Planned:
 
 ## License
 
-MIT (see `LICENSE`), so that a third-party module in any language can implement the protocol.
+Apache-2.0 (see `LICENSE`), like the rest of Kelta Next, so that a third-party module in any language
+can implement the protocol.
 This matches today's module protocol and SDKs (kelta-io/kelta#2131).
 
 Phase 2 slice 13 adds live edge robots/DNS settings and identity hashing/sweep settings,

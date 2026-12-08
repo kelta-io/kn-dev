@@ -1,5 +1,6 @@
 [package]
 name = "core-config-git"
+license = "Apache-2.0"
 description = "The git connector's pure core (spec p3/15): the GitHub client, the comparison, the push procedure and drift."
 version.workspace = true
 edition.workspace = true

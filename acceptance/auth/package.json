@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-auth",
+  "license": "Apache-2.0",
   "private": true,
   "description": "The acceptance/auth/ suite: black-box specs for Kelta Next's Phase 5 identity slices (p5/01–p5/11): sign-in methods, recovery, password policy, MFA, federation, connected apps, consent and portal sign-in. Kelta Next only.",
   "type": "module",

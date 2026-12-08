@@ -502,9 +502,10 @@ only, each entry selecting its slices by their `@p6-NN` tags (`grep`), so no Pha
 here. It is the first list with **gate groups** (C2):
 
 - `groups:` maps a name to `{slices, needs, why}`; every entry names its `group`. `alerting`
-  (p6/01, p6/02), `sandboxes` (p6/03), `files` (p6/04), `support` (p6/05–p6/07, needs `files`) and
-  `api-calls` (p6/10).
-- `notGated:` lists the slices with no group yet, with their reasons (p6/08, p6/09, C9). Their
+  (p6/01, p6/02), `sandboxes` (p6/03), `files` (p6/04), `support` (p6/05–p6/07, needs `files`),
+  `api-calls` (p6/10), and, since C9's PR (2026-12-08), `campaigns` (p6/08) and `bulk-jobs` (p6/09).
+- `notGated:` lists the slices with no group yet, with their reasons (p6/12, gated at a tenant's
+  move). Their
   cases are marked `notGated` in `cases.json`, counted apart (`counts.notGated`) and never decide a
   verdict; they need no exclusion.
 - `verdict.mjs validate` refuses an entry with no group or an unknown one, a slice in two groups, a
@@ -534,13 +535,15 @@ The entries: `kn-alerting` (`acceptance/tenant-modules`, `testDir: "."`, so its 
 `TARGETS=kn-alerting`), `kn-sandboxes-config` and `kn-sandboxes-auth` (the config and auth folders'
 p6/03 cases under their own mappings), `kn-files` (`acceptance/platform-modules`' p6/04 cases),
 `kn-conformance-files` (`conformance-files.sh`, the kit against kn-files' twin, split only: it reads
-core's internal API), `kn-support`, `kn-conformance-support` and `kn-api-calls`
-(`acceptance/automation`'s p6/10 cases).
+core's internal API), `kn-support`, `kn-conformance-support`, `kn-api-calls`
+(`acceptance/automation`'s p6/10 cases), `kn-campaigns` (`acceptance/tenant-modules`' p6/08 cases),
+`kn-conformance-campaigns` (`conformance.sh` with `TARGETS=kn-campaigns`) and `kn-bulk-jobs`
+(`acceptance/automation`'s p6/09 cases, under `kn-automation`'s mapping).
 
 `kn-tenant-modules`' variables (`env.sh`, C4): tenant A's API base, admin and issuer, tenant B and
 its issuer, the platform admin, `MODULE_FIXTURE_ORIGIN=https://module-fixture:8443`, the modules'
-own addresses (`KN_ALERTING_URL`, `KN_ALERTING_PREVIOUS_URL`, `KN_SUPPORT_URL`, `KN_BILLING_URL`:
-`http://<service>:8080`), `MINIO_URL=http://minio:9000` with MinIO's test-only root login
+own addresses (`KN_ALERTING_URL`, `KN_ALERTING_PREVIOUS_URL`, `KN_SUPPORT_URL`, `KN_CAMPAIGNS_URL`,
+`KN_BILLING_URL`: `http://<service>:8080`), `MINIO_URL=http://minio:9000` with MinIO's test-only root login
 (registered in `$SECRETS.minted` before use, so the secret scan finds it, R8), the SNS fixture
 (`SNS_FIXTURE_HOST=sns-fixture`, `SNS_FIXTURE_BIND=0.0.0.0`), the test CA bundle and the UI users.
 `AUTH_BASE_URL` stays unset, as for `kn-auth`. Every optional variable the suite reads is set (R3;

@@ -1,5 +1,6 @@
 [package]
 name = "core-wasm"
+license = "Apache-2.0"
 description = "The one sandbox in core (spec p4/11): wasmtime with fuel, a memory cap, an epoch deadline and a pooled fresh instance per call. A security path."
 version.workspace = true
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "core-approvals"
+license = "Apache-2.0"
 description = "Approvals (kn-dev spec p3/11): approval processes, requests and assignments, submit, decide, recall and cancel, the outcomes' field updates and the record lock."
 version.workspace = true
 edition.workspace = true

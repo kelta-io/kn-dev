@@ -1,5 +1,6 @@
 [package]
 name = "kn-rich-text"
+license = "Apache-2.0"
 description = "Rich text as a portable document (kn-dev spec ops/ui-portability R25-R30): HTML import, check, canonical form, HTML and text out."
 version.workspace = true
 edition.workspace = true

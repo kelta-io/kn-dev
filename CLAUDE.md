@@ -91,7 +91,7 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
 0. **Generic only.** Nothing tenant-, customer- or brand-specific in any repo: no special-cased
    slugs, tables, flags, flows or prompts. Tenant needs are met by metadata; missing capability
    = a generic feature. No tenant ids, hostnames, emails or account ids in any repo, even
-   private ones: these repos may go public, and redaction never cleans git history.
+   private ones: kn-dev is public, and redaction never cleans git history.
 1. **Nothing hardcoded: code is mechanism, everything else is data.** Litmus test for every PR:
    *could two tenants want this different, or an operator want it changed without a deploy?*
    If yes, it is metadata, a catalog entry or a setting with a seeded default.

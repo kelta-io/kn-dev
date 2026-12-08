@@ -1,0 +1,8 @@
+Kelta Next
+Copyright 2026 RZWare LLC
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes software developed by third parties, under their own licenses: the Rust crates in
+Cargo.lock, the npm packages in pnpm-lock.yaml and the acceptance suites' package-lock.json
+files, and a fork of Cloudflare's Pingora (https://github.com/kelta-io/pingora, Apache-2.0).

@@ -1,8 +1,0 @@
-[
-    {
-        "test-name": "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
-        "variant": "*",
-        "configuration-filename": "*",
-        "comment": "Request objects are not supported (request_parameter_supported=false, like today's Spring Authorization Server); the provider answers request_not_supported, which the suite accepts and then skips."
-    }
-]

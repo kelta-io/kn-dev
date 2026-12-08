@@ -1,0 +1,23 @@
+name: Feature request
+description: A job the platform should do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: job
+    attributes:
+      label: The job to be done
+      description: Who needs to do what, and why. Describe the need before any solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How it is done today
+      description: Workarounds, or why it cannot be done now.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: |
+        Optional. Kelta Next prefers metadata, configuration and settings to code: could two tenants
+        want this different? Then it is data, not a hardcoded behavior.

@@ -1,5 +1,6 @@
 [package]
 name = "core-identity-data"
+license = "Apache-2.0"
 description = "Users (spec p1/06): the users write rules, the principal invalidation event, the /api/me documents and the sign-in reads core answers for kn-identity."
 version.workspace = true
 edition.workspace = true

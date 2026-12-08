@@ -1,5 +1,6 @@
 {
   "name": "kn-dev-acceptance-config",
+  "license": "Apache-2.0",
   "private": true,
   "description": "The config/ suite: plan and apply, bundles, the git workflow and managed by git (kn-dev specs p2/31, p2/36, p2/37). Kelta Next only.",
   "type": "module",

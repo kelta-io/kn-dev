@@ -1,7 +1,7 @@
 {
   "name": "kn-sdk-web",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Kelta Next catalog v0: @kn/ui, @kn/blocks and @kn/sdk (spec p1/11).",
   "packageManager": "pnpm@10.34.8",

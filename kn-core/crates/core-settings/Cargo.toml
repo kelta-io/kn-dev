@@ -1,5 +1,6 @@
 [package]
 name = "core-settings"
+license = "Apache-2.0"
 description = "Core's settings service: definition checks, value validation, the database layer source, the write paths and the settings API (spec p1/04)."
 version.workspace = true
 edition.workspace = true

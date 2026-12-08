@@ -1,3 +1,0 @@
-cols|values|non_canonical|not_uuid|cols_with_non_uuid
-5280|745834|0|0|0
-(1 row)

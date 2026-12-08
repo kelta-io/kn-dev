@@ -812,7 +812,7 @@ amended text.
 
 ## 6. Test map
 
-Black-box drafts are in [`../../acceptance-drafts/p1-08/`](../../acceptance-drafts/p1-08/README.md).
+Black-box drafts are in [`../../acceptance-drafts/p1-08/`](https://github.com/kelta-io/kn-dev/blob/50de55f98e807901284f59a1371b0b34274abd72/acceptance-drafts/p1-08/README.md).
 None has run yet. `api/` files are `@contract` (today's Kelta first, then Kelta Next); `kn/`
 files are Kelta Next suites. Internal tests are kn-core unit (`#[test]`) or integration
 (`sqlx::test` databases from spec 02's harness, plus NATS where named) tests. (review

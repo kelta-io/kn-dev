@@ -243,7 +243,7 @@ impl Fixture {
 
     /// A create, retried while this replica's authorization bundle converges after an install
     /// change (`503`, as a client would): a principal's read scope needs it.
-    async fn create(&self, collection: &str, attributes: Value) -> (StatusCode, Value) {
+    pub(super) async fn create(&self, collection: &str, attributes: Value) -> (StatusCode, Value) {
         let mut answer = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
         for _ in 0..50 {
             answer = self

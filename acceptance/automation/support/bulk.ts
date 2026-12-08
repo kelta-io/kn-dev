@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { RUN_WAIT_MS, call, create, resourceOf, resourcesOf, show, until, type ApiResult, type Client, type Resource } from './api';
+import { RUN_WAIT_MS, call, create, resourceOf, resourcesOf, show, uniqueName, until, type ApiResult, type Client, type Resource } from './api';
 import { registerSecret } from './run-secrets';
 
 const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
@@ -170,23 +170,79 @@ export function codesOf(result: Resource): string[] {
 }
 
 /**
- * Grants BULK_RECORD_JOBS to `profile` and waits until `probe` (a user of that profile) may list
- * jobs: a grant reaches authorization through the config broadcast, not on the write (review N2).
- * Returns the grant's id.
+ * A user of a profile of its own holding API_ACCESS and BULK_RECORD_JOBS, called through a PAT the
+ * admin mints for it (`/api/admin/users/{id}/tokens`). A built-in profile's system permissions
+ * cannot change (spec p2/04), so the member cases need a custom profile: its object and field
+ * permissions are the case's to set ({@link grantProfile}), and its BULK_RECORD_JOBS grant (`grant`)
+ * the case's to remove ({@link revokeGrant}). Waits until the user may list jobs: a grant reaches
+ * authorization through the config broadcast, not on the write (review N2).
  */
-export async function grantBulkToMembers(request: APIRequestContext, admin: Client, profile: string, probe: Client): Promise<string> {
+export interface BulkMember {
+  readonly client: Client;
+  readonly profile: string;
+  readonly user: string;
+  readonly grant: string;
+}
+
+export async function bulkMember(request: APIRequestContext, admin: Client): Promise<BulkMember> {
+  const created = await create(request, admin, '/api/profiles', 'profiles', {
+    name: uniqueName('Acc bulk member'),
+    description: 'kn-dev acceptance p6/09',
+  });
+  expect(created.status, show(created)).toBe(201);
+  const profile = resourceOf(created).id;
+  const relationships = { profileId: { data: { type: 'profiles', id: profile } } };
+  const access = await create(request, admin, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName: 'API_ACCESS' }, relationships);
+  expect(access.status, show(access)).toBe(201);
+  const grant = await create(request, admin, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName: PERMISSION }, relationships);
+  expect(grant.status, show(grant)).toBe(201);
+  const email = `${uniqueName('acc-bulk-member').replace(/_/g, '-')}@example.test`;
+  const user = await create(
+    request,
+    admin,
+    '/api/users',
+    'users',
+    { email, firstName: 'Bulk', lastName: 'Member', userType: 'INTERNAL', status: 'ACTIVE' },
+    relationships,
+  );
+  expect(user.status, show(user)).toBe(201);
+  const userId = resourceOf(user).id;
+  const minted = await create(request, admin, `/api/admin/users/${userId}/tokens`, 'personal-access-tokens', {
+    name: uniqueName('acc-bulk-member'),
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  });
+  expect(minted.status, 'mint the bulk member a PAT').toBe(201);
+  const client: Client = { label: 'tenant A bulk member', base: admin.base, token: registerSecret(String(resourceOf(minted).attributes.token)) };
+  const listed = await until(() => call(request, client, 'GET', JOBS), (read) => read.status === 200, RUN_WAIT_MS);
+  expect(listed.status, `the grant reached ${client.label}: ${show(listed)}`).toBe(200);
+  return { client, profile, user: userId, grant: resourceOf(grant).id };
+}
+
+/** Deactivates a bulk member's user: its PAT stops working (users are not deleted). */
+export async function retireBulkMember(request: APIRequestContext, admin: Client, member: BulkMember): Promise<void> {
+  await call(request, admin, 'PATCH', `/api/users/${member.user}`, { data: { type: 'users', id: member.user, attributes: { status: 'INACTIVE' } } });
+}
+
+/** Grants `profile` `crud` on `target` and waits until `probe`, a user of it, reads `target`. */
+export async function grantProfile(
+  request: APIRequestContext,
+  admin: Client,
+  profile: string,
+  target: { readonly id: string; readonly name: string },
+  crud: { readonly canCreate?: boolean; readonly canRead?: boolean; readonly canEdit?: boolean; readonly canDelete?: boolean },
+  probe: Client,
+): Promise<void> {
   const grant = await create(
     request,
     admin,
-    '/api/profile-system-permissions',
-    'profile-system-permissions',
-    { permissionName: PERMISSION },
-    { profileId: { data: { type: 'profiles', id: profile } } },
+    '/api/profile-object-permissions',
+    'profile-object-permissions',
+    { canCreate: false, canRead: true, canEdit: false, canDelete: false, ...crud },
+    { profileId: { data: { type: 'profiles', id: profile } }, collectionId: { data: { type: 'collections', id: target.id } } },
   );
   expect(grant.status, show(grant)).toBe(201);
-  const listed = await until(() => call(request, probe, 'GET', JOBS), (read) => read.status === 200, RUN_WAIT_MS);
-  expect(listed.status, `the grant reached ${probe.label}: ${show(listed)}`).toBe(200);
-  return resourceOf(grant).id;
+  const read = await until(() => call(request, probe, 'GET', `/api/${target.name}?page[size]=1`), (result) => result.status === 200, RUN_WAIT_MS);
+  expect(read.status, `the object grant reached ${probe.label}: ${show(read)}`).toBe(200);
 }
 
 /** Removes a grant and waits until `probe` may no longer list jobs. */

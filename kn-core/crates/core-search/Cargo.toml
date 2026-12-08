@@ -1,5 +1,6 @@
 [package]
 name = "core-search"
+license = "Apache-2.0"
 description = "Search (spec p2/32): the tokenizer, the per-field tsvector index behind the search-backend trait, the indexer and its work consumer, failed-record retries, durable reindex jobs, coverage checks, GET /{slug}/api/_search and the search-indexes and search-reindexes resources."
 version.workspace = true
 edition.workspace = true

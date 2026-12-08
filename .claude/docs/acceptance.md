@@ -15,9 +15,9 @@ no `@contract` tag and no reference stack (Guiding rule 1). A case of a later ph
 declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`. The Phase 5 suites
 `auth` and `platform-modules` are gate suites from `acceptance/gate/p5.yaml` (spec p5/23); no
 earlier gate list names them. `tenant-modules` (Phase 6, one folder per tenant module:
-`kn-alerting/`, `kn-support/`) runs each module's cases against the real module beside the stack;
-`acceptance/gate/p6.yaml` gates it (entries `kn-alerting` and `kn-support`, fixture
-`kn-tenant-modules`, spec p6/11). `platform-modules`' kn-files cases (`tests/files.spec.ts`,
+`kn-alerting/`, `kn-support/`, `kn-campaigns/`) runs each module's cases against the real module
+beside the stack; `acceptance/gate/p6.yaml` gates it (entries `kn-alerting`, `kn-support` and
+`kn-campaigns`, fixture `kn-tenant-modules`, spec p6/11). `platform-modules`' kn-files cases (`tests/files.spec.ts`,
 `forSlice('p6/04')`) run on a Phase 6 test stack, whose store is MinIO, after
 `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (`stacks.md` → Phase 6 overlays); they change
 platform settings, so run that file alone (`--workers=1`). The p8/07 cases (`auth`'s
@@ -58,8 +58,8 @@ a failure there skips the rest of its file: select by tag.
   tooling's `no-code-print.test.mjs` refuses the latter in `auth` and `identity`.
 - `python3 inventory/gen/extract_acceptance.py --sync-features` reads the README tables into
   `inventory/sources/acceptance-tests.json` (ids `kn-dev:acceptance/<suite>/<test>`) and adds them
-  to the rows' `tests`. kn-acceptance's retired reference suites are frozen in
-  `inventory/sources/reference-tests.json` (`kn-acc:` ids).
+  to the rows' `tests`. The `kn-acc:` ids of kn-acceptance's retired reference suites stay in the
+  rows as history; their list left the tree with the reference extracts (2026-12-08).
 - The `acceptance` workflow runs the gate tooling's tests, `verdict.mjs validate`, `verdict.mjs
   counts` (every Playwright entry's `cases:` in each gate list equals `playwright test --list` at
   that list's `KN_PHASE`, `KN_SLICES` unset and the entry's grep) and `tsc --noEmit` in every suite.
