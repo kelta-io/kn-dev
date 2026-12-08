@@ -70,6 +70,45 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     await expect(page.getByText('Acceptance subject')).toBeVisible();
   });
 
+  // R9: "show all" opens the child's list filtered on the reference to this record, with the
+  // filter shown as a removable chip; another parent's children stay out.
+  test('show all opens the child list filtered to this record', async ({ page, request }) => {
+    const parent = await makeRecord(request, owned);
+    const other = await write(request, parent.collection, { subject: 'Other parent' }, undefined, 30_000);
+    expect(other.status, 'create the other parent').toBe(201);
+    const child = await makeRecord(request, owned);
+    const link = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
+      attributes: { name: 'parent', displayName: 'Parent', fieldType: 'LOOKUP' },
+      relationships: { collectionId: { data: { type: 'collections', id: child.collectionId } },
+        referenceCollectionId: { data: { type: 'collections', id: parent.collectionId } } } } }, { timeout: 30_000 });
+    expect(link.status, JSON.stringify(link.body)).toBe(201);
+    const under = async (subject: string, of: string) => {
+      const made = await api(request, 'POST', `/api/${child.collection}`, { data: { type: child.collection,
+        attributes: { subject }, relationships: { parent: { data: { type: parent.collection, id: of } } } } }, { timeout: 30_000 });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+    };
+    for (let i = 1; i <= 6; i += 1) await under(`Mine ${i}`, parent.record);
+    await under('Theirs', String(resource(other.body).id));
+    const view = await makeView(request, owned, definition([node('page', 'kn.record-detail',
+      { collection: parent.collection, id: { $route: 'id' } },
+      { body: [node('kids', 'kn.related-list', { collection: child.collection, field: 'parent', columns: ['subject'], limit: 5, title: 'Children' })] })]));
+    await makeSlot(request, owned, { slot: 'detail.page', collection: parent.collection, target: viewOf(view.name) });
+    await signIn(page);
+    await page.goto(recordUrl(parent.collection, parent.record));
+    await expect(page.getByTestId(/^related-row-/)).toHaveCount(5);
+    await page.getByTestId('related-more').click();
+    await expect(page).toHaveURL((url) => url.pathname === shellPath(`/app/o/${child.collection}`)
+      && JSON.parse(url.searchParams.get('filter') ?? '[]')[0]?.value === parent.record);
+    const rows = page.getByTestId(/^row-\d+$/);
+    await expect(rows).toHaveCount(6);
+    await expect(page.getByText('Theirs', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Acceptance subject', { exact: true })).toHaveCount(0);
+    const chip = page.getByTestId('filter-chip-0');
+    await expect(chip).toContainText(parent.record);
+    await page.getByTestId('filter-chip-remove-0').click();
+    await expect(rows).toHaveCount(8);
+  });
+
   // Kn-dev spec ops/ui-portability R18 (was "a placed field the caller may not read stays hidden").
   test('a section whose fields the caller cannot read is not shown', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);

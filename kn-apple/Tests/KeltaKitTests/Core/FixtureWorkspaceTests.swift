@@ -112,6 +112,15 @@ import Testing
         #expect(manifest.coreTarget(route: "tenant.c", params: [:]) == ["view": "tenant.page", "params": ["mode": "full", "wide": "true"]])
         #expect(manifest.coreTarget(route: "tenant.d", params: [:]) == nil)
         #expect(manifest.coreTarget(route: "tenant.loop", params: [:]) == nil)
+        // Kn-dev spec p2/34 R9: a link's query is the target's `query`, which the list reads.
+        #expect(manifest.coreTarget(route: "tenant.a", params: ["id": "r1"], query: ["filter": "[]"]) == [
+            "component": ["key": "kn.record-detail", "props": ["collection": "items", "id": ["$route": "id"]]],
+            "params": ["id": "r1"],
+            "query": ["filter": "[]"],
+        ])
+        #expect(manifest.coreTarget(route: "tenant.b", params: [:], query: ["filter": "[]"]) == [
+            "view": "tenant.page", "params": ["mode": "full", "wide": "true"], "query": ["filter": "[]"],
+        ])
         #expect(manifest.coreTarget(route: "tenant.none", params: [:]) == nil)
     }
 
@@ -158,6 +167,11 @@ import Testing
                              fallsBackOnFailure: true)
         #expect(manifest.routeOpens(route: "tenant.deal", params: ["id": "d1"]) == [
             RouteOpen(target: ["view": "tenant.deal.page", "params": ["id": "d1"]]), page, RouteOpen(target: generated),
+        ])
+        // P2/34 R9: a link's query rides on the view and the generated detail, not the default page.
+        #expect(manifest.routeOpens(route: "tenant.deal", params: ["id": "d1"], query: ["tab": "notes"]).map(\.target) == [
+            ["view": "tenant.deal.page", "params": ["id": "d1"], "query": ["tab": "notes"]], page.target,
+            try #require(manifest.coreTarget(route: "tenant.deal", params: ["id": "d1"], query: ["tab": "notes"])),
         ])
         #expect(manifest.routeOpens(route: "tenant.to-deal", params: ["id": "d1"]).map(\.target).first
             == ["view": "tenant.deal.page", "params": ["id": "d1"]])

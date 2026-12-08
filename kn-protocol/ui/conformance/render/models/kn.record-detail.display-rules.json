@@ -1115,6 +1115,9 @@
                     "params": {
                       "collection": "tasks"
                     },
+                    "query": {
+                      "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                    },
                     "route": "records.list"
                   }
                 }

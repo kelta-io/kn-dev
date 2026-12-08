@@ -190,6 +190,15 @@ export function writeUrl(state: UrlState): Record<string, string> {
   return query;
 }
 
+/**
+ * The list query of one record's children (kn-dev spec p2/34 R9): the URL state `filter` with
+ * `<field> eq <id>`, so a related list's "show all" opens the child's list showing that filter.
+ * kn-ui-core's `query::reference_query` writes the same text.
+ */
+export function referenceQuery(field: string, id: string): Record<string, string> {
+  return writeUrl({ filter: [{ field, op: 'eq', value: id }] });
+}
+
 /** A saved view's state, as `list-views` attributes hold it. */
 export interface ViewState {
   readonly columns: readonly string[];

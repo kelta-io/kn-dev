@@ -199,15 +199,20 @@ public struct WorkspaceManifest: Sendable, Equatable {
     /// row: a `component` row is `{component: {key, props}, params}` with the row's `params` as
     /// the props (their `$route` bindings are the core's), a `view` row `{view, params}` with its
     /// literal string params under the route's own, and a `redirect` row its target route's (a
-    /// few hops at most). Nil for an unknown route, an `external` row or any other kind.
-    public func coreTarget(route: String, params: [String: String]) -> JSONValue? {
+    /// few hops at most). Nil for an unknown route, an `external` row or any other kind. A link's
+    /// `query` (kn-dev spec p2/34 R9) rides along as the target's `query`: a views-mode
+    /// `kn.record-list` reads its URL state from it.
+    public func coreTarget(route: String, params: [String: String], query: [String: String] = [:]) -> JSONValue? {
         var name = route
         for _ in 0 ..< 4 {
             guard let target = routeTargets[name], let ref = target["ref"]?.string, !ref.isEmpty else { return nil }
             let routeParams = JSONValue.object(params.mapValues(JSONValue.string))
+            let pageQuery: [String: JSONValue] = query.isEmpty ? [:] : ["query": .object(query.mapValues(JSONValue.string))]
             switch target["kind"]?.string {
             case "component":
-                return ["component": ["key": .string(ref), "props": .object(target["params"]?.object ?? [:])], "params": routeParams]
+                var open: [String: JSONValue] = ["component": ["key": .string(ref), "props": .object(target["params"]?.object ?? [:])], "params": routeParams]
+                open.merge(pageQuery) { own, _ in own }
+                return .object(open)
             case "view":
                 var literal = (target["params"]?.object ?? [:]).compactMapValues { value -> JSONValue? in
                     if let text = value.string { return .string(text) }
@@ -215,7 +220,9 @@ public struct WorkspaceManifest: Sendable, Equatable {
                     return nil
                 }
                 literal.merge(params.mapValues(JSONValue.string)) { _, own in own }
-                return ["view": .string(ref), "params": .object(literal)]
+                var open: [String: JSONValue] = ["view": .string(ref), "params": .object(literal)]
+                open.merge(pageQuery) { own, _ in own }
+                return .object(open)
             case "redirect":
                 name = ref
             default:
@@ -230,9 +237,11 @@ public struct WorkspaceManifest: Sendable, Equatable {
     /// ops/ui-ledger R23). A `kn.record-detail` row opens the collection's `detail.page` view when
     /// the row asks for slots (`slots: true`) and one is assigned for the row's area, then the
     /// collection's default record page (the core's `recordPage` target), then the generated
-    /// detail (`coreTarget`). Every other row is its `coreTarget` alone; nil opens nothing.
-    public func routeOpens(route: String, params: [String: String]) -> [RouteOpen] {
-        guard let generated = coreTarget(route: route, params: params) else { return [] }
+    /// detail (`coreTarget`). Every other row is its `coreTarget` alone; nil opens nothing. A link's
+    /// `query` (p2/34 R9) rides along on the view and the generated detail; the default record page
+    /// has no list state and takes none.
+    public func routeOpens(route: String, params: [String: String], query: [String: String] = [:]) -> [RouteOpen] {
+        guard let generated = coreTarget(route: route, params: params, query: query) else { return [] }
         let last = RouteOpen(target: generated)
         guard let (name, target) = resolved(route), target["kind"]?.string == "component",
               target["ref"]?.string == "kn.record-detail",
@@ -245,7 +254,9 @@ public struct WorkspaceManifest: Sendable, Equatable {
         if props["slots"]?.bool == true,
            let row = slotAssignments.first(where: { $0.slot == "detail.page" && $0.area == area && $0.collection == collection }),
            row.target["kind"]?.string == "view", let view = row.target["ref"]?.string, !view.isEmpty {
-            opens.append(RouteOpen(target: ["view": .string(view), "params": .object(params.mapValues(JSONValue.string))]))
+            var open: [String: JSONValue] = ["view": .string(view), "params": .object(params.mapValues(JSONValue.string))]
+            if !query.isEmpty { open["query"] = .object(query.mapValues(JSONValue.string)) }
+            opens.append(RouteOpen(target: .object(open)))
         }
         opens.append(RouteOpen(
             target: ["recordPage": ["collection": .string(collection)],

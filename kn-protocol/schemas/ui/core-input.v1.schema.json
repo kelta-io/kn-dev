@@ -44,7 +44,7 @@
               "type": "object",
               "required": ["component"],
               "additionalProperties": false,
-              "description": "A route row's component page (R37): one top-level node `page` of `key` with the literal `props`, admitted against the served catalog like any node, with no render read and no watch (the manifest already authorized the row). `params` are its `$route` values; `view.name` and `contentHash` stay null.",
+              "description": "A route row's component page (R37): one top-level node `page` of `key` with the literal `props`, admitted against the served catalog like any node, with no render read and no watch (the manifest already authorized the row). `params` are its `$route` values and `query` the page's query (a views-mode `kn.record-list`'s URL state, kn-dev spec p2/34 R9); `view.name` and `contentHash` stay null.",
               "properties": {
                 "component": {
                   "type": "object",
@@ -52,7 +52,8 @@
                   "additionalProperties": false,
                   "properties": { "key": { "type": "string" }, "props": { "type": "object" } }
                 },
-                "params": { "$ref": "#/$defs/params" }
+                "params": { "$ref": "#/$defs/params" },
+                "query": { "$ref": "#/$defs/query" }
               }
             },
             {

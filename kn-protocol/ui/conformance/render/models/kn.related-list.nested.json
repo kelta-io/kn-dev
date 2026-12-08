@@ -2450,6 +2450,9 @@
                         "params": {
                           "collection": "tasks"
                         },
+                        "query": {
+                          "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
+                        },
                         "route": "records.list"
                       },
                       "text": "More rows below this one are not shown"
@@ -2536,6 +2539,9 @@
                       "link": {
                         "params": {
                           "collection": "tasks"
+                        },
+                        "query": {
+                          "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
                         },
                         "route": "records.list"
                       },
@@ -2930,6 +2936,9 @@
                                   "params": {
                                     "collection": "tasks"
                                   },
+                                  "query": {
+                                    "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
+                                  },
                                   "route": "records.list"
                                 },
                                 "text": "More rows below this one are not shown"
@@ -3016,6 +3025,9 @@
                                 "link": {
                                   "params": {
                                     "collection": "tasks"
+                                  },
+                                  "query": {
+                                    "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
                                   },
                                   "route": "records.list"
                                 },
@@ -3433,6 +3445,9 @@
                                   "params": {
                                     "collection": "tasks"
                                   },
+                                  "query": {
+                                    "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
+                                  },
                                   "route": "records.list"
                                 },
                                 "text": "More rows below this one are not shown"
@@ -3519,6 +3534,9 @@
                                 "link": {
                                   "params": {
                                     "collection": "tasks"
+                                  },
+                                  "query": {
+                                    "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
                                   },
                                   "route": "records.list"
                                 },
@@ -3782,6 +3800,9 @@
                         "params": {
                           "collection": "tasks"
                         },
+                        "query": {
+                          "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
+                        },
                         "route": "records.list"
                       },
                       "text": "More rows below this one are not shown"
@@ -3911,6 +3932,9 @@
                       "link": {
                         "params": {
                           "collection": "tasks"
+                        },
+                        "query": {
+                          "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
                         },
                         "route": "records.list"
                       },
@@ -4171,6 +4195,9 @@
                                   "params": {
                                     "collection": "tasks"
                                   },
+                                  "query": {
+                                    "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
+                                  },
                                   "route": "records.list"
                                 },
                                 "text": "More rows below this one are not shown"
@@ -4300,6 +4327,9 @@
                                 "link": {
                                   "params": {
                                     "collection": "tasks"
+                                  },
+                                  "query": {
+                                    "filter": "[{\"field\":\"project\",\"op\":\"eq\",\"value\":\"p1\"}]"
                                   },
                                   "route": "records.list"
                                 },

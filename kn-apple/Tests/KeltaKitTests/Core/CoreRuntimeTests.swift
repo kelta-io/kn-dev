@@ -104,6 +104,29 @@ final class TableHttp: HttpPort {
         #expect(effects.frames.first?["type"]?.string == "view.subscribe")
     }
 
+    /// Kn-dev spec p2/34 R9: a model link's `query` (a related list's "show all" filter) reaches
+    /// the chrome's navigation with the route and params.
+    @Test func aFollowedLinkKeepsItsQuery() throws {
+        let fixture = try Self.fixture("models/kn.property-list.json")
+        let effects = RecordingEffects()
+        let runtime = try CoreRuntime(
+            catalog: (fixture["catalog"] ?? [:]).text,
+            manifest: (fixture["manifest"] ?? [:]).text,
+            context: (fixture["context"] ?? [:]).text,
+            locale: nil,
+            http: TableHttp([:]),
+            workspace: try WorkspaceURL.parse("https://kn.example.test/acme"),
+            effects: effects
+        )
+        let filter = #"[{"field":"account","op":"eq","value":"a1"}]"#
+        runtime.follow(["route": "core.app.records", "params": ["collection": "contacts"], "query": ["filter": .string(filter)]])
+        runtime.follow(["route": "core.app.record", "params": ["collection": "contacts", "id": "c1"]])
+        #expect(effects.routes == [
+            RouteRef(route: "core.app.records", params: ["collection": "contacts"], query: ["filter": filter]),
+            RouteRef(route: "core.app.record", params: ["collection": "contacts", "id": "c1"]),
+        ])
+    }
+
     @Test func theHostRepeatsThePathRule() {
         #expect(CoreHost.pathAllowed("/api/records/x"))
         #expect(CoreHost.pathAllowed("/modules/billing/invoices"))

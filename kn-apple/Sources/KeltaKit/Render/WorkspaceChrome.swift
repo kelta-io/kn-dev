@@ -7,21 +7,28 @@
 #if !os(watchOS)
 import SwiftUI
 
-/// One destination of the chrome: a route and its params, as the core opens it.
+/// One destination of the chrome: a route, its params and its page query, as the core opens it.
 public struct ChromeRoute: Hashable, Sendable, Identifiable {
     public var route: String
     public var params: [String: String]
+    public var query: [String: String]
     public var title: String
 
-    public var id: String { "\(route)?\(params.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&"))" }
-
-    public var target: JSONValue {
-        ["route": .string(route), "params": .object(params.mapValues(JSONValue.string))]
+    public var id: String {
+        let pairs = { (values: [String: String]) in values.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&") }
+        return query.isEmpty ? "\(route)?\(pairs(params))" : "\(route)?\(pairs(params))#\(pairs(query))"
     }
 
-    public init(route: String, params: [String: String] = [:], title: String) {
+    public var target: JSONValue {
+        var open: [String: JSONValue] = ["route": .string(route), "params": .object(params.mapValues(JSONValue.string))]
+        if !query.isEmpty { open["query"] = .object(query.mapValues(JSONValue.string)) }
+        return .object(open)
+    }
+
+    public init(route: String, params: [String: String] = [:], query: [String: String] = [:], title: String) {
         self.route = route
         self.params = params
+        self.query = query
         self.title = title
     }
 
@@ -33,7 +40,7 @@ public struct ChromeRoute: Hashable, Sendable, Identifiable {
     /// What the screen opens for this route (`WorkspaceManifest.routeOpens`); the core's `route`
     /// target when the manifest has no row for it.
     public func opens(_ manifest: WorkspaceManifest?) -> [RouteOpen] {
-        let opens = manifest?.routeOpens(route: route, params: params) ?? []
+        let opens = manifest?.routeOpens(route: route, params: params, query: query) ?? []
         return opens.isEmpty ? [RouteOpen(target: target)] : opens
     }
 }
@@ -107,7 +114,7 @@ public struct WorkspaceChrome<UserMenu: View>: View {
         .focusedSceneValue(\.chromeCommands, commands)
         .onChange(of: session.navigation?.route) { _, route in
             guard let route else { return }
-            let next = ChromeRoute(route: route.route, params: route.params, title: "")
+            let next = ChromeRoute(route: route.route, params: route.params, query: route.query, title: "")
             if size == .compact {
                 paths[tab, default: []].append(next)
                 ahead[tab] = []

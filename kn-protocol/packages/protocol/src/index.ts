@@ -4535,6 +4535,7 @@ export type CoreInputOpen = {
       props: Record<string, unknown>;
     };
     params?: CoreInputParams;
+    query?: CoreInputQuery;
   } | {
     /** A `view.v1` definition; admission checks it, as it checks a render's. */
     definition: Record<string, unknown>;
@@ -8593,13 +8594,15 @@ export type RenderModelRecordFormControl = {
 };
 
 /**
- * A destination as `{route, params}` (R44): a route the manifest lists.
+ * A destination as `{route, params, query?}` (R44): a route the manifest lists.
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/link`.
  */
 export type RenderModelRecordListLink = {
   route: string;
   params: { [key: string]: string };
+  /** The destination page's query, when it takes one (kn-dev spec p2/34 R9: a related list's "show all" opens the child's list with `filter` on the reference field, the list's URL state of spec p2/28). Absent when there is none. */
+  query?: { [key: string]: string };
 };
 
 /**
