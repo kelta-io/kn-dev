@@ -1566,6 +1566,25 @@
       "exposure": "client"
     },
     {
+      "key": "formats.currency.default",
+      "label": "Default currency",
+      "description": "The ISO 4217 code of a currency value that names none (kn-dev spec p8/14 R20, R30): a CURRENCY field without a companion code or a format currency, and a block's or chart's currency format without a code. Null shows the amount alone.",
+      "category": "formats",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[A-Z]{3}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "ui.nav.menu",
       "label": "First app menu",
       "description": "The app menu a user opens first (spec p2/22). A value that names no visible menu falls back to the first one.",
@@ -2938,6 +2957,38 @@
       ],
       "exposure": "admin",
       "protected": true
+    },
+    {
+      "key": "rate.ledger.max-heads",
+      "label": "Rate ledger heads",
+      "description": "The most ledger heads the rate admission ledger holds, IP and tenant together (kn-dev spec p2/18 → Ledger capacity). Taken in 16 equal stripes, so the cap in force is this rounded down to a multiple of 16. A finite path that needs a new head past it answers 503; nothing is evicted, and a lower value only stops new heads.",
+      "category": "rate",
+      "schema": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 1073741824
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "rate.ledger.max-receipt-slots",
+      "label": "Rate ledger receipt slots",
+      "description": "The most receipt slots the rate admission ledger holds: each realm (an edge context's IP realm or one tenant of it) takes its whole 4096-sequence window when it starts (kn-dev spec p2/18 → Ledger capacity). Taken in 16 equal stripes. A finite path that needs a new realm past it answers 503; nothing is evicted.",
+      "category": "rate",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     },
     {
       "key": "quotas.member.max-per-collection",

@@ -28,6 +28,7 @@ import { FieldDialog } from '../../../core/FieldDialog.tsx';
 import {
   autoNumberOf,
   conditionOf,
+  displayFor,
   EMPTY_FIELD,
   type FieldDraft,
   type FieldDraftErrors,
@@ -56,6 +57,7 @@ const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
   rollup: 'rollup',
   autoNumber: 'autoNumber',
   applicableWhen: 'applicableWhen',
+  display: 'display',
 };
 
 interface FieldEditor {
@@ -101,6 +103,16 @@ function conditionChange(
   const next = conditionOf(draft, types);
   const before = stored.applicableWhen?.trim() ?? '';
   return (next ?? '') === before ? {} : { applicableWhen: next ?? null };
+}
+
+/** The display only when it changed: a cleared one is `null` (kn-dev spec p8/14 R17). */
+function displayChange(
+  draft: FieldDraft,
+  stored: FieldDraft,
+  types: Parameters<typeof displayFor>[1],
+): Readonly<Record<string, unknown>> {
+  const next = displayFor(draft, types) ?? null;
+  return JSON.stringify(next) === JSON.stringify(stored.display ?? null) ? {} : { display: next };
 }
 
 function useCollectionFields(collectionId: string) {
@@ -162,6 +174,7 @@ function RecordFields({
               ...(conditionOf(draft, types.data) === undefined
                 ? {}
                 : { applicableWhen: conditionOf(draft, types.data) }),
+              ...(displayFor(draft, types.data) === undefined ? {} : { display: displayFor(draft, types.data) }),
             },
             // The field's collection is a reference: a relationship (spec p2/40 D6).
             relationships: { collectionId: { type: COLLECTIONS, id: collectionId } },
@@ -180,6 +193,7 @@ function RecordFields({
                 ...configurationOf(draft),
                 ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
                 ...conditionChange(draft, toDraft(editor.field), types.data),
+                ...displayChange(draft, toDraft(editor.field), types.data),
               },
             },
             editor.field.id,

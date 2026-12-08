@@ -5,17 +5,52 @@
  */
 import { formatDecimal } from '../decimal.ts';
 
-export type ValueKind = 'number' | 'integer' | 'percent' | 'duration' | 'bytes' | 'currency' | 'datetime' | 'text';
+export type ValueKind =
+  | 'number'
+  | 'integer'
+  | 'percent'
+  | 'duration'
+  | 'bytes'
+  | 'currency'
+  | 'unit'
+  | 'datetime'
+  | 'date'
+  | 'text';
 export type DurationUnit = 'ms' | 's' | 'min' | 'h';
+export type DateForm = 'medium' | 'full' | 'time' | 'monthDay' | 'monthYear' | 'year' | 'weekday';
 
+/**
+ * kn-protocol `schemas/ui/value-format.v1` (kn-dev spec p2/43 R33, p8/14 R14). Each optional
+ * member fits only some kinds; one that does not is ignored here (kn-core and the view checks
+ * refuse it on write).
+ */
 export interface ValueFormat {
   readonly kind: ValueKind;
-  /** `duration` only: the unit the value is in (default `ms`). */
-  readonly unit?: DurationUnit | undefined;
+  /** `duration`: the unit the value is in (default `ms`). `unit`: an ECMA-402 simple unit. */
+  readonly unit?: DurationUnit | string | undefined;
   /** `currency` only: an ISO 4217 code. */
   readonly currency?: string | undefined;
   /** 0–6 fractional digits: the maximum, and the minimum for `currency`. */
   readonly digits?: number | undefined;
+  /** 0–6: at least this many fractional digits (number, currency, percent, unit). */
+  readonly minDigits?: number | undefined;
+  /** number, integer, currency: `compact` shows `1.2M`. */
+  readonly notation?: 'standard' | 'compact' | undefined;
+  /** number, integer, currency, percent, unit: group the thousands (default true). */
+  readonly grouping?: boolean | undefined;
+  readonly signDisplay?: 'auto' | 'always' | 'exceptZero' | 'negative' | undefined;
+  /** currency only. */
+  readonly currencyDisplay?: 'symbol' | 'narrowSymbol' | 'code' | 'name' | undefined;
+  /** currency only: a negative amount in parentheses. */
+  readonly accounting?: boolean | undefined;
+  /** percent only: a fraction (default) or points (12.5 is 12.5%). */
+  readonly scale?: 'fraction' | 'points' | undefined;
+  /** unit only (default `short`). */
+  readonly unitDisplay?: 'short' | 'narrow' | 'long' | undefined;
+  /** datetime, date: the date's form (default medium; `time` is a datetime's). */
+  readonly dateForm?: DateForm | undefined;
+  /** datetime, date: the relative age beside the value; a display concern, not this text's. */
+  readonly age?: boolean | undefined;
 }
 
 export interface FormatContext {
@@ -111,18 +146,67 @@ export function instantMs(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-function formatDateTime(value: unknown, context: FormatContext): string {
+/** A date's (or a datetime's) `Intl` options for a form; the default is medium. */
+function dateOptions(form: DateForm | undefined, withTime: boolean): Intl.DateTimeFormatOptions {
+  switch (form) {
+    case 'time':
+      return withTime ? { hour: 'numeric', minute: '2-digit' } : { dateStyle: 'medium' };
+    case 'monthDay':
+      return { month: 'short', day: 'numeric' };
+    case 'monthYear':
+      return { month: 'long', year: 'numeric' };
+    case 'year':
+      return { year: 'numeric' };
+    case 'weekday':
+      return { weekday: 'short' };
+    case 'full':
+      return { dateStyle: 'full' };
+    default:
+      return withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' };
+  }
+}
+
+function formatDateTime(value: unknown, context: FormatContext, form: DateForm | undefined, dateOnly: boolean): string {
   if (typeof value === 'string' && DATE_ONLY.test(value)) {
     // A DATE has no zone (p2/28): show the calendar date as written.
     const time = Date.parse(`${value}T00:00:00Z`);
     if (!Number.isFinite(time)) return MISSING;
-    return dateTimeFormat(context.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(time);
+    return dateTimeFormat(context.locale, { ...dateOptions(form, false), timeZone: 'UTC' }).format(time);
   }
   const time = instantMs(value);
   if (time === null) return MISSING;
-  return dateTimeFormat(context.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: context.timeZone }).format(
-    time,
-  );
+  return dateTimeFormat(context.locale, { ...dateOptions(form, !dateOnly), timeZone: context.timeZone }).format(time);
+}
+
+/** The members every number-like kind shares: grouping and the sign. */
+function shared(format: ValueFormat | undefined): Intl.NumberFormatOptions {
+  const options: Intl.NumberFormatOptions = {};
+  if (format?.grouping === false) options.useGrouping = false;
+  if (format?.signDisplay !== undefined) options.signDisplay = format.signDisplay;
+  return options;
+}
+
+/**
+ * Fraction digits: at most `digits` (else `fallback`, none for undefined), at least `minDigits`.
+ * With compact notation and no `digits`, the locale's compact rounding.
+ */
+function fraction(
+  digits: number | undefined,
+  minDigits: number | undefined,
+  fallback: number | undefined,
+  compact: boolean,
+): Intl.NumberFormatOptions {
+  const max = digits ?? (compact ? undefined : fallback);
+  if (max === undefined) return minDigits === undefined ? {} : { minimumFractionDigits: minDigits };
+  if (minDigits === undefined) return { maximumFractionDigits: max };
+  const least = Math.min(minDigits, max);
+  return { minimumFractionDigits: least, maximumFractionDigits: max };
+}
+
+/** Exact decimal text divided by 100 (a percent's points), never through a float. */
+function fromPoints(number: number | string): number | string {
+  if (typeof number === 'number') return number / 100;
+  return `${number}e-2`;
 }
 
 function text(value: unknown): string {
@@ -141,15 +225,21 @@ export function formatValue(value: unknown, format: ValueFormat | undefined, con
   if (value === null || value === undefined) return MISSING;
   const kind: ValueKind = format?.kind ?? (numericInput(value) === null ? 'text' : 'number');
   const digits = clampDigits(format?.digits);
+  const minDigits = clampDigits(format?.minDigits);
+  const compact = format?.notation === 'compact';
+  const notation: Intl.NumberFormatOptions = compact ? { notation: 'compact' } : {};
   switch (kind) {
     case 'text':
       return text(value);
     case 'datetime':
-      return formatDateTime(value, context);
+      return formatDateTime(value, context, format?.dateForm, false);
+    case 'date':
+      return formatDateTime(value, context, format?.dateForm, true);
     case 'duration': {
       const number = numericInput(value);
       if (number === null) return MISSING;
-      return formatDuration(Number(number) * DURATION_MS[format?.unit ?? 'ms'], context.locale);
+      const unit = format?.unit !== undefined && format.unit in DURATION_MS ? (format.unit as DurationUnit) : 'ms';
+      return formatDuration(Number(number) * DURATION_MS[unit], context.locale);
     }
     case 'bytes': {
       const number = numericInput(value);
@@ -159,39 +249,82 @@ export function formatValue(value: unknown, format: ValueFormat | undefined, con
     case 'currency': {
       const number = numericInput(value);
       if (number === null) return MISSING;
-      const options: Intl.NumberFormatOptions =
-        digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits };
+      const options: Intl.NumberFormatOptions = {
+        ...notation,
+        ...(digits === undefined
+          ? minDigits === undefined
+            ? {}
+            : { minimumFractionDigits: minDigits }
+          : { minimumFractionDigits: Math.min(minDigits ?? digits, digits), maximumFractionDigits: digits }),
+        ...shared(format),
+      };
       const currency = format?.currency;
       if (currency !== undefined && /^[A-Za-z]{3}$/.test(currency)) {
         try {
           return formatDecimal(
-            numberFormat(context.locale, { ...options, style: 'currency', currency: currency.toUpperCase() }),
+            numberFormat(context.locale, {
+              ...options,
+              style: 'currency',
+              currency: currency.toUpperCase(),
+              ...(format?.currencyDisplay === undefined ? {} : { currencyDisplay: format.currencyDisplay }),
+              ...(format?.accounting === true ? { currencySign: 'accounting' } : {}),
+            }),
             number,
           );
         } catch {
           // An unknown code falls back to the plain number below.
         }
       }
-      return formatDecimal(numberFormat(context.locale, digits === undefined ? {} : options), number);
+      return formatDecimal(numberFormat(context.locale, options), number);
     }
     case 'percent': {
       const number = numericInput(value);
       if (number === null) return MISSING;
       return formatDecimal(
-        numberFormat(context.locale, { style: 'percent', maximumFractionDigits: digits ?? 1 }),
-        number,
+        numberFormat(context.locale, { style: 'percent', ...fraction(digits, minDigits, 1, false), ...shared(format) }),
+        format?.scale === 'points' ? fromPoints(number) : number,
       );
+    }
+    case 'unit': {
+      const number = numericInput(value);
+      if (number === null) return MISSING;
+      const options = { ...fraction(digits, minDigits, undefined, false), ...shared(format) };
+      try {
+        return formatDecimal(
+          numberFormat(context.locale, {
+            ...options,
+            style: 'unit',
+            unit: format?.unit ?? '',
+            unitDisplay: format?.unitDisplay ?? 'short',
+          }),
+          number,
+        );
+      } catch {
+        // A unit this ICU does not know: the number alone.
+        return formatDecimal(numberFormat(context.locale, options), number);
+      }
     }
     case 'integer': {
       const number = numericInput(value);
       if (number === null) return MISSING;
-      return formatDecimal(numberFormat(context.locale, { maximumFractionDigits: 0 }), number);
+      return formatDecimal(
+        numberFormat(context.locale, {
+          ...notation,
+          ...(compact ? {} : { maximumFractionDigits: 0 }),
+          ...shared(format),
+        }),
+        number,
+      );
     }
     case 'number': {
       const number = numericInput(value);
       if (number === null) return MISSING;
       return formatDecimal(
-        numberFormat(context.locale, digits === undefined ? {} : { maximumFractionDigits: digits }),
+        numberFormat(context.locale, {
+          ...notation,
+          ...fraction(digits, minDigits, undefined, compact),
+          ...shared(format),
+        }),
         number,
       );
     }

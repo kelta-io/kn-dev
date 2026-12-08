@@ -120,6 +120,11 @@ pub const CLASSIFIED: &[Classified] = &[
     ),
     plan(
         FIELDS,
+        "value-display",
+        "value_display::problems over the end-state collection (kn-dev spec p8/14 R16–R18, R21, R22)",
+    ),
+    plan(
+        FIELDS,
         "icon-check",
         "config_plan::icon_problems (kn-dev spec p8/14 R4)",
     ),
@@ -500,6 +505,15 @@ pub fn field_problems(
     }
     // `auto-number`.
     errors.extend(crate::auto_number::problem(before, &after));
+    // `value-display`.
+    errors.extend(crate::value_display::problems(&crate::value_display::Judged {
+        user: Some(&user),
+        catalog: inputs.catalog,
+        registry: inputs.registry,
+        limits: inputs.limits,
+        before,
+        after: &after,
+    })?);
     // One refusal per attribute and code, as the apply's stage 8 answers them.
     let mut seen = BTreeSet::new();
     errors.retain(|error| seen.insert((error.field.clone(), error.code().to_owned())));

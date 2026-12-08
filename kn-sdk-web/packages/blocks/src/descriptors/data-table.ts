@@ -1,4 +1,5 @@
 import type { ComponentDescriptor, ComponentDescriptorProp } from '@kn/sdk';
+import { VALUE_FORMAT } from './format-prop.ts';
 
 /** A path into a row, as a source binding's. */
 const PATH: ComponentDescriptorProp = {
@@ -18,7 +19,7 @@ export const dataTableDescriptor: ComponentDescriptor = {
     "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
   category: 'data',
   icon: 'table',
-  version: '1.3.0',
+  version: '1.4.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -50,12 +51,14 @@ export const dataTableDescriptor: ComponentDescriptor = {
             label: { type: 'string', title: 'Label', maxLength: 200, 'x-kn-bindable': true },
             path: { ...PATH, title: 'Path', description: 'The value: a path into the row, as a source binding.' },
             format: {
-              type: 'string',
               title: 'Format',
-              enum: ['text', 'number', 'duration', 'datetime', 'bytes', 'status', 'reference'],
               default: 'text',
               description:
-                "duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
+                "A cell format name, or a value format (kn-dev spec p8/14 R24). duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
+              anyOf: [
+                { type: 'string', enum: ['text', 'number', 'duration', 'datetime', 'bytes', 'status', 'reference'] },
+                VALUE_FORMAT,
+              ],
             },
           },
         },

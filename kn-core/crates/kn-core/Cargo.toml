@@ -109,6 +109,7 @@ kn-outbox = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 kn-telemetry = { workspace = true, features = ["testing"] }
+opentelemetry_sdk = { workspace = true, features = ["metrics", "testing"] }
 tower.workspace = true
 rustls.workspace = true
 stats_alloc.workspace = true

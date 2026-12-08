@@ -24,6 +24,8 @@ pub struct AdmissionState {
     db: Db,
     tenants: Arc<dyn TenantScopes>,
     token: Secret<String>,
+    /// [`ledger::credential_generation`] of `token`.
+    generation: Arc<str>,
 }
 
 impl std::fmt::Debug for AdmissionState {
@@ -35,7 +37,13 @@ impl std::fmt::Debug for AdmissionState {
 impl AdmissionState {
     /// Answers callers that present `token`, on `db`, finding tenants through `tenants`.
     pub fn new(db: Db, tenants: Arc<dyn TenantScopes>, token: Secret<String>) -> Self {
-        Self { db, tenants, token }
+        let generation = ledger::credential_generation(token.expose()).into();
+        Self {
+            db,
+            tenants,
+            token,
+            generation,
+        }
     }
 }
 
@@ -76,7 +84,7 @@ async fn create(State(state): State<AdmissionState>, headers: HeaderMap, bytes: 
         Ok(request) => request,
         Err(response) => return *response,
     };
-    match ledger::create_context(&state.db, request.incarnation_id).await {
+    match ledger::create_context(&state.db, request.incarnation_id, &state.generation).await {
         Ok(context) => (StatusCode::CREATED, axum::Json(context)).into_response(),
         Err(refusal) => refused(&refusal),
     }

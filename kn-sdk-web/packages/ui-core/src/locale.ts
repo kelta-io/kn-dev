@@ -6,14 +6,30 @@
  * `ui/conformance/format/specs.json` fixes what it draws, for every host.
  */
 
-/** The core's format spec (R33). */
+/**
+ * The core's format spec (R33), with kn-dev spec p8/14 R15's members: each is sent only when the
+ * value format says so. A percent's `scale` is the core's (it divides points by 100 first).
+ */
 export interface FormatSpec {
-  readonly kind: 'number' | 'integer' | 'percent' | 'currency' | 'datetime' | 'date';
+  readonly kind: 'number' | 'integer' | 'percent' | 'currency' | 'unit' | 'datetime' | 'date';
   readonly value: string;
   readonly digits?: number;
   readonly style?: string;
   readonly currency?: string;
   readonly timeZone?: string;
+  /** At least this many fraction digits (number, percent, currency, unit). */
+  readonly minDigits?: number;
+  /** `compact` (number, integer, currency); with no `digits`, the locale's compact rounding. */
+  readonly notation?: 'standard' | 'compact';
+  /** Sent only as `false`. */
+  readonly grouping?: boolean;
+  readonly signDisplay?: 'auto' | 'always' | 'exceptZero' | 'negative';
+  readonly currencyDisplay?: 'symbol' | 'narrowSymbol' | 'code' | 'name';
+  /** A negative currency in the locale's accounting form. */
+  readonly accounting?: boolean;
+  /** The kind `unit`'s ECMA-402 simple unit. */
+  readonly unit?: string;
+  readonly unitDisplay?: 'short' | 'narrow' | 'long';
 }
 
 /** What the WASM's constructor takes: JSON spec text in, display text out. */
@@ -72,34 +88,93 @@ function digitsOf(spec: FormatSpec, fallback: number): number {
   return typeof spec.digits === 'number' && Number.isInteger(spec.digits) ? spec.digits : fallback;
 }
 
+const hasDigits = (spec: FormatSpec): boolean => typeof spec.digits === 'number' && Number.isInteger(spec.digits);
+const minDigitsOf = (spec: FormatSpec): number | undefined =>
+  typeof spec.minDigits === 'number' && Number.isInteger(spec.minDigits) ? spec.minDigits : undefined;
+const compact = (spec: FormatSpec): boolean => spec.notation === 'compact';
+
+/** The members every number-like kind shares: grouping and the sign. */
+function shared(spec: FormatSpec): Intl.NumberFormatOptions {
+  const options: Intl.NumberFormatOptions = {};
+  if (spec.grouping === false) options.useGrouping = false;
+  if (spec.signDisplay !== undefined) options.signDisplay = spec.signDisplay;
+  return options;
+}
+
+/**
+ * Fraction digits: at most `digits` (else `fallback`), at least `minDigits` (else `floor`). With
+ * compact notation and no `digits`, nothing: the locale's compact rounding (`1.2M`).
+ */
+function fraction(spec: FormatSpec, fallback: number, floor: number): Intl.NumberFormatOptions {
+  const min = minDigitsOf(spec);
+  if (compact(spec) && !hasDigits(spec)) return min === undefined ? {} : { minimumFractionDigits: min };
+  const max = digitsOf(spec, fallback);
+  const least = min ?? floor;
+  return { maximumFractionDigits: Math.max(max, least), minimumFractionDigits: Math.min(least, Math.max(max, least)) };
+}
+
 /** One spec's display text in `tag`. */
 export function formatSpec(tag: string, spec: FormatSpec): string {
+  const notation: Intl.NumberFormatOptions = compact(spec) ? { notation: 'compact' } : {};
   switch (spec.kind) {
     case 'number': {
-      const digits = digitsOf(spec, 3);
       const fixed = spec.style === 'fixed';
       return decimal(
-        numberFormat(tag, { maximumFractionDigits: digits, minimumFractionDigits: fixed ? digits : 0 }),
+        numberFormat(tag, {
+          ...notation,
+          ...fraction(spec, 3, fixed ? digitsOf(spec, 3) : 0),
+          ...shared(spec),
+        }),
         spec.value,
       );
     }
     case 'integer':
-      return decimal(numberFormat(tag, { maximumFractionDigits: 0 }), spec.value);
+      return decimal(
+        numberFormat(tag, { ...notation, ...(compact(spec) ? {} : { maximumFractionDigits: 0 }), ...shared(spec) }),
+        spec.value,
+      );
     case 'percent':
-      return decimal(numberFormat(tag, { style: 'percent', maximumFractionDigits: digitsOf(spec, 1) }), spec.value);
-    case 'currency': {
-      const digits =
-        typeof spec.digits === 'number'
-          ? { minimumFractionDigits: spec.digits, maximumFractionDigits: spec.digits }
-          : {};
+      return decimal(numberFormat(tag, { style: 'percent', ...fraction(spec, 1, 0), ...shared(spec) }), spec.value);
+    case 'unit': {
       try {
         return decimal(
-          numberFormat(tag, { ...digits, style: 'currency', currency: spec.currency ?? 'XXX' }),
+          numberFormat(tag, {
+            style: 'unit',
+            unit: spec.unit ?? '',
+            unitDisplay: spec.unitDisplay ?? 'short',
+            ...fraction(spec, 3, 0),
+            ...shared(spec),
+          }),
+          spec.value,
+        );
+      } catch {
+        // A unit this ICU does not know: the number alone.
+        return decimal(numberFormat(tag, { ...fraction(spec, 3, 0), ...shared(spec) }), spec.value);
+      }
+    }
+    case 'currency': {
+      const min = minDigitsOf(spec);
+      const digits: Intl.NumberFormatOptions =
+        typeof spec.digits === 'number'
+          ? { minimumFractionDigits: Math.min(min ?? spec.digits, spec.digits), maximumFractionDigits: spec.digits }
+          : min === undefined
+            ? {}
+            : { minimumFractionDigits: min };
+      const members: Intl.NumberFormatOptions = {
+        ...notation,
+        ...digits,
+        ...shared(spec),
+        ...(spec.currencyDisplay === undefined ? {} : { currencyDisplay: spec.currencyDisplay }),
+        ...(spec.accounting === true ? { currencySign: 'accounting' } : {}),
+      };
+      try {
+        return decimal(
+          numberFormat(tag, { ...members, style: 'currency', currency: spec.currency ?? 'XXX' }),
           spec.value,
         );
       } catch {
         // A code this ICU does not know: the number alone.
-        return decimal(numberFormat(tag, digits), spec.value);
+        return decimal(numberFormat(tag, { ...notation, ...digits, ...shared(spec) }), spec.value);
       }
     }
     case 'datetime': {

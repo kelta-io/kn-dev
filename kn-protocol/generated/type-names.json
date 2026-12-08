@@ -29,6 +29,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/jsonapi/error-document.schema.json": "ErrorDocument",
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json": "AutoNumberDefinition",
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-schema.v1.schema.json": "CollectionSchema",
+  "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json": "FieldDisplay",
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json": "FormulaDiagnostic",
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula-environment.v1.schema.json": "FormulaEnvironment",
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json": "FormulaDefinition",
@@ -113,6 +114,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-safe-entry.v1.schema.json": "UiSafeEntry",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-logo.v1.schema.json": "UiThemeLogo",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json": "UiThemeTokens",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json": "ValueFormat",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/view-render.v1.schema.json": "ViewRenderDocument",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json": "ViewDefinition"
 }

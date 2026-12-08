@@ -62,6 +62,8 @@ pub mod theme;
 pub mod ui_messages;
 pub mod unique_constraints;
 pub mod validate;
+pub mod value_display;
+pub mod value_format;
 pub mod writable_by;
 
 #[cfg(test)]

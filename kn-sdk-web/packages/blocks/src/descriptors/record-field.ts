@@ -1,4 +1,5 @@
 import type { ComponentDescriptor } from '@kn/sdk';
+import { FIELD_DISPLAY } from './format-prop.ts';
 
 /** `kn.record-field`: One field of the page's record, with its formatter and inline edit. A field the caller may not read renders nothing. */
 export const recordFieldDescriptor: ComponentDescriptor = {
@@ -8,7 +9,7 @@ export const recordFieldDescriptor: ComponentDescriptor = {
     "One field of the page's record, with its formatter and inline edit. A field the caller may not read renders nothing.",
   category: 'data',
   icon: 'file',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -58,6 +59,12 @@ export const recordFieldDescriptor: ComponentDescriptor = {
         title: 'Required',
         description: 'Adds a client check to inline edit; the server keeps its own rules.',
         'x-kn-order': 5,
+      },
+      display: {
+        ...FIELD_DISPLAY,
+        description:
+          "How the value shows here: each member replaces the field's own display (kn-dev spec p8/14 R24); rules are replaced whole.",
+        'x-kn-order': 6,
       },
     },
     additionalProperties: false,

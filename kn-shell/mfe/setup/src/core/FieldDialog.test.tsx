@@ -262,3 +262,37 @@ it('a stored field takes a BOOLEAN condition; a formula field takes none (kn-dev
   expect(onSubmit).toHaveBeenCalledOnce();
   expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty('applicableWhen');
 });
+
+describe('the Display section (kn-dev spec p8/14 R27)', () => {
+  it("sends the type's display and refuses a rule with no condition", async () => {
+    const { user, dialog, onSubmit } = renderDialog();
+    expect(within(dialog).queryByTestId('field-dialog-display')).toBeNull();
+    await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'share');
+    await user.type(within(dialog).getByLabelText('Display name'), 'Share');
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'DOUBLE');
+    const display = within(dialog).getByTestId('field-dialog-display');
+    await user.selectOptions(within(display).getByTestId('field-dialog-display-kind'), 'percent');
+    await user.click(within(display).getByTestId('field-dialog-display-add-rule'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(within(display).getByRole('alert')).toHaveTextContent('every rule needs a condition');
+    await user.click(within(display).getByTestId('field-dialog-display-rule-0-remove'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'DOUBLE', display: { format: { kind: 'percent' } } }),
+    );
+  });
+
+  it('drops what a changed type does not take', async () => {
+    const { user, dialog, onSubmit } = renderDialog();
+    await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'country');
+    await user.type(within(dialog).getByLabelText('Display name'), 'Country');
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'DOUBLE');
+    await user.selectOptions(within(dialog).getByTestId('field-dialog-display-kind'), 'bytes');
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
+    expect(within(dialog).queryByTestId('field-dialog-display-kind')).toBeNull();
+    await user.click(within(dialog).getByTestId('field-dialog-display-flag'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ type: 'STRING', display: { valueIcon: 'flag' } }));
+  });
+});

@@ -63,9 +63,9 @@ async fn row(h: &Harness, user: Uuid, id: &str) -> (StatusCode, Value) {
     h.get(&api_path(&h.b, &format!("{JOBS}/{id}")), &h.b, user).await
 }
 
-/// The job once final, within 60 s.
+/// The job once final, within 180 s: a loaded CI runner has taken over 60 s for 2 000 rows.
 async fn finished(h: &Harness, id: &str) -> Value {
-    for _ in 0..600 {
+    for _ in 0..1_800 {
         let (status, body) = row(h, h.b.admin, id).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         if matches!(

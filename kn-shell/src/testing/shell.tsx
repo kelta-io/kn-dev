@@ -390,6 +390,8 @@ export interface ShellOptions {
   readonly userId?: string | null;
   /** `/api/me` `timeZone` (kn-dev spec p2/43 Q1). */
   readonly timeZone?: string | null;
+  /** `/api/me` `locale` (kn-dev spec p8/14 R29). */
+  readonly locale?: string | null;
 }
 
 /** A `MediaQueryList` that never changes. */
@@ -448,6 +450,7 @@ export function testShell(options: ShellOptions = {}) {
       displayName: 'Ada Admin',
       profileId: null,
       timeZone: options.timeZone ?? null,
+      locale: options.locale ?? null,
     },
     email: options.email === undefined ? 'admin@example.com' : options.email,
     permissions: {

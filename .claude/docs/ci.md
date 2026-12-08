@@ -135,7 +135,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   and macOS, automatic signing with the key, exported `.ipa` and `.pkg`) and, unless a dry run,
   uploads both to TestFlight with `altool`; a dry run keeps the exports as an artifact for 7 days.
   `nightly.yml` calls it with `unsigned: true`: the same archives, no secret, no signing.
-- **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
+- **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`; both upload their build, `wasm-guests` and `renderer`, even when the digest step fails, so a moved digest's binary is CI's to commit), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside
   `acceptance/` too (`kn-identity/conformance/**` and the `scripts/` and `schemas/` files it copies).
@@ -179,7 +179,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   writes. It builds the WASM in a pinned `linux/amd64` Rust container (CI's bytes: Cargo hashes the
   host into symbols, so a native macOS build differs), runs the proof, and rebuilds the view app;
   files equal to the committed ones are left alone. It needs Docker, Node, pnpm and wasm-bindgen
-  0.2.130; the first run takes a few minutes under emulation, later ones seconds. Without it the
+  0.2.130; the first run in a checkout takes a few minutes under emulation, later ones seconds (its
+  Cargo target is a Docker volume named after the checkout, since a target shared by two worktrees
+  hands one the other's WASM; `docker volume ls -q -f name=kn-ui-core-wasm` lists them, and a
+  removed worktree's goes with `docker volume rm`). Without it the
   first push fails `UI core WASM` and `MCP view app` (and the TypeScript job's
   `conformance.test.ts` and `build.test.ts`), and their two artifacts hold the files to commit.
 - **Test databases:** `eval "$(scripts/test-db.sh up)"` runs CI's PostgreSQL and PgBouncer step on

@@ -14,7 +14,9 @@
 //! and `ws` routes under `/{slug}/modules/{moduleId}/…`, through the edge to a recording HTTPS
 //! module. Module calls never go to a loopback address (spec p4/02 C11), so the module listens on
 //! this machine's own address, with a certificate for that address from a CA made per run, which
-//! `KN_TLS_EXTRA_CA_FILE` hands core.
+//! `KN_TLS_EXTRA_CA_FILE` hands core. The module's TLS offers `h2` before `http/1.1` by ALPN, as a
+//! module behind an ordinary HTTPS server does: the socket's handshake must still agree on
+//! HTTP/1.1 (spec p4/06 C19).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -411,11 +413,13 @@ const ROUTES_MODULE: &str = "acc-routes";
 /// Every wait of the route test: a bound on each step, never a fixed sleep.
 const WAIT: Duration = Duration::from_secs(20);
 
-/// One request the recording module received: its head (request line and headers) and body.
+/// One request the recording module received: its head (request line and headers), its body, and
+/// the protocol its connection's TLS handshake negotiated by ALPN (`None`: none was offered).
 #[derive(Clone, Debug)]
 struct Seen {
     head: String,
     body: Vec<u8>,
+    alpn: Option<Vec<u8>>,
 }
 
 impl Seen {
@@ -442,7 +446,7 @@ fn local_address() -> std::net::IpAddr {
 }
 
 /// A CA made for this run and a server certificate it issued for `ip`: the CA's PEM (for
-/// `KN_TLS_EXTRA_CA_FILE`) and the module's TLS acceptor.
+/// `KN_TLS_EXTRA_CA_FILE`) and the module's TLS acceptor, which offers `h2` and `http/1.1`.
 fn module_tls(ip: std::net::IpAddr) -> (String, tokio_rustls::TlsAcceptor) {
     use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair, KeyUsagePurpose};
     use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -457,7 +461,7 @@ fn module_tls(ip: std::net::IpAddr) -> (String, tokio_rustls::TlsAcceptor) {
         .unwrap()
         .signed_by(&key, &ca)
         .unwrap();
-    let config = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
+    let mut config = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
         tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
@@ -468,6 +472,7 @@ fn module_tls(ip: std::net::IpAddr) -> (String, tokio_rustls::TlsAcceptor) {
         PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
     )
     .unwrap();
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     (ca.pem(), tokio_rustls::TlsAcceptor::from(Arc::new(config)))
 }
 
@@ -489,6 +494,7 @@ async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option
     let mut seen = Seen {
         head,
         body: read[end..].to_vec(),
+        alpn: None,
     };
     let length: usize = seen.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     while seen.body.len() < length {
@@ -539,9 +545,11 @@ impl RoutesModule {
                     let Ok(mut tls) = acceptor.accept(tcp).await else {
                         return;
                     };
-                    let Some(request) = read_request(&mut tls).await else {
+                    let alpn = tls.get_ref().1.alpn_protocol().map(<[u8]>::to_vec);
+                    let Some(mut request) = read_request(&mut tls).await else {
                         return;
                     };
+                    request.alpn = alpn;
                     recorded.lock().unwrap().push(request.clone());
                     answer(tls, &files, request).await;
                 });
@@ -768,7 +776,8 @@ impl Api {
 /// `/acme/modules/{moduleId}/…` pass the edge's derived route, reach core's route proxy and the
 /// module at `{baseUrl}/routes{rest}` with the raw query and body, signed with the route and the
 /// caller and without the user's token, and the module's answers reach the client: the JSON body,
-/// the stream's first event, and the socket's echo.
+/// the stream's first event, and the socket's echo, tunnelled through the edge's listener to a
+/// module whose TLS offers `h2` and `http/1.1` (the handshake negotiates `http/1.1`).
 #[sqlx::test(migrations = false)]
 async fn a_module_route_through_the_edge_reaches_a_recording_module(pool: PgPoolOptions, connect: PgConnectOptions) {
     use futures_util::{SinkExt as _, StreamExt as _};
@@ -931,6 +940,18 @@ async fn a_module_route_through_the_edge_reaches_a_recording_module(pool: PgPool
         shake.header("kn-access-token").is_none(),
         "no principal token on a socket"
     );
+    // The module offered `h2` first; the handshake's connection agreed on HTTP/1.1, the only
+    // protocol it offered, and every other call offered none, so none of them spoke `h2`.
+    assert_eq!(shake.alpn.as_deref(), Some(&b"http/1.1"[..]), "the socket's ALPN");
+    let others: Vec<_> = module
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|seen| seen.target() != "/routes/live")
+        .map(|seen| seen.alpn.clone())
+        .collect();
+    assert!(!others.is_empty() && others.iter().all(Option::is_none), "{others:?}");
 
     serve.stop();
     std::fs::remove_file(&ca_file).unwrap();

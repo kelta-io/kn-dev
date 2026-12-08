@@ -127,6 +127,12 @@
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json"
     },
     {
+      "name": "columnDisplay",
+      "type": "JSON",
+      "description": "Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json"
+    },
+    {
       "name": "ownerId",
       "type": "LOOKUP",
       "reference": {

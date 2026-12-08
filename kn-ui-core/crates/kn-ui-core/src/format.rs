@@ -16,8 +16,20 @@
 //!   the zone.
 //! - `date {value, style?}`: a calendar date (`YYYY-MM-DD`), drawn as a medium date with no zone.
 //!
+//! - `unit {value, unit, digits, unitDisplay?}`: an ECMA-402 simple unit (kn-protocol
+//!   `ui/units.json`), drawn `short` unless `unitDisplay` says `narrow` or `long`.
+//!
 //! A date's or a datetime's `style` asks for less: `time` (hour and minute), `monthDay`,
-//! `monthYear`, `year`, `weekday` (short) or `full` (the full date). kn-protocol
+//! `monthYear`, `year`, `weekday` (short) or `full` (the full date). The format's `dateForm`
+//! (kn-dev spec p8/14 R14) is sent as this `style`; `medium` sends none.
+//!
+//! Kn-dev spec p8/14 R15 adds optional members, sent only when the format names them:
+//! `minDigits` (number, integer, percent, currency, unit: at least that many fractional digits),
+//! `grouping: false`, `signDisplay` (`always`, `exceptZero`, `negative`; `auto` is the default and
+//! is not sent), `notation: "compact"` (number, integer, currency: with no `digits` the core
+//! sends none and the host rounds as its locale's compact form does), and for currency
+//! `currencyDisplay` (`narrowSymbol`, `code`, `name`) and `accounting: true`. A percent's
+//! `scale: points` is the core's: it divides by 100 before sending. kn-protocol
 //! `ui/conformance/format/specs.json` fixes what each host draws for each spec.
 
 use jiff::Timestamp;
@@ -105,6 +117,65 @@ fn digits_of(format: Option<&Value>) -> Option<u32> {
     }
     // Truncated toward zero, then clamped: a whole number in 0..=6, so the cast is exact.
     Some(digits.trunc().clamp(0.0, 6.0) as u32)
+}
+
+/// The optional number members of `format` (R15) a spec of `kind` carries, in the host's terms.
+fn number_members(format: Option<&Value>, kind: &str) -> Vec<(&'static str, Value)> {
+    let Some(format) = format else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let numbers = ["number", "integer", "percent", "currency", "unit"];
+    if numbers.contains(&kind) {
+        if kind != "integer"
+            && let Some(least) = format.get("minDigits").and_then(Value::as_u64)
+        {
+            out.push(("minDigits", Value::from(least.min(6))));
+        }
+        if format.get("grouping") == Some(&Value::Bool(false)) {
+            out.push(("grouping", Value::Bool(false)));
+        }
+        if let Some(sign) = format
+            .get("signDisplay")
+            .and_then(Value::as_str)
+            .filter(|sign| ["always", "exceptZero", "negative"].contains(sign))
+        {
+            out.push(("signDisplay", Value::from(sign)));
+        }
+    }
+    if ["number", "integer", "currency"].contains(&kind) && compact(Some(format)) {
+        out.push(("notation", Value::from("compact")));
+    }
+    if kind == "currency" {
+        if let Some(display) = format
+            .get("currencyDisplay")
+            .and_then(Value::as_str)
+            .filter(|display| ["narrowSymbol", "code", "name"].contains(display))
+        {
+            out.push(("currencyDisplay", Value::from(display)));
+        }
+        if format.get("accounting") == Some(&Value::Bool(true)) {
+            out.push(("accounting", Value::Bool(true)));
+        }
+    }
+    out
+}
+
+/// Whether `format` asks for the compact notation.
+fn compact(format: Option<&Value>) -> bool {
+    format
+        .and_then(|f| f.get("notation"))
+        .and_then(Value::as_str)
+        == Some("compact")
+}
+
+/// A date format's `dateForm` as the spec's `style` (R14): none for `medium`.
+fn date_style(format: Option<&Value>) -> Option<(&'static str, Value)> {
+    format
+        .and_then(|f| f.get("dateForm"))
+        .and_then(Value::as_str)
+        .filter(|form| ["full", "time", "monthDay", "monthYear", "year", "weekday"].contains(form))
+        .map(|form| ("style", Value::from(form)))
 }
 
 /// `value` as JavaScript's `String()` would show it, for `text`.
@@ -245,25 +316,72 @@ pub(crate) fn format_value(
         .and_then(Value::as_str)
         .unwrap_or(if number.is_some() { "number" } else { "text" });
     let digits = digits_of(format);
+    let style = date_style(format);
     match kind {
         "datetime" => {
             if let Value::String(text) = value
                 && is_date_only(text)
             {
                 return if text.parse::<jiff::civil::Date>().is_ok() {
-                    locale.format(&spec("date", text.clone(), []))
+                    locale.format(&spec(
+                        "date",
+                        text.clone(),
+                        style.clone().filter(|(_, s)| s.as_str() != Some("time")),
+                    ))
                 } else {
                     MISSING.to_owned()
                 };
             }
             match instant_of(value) {
-                Some(instant) => locale.format(&spec(
-                    "datetime",
-                    instant.to_string(),
-                    [("timeZone", Value::from(time_zone))],
+                Some(instant) => {
+                    let mut extra = vec![("timeZone", Value::from(time_zone))];
+                    extra.extend(style);
+                    locale.format(&spec("datetime", instant.to_string(), extra))
+                }
+                None => MISSING.to_owned(),
+            }
+        }
+        // Kn-dev spec p8/14 R14: a calendar date; an instant shows its day in the zone.
+        "date" => {
+            let day = match value {
+                Value::String(text) if is_date_only(text) => text.parse::<jiff::civil::Date>().ok(),
+                other => instant_of(other).map(|instant| {
+                    let zone =
+                        crate::daterange::time_zone(time_zone).unwrap_or(jiff::tz::TimeZone::UTC);
+                    instant.to_zoned(zone).date()
+                }),
+            };
+            match day {
+                Some(day) => locale.format(&spec(
+                    "date",
+                    day.to_string(),
+                    style.clone().filter(|(_, s)| s.as_str() != Some("time")),
                 )),
                 None => MISSING.to_owned(),
             }
+        }
+        "unit" => {
+            let (Some(number), Some(unit)) = (
+                number,
+                format.and_then(|f| f.get("unit")).and_then(Value::as_str),
+            ) else {
+                return MISSING.to_owned();
+            };
+            let digits = digits.unwrap_or(3);
+            let mut extra = vec![("unit", Value::from(unit)), ("digits", Value::from(digits))];
+            if let Some(display) = format
+                .and_then(|f| f.get("unitDisplay"))
+                .and_then(Value::as_str)
+                .filter(|display| ["narrow", "long"].contains(display))
+            {
+                extra.push(("unitDisplay", Value::from(display)));
+            }
+            extra.extend(number_members(format, "unit"));
+            locale.format(&spec(
+                "unit",
+                number.round(digits, Rounding::HalfExpand).text(),
+                extra,
+            ))
         }
         "duration" => {
             let Some(number) = number else {
@@ -299,7 +417,16 @@ pub(crate) fn format_value(
                     if let Some(digits) = digits {
                         extra.push(("digits", Value::from(digits)));
                     }
+                    extra.extend(number_members(format, "currency"));
                     locale.format(&spec("currency", rounded.text(), extra))
+                }
+                None if compact(format) => {
+                    let mut extra: Vec<(&str, Value)> = digits
+                        .map(|d| ("digits", Value::from(d)))
+                        .into_iter()
+                        .collect();
+                    extra.extend(number_members(format, "number"));
+                    locale.format(&spec("number", rounded.text(), extra))
                 }
                 None => match digits {
                     Some(digits) => locale.format(&spec(
@@ -321,10 +448,20 @@ pub(crate) fn format_value(
         "percent" => match number {
             Some(number) => {
                 let digits = digits.unwrap_or(1);
+                // R14: `scale: points` reads 12.5 as 12.5%.
+                let fraction = if format.and_then(|f| f.get("scale")).and_then(Value::as_str)
+                    == Some("points")
+                {
+                    number.shifted_down(2)
+                } else {
+                    number
+                };
+                let mut extra = vec![("digits", Value::from(digits))];
+                extra.extend(number_members(format, "percent"));
                 locale.format(&spec(
                     "percent",
-                    number.round(digits + 2, Rounding::HalfExpand).text(),
-                    [("digits", Value::from(digits))],
+                    fraction.round(digits + 2, Rounding::HalfExpand).text(),
+                    extra,
                 ))
             }
             None => MISSING.to_owned(),
@@ -333,17 +470,25 @@ pub(crate) fn format_value(
             Some(number) => locale.format(&spec(
                 "integer",
                 number.round(0, Rounding::HalfExpand).text(),
-                [],
+                number_members(format, "integer"),
             )),
             None => MISSING.to_owned(),
         },
         "number" => match number {
+            // R15: compact with no digits leaves the rounding to the host's compact form.
+            Some(number) if digits.is_none() && compact(format) => locale.format(&spec(
+                "number",
+                number.text(),
+                number_members(format, "number"),
+            )),
             Some(number) => {
                 let digits = digits.unwrap_or(3);
+                let mut extra = vec![("digits", Value::from(digits))];
+                extra.extend(number_members(format, "number"));
                 locale.format(&spec(
                     "number",
                     number.round(digits, Rounding::HalfExpand).text(),
-                    [("digits", Value::from(digits))],
+                    extra,
                 ))
             }
             None => MISSING.to_owned(),
@@ -509,6 +654,78 @@ mod tests {
         assert_eq!(
             format_value(&json!(false), None, "UTC", &FixtureLocale),
             "false"
+        );
+    }
+
+    /// Kn-dev spec p8/14 R14, R15: the new members reach the host spec, in key order on the
+    /// fixture locale; `scale: points` and `dateForm` are the core's.
+    #[test]
+    fn value_format_members() {
+        assert_eq!(
+            shown(
+                json!(1_234_567),
+                json!({"kind": "number", "notation": "compact"})
+            ),
+            "⟦number:1234567|notation=compact⟧"
+        );
+        assert_eq!(
+            shown(
+                json!(2),
+                json!({"kind": "number", "digits": 3, "minDigits": 1, "grouping": false})
+            ),
+            "⟦number:2|digits=3|grouping=false|minDigits=1⟧"
+        );
+        assert_eq!(
+            shown(
+                json!(-1234.5),
+                json!({"kind": "currency", "currency": "EUR", "digits": 2, "accounting": true, "currencyDisplay": "code"})
+            ),
+            "⟦currency:-1234.5|accounting=true|currency=EUR|currencyDisplay=code|digits=2⟧"
+        );
+        assert_eq!(
+            shown(
+                json!(15_300),
+                json!({"kind": "integer", "notation": "compact", "signDisplay": "always"})
+            ),
+            "⟦integer:15300|notation=compact|signDisplay=always⟧"
+        );
+        assert_eq!(
+            shown(json!(12.5), json!({"kind": "percent", "scale": "points"})),
+            "⟦percent:0.125|digits=1⟧"
+        );
+        assert_eq!(
+            shown(json!(5), json!({"kind": "unit", "unit": "kilogram"})),
+            "⟦unit:5|digits=3|unit=kilogram⟧"
+        );
+        assert_eq!(
+            shown(
+                json!(2.5),
+                json!({"kind": "unit", "unit": "kilometer", "unitDisplay": "long"})
+            ),
+            "⟦unit:2.5|digits=3|unit=kilometer|unitDisplay=long⟧"
+        );
+        assert_eq!(
+            shown(
+                json!("2026-03-01"),
+                json!({"kind": "date", "dateForm": "monthYear"})
+            ),
+            "⟦date:2026-03-01|style=monthYear⟧"
+        );
+        assert_eq!(
+            format_value(
+                &json!("2026-03-29T22:00:00Z"),
+                Some(&json!({"kind": "date"})),
+                "Europe/Berlin",
+                &FixtureLocale
+            ),
+            "⟦date:2026-03-30⟧"
+        );
+        assert_eq!(
+            shown(
+                json!("2026-03-29T13:05:00Z"),
+                json!({"kind": "datetime", "dateForm": "time"})
+            ),
+            "⟦datetime:2026-03-29T13:05:00Z|style=time|timeZone=UTC⟧"
         );
     }
 

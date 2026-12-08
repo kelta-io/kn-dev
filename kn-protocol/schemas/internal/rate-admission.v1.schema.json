@@ -765,6 +765,7 @@
             "recovering",
             "context",
             "fenced",
+            "credential",
             "stale",
             "clock",
             "window",

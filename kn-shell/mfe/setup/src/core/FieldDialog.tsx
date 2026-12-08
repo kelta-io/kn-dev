@@ -2,8 +2,9 @@
 // detail: Name, Display name, Type (a native select over the active `field-types`: values are
 // keys, labels display names), Required and, for a reference type, Target collection. Editing
 // locks name, type and target ("Cannot change after creation", spec 07 `immutable`). The caller
-// owns what Submit does; its errors (server or its own checks) show at their fields.
-import { FormulaEditor } from '@kn/blocks';
+// owns what Submit does; its errors (server or its own checks) show at their fields. The Display
+// section is `@kn/blocks`' `FieldDisplayEditor` for the chosen type (kn-dev spec p8/14 R27).
+import { FieldDisplayEditor, FormulaEditor } from '@kn/blocks';
 import type { JsonValue } from '@kn/sdk';
 import { useCollections } from '@kn/shell-api';
 import { useMessages } from '@kn/shell-api/setup';
@@ -15,6 +16,7 @@ import {
   autoNumberOf,
   checkDraft,
   conditionOf,
+  displayFor,
   type FieldDraft,
   type FieldDraftErrors,
   type FieldDraftKey,
@@ -125,11 +127,13 @@ export function FieldDialog({
     const found = { ...checkDraft(draft, types), ...check?.(draft) };
     setProblems(found);
     if (Object.keys(found).length === 0) {
-      const { applicableWhen: _condition, ...rest } = draft;
+      const { applicableWhen: _condition, display: _display, ...rest } = draft;
       const condition = conditionOf(draft, types);
+      const display = displayFor(draft, types);
       onSubmit({
         ...rest,
         ...(condition === undefined ? {} : { applicableWhen: condition }),
+        ...(display === undefined ? {} : { display }),
         ...(reference ? {} : { referenceTarget: '' }),
         ...(formula === undefined ? {} : { formula, required: false }),
         ...(rollup === undefined ? {} : { rollup, required: false }),
@@ -313,6 +317,20 @@ export function FieldDialog({
               </p>
             )}
           </section>
+        )}
+        {draft.type === '' ? null : (
+          <FieldDisplayEditor
+            value={draft.display}
+            onChange={(display) => set('display', display ?? undefined)}
+            fieldType={draft.type}
+            returnType={formula?.returnType}
+            {...(collectionId === undefined ? {} : { collectionId })}
+            fieldSchema={context.schema}
+            computedFields={context.computed}
+            disabled={busy}
+            error={errorOf('display')}
+            testId="field-dialog-display"
+          />
         )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => onOpenChange(false)} testId="field-dialog-cancel">
