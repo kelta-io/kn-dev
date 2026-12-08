@@ -390,6 +390,30 @@ impl Stack {
         }
     }
 
+    /// A route call as the stack's user, acting through the install principal `via` (a delegated
+    /// call, kn-dev spec p8/05 C9: core signs `caller.via`).
+    pub(crate) async fn route_via(
+        &self,
+        via: Uuid,
+        key: &str,
+        method: Method,
+        rest: &str,
+    ) -> Answer {
+        let mut caller = self.user_caller(self.user);
+        caller.via = Some(kn_jose::call::CallerVia {
+            kind: kn_jose::call::VIA_MODULE.to_owned(),
+            user_id: via.to_string(),
+        });
+        let options = CallOptions {
+            caller: Some(caller),
+            ..CallOptions::default()
+        };
+        self.platform
+            .call_route(self.router.clone(), key, method, rest, None, &options)
+            .await
+            .unwrap()
+    }
+
     /// A route call as the stack's user.
     pub(crate) async fn route(
         &self,
@@ -461,6 +485,7 @@ impl Stack {
         Caller {
             tenant: self.tenant,
             creator: Creator::User(self.user),
+            via: None,
             assertion: Secret::new("assertion".to_owned()),
         }
     }

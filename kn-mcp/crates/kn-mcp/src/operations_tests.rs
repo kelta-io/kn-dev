@@ -116,13 +116,18 @@ fn entry(tag: Value, path: &str, method: &str, parameters: Value, body: Option<V
 
 // --- C1, C2 ---------------------------------------------------------------------------------------
 
-/// C1 (with p8/06 R18): only `/{tenantSlug}` operations under `/api/` and kn-identity's issuer
-/// base below `/{slug}/` are generated; a module route and `/{slug}/modules/` never are. The issuer
+/// C1 (with p8/06 R18, p8/05 C9): only `/{tenantSlug}` operations under `/api/`, kn-identity's
+/// issuer base below `/{slug}/`, and the `GET` reads of a module the manifest consents to in
+/// `moduleRoutes` are generated; another module route and `/{slug}/modules/` never are. The issuer
 /// base's `slug` is never an argument: the caller's tenant fills it.
 #[test]
 fn other_servers_are_never_generated() {
     for op in all() {
-        if op.server != TENANT_SERVER && op.server != ISSUER_SERVER {
+        let consented = op
+            .module
+            .as_ref()
+            .is_some_and(|m| CONSENTED_MODULES.contains(m));
+        if op.server != TENANT_SERVER && op.server != ISSUER_SERVER && !consented {
             assert_ne!(op.exclusion(), None, "{} on {}", op.operation_id, op.server);
             assert!(!op.drafted(), "{}", op.operation_id);
         }
@@ -130,6 +135,20 @@ fn other_servers_are_never_generated() {
     for op in GENERATED.iter().chain(DRAFTS.iter()) {
         match op.server.as_str() {
             TENANT_SERVER => assert!(op.path.starts_with("/api/"), "{}", op.path),
+            server if server.starts_with(MODULE_SERVER_PREFIX) => {
+                assert!(
+                    CONSENTED_MODULES.contains(op.module.as_deref().unwrap()),
+                    "{}",
+                    op.name
+                );
+                assert_eq!(
+                    (op.method.clone(), op.tier),
+                    (Method::GET, Tier::Read),
+                    "{}",
+                    op.name
+                );
+                assert!(!op.drafted(), "{}", op.name);
+            }
             ISSUER_SERVER => {
                 assert!(op.path.starts_with("/{slug}/"), "{}", op.path);
                 assert!(!op.path.starts_with("/{slug}/modules/"), "{}", op.path);
@@ -163,11 +182,111 @@ fn other_servers_are_never_generated() {
         Operation::of(&modules, &components).unwrap().exclusion(),
         Some(Exclusion::Server)
     );
-    let mut module = entry(tag, "/widgets", "GET", json!([]), None);
+    let mut module = entry(tag.clone(), "/widgets", "GET", json!([]), None);
     module["server"] = json!("/{tenantSlug}/modules/kn-files");
     assert_eq!(
         Operation::of(&module, &components).unwrap().exclusion(),
-        Some(Exclusion::Server)
+        None
+    );
+    module["server"] = json!("/{tenantSlug}/modules/acc-crm");
+    assert_eq!(
+        Operation::of(&module, &components).unwrap().exclusion(),
+        Some(Exclusion::Server),
+        "a module the manifest does not consent to"
+    );
+    let mut write = entry(
+        json!({"expose": "tool", "tier": "write", "gate": "none", "toolset": "files"}),
+        "/widgets",
+        "POST",
+        json!([]),
+        None,
+    );
+    write["server"] = json!("/{tenantSlug}/modules/kn-files");
+    assert_eq!(
+        Operation::of(&write, &components).unwrap().exclusion(),
+        Some(Exclusion::Server),
+        "only a GET read of a module route"
+    );
+    let mut bytes = entry(tag, "/api/widgets/{id}/pdf", "GET", json!([]), None);
+    bytes["successMediaType"] = json!("application/pdf");
+    assert_eq!(
+        Operation::of(&bytes, &components).unwrap().exclusion(),
+        Some(Exclusion::Server),
+        "bytes come only from a module route"
+    );
+}
+
+/// C9 (p8/06 R7): the manifest consents to kn-files' and kn-observability's routes, their reads
+/// are generated, and a call is one `GET` below `/{slug}/modules/<id>/`.
+#[test]
+fn consented_module_reads_are_generated() {
+    assert_eq!(
+        CONSENTED_MODULES
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["kn-files", "kn-observability"]
+    );
+    for name in [
+        "list_attachments",
+        "get_attachment",
+        "get_attachment_content",
+        "list_logs",
+        "list_requests",
+        "get_request",
+        "list_request_spans",
+        "get_request_span",
+        "list_metric_endpoints",
+        "list_metric_series",
+        "get_metric_summary",
+    ] {
+        assert!(generated(name).is_some(), "{name}");
+    }
+    assert!(generated("get_attachment_content").unwrap().blob);
+    assert!(!generated("get_attachment").unwrap().blob);
+    for id in [
+        "deleteAttachment",
+        "createAttachment",
+        "createAttachmentDownloadLink",
+    ] {
+        if let Some(found) = all().into_iter().find(|op| op.operation_id == id) {
+            assert_ne!(found.exclusion(), None, "{id}");
+        }
+    }
+    let list = request_of(
+        generated("list_attachments").unwrap(),
+        &json!({"filter": {"collection": "orders", "record": "o 1"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        (list.method.clone(), list.base, list.segments.clone()),
+        (
+            Method::GET,
+            Base::Module,
+            vec!["kn-files".to_owned(), "attachments".to_owned()]
+        )
+    );
+    assert_eq!(
+        list.query,
+        [
+            ("filter[collection]".to_owned(), "orders".to_owned()),
+            ("filter[record]".to_owned(), "o 1".to_owned()),
+        ]
+    );
+    let span = request_of(
+        generated("get_request_span").unwrap(),
+        &json!({"traceId": "0af7651916cd43dd8448eb211c80319c", "spanId": "b7ad6b7169203331"}),
+    )
+    .unwrap();
+    assert_eq!(
+        span.segments,
+        [
+            "kn-observability",
+            "requests",
+            "0af7651916cd43dd8448eb211c80319c",
+            "spans",
+            "b7ad6b7169203331"
+        ]
     );
 }
 
@@ -773,6 +892,127 @@ async fn no_content_is_done() {
     );
 }
 
+fn file(content_type: Option<&str>, body: &'static [u8]) -> kn_module::client::ModuleBytes {
+    kn_module::client::ModuleBytes {
+        content_type: content_type.map(str::to_owned),
+        body: bytes::Bytes::from_static(body),
+    }
+}
+
+/// C5: a non-JSON success is one embedded `resource`: base64 `blob`, `mimeType` the answer's
+/// `Content-Type` exactly, `uri` `kn://operations/<operationId>/<id>`; `structuredContent` is
+/// `{mediaType, bytes}`; the bytes are read with the bound `floor(max-result-bytes × 3 / 4)`.
+#[tokio::test]
+async fn binary_is_a_blob_with_the_answers_content_type() {
+    let fake = Fake::with_blobs(vec![Ok(file(
+        Some("text/html; charset=utf-8"),
+        b"<b>hi</b>",
+    ))]);
+    let result = call_as_admin(&fake, "get_attachment_content", json!({"id": UUID})).await;
+    assert!(!result.is_error, "{:?}", result.structured);
+    assert_eq!(
+        result.structured,
+        json!({"mediaType": "text/html; charset=utf-8", "bytes": 9})
+    );
+    let shown = result.to_json();
+    assert_eq!(
+        shown["content"],
+        json!([{"type": "resource", "resource": {
+            "uri": format!("kn://operations/getAttachmentContent/{UUID}"),
+            "mimeType": "text/html; charset=utf-8",
+            "blob": "PGI+aGk8L2I+",
+        }}])
+    );
+    let sent = fake.requests.lock().unwrap().clone();
+    assert_eq!(
+        (
+            sent[0].method.clone(),
+            sent[0].base,
+            sent[0].segments.clone()
+        ),
+        (
+            Method::GET,
+            Base::Module,
+            vec![
+                "kn-files".to_owned(),
+                "attachments".to_owned(),
+                UUID.to_owned(),
+                "content".to_owned()
+            ]
+        )
+    );
+    assert_eq!(*fake.bounds.lock().unwrap(), [786_432]);
+    assert_eq!(blob_bound(1_048_576), 786_432);
+    assert_eq!(blob_bound(65_537), 49_152);
+    let untyped = Fake::with_blobs(vec![Ok(file(None, b"x"))]);
+    let result = call_as_admin(&untyped, "get_attachment_content", json!({"id": UUID})).await;
+    assert_eq!(result.structured["mediaType"], "application/octet-stream");
+}
+
+/// C5: the blob's `uri` is a label: `resources/read` of it is `-32002`, with no request.
+#[tokio::test]
+async fn blob_uri_reads_32002() {
+    let fake = Fake::new(Vec::new());
+    let read = crate::resources::read(
+        &format!("kn://operations/getAttachmentContent/{UUID}"),
+        &fake,
+        crate::catalog::Limits::default(),
+        &Metrics::global(),
+    )
+    .await;
+    assert_eq!(read, Err(crate::resources::ReadError::NotFound));
+    assert!(fake.requests.lock().unwrap().is_empty());
+}
+
+/// C5: `sized` counts the blob's `content`, not only `structuredContent`; a file the client
+/// refuses at its bound is `RESULT_TOO_LARGE` too.
+#[tokio::test]
+async fn sized_counts_the_blob() {
+    let operations = Operations::of(&catalog(&EVERY_GATE), &Limits::default());
+    let fake = Fake::with_blobs(vec![Ok(file(Some("image/png"), &[0; 400]))]);
+    let result = call(
+        &operations,
+        &fake,
+        "get_attachment_content",
+        &json!({"id": UUID}),
+        500,
+        &Metrics::global(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.structured["errors"][0]["code"], "RESULT_TOO_LARGE");
+    assert!(
+        result.structured["errors"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("The file is larger")
+    );
+    let fake = Fake::with_blobs(vec![Err(ApiError::TooLarge)]);
+    let result = call(
+        &operations,
+        &fake,
+        "get_attachment_content",
+        &json!({"id": UUID}),
+        500,
+        &Metrics::global(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.structured["errors"][0]["code"], "RESULT_TOO_LARGE");
+    let fake = Fake::with_blobs(vec![Ok(file(Some("image/png"), &[0; 30]))]);
+    let result = call(
+        &operations,
+        &fake,
+        "get_attachment_content",
+        &json!({"id": UUID}),
+        500,
+        &Metrics::global(),
+    )
+    .await
+    .unwrap();
+    assert!(!result.is_error, "{:?}", result.structured);
+}
+
 /// C5: a redirect is never followed: the platform client answers a `3xx` as an error, which is a
 /// tool error, and nothing else is sent.
 #[tokio::test]
@@ -901,8 +1141,8 @@ fn only_toolset_operations_are_generated() {
     assert_eq!(none.exclusion(), Some(Exclusion::NoToolset));
 }
 
-/// C7 (with p8/06 §1): p8/06's reads are generated in toolset `admin`; kn-observability's module
-/// routes are not (R7 is deferred), and an operation p8/06 leaves untagged stays out.
+/// C7 (with p8/06 §1, R7): p8/06's reads are generated in toolset `admin`, kn-observability's
+/// module routes among them, and an operation p8/06 leaves untagged stays out.
 #[test]
 fn p8_06_reads_are_admin_tools() {
     let p8_06 = [
@@ -951,8 +1191,8 @@ fn p8_06_reads_are_admin_tools() {
     }
     for id in ["listLogs", "listRequests", "getRequest"] {
         assert!(
-            generated(&op(id).name).is_none(),
-            "{id}: a module route (R7 deferred)"
+            generated(&op(id).name).is_some(),
+            "{id}: a consented module route (R7)"
         );
     }
     for id in [

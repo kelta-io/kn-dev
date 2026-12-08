@@ -3,7 +3,9 @@
 //!
 //! A [`PlatformClient`] borrows the call it came from, so the token is never kept past the call
 //! (spec p4/02 M13). It sends the token only to `api_base`'s origin, below `{tenant_slug}/`
-//! (`/api/…`, and with [`PlatformClient::request_path`] the issuer base, kn-dev spec p8/06 R18),
+//! (`/api/…`, with [`PlatformClient::request_path`] the issuer base, kn-dev spec p8/06 R18, and
+//! with [`PlatformClient::module_get`] and [`PlatformClient::module_bytes`] another module's
+//! route, `GET` only, kn-dev spec p8/05 C9),
 //! follows no redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
 //! `api_timeout` and the call's remaining time (a task's client: the task's `expiresAt`).
 
@@ -78,6 +80,9 @@ pub(crate) struct Outbound {
     pub(crate) headers: HeaderMap,
     pub(crate) body: Option<Vec<u8>>,
     pub(crate) timeout: Duration,
+    /// The most bytes of the answer read: [`MAX_ANSWER_BYTES`], or less for
+    /// [`PlatformClient::module_bytes`] (kn-dev spec p8/05 C5).
+    pub(crate) max_body: usize,
 }
 
 /// One answer: the status and at most [`MAX_ANSWER_BYTES`] of body.
@@ -85,6 +90,16 @@ pub(crate) struct Inbound {
     pub(crate) status: StatusCode,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
+}
+
+/// The `2xx` answer of [`PlatformClient::module_bytes`] (kn-dev spec p8/05 C5): its bytes and its
+/// `Content-Type` exactly as the platform sent it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleBytes {
+    /// `Content-Type`, as sent; `None` without one.
+    pub content_type: Option<String>,
+    /// The body, at most the call's bound.
+    pub body: Bytes,
 }
 
 /// One answer of [`PlatformClient::request_answer`] (kn-dev spec p8/08 R15a): the status, the
@@ -128,18 +143,16 @@ async fn exchange(client: reqwest::Client, request: Outbound) -> Result<Inbound,
     if let Some(body) = request.body {
         builder = builder.body(body);
     }
+    let max_body = request.max_body.min(MAX_ANSWER_BYTES);
     let mut response = builder.send().await.map_err(transport_error)?;
     let status = response.status();
     let headers = response.headers().clone();
-    if response
-        .content_length()
-        .is_some_and(|length| length > MAX_ANSWER_BYTES as u64)
-    {
+    if response.content_length().is_some_and(|length| length > max_body as u64) {
         return Err(ClientError::TooLarge);
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-        if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+        if body.len() + chunk.len() > max_body {
             return Err(ClientError::TooLarge);
         }
         body.extend_from_slice(&chunk);
@@ -358,6 +371,20 @@ impl PlatformClient<'_> {
         body: Option<Vec<u8>>,
         if_match: Option<&str>,
     ) -> Result<Inbound, ClientError> {
+        self.exchange_with(method, url, body, if_match, JSON_API, MAX_ANSWER_BYTES)
+            .await
+    }
+
+    /// [`Self::exchange`] with its `Accept` and the most bytes of the answer read.
+    async fn exchange_with(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Vec<u8>>,
+        if_match: Option<&str>,
+        accept: &'static str,
+        max_body: usize,
+    ) -> Result<Inbound, ClientError> {
         let timeout = self.timeout();
         if timeout.is_zero() {
             return Err(ClientError::Timeout);
@@ -367,7 +394,7 @@ impl PlatformClient<'_> {
             .map_err(|_| ClientError::Request("the token is not a header value".into()))?;
         authorization.set_sensitive(true);
         headers.insert(http::header::AUTHORIZATION, authorization);
-        headers.insert(http::header::ACCEPT, HeaderValue::from_static(JSON_API));
+        headers.insert(http::header::ACCEPT, HeaderValue::from_static(accept));
         if body.is_some() {
             headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(JSON_API));
         }
@@ -387,6 +414,7 @@ impl PlatformClient<'_> {
                 headers,
                 body,
                 timeout,
+                max_body,
             })
             .await
     }
@@ -454,6 +482,83 @@ impl PlatformClient<'_> {
             .transpose()
             .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
         self.document(method, url, body).await
+    }
+
+    /// `GET {api_base}/{tenant_slug}/modules/{module}{path}` with `query`: the answer's JSON:API
+    /// document (kn-dev spec p8/05 C5, C9; p8/06 R7, R18). The one way a module reaches another
+    /// module's route with the call's token, and only with `GET`: the platform admits a delegated
+    /// token on the `GET` of a `delegatedCallers` route its install consented to, and never
+    /// forwards it. `module` is a module id; `path` is below the module's prefix, already
+    /// percent-encoded, and meets [`Self::request_path`]'s rules (`""` or absolute, no dot
+    /// segment, no encoded separator, no `\`, `?`, `#` or control character). Anything else is
+    /// refused before any request ([`ClientError::Request`]). Which modules and routes a caller
+    /// may name is the caller's to decide (kn-mcp names only the operations its contract lists).
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn module_get(&self, module: &str, path: &str, query: &[(String, String)]) -> Result<Value, ClientError> {
+        let url = self.module_url(module, path, query)?;
+        self.document(Method::GET, url, None).await
+    }
+
+    /// [`Self::module_get`] of a route whose `2xx` answer is not JSON (a file's bytes, kn-dev spec
+    /// p8/05 C5): the bytes and the answer's `Content-Type` exactly. It sends `Accept: */*`,
+    /// refuses a `Content-Length` over `max_bytes` before it reads the body, and stops reading at
+    /// `max_bytes` ([`ClientError::TooLarge`] either way). A non-`2xx` answer is
+    /// [`ClientError::Api`], as for every call.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn module_bytes(
+        &self,
+        module: &str,
+        path: &str,
+        query: &[(String, String)],
+        max_bytes: usize,
+    ) -> Result<ModuleBytes, ClientError> {
+        let url = self.module_url(module, path, query)?;
+        let inbound = self
+            .exchange_with(Method::GET, url, None, None, "*/*", max_bytes)
+            .await?;
+        if !inbound.status.is_success() {
+            return Err(api_error(&inbound));
+        }
+        let content_type = inbound
+            .headers
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        Ok(ModuleBytes {
+            content_type,
+            body: inbound.body,
+        })
+    }
+
+    /// `{api_base}/{tenant_slug}/modules/{module}{path}?{query}`, checked as [`Self::module_get`]
+    /// says.
+    fn module_url(&self, module: &str, path: &str, query: &[(String, String)]) -> Result<Url, ClientError> {
+        if !kn_jose::call::is_module_id(module) {
+            return Err(ClientError::Request("the module is not a module id".into()));
+        }
+        if !path.is_empty() {
+            check_segments(path)?;
+        }
+        let mut url = Url::parse(&self.api.base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        url.path_segments_mut()
+            .map_err(|()| ClientError::Request("api_base cannot have a path".into()))?
+            .pop_if_empty()
+            .push(self.tenant_slug)
+            .push("modules")
+            .push(module);
+        let prefix = url.path().to_owned();
+        url.set_path(&format!("{prefix}{path}"));
+        if url.origin() != self.origin()? || !url.path().starts_with(&prefix) {
+            return Err(ClientError::Request("the path leaves the module's prefix".into()));
+        }
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        Ok(url)
     }
 
     /// `{api_base}/{tenant_slug}{path}` for a `path` that [`check_slug_path`] accepts, on
@@ -894,8 +999,19 @@ pub(crate) fn object<T: Serialize + ?Sized>(value: &T, what: &str) -> Result<Map
 }
 
 /// The rules a [`PlatformClient::request_path`] path meets before any request (kn-dev spec p8/06
-/// R18).
+/// R18): [`check_segments`], and no module route (only [`PlatformClient::module_get`] and
+/// [`PlatformClient::module_bytes`] reach one, `GET` only, kn-dev spec p8/05 C9).
 fn check_slug_path(path: &str) -> Result<(), ClientError> {
+    check_segments(path)?;
+    if path.strip_prefix('/').and_then(|rest| rest.split('/').next()) == Some("modules") {
+        return Err(ClientError::Request("the path is refused: a module route".into()));
+    }
+    Ok(())
+}
+
+/// An absolute path whose every segment is non-empty, not `.` or `..` (also percent-encoded), and
+/// holds no encoded `/` or `\`, with no `\`, `?`, `#` or control character.
+fn check_segments(path: &str) -> Result<(), ClientError> {
     let refuse = |why: &str| Err(ClientError::Request(format!("the path is refused: {why}")));
     let Some(rest) = path.strip_prefix('/') else {
         return refuse("not absolute");
@@ -914,9 +1030,6 @@ fn check_slug_path(path: &str) -> Result<(), ClientError> {
         if decoded.contains(['/', '\\']) || decoded.chars().any(char::is_control) {
             return refuse("an encoded separator or control character");
         }
-    }
-    if rest.split('/').next() == Some("modules") {
-        return refuse("a module route");
     }
     Ok(())
 }
@@ -2129,8 +2242,9 @@ mod tests {
         );
     }
 
-    /// p8/06 R18 (R7 deferred): no module route is open to delegated use, so every
-    /// `/{slug}/modules/…` path is refused before any request.
+    /// p8/06 R18: `request_path` never reaches a module route; only `module_get` and
+    /// `module_bytes` do, `GET` only (R7, p8/05 C9). Every `/{slug}/modules/…` path is refused
+    /// before any request.
     #[tokio::test]
     async fn unlisted_module_path_refused() {
         let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
@@ -2147,6 +2261,147 @@ mod tests {
             .request_path(Method::GET, "/api/modules-catalog", &[], None)
             .await
             .unwrap();
+    }
+
+    /// p8/05 C9, p8/06 R7: `module_get` sends `GET` with the call's token to
+    /// `/{slug}/modules/{module}{path}` on the API origin, with its query.
+    #[tokio::test]
+    async fn module_route_needs_get() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+        let ctx = test_context(api(&base), Some("t-delegated"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let answer = client
+            .module_get(
+                "kn-files",
+                "/attachments",
+                &[("filter[record]".into(), "contacts/c 1".into())],
+            )
+            .await
+            .unwrap();
+        assert_eq!(answer, json!({"data": []}));
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(
+            requests[0].uri,
+            "/acme/modules/kn-files/attachments?filter%5Brecord%5D=contacts%2Fc+1"
+        );
+        assert_eq!(
+            requests[0].headers.get(http::header::AUTHORIZATION).unwrap(),
+            "Bearer t-delegated"
+        );
+    }
+
+    /// p8/05 C9: no other method reaches a module route, and a module id or path that breaks the
+    /// rules is refused before any request.
+    #[tokio::test]
+    async fn module_route_refuses_other_methods() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        for method in [Method::POST, Method::PATCH, Method::PUT, Method::DELETE] {
+            assert!(
+                refused(
+                    client
+                        .request_path(method.clone(), "/modules/kn-files/attachments", &[], None)
+                        .await
+                ),
+                "{method}"
+            );
+        }
+        for (module, path) in [
+            ("Kn-Files", "/attachments"),
+            ("kn-files/../core", "/attachments"),
+            ("", "/attachments"),
+            ("kn-files", "attachments"),
+            ("kn-files", "/../../api/contacts"),
+            ("kn-files", "/%2e%2e/x"),
+            ("kn-files", "/a%2Fb"),
+            ("kn-files", "//evil.example/x"),
+            ("kn-files", "/a?b"),
+            ("kn-files", "/a#b"),
+            ("kn-files", "/a/"),
+        ] {
+            assert!(refused(client.module_get(module, path, &[]).await), "{module} {path}");
+        }
+        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+    }
+
+    fn bytes_answer(body: &'static [u8], content_type: &'static str) -> axum::response::Response {
+        (StatusCode::OK, [(http::header::CONTENT_TYPE, content_type)], body).into_response()
+    }
+
+    /// p8/05 C5: a `Content-Length` over the bound is refused before the body is read.
+    #[tokio::test]
+    async fn bytes_refuses_a_long_content_length() {
+        let (base, _) = serve(Arc::new(|_| bytes_answer(&[7; 64], "image/png"))).await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let long = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 63)
+            .await;
+        assert!(matches!(long, Err(ClientError::TooLarge)), "{long:?}");
+        let fits = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 64)
+            .await
+            .unwrap();
+        assert_eq!(fits.body.len(), 64);
+    }
+
+    /// p8/05 C5: an answer without a `Content-Length` stops at the bound.
+    #[tokio::test]
+    async fn bytes_stops_at_the_bound() {
+        let (base, _) = serve(Arc::new(|_| {
+            let chunks =
+                futures::stream::iter((0..8).map(|_| Ok::<_, std::io::Error>(bytes::Bytes::from_static(&[1; 32]))));
+            (
+                StatusCode::OK,
+                [(http::header::CONTENT_TYPE, "application/octet-stream")],
+                axum::body::Body::from_stream(chunks),
+            )
+                .into_response()
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let stopped = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 100)
+            .await;
+        assert!(matches!(stopped, Err(ClientError::TooLarge)), "{stopped:?}");
+        let all = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 256)
+            .await
+            .unwrap();
+        assert_eq!(all.body.len(), 256);
+    }
+
+    /// p8/05 C5: the bytes come back with the answer's `Content-Type` exactly, `Accept: */*`
+    /// sent; an error answer is an API error.
+    #[tokio::test]
+    async fn bytes_keeps_content_type() {
+        let (base, requests) = serve(Arc::new(|request| {
+            if request.uri.ends_with("/missing/content") {
+                jsonapi(404, json!({"errors": [{"status": "404", "code": "not_found"}]}))
+            } else {
+                bytes_answer(b"%PDF-1.7", "application/pdf; name=\"a b.pdf\"")
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let file = client
+            .module_bytes("kn-files", "/attachments/a1/content", &[], 1024)
+            .await
+            .unwrap();
+        assert_eq!(file.content_type.as_deref(), Some("application/pdf; name=\"a b.pdf\""));
+        assert_eq!(&file.body[..], b"%PDF-1.7");
+        let missing = client
+            .module_bytes("kn-files", "/attachments/missing/content", &[], 1024)
+            .await;
+        assert!(matches!(missing, Err(ClientError::Api { status, .. }) if status == StatusCode::NOT_FOUND));
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests[0].headers.get(http::header::ACCEPT).unwrap(), "*/*");
+        assert_eq!(requests[0].uri, "/acme/modules/kn-files/attachments/a1/content");
     }
 
     /// C24: a list follows `links.next` on the platform's origin and refuses another origin.

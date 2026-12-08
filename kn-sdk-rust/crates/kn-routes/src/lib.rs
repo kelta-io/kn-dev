@@ -120,6 +120,7 @@ impl DeclaredRoute {
             kind: self.kind,
             acts_for: None,
             oauth_resource: false,
+            delegated_callers: false,
             timeouts: self.timeouts,
             max_body_bytes: self.max_body_bytes,
             forward_credentials: self.forward_credentials,
@@ -179,6 +180,14 @@ pub struct Route {
     /// flagged routes loads on an edge that predates the member.
     #[serde(default, skip_serializing_if = "is_false")]
     pub oauth_resource: bool,
+    /// `true`: a module's derived `required` `http` route without `actsFor` that admits a
+    /// delegated token on its `GET` (kn-dev spec p8/05 C9, p8/06 R7). Every other method of the
+    /// route, and every route without it, stays `403` to a delegated token. Core admits the call
+    /// only for an install that consented to the route (`permissions.delegated.moduleRoutes`),
+    /// and never forwards the token. Serialized only when `true`, so a document without flagged
+    /// routes loads on an edge that predates the member.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub delegated_callers: bool,
     /// Overrides of the `edge.upstream.*` timeouts.
     #[serde(default, skip_serializing_if = "Timeouts::is_empty")]
     pub timeouts: Timeouts,

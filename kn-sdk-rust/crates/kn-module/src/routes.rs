@@ -941,6 +941,7 @@ mod tests {
             kind,
             acts_for: false,
             oauth_resource: false,
+            delegated_callers: false,
             request_headers: Vec::new(),
             timeout_ms: 10_000,
             max_body_bytes,

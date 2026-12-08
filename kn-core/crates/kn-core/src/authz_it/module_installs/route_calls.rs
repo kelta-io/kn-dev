@@ -1028,6 +1028,132 @@ pub(crate) async fn caller_only_on_required_routes(pool: PgPoolOptions, connect:
     assert_eq!(claims_of(&plans)["sub"], p.install.to_string());
 }
 
+// --- Kn-dev spec p8/05 C9, p8/06 R7: delegated callers on a module route ---
+
+/// A module with a `delegatedCallers` route (`GET`, `POST`), one whose permission is
+/// `MANAGE_USERS`, and a plain route.
+fn delegated_routes() -> Value {
+    let delegated =
+        |permission: &str| json!({ "auth": "required", "permission": permission, "delegatedCallers": true });
+    json!([
+        route("files", "/files/**", &["GET", "POST"], delegated("API_ACCESS")),
+        route("users", "/users", &["GET"], delegated("MANAGE_USERS")),
+        route("plans", "/plans", &["GET"], required("API_ACCESS")),
+    ])
+}
+
+/// An install that may act for its callers with `delegated` and holds nothing of its own.
+fn agent<'a>(id: &'a str, delegated: Value) -> Version<'a> {
+    Version {
+        id,
+        version: "1.0.0",
+        files: vec![],
+        permissions: json!({ "system": [], "objects": [], "delegated": delegated }),
+    }
+}
+
+impl Proxy {
+    /// [`Self::with`] [`delegated_routes`], and an agent install whose stored delegated grants
+    /// consent to `routes` of [`MODULE`]: the agent's principal.
+    async fn delegating(pool: PgPoolOptions, connect: PgConnectOptions, routes: &[&str]) -> (Self, Uuid) {
+        let p = Self::with(pool, connect, &[], delegated_routes()).await;
+        let (_, via) =
+            p.f.acting_install(&agent(
+                "acc-agent",
+                json!({ "moduleRoutes": [{ "module": MODULE, "routes": routes }] }),
+            ))
+            .await;
+        (p, via)
+    }
+}
+
+/// C9: a delegated `GET` of a consented `delegatedCallers` route reaches the module with the
+/// caller and the acting install in the signed `caller.via`, and the module's own token: the
+/// delegated token is never forwarded, and none is minted.
+pub(crate) async fn delegated_get_on_delegated_callers_carries_via_not_the_token(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (p, via) = Proxy::delegating(pool, connect, &["files"]).await;
+    let (status, body) =
+        p.f.delegated(p.admin(), via, Method::GET, &p.path("/files/a?x=1"), None)
+            .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let [seen] = p.calls().try_into().unwrap();
+    assert_eq!(
+        seen.header("kn-access-token").as_deref(),
+        Some(TOKEN_CANARY),
+        "the module's own token"
+    );
+    let claims = claims_of(&seen);
+    assert_eq!(
+        claims["caller"],
+        json!({ "sub": p.admin(), "user_type": "INTERNAL", "via": { "type": "module", "userId": via } }),
+        "{claims}"
+    );
+    assert!(claims["route"].get("actsFor").is_none(), "{claims}");
+    assert!(p.delegations().is_empty(), "no delegated token is minted");
+    // The caller's own call carries no `via`.
+    assert_eq!(
+        p.send(Call::new(Method::GET, "/files/a", Some(p.admin())))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(claims_of(&p.calls().pop().unwrap())["caller"].get("via").is_none());
+}
+
+/// C9: a delegated request reaches only the `GET` of a consented `delegatedCallers` route whose
+/// permission both sides hold: a `POST` of it, a route without `delegatedCallers`, one whose
+/// permission the install's delegated grants lack, and a missing route are each `403`, and
+/// nothing is called.
+pub(crate) async fn delegated_post_on_delegated_callers_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, via) = Proxy::delegating(pool, connect, &["files", "users", "plans"]).await;
+    let admin = p.admin();
+    let body = Some(json!({}));
+    let (status, answer) = p.f.delegated(admin, via, Method::POST, &p.path("/files/a"), body).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a delegated POST: {answer}");
+    for target in ["/plans", "/users", "/missing"] {
+        let (status, answer) = p.f.delegated(admin, via, Method::GET, &p.path(target), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{target}: {answer}");
+    }
+    let (status, answer) =
+        p.f.delegated(
+            admin,
+            via,
+            Method::GET,
+            &format!("/{}/modules/acc-none/x", p.f.h.b.slug),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a module no tenant installs: {answer}");
+    assert!(p.calls().is_empty(), "nothing reached the module");
+}
+
+/// C9: an install whose delegated grants do not name the route, an `act` that is no install's
+/// principal, and a disabled install are each `403`.
+pub(crate) async fn delegated_without_consent_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let p = Proxy::with(pool, connect, &[], delegated_routes()).await;
+    let admin = p.admin();
+    let consent = json!({ "moduleRoutes": [{ "module": MODULE, "routes": ["files"] }] });
+    let (install, via) = p.f.acting_install(&agent("acc-agent", consent)).await;
+    let (_, other) =
+        p.f.acting_install(&agent("acc-other", json!({ "system": ["VIEW_SETUP"] })))
+            .await;
+    let files = p.path("/files/a");
+    let (status, answer) = p.f.delegated(admin, via, Method::GET, &files, None).await;
+    assert_eq!(status, StatusCode::OK, "the consenting install reads: {answer}");
+    let (status, answer) = p.f.delegated(admin, other, Method::GET, &files, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "no moduleRoutes: {answer}");
+    let (status, answer) = p.f.delegated(admin, Uuid::now_v7(), Method::GET, &files, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "no install: {answer}");
+    let (status, answer) = p.f.patch_enabled(install, false, false).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, answer) = p.f.delegated(admin, via, Method::GET, &files, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a disabled install: {answer}");
+    assert_eq!(p.calls().len(), 1);
+}
+
 pub(crate) async fn no_token_on_ws(pool: PgPoolOptions, connect: PgConnectOptions) {
     let p = Proxy::new(pool, connect).await;
     p.script(|seen| ws(seen, Shake::Valid));

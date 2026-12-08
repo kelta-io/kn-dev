@@ -36,7 +36,7 @@ paths:
   /requests:
     get:
       operationId: listRequests
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's requests (entry spans), newest first.
       x-kn-caller: admin
       parameters:
@@ -63,7 +63,7 @@ paths:
   /requests/{traceId}:
     get:
       operationId: getRequest
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: One request's trace, the tenant's spans only.
       x-kn-caller: admin
       parameters:
@@ -85,10 +85,58 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  /requests/{traceId}/spans:
+    get:
+      operationId: listRequestSpans
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
+      summary: One request's spans, oldest first, each a spans resource.
+      description: The rows of a request view's interval tree (kn-dev spec p4/16 C10). The trace id is checked as `getRequest` checks it; no query parameter is taken (`400 INVALID_QUERY`).
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/traceId' }
+      responses:
+        '200':
+          description: The trace's spans.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/spanList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '424':
+          description: '`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED` or `TELEMETRY_ANSWER_TOO_LARGE`, `meta.backend` `traces`.'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  /requests/{traceId}/spans/{spanId}:
+    get:
+      operationId: getRequestSpan
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
+      summary: One span of a request's trace, with its exposed attributes.
+      description: A span the tenant's trace does not hold is `404 SPAN_NOT_FOUND` (kn-dev spec p4/16 C10); a span id that is not 16 hexadecimal digits is `400 INVALID_SPAN_ID`.
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/traceId' }
+        - { name: spanId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-Fa-f]{16}$' }, description: '16 hexadecimal digits, either case.' }
+      responses:
+        '200':
+          description: The span.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/spanDocument' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404':
+          description: '`SPAN_NOT_FOUND`: not a span of the tenant''s trace.'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+        '424':
+          description: '`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED` or `TELEMETRY_ANSWER_TOO_LARGE`, `meta.backend` `traces`.'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   /logs:
     get:
       operationId: listLogs
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's visible log records (`kn.visible`, C7), newest first.
       x-kn-caller: admin
       parameters:
@@ -112,7 +160,7 @@ paths:
   /metrics/summary:
     get:
       operationId: getMetricSummary
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's request counts, errors and latency over a range (spec p5/18 C8).
       x-kn-caller: admin
       parameters:
@@ -131,7 +179,7 @@ paths:
   /metrics/series:
     get:
       operationId: listMetricSeries
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: One metric's time series, one point per step (spec p5/18 C8).
       x-kn-caller: admin
       parameters:
@@ -153,7 +201,7 @@ paths:
   /metrics/endpoints:
     get:
       operationId: listMetricEndpoints
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_OBSERVABILITY__READ}, toolset: admin}
       summary: The tenant's endpoints (route and method) with requests in the range (spec p5/18 C8).
       x-kn-caller: admin
       parameters:
@@ -176,6 +224,7 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
+    traceId: { name: traceId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-Fa-f]{32}$' }, description: 'Either case, answered lower case; all zeros is `400 INVALID_TRACE_ID`.' }
     from: { name: 'filter[from]', in: query, required: false, schema: { type: string, format: date-time } }
     to: { name: 'filter[to]', in: query, required: false, schema: { type: string, format: date-time } }
     method: { name: 'filter[method]', in: query, required: false, schema: { enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, _OTHER] }, description: '`_OTHER`: any non-standard method (spec p5/18 C1).' }
@@ -237,6 +286,36 @@ components:
         durationMs: { type: number }
         status: { enum: [ok, error, unset] }
         attributes: { type: object, description: 'Only the keys `observability.traces.exposed-attributes` lists.' }
+    spanResource:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { const: spans }
+        id: { type: string, pattern: '^[0-9a-f]{16}$' }
+        attributes:
+          type: object
+          required: [parentSpanId, name, service, kind, startedAt, durationMs, status, attributes]
+          properties:
+            parentSpanId: { type: [string, 'null'] }
+            name: { type: string }
+            service: { type: [string, 'null'] }
+            kind: { enum: [server, client, internal, producer, consumer, unspecified] }
+            startedAt: { type: string }
+            durationMs: { type: number }
+            status: { enum: [ok, error, unset] }
+            attributes: { type: object, description: 'Only the keys `observability.traces.exposed-attributes` lists.' }
+    spanList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/spanResource' } }
+    spanDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/spanResource' }
     traceDocument:
       allOf:
         - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }

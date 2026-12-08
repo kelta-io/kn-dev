@@ -104,6 +104,10 @@ pub(crate) struct Forwarded {
     pub(crate) module_id: String,
     pub(crate) tenant: TenantId,
     pub(crate) principal: Principal,
+    /// Kn-dev spec p8/05 C9, p8/06 R7: on a route call a delegated token made, the acting
+    /// install's principal from the signed `caller.via`. The decision is then two-sided: the
+    /// caller's side and the install's delegation side, as for any delegated record read.
+    pub(crate) via: Option<Uuid>,
 }
 
 /// Why an assertion names no one.
@@ -196,10 +200,20 @@ pub(crate) fn verify(assertion: &str, keys: &KeySet, issuer: &str, now: i64) -> 
     } else {
         return Err(Forbidden("another call kind"));
     };
+    // Kn-dev spec p8/05 C9, p8/06 R7: a route call a delegated token made carries the acting
+    // install in `caller.via`; only a route call's user may have one, and only of kind `module`.
+    let via = match caller.and_then(|caller| caller.via.as_ref()) {
+        None => None,
+        Some(via) if matches!(principal, Principal::User(_)) && via.kind == call::VIA_MODULE => {
+            Some(Uuid::parse_str(&via.user_id).map_err(|_| Forbidden("caller.via"))?)
+        }
+        Some(_) => return Err(Forbidden("caller.via")),
+    };
     Ok(Forwarded {
         module_id: module_id.to_owned(),
         tenant,
         principal,
+        via,
     })
 }
 
@@ -298,6 +312,7 @@ pub(crate) async fn post(State(calls): State<super::InternalCalls>, headers: Hea
                 records,
                 forwarded.tenant,
                 principal,
+                forwarded.via,
                 &request.collection,
                 ids,
                 access,

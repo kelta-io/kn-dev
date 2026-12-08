@@ -50,6 +50,13 @@ A PR that touches either waits for Craig's review.
 - **The caller is the call's.** Tenant and principal come from the verified call only; every
   parent check asks core (C6) with the call's own assertion. `404` before `403`: a record the
   caller cannot read is `404`, one it cannot edit is `403`.
+- **A delegated read is two-sided** (kn-dev spec p8/05 C9, p8/06 R7). The `GET` routes
+  (`attachments`, `attachment`, `content`) declare `delegatedCallers`, so an agent's delegated
+  token reaches them when its install consented (`permissions.delegated.moduleRoutes`) and holds
+  `KN_FILES__USE` in `delegated.system`. kn-files never sees the token: core signs `caller.via`
+  (the calling install's principal) into the assertion, record-access decides the user's grants
+  intersected with that install's, and `Caller::actor()` audits it as `Actor::user_via`. Test:
+  `api::it::delegated_call_audits_via`.
 - **A failed check allows nothing.** A record-access or store failure is `424`
   (`FILES_ACCESS_UNAVAILABLE`, `FILES_STORE_UNAVAILABLE`), never allowed and never "gone"; the
   sweep stops the step instead.

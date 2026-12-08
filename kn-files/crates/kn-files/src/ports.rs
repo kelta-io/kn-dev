@@ -102,6 +102,7 @@ pub fn caller<B>(call: &Call<B>) -> Result<Caller, PortError> {
     Ok(Caller {
         tenant,
         creator: Creator::Module(principal),
+        via: None,
         assertion: call.context().assertion().clone(),
     })
 }

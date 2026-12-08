@@ -257,14 +257,35 @@ fn no_member() -> RouteAnswer {
 
 /// The caller of a verified route call: its signed tenant and `caller.sub`, never anything the
 /// request names.
+///
+/// Kn-dev spec p8/05 C9, p8/06 R7: a call a delegated token made carries the acting install in the
+/// signed `caller.via`, and reaches only the `GET` of a `delegatedCallers` route. The edge and core
+/// refuse every other method first; this is kn-files' own check, so a delegated write is refused
+/// here too (`403`, as a call that names no member). Core decides the parent check of such a call
+/// two-sided from the same signed `via` (`POST /internal/modules/record-access`), and its audit
+/// events name the install (`actor.via`).
 pub fn caller(call: &RouteCall) -> Option<Caller> {
     let tenant = kn_db::TenantId::from_uuid(call.context().tenant_id()?).ok()?;
-    let user = Uuid::parse_str(&call.caller()?.sub).ok()?;
+    let claimed = call.caller()?;
+    if !delegated_admits(call.method(), claimed.via.is_some()) {
+        return None;
+    }
+    let user = Uuid::parse_str(&claimed.sub).ok()?;
+    let via = match &claimed.via {
+        Some(via) => Some(Uuid::parse_str(&via.user_id).ok()?),
+        None => None,
+    };
     Some(Caller {
         tenant,
         creator: Creator::User(user),
+        via,
         assertion: call.context().assertion().clone(),
     })
+}
+
+/// Whether a route call of `method` is admitted: always without `caller.via`, only a `GET` with it.
+fn delegated_admits(method: &Method, delegated: bool) -> bool {
+    !delegated || *method == Method::GET
 }
 
 fn id_of(call: &RouteCall) -> Option<Uuid> {
@@ -571,6 +592,23 @@ mod tests {
             let answer = create_input(body.as_bytes()).err().unwrap();
             let value: Value = serde_json::from_slice(&answer.body).unwrap();
             assert_eq!(value["errors"][0]["source"]["pointer"], pointer, "{body}");
+        }
+    }
+
+    /// Kn-dev spec p8/05 C9: a delegated call (signed `caller.via`) is admitted on `GET` only;
+    /// a call without `via` keeps every method.
+    #[test]
+    fn a_delegated_call_reaches_get_only() {
+        assert!(delegated_admits(&Method::GET, true));
+        for method in [
+            Method::POST,
+            Method::DELETE,
+            Method::PUT,
+            Method::PATCH,
+            Method::HEAD,
+        ] {
+            assert!(!delegated_admits(&method, true), "{method}");
+            assert!(delegated_admits(&method, false), "{method}");
         }
     }
 }

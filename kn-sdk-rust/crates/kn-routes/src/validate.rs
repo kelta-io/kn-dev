@@ -130,6 +130,21 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
                 "oauthResource is only on a module's required acting route whose path has no wildcard".into(),
             );
         }
+        // Kn-dev spec p8/05 C9, p8/06 R7: only a module's derived required http route that does not
+        // act for its caller, and that serves GET, admits a delegated caller.
+        if route.delegated_callers
+            && (module::owner_module_id(&route.owner).is_none()
+                || route.auth != Auth::Required
+                || route.kind != Kind::Http
+                || route.acts_for.is_some()
+                || !route.methods.as_ref().is_some_and(|m| m.contains(&crate::Method::Get)))
+        {
+            one(
+                route,
+                "delegatedCallers is only on a module's required http GET route that does not act for its caller"
+                    .into(),
+            );
+        }
         // Kn-dev spec p8/07 C3: cors public goes with the protected-resource-metadata handler and
         // only with it.
         let metadata = route.target == Target::Handler(Handler::ProtectedResourceMetadata);

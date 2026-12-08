@@ -42,7 +42,7 @@ paths:
   /attachments:
     get:
       operationId: listAttachments
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
       summary: The parent's STORED attachments, newest first.
       description: |
         Needs read access to the parent. Both filters are required: a missing one is `400
@@ -118,7 +118,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     get:
       operationId: getAttachment
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
       summary: One attachment, PENDING or STORED.
       description: Needs read access to the parent. A `DELETING` attachment is `404 NOT_FOUND`, as is an id that is not a UUID.
       x-kn-caller: member
@@ -217,7 +217,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     get:
       operationId: getAttachmentContent
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
       summary: The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).
       description: |
         Needs read access to the parent, the check a get makes: a parent the caller cannot read is

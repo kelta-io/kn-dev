@@ -38,6 +38,9 @@ pub struct ToolResult {
     /// The `text` item, when it is not the structured JSON (kn-dev spec p8/08 R4: `show_view`'s
     /// summary for a client without MCP Apps).
     pub text: Option<String>,
+    /// The `content` items in place of the one `text` item: a blob's embedded `resource` (kn-dev
+    /// spec p8/05 C5).
+    pub content: Option<Box<Value>>,
 }
 
 impl ToolResult {
@@ -47,6 +50,7 @@ impl ToolResult {
             structured,
             outcome: ToolOutcome::Ok,
             text: None,
+            content: None,
         }
     }
 
@@ -56,6 +60,7 @@ impl ToolResult {
             structured: json!({"status": status.as_u16(), "errors": errors}),
             outcome,
             text: None,
+            content: None,
         }
     }
 
@@ -75,8 +80,15 @@ impl ToolResult {
     }
 
     /// The result object: `structuredContent`, the same JSON as one `text` item (for clients
-    /// that read text only) unless the result has a text of its own, and `isError`.
+    /// that read text only) unless the result has a text or `content` of its own, and `isError`.
     pub fn to_json(&self) -> Value {
+        if let Some(content) = &self.content {
+            return json!({
+                "content": content,
+                "structuredContent": self.structured,
+                "isError": self.is_error,
+            });
+        }
         let text = self
             .text
             .clone()
@@ -234,7 +246,12 @@ async fn run(
 
 /// A result over `max_bytes` serialized is [`RESULT_TOO_LARGE`], whose detail asks for `hint`.
 pub(crate) fn sized(result: ToolResult, max_bytes: usize, hint: &str) -> ToolResult {
-    let size = serde_json::to_vec(&result.structured).map_or(usize::MAX, |bytes| bytes.len());
+    // A result with `content` of its own (a blob, kn-dev spec p8/05 C5) counts it too.
+    let size = serde_json::to_vec(&result.structured)
+        .map_or(usize::MAX, |bytes| bytes.len())
+        .saturating_add(result.content.as_ref().map_or(0, |content| {
+            serde_json::to_vec(content).map_or(usize::MAX, |b| b.len())
+        }));
     if size > max_bytes {
         too_large(max_bytes, hint)
     } else {
@@ -465,6 +482,9 @@ pub(crate) mod tests {
     pub(crate) struct Fake {
         pub(crate) requests: Mutex<Vec<ApiCall>>,
         answers: Mutex<Vec<Result<Value, ApiError>>>,
+        /// The answers of [`Api::bytes`], in order, and the bound of each call.
+        blobs: Mutex<Vec<Result<kn_module::client::ModuleBytes, ApiError>>>,
+        pub(crate) bounds: Mutex<Vec<usize>>,
     }
 
     impl Fake {
@@ -472,7 +492,18 @@ pub(crate) mod tests {
             Self {
                 requests: Mutex::new(Vec::new()),
                 answers: Mutex::new(answers.into_iter().rev().collect()),
+                blobs: Mutex::new(Vec::new()),
+                bounds: Mutex::new(Vec::new()),
             }
+        }
+
+        /// A platform whose [`Api::bytes`] answers `blobs`, in order.
+        pub(crate) fn with_blobs(
+            blobs: Vec<Result<kn_module::client::ModuleBytes, ApiError>>,
+        ) -> Self {
+            let fake = Self::new(Vec::new());
+            *fake.blobs.lock().unwrap() = blobs.into_iter().rev().collect();
+            fake
         }
     }
 
@@ -485,6 +516,22 @@ pub(crate) mod tests {
                 .unwrap()
                 .pop()
                 .unwrap_or(Ok(json!({"data": []})));
+            Box::pin(async move { answer })
+        }
+
+        fn bytes<'a>(
+            &'a self,
+            call: ApiCall,
+            max_bytes: usize,
+        ) -> BoxFuture<'a, Result<kn_module::client::ModuleBytes, ApiError>> {
+            self.requests.lock().unwrap().push(call);
+            self.bounds.lock().unwrap().push(max_bytes);
+            let answer = self
+                .blobs
+                .lock()
+                .unwrap()
+                .pop()
+                .unwrap_or(Err(ApiError::Answer));
             Box::pin(async move { answer })
         }
     }

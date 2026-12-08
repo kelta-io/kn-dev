@@ -282,5 +282,13 @@
   "oauth-resource-on-wildcard": {
     "constraint": "notAllowed",
     "pointer": "/routes/0/oauthResource"
+  },
+  "delegated-callers-on-acting": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/delegatedCallers"
+  },
+  "delegated-callers-without-get": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/delegatedCallers"
   }
 }

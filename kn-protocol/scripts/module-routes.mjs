@@ -7,7 +7,8 @@
 // `notAllowed`, and so is an `answer` on a route that is public, not `http`, or whose methods
 // are not exactly `POST`, kn-dev spec p4/12 C19, and so is `actsFor` on a public or `ws` route,
 // kn-dev spec p5/01 C1, and so is `oauthResource` on a route without `actsFor` or with a `*` or `**`
-// in its path, kn-dev spec p8/07 C1, and so is `requestHeaders` on a public route, kn-dev spec p5/14 C4);
+// in its path, kn-dev spec p8/07 C1, and so is `delegatedCallers` on a route that is public, not `http`,
+// acts for its caller or does not serve `GET`, kn-dev spec p8/05 C9, and so is `requestHeaders` on a public route, kn-dev spec p5/14 C4);
 // then, on a file the schema accepts, a `requestHeaders` name a route may not list (`notAllowed`,
 // at the name) or two names equal but for case (`uniqueItems`, at the list), a `key`
 // used twice (`unique`, at the second entry's `key`), a path with a dot segment (`path`, at the
@@ -150,6 +151,8 @@ export function compile(moduleId, file) {
         ...(route.actsFor === undefined ? {} : { actsFor: route.actsFor }),
         // kn-dev spec p8/07 C1, C22: serialized only when true.
         ...(route.oauthResource === true ? { oauthResource: true } : {}),
+        // kn-dev spec p8/05 C9, p8/06 R7: serialized only when true.
+        ...(route.delegatedCallers === true ? { delegatedCallers: true } : {}),
         timeouts,
         maxBodyBytes: route.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
         cors: 'edge',

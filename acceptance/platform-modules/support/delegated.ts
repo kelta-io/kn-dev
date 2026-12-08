@@ -36,6 +36,8 @@ export interface DelegatedGrants {
   readonly system?: readonly string[];
   /** Read-only delegated permissions (spec p8/06 R3). */
   readonly readOnlySystem?: readonly string[];
+  /** The other modules' `delegatedCallers` routes it may read for a caller (spec p8/05 C9, p8/06 R7). */
+  readonly moduleRoutes?: readonly { readonly module: string; readonly routes: readonly string[] }[];
 }
 
 export interface FixtureInstall {
@@ -108,6 +110,9 @@ export async function installActing(request: APIRequestContext, client: Client, 
       delegated: {
         ...(delegated.system === undefined ? {} : { system: [...delegated.system] }),
         ...(delegated.readOnlySystem === undefined ? {} : { readOnlySystem: [...delegated.readOnlySystem] }),
+        ...(delegated.moduleRoutes === undefined
+          ? {}
+          : { moduleRoutes: delegated.moduleRoutes.map((grant) => ({ module: grant.module, routes: [...grant.routes] })) }),
       },
     },
   };

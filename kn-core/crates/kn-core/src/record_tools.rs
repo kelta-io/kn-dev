@@ -224,11 +224,15 @@ pub(crate) async fn principal_record_access(
     records: &RecordsState<RecordGate>,
     tenant: kn_db::TenantId,
     principal: Uuid,
+    via: Option<Uuid>,
     collection: &str,
     ids: &[String],
     access: RecordAccess,
 ) -> Result<Vec<bool>, ApiError> {
-    let Some(identity) = records.gate().run_identity(tenant, principal, None) else {
+    // Kn-dev spec p8/05 C9, p8/06 R7: with `via`, the identity is delegated, so the caller is
+    // built two-sided (`principal::delegate`) and an install whose delegation no longer holds is
+    // refused.
+    let Some(identity) = records.gate().run_identity(tenant, principal, via) else {
         return Err(ApiError::unauthorized());
     };
     identity_record_access(records, &identity, collection, ids, access).await

@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-261 operations, 62 system collections.
+263 operations, 62 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 82 |
+| tool read | 84 |
 | never (platform) | 41 |
 | tool plan | 25 |
 | never (caller-credential) | 24 |
@@ -503,12 +503,12 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/attachments` | listAttachments | tool read |  |  |
+| GET | `/attachments` | listAttachments | tool read | files |  |
 | POST | `/attachments` | createAttachment | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
-| GET | `/attachments/{id}` | getAttachment | tool read |  |  |
+| GET | `/attachments/{id}` | getAttachment | tool read | files |  |
 | DELETE | `/attachments/{id}` | deleteAttachment | tool write |  |  |
 | POST | `/attachments/{id}/completions` | completeAttachment | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
-| GET | `/attachments/{id}/content` | getAttachmentContent | tool read |  |  |
+| GET | `/attachments/{id}/content` | getAttachmentContent | tool read | files |  |
 | POST | `/attachments/{id}/download-links` | createAttachmentDownloadLink | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
 
 ### modules/kn-mcp
@@ -522,12 +522,14 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| GET | `/logs` | listLogs | tool read |  |  |
-| GET | `/metrics/endpoints` | listMetricEndpoints | tool read |  |  |
-| GET | `/metrics/series` | listMetricSeries | tool read |  |  |
-| GET | `/metrics/summary` | getMetricSummary | tool read |  |  |
-| GET | `/requests` | listRequests | tool read |  |  |
-| GET | `/requests/{traceId}` | getRequest | tool read |  |  |
+| GET | `/logs` | listLogs | tool read | admin |  |
+| GET | `/metrics/endpoints` | listMetricEndpoints | tool read | admin |  |
+| GET | `/metrics/series` | listMetricSeries | tool read | admin |  |
+| GET | `/metrics/summary` | getMetricSummary | tool read | admin |  |
+| GET | `/requests` | listRequests | tool read | admin |  |
+| GET | `/requests/{traceId}` | getRequest | tool read | admin |  |
+| GET | `/requests/{traceId}/spans` | listRequestSpans | tool read | admin |  |
+| GET | `/requests/{traceId}/spans/{spanId}` | getRequestSpan | tool read | admin |  |
 
 ### modules/oauth-protected-resource
 

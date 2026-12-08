@@ -2,12 +2,14 @@
 //! (kn-dev spec p5/14 C11, C13, C18). [`Api`] is the seam the catalog, the tools and the resources
 //! read through; [`Platform`] implements it on `kn-module`'s [`PlatformClient`], which holds the
 //! token, sends it only to `{api_base}/{slug}/api/…` (and, for an operation of kn-identity's issuer
-//! base, `{api_base}/{slug}/…` through `request_path`, kn-dev spec p8/06 R18: never
-//! `/{slug}/modules/`), follows no redirect and gives up at the least of `KN_MODULE_API_TIMEOUT_MS`
-//! and the time left before the route call's deadline.
+//! base, `{api_base}/{slug}/…` through `request_path`, kn-dev spec p8/06 R18; for a module route,
+//! `GET {api_base}/{slug}/modules/<id>/…` through `module_get` and `module_bytes`, kn-dev spec p8/05
+//! C9), follows no redirect and gives up at the least of `KN_MODULE_API_TIMEOUT_MS` and the time
+//! left before the route call's deadline.
 
 use futures::future::BoxFuture;
 use http::{Method, StatusCode};
+use kn_module::client::ModuleBytes;
 use kn_module::{Answer, ClientError, PlatformClient};
 use serde_json::Value;
 
@@ -20,6 +22,9 @@ pub enum Base {
     /// Below `/{slug}/`: kn-identity's issuer base (spec p8/06 R18). The client refuses a path
     /// under `/{slug}/modules/`.
     Tenant,
+    /// Below `/{slug}/modules/`: the first segment is the module id, the rest its route's path
+    /// (kn-dev spec p8/05 C9). `GET` only: the client sends no other method there.
+    Module,
 }
 
 /// One request below `/{slug}/api/` (or, with [`Base::Tenant`], below `/{slug}/`).
@@ -105,6 +110,21 @@ pub trait Api: Send + Sync {
     /// Sends `call`: the answer's document, [`Value::Null`] for an empty `2xx`.
     fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>>;
 
+    /// Sends `call`, a [`Base::Module`] `GET` whose success is not JSON (a file's bytes, kn-dev
+    /// spec p8/05 C5): the bytes, at most `max_bytes`, and the answer's `Content-Type`. This
+    /// default has no bytes to give.
+    ///
+    /// # Errors
+    /// [`ApiError`]; over `max_bytes` is [`ApiError::TooLarge`].
+    fn bytes<'a>(
+        &'a self,
+        call: ApiCall,
+        max_bytes: usize,
+    ) -> BoxFuture<'a, Result<ModuleBytes, ApiError>> {
+        let _ = (call, max_bytes);
+        Box::pin(async { Err(ApiError::Answer) })
+    }
+
     /// Sends `call` and returns the whole answer, a `4xx` or `5xx` included (kn-dev spec p8/08
     /// R15: `kn-module`'s `request_answer`). This default derives it from [`Api::send`], with no
     /// headers: [`Platform`] answers the platform's own.
@@ -157,8 +177,26 @@ impl Api for Platform<'_> {
                         )
                         .await
                 }
+                Base::Module => {
+                    let (module, path) = module_path(&call)?;
+                    self.0.module_get(module, &path, &call.query).await
+                }
             }
             .map_err(ApiError::from)
+        })
+    }
+
+    fn bytes<'a>(
+        &'a self,
+        call: ApiCall,
+        max_bytes: usize,
+    ) -> BoxFuture<'a, Result<ModuleBytes, ApiError>> {
+        Box::pin(async move {
+            let (module, path) = module_path(&call)?;
+            self.0
+                .module_bytes(module, &path, &call.query, max_bytes)
+                .await
+                .map_err(ApiError::from)
         })
     }
 
@@ -170,6 +208,24 @@ impl Api for Platform<'_> {
                 .await
                 .map_err(ApiError::from)
         })
+    }
+}
+
+/// The module id and the encoded route path of a [`Base::Module`] `GET` (kn-dev spec p8/05 C9);
+/// another base or method is refused before any request.
+fn module_path(call: &ApiCall) -> Result<(&str, String), ClientError> {
+    match call.segments.split_first() {
+        Some((module, rest)) if call.base == Base::Module && call.method == Method::GET => {
+            let path = if rest.is_empty() {
+                String::new()
+            } else {
+                tenant_path(rest)
+            };
+            Ok((module.as_str(), path))
+        }
+        _ => Err(ClientError::Request(
+            "a module route is read with GET only".into(),
+        )),
     }
 }
 

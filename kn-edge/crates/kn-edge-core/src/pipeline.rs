@@ -2009,9 +2009,15 @@ impl Edge {
             // stream: a stream ends with its credential, and no assertion names a delegated one.
             return Err(refused("delegated-stream", EdgeError::AccessDenied));
         }
-        if actor.is_some() && (is_module_route(route) || route.target == Target::Handler(Handler::ModuleRoutes)) {
+        if actor.is_some()
+            && (is_module_route(route) || route.target == Target::Handler(Handler::ModuleRoutes))
+            && !(route.delegated_callers && caller.method == "GET")
+        {
             // Kn-dev spec p5/01 C12: a module never makes another module act for the caller.
-            // Every module path, a miss included, is `403` (spec p4/06 C10).
+            // Every module path, a miss included, is `403` (spec p4/06 C10), except the `GET` of
+            // a route that declares `delegatedCallers` (kn-dev spec p8/05 C9, p8/06 R7). Core
+            // then admits it only for an install that consented to the route, and never forwards
+            // the token.
             return Err(refused("delegated-module-route", EdgeError::AccessDenied));
         }
         let resource_token = token.resource.is_some();
@@ -3910,6 +3916,49 @@ mod tests {
         // The caller's own sign-in still reaches the module.
         let own = testing::authorized(&builder, "GET", "/acme/modules/acc-x/plans", &[]);
         assert!(matches!(edge.decide(&own, Phase::Ready).await, Decision::Forward(_)));
+    }
+
+    /// Kn-dev spec p8/05 C9, p8/06 R7: a route that declares `delegatedCallers` admits a delegated
+    /// token on its `GET` only, forwarded to core as `amr` `delegated` with `act`; its `POST`, and
+    /// every module route without the member, stay `403`.
+    #[tokio::test]
+    async fn delegated_callers_admit_a_delegated_get_only() {
+        let builder = EdgeBuilder::new();
+        builder.core.set_routes(testing::route_feed(1));
+        let file = kn_routes::module::check_value(&json!({
+            "formatVersion": 1,
+            "routes": [
+                {"key": "files", "path": "/files/*", "methods": ["GET", "POST"], "auth": "required",
+                 "permission": "API_ACCESS", "delegatedCallers": true},
+                {"key": "plain", "path": "/plain", "methods": ["GET"], "auth": "required",
+                 "permission": "API_ACCESS"},
+            ]
+        }))
+        .unwrap();
+        let routes = serde_json::to_value(kn_routes::module::compile("acc-files", &file)).unwrap();
+        builder.core.set_module_routes(builder.tenant, Some(routes));
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let bearer = format!("Bearer {}", builder.delegated_token_with(actor, |_| {}));
+        let request = |method: &str, path: &str| testing::head(method, path, &[("authorization", bearer.as_str())]);
+
+        let forwarded = plan(
+            edge.decide(&request("GET", "/acme/modules/acc-files/files/1"), Phase::Ready)
+                .await,
+        );
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["amr"], "delegated");
+        assert_eq!(claims["act"], actor.to_string());
+        assert_eq!((forwarded.amr, forwarded.actor), (Some("delegated"), Some(actor)));
+
+        for (method, path) in [
+            ("POST", "/acme/modules/acc-files/files/1"),
+            ("GET", "/acme/modules/acc-files/plain"),
+            ("GET", "/acme/modules/acc-files/nothing-here"),
+        ] {
+            let refused = reply(edge.decide(&request(method, path), Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{method} {path}");
+        }
     }
 
     /// An edge whose tenant `acme` serves [`testing::module_routes`].

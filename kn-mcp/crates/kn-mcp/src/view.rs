@@ -773,6 +773,7 @@ fn invalid_view(problems: &[Problem]) -> ToolResult {
         structured: json!({"status": 422, "code": VIEW_INVALID, "errors": errors}),
         outcome: ToolOutcome::ToolError,
         text: None,
+        content: None,
     }
 }
 
@@ -977,6 +978,7 @@ fn not_showable(problems: &[Problem]) -> ToolResult {
         structured: json!({"status": 422, "code": VIEW_NOT_SHOWABLE, "errors": errors}),
         outcome: ToolOutcome::ToolError,
         text: None,
+        content: None,
     }
 }
 

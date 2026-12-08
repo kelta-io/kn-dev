@@ -74,11 +74,23 @@ async fn decide(
     ids: &[&str],
     access: RecordAccess,
 ) -> Vec<bool> {
+    decide_via(records, h, principal, None, ids, access).await
+}
+
+/// [`decide`] for `principal` acting through the install principal `via` (kn-dev spec p8/05 C9).
+async fn decide_via(
+    records: &RecordsState<RecordGate>,
+    h: &Harness,
+    principal: Uuid,
+    via: Option<Uuid>,
+    ids: &[&str],
+    access: RecordAccess,
+) -> Vec<bool> {
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     // The bundle follows a grant or scope change; the decision reads the converged one.
     let mut last = None;
     for _ in 0..200 {
-        match record_tools::principal_record_access(records, h.b.id, principal, COLLECTION, &ids, access).await {
+        match record_tools::principal_record_access(records, h.b.id, principal, via, COLLECTION, &ids, access).await {
             Ok(answer) => return answer,
             Err(error) => last = Some(error),
         }
@@ -177,6 +189,7 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
         &records,
         h.b.id,
         owner,
+        None,
         "no_such_collection",
         std::slice::from_ref(&own),
         RecordAccess::Read,
@@ -197,4 +210,43 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
         .unwrap();
     assert!(!exists);
     assert_eq!(answers, [false]);
+}
+
+/// Kn-dev spec p8/05 C9: a native module's record-access decision for a delegated call (the
+/// signed `caller.via`) is two-sided: a record the caller reads is `false` when the acting
+/// install's delegated grants do not read the collection, and `true` when they do.
+#[sqlx::test(migrations = false)]
+async fn module_record_access_is_two_sided(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = super::module_installs::Fixture::new(pool, connect, &[]).await;
+    let (_, owner, _, _) = world(&f.h).await;
+    let own = note(&f.h, owner, "own").await;
+    let acting = |id: &'static str, delegated: Value| super::module_installs::Version {
+        id,
+        version: "1.0.0",
+        files: vec![],
+        permissions: json!({ "system": [], "objects": [], "delegated": delegated }),
+    };
+    let (_, narrow) = f
+        .acting_install(&acting("rv-narrow", json!({ "system": ["VIEW_SETUP"] })))
+        .await;
+    let (_, wide) = f
+        .acting_install(&acting(
+            "rv-wide",
+            json!({ "objects": [{ "collection": COLLECTION, "actions": ["read"] }] }),
+        ))
+        .await;
+    let ids = [own.as_str()];
+    let mut last = Vec::new();
+    for _ in 0..200 {
+        let (records, _gate) = state(&f.h).await;
+        let caller = decide(&records, &f.h, owner, &ids, RecordAccess::Read).await;
+        let through_narrow = decide_via(&records, &f.h, owner, Some(narrow), &ids, RecordAccess::Read).await;
+        let through_wide = decide_via(&records, &f.h, owner, Some(wide), &ids, RecordAccess::Read).await;
+        last = vec![caller, through_narrow, through_wide];
+        if last == [vec![true], vec![false], vec![true]] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("caller, narrow and wide: expected [[true], [false], [true]], answered {last:?}");
 }
