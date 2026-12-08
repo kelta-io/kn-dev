@@ -7332,7 +7332,7 @@
   notes: |
     Today has no portal-specific routes; portal users share `/app`.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the runtime router: React Router 7 data router built from the seeded `ui-routes` (read-only, kn-core#22), `component`/`redirect` targets, any-of permissions, the unknown-component placeholder, titles and focus. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
-    Slice p2/33 delivers the `why`'s live update: `ui-routes` writable behind a validator, `view` and `external` targets, area `portal`, the `manifest.changed` frame and an in-place router rebuild, and the Routes & Navigation page (`core.routes`).
+    Slice p2/33 delivers the `why`'s live update: `ui-routes` writable behind a validator, `view` and `external` targets, area `portal`, the `manifest.changed` frame and an in-place router rebuild, and the Routes & Navigation page (`core.routes`). Since 2026-12-06 that page is p2/19's generated config editor with each route's provenance, the "modified" mark, history, diff and revert (spec p2/33 R32, R33).
 
 - id: shell.login-pages
   name: "SPA login, OIDC callback, unauthorized, workspace switcher"

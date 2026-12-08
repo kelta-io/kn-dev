@@ -5,6 +5,7 @@ import type { FieldEditor } from '@kn/blocks';
 import { FieldDisplayFieldEditor } from '../../core/fieldDisplay.tsx';
 import { GlobalPicklistValuesEditor } from '../../core/globalPicklistValues.tsx';
 import { MfaRuleEditor } from '../../core/mfaRule.tsx';
+import { RouteTargetEditor } from '../routes/RouteTarget.tsx';
 
 export const FIELD_EDITORS: Readonly<Record<string, FieldEditor>> = {
   'core.auth-methods.mfa-rule': MfaRuleEditor,
@@ -12,4 +13,6 @@ export const FIELD_EDITORS: Readonly<Record<string, FieldEditor>> = {
   'core.fields.display': FieldDisplayFieldEditor,
   // R28: a global picklist's `values`, with Add countries.
   'core.global-picklists.values': GlobalPicklistValuesEditor,
+  // kn-dev spec p2/33 R32: a route's `target`.
+  'kn.route-target': RouteTargetEditor,
 };
