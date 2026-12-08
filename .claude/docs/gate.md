@@ -58,6 +58,11 @@ diagnostics, then the pair; a group that fails in the pair gets one re-pair of i
 At phase 6 the gate stacks add `compose.p6.gate.yaml` / `compose.split.p6.gate.yaml` (kn-alerting,
 kn-alerting-previous and kn-support by digest, `stacks.md`), `fixtures.sh` also waits for their
 `/livez`, and the runner gets `kn-tenant-modules`' variables (`env.sh`, `acceptance/gate/README.md`).
+Phase 8's is `acceptance/gate/p8.yaml`, grouped as p6.yaml is: kn-mcp's `mcp-views` (p8/08,
+p8/10, p8/11, p8/17) and `mcp-transport` (p8/12), all `acceptance/platform-modules` cases;
+p8/05–p8/07 and p8/09 are `notGated:`. It cannot run as a gate above `distribution.yaml`'s phase,
+so until the platform reaches Phase 8 `acceptance.yml` validates and counts it, and its cases run on
+a local test stack (`acceptance/gate/README.md` → The Phase 8 list).
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
 `distribution.yaml` inside the checkout; it outputs the run budget (the list's `timeouts.run`,

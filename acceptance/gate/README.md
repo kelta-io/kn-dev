@@ -548,6 +548,18 @@ own addresses (`KN_ALERTING_URL`, `KN_ALERTING_PREVIOUS_URL`, `KN_SUPPORT_URL`, 
 `fixtures.sh` with `KN_PHASE=6` also waits for kn-alerting's, kn-alerting-previous' and
 kn-support's `/livez`.
 
+### The Phase 8 list
+
+[`p8.yaml`](p8.yaml) follows `p6.yaml`'s shape: grouped, not cumulative, each entry selecting its
+slices by their `@p8-NN` tags. Its groups are kn-mcp's: `mcp-views` (p8/08, p8/10, p8/11, p8/17;
+entry `kn-mcp-views`) and `mcp-transport` (p8/12; entry `kn-mcp-transport`), both
+`acceptance/platform-modules` cases with the fixture `kn-platform-modules`. p8/05, p8/06, p8/07 and
+p8/09 are `notGated:`. Its one exclusion, the p8/12 held-install case, is `proposed`: a stack seeds
+only its own build's kn-mcp version, so the case always skips. The gate phase may not exceed
+`distribution.yaml`'s, so the list runs as a gate only once the platform reaches Phase 8; until
+then `acceptance.yml` validates and counts it, and its cases run on a local Phase 5 test stack plus
+`compose.p8.test.yaml` (`.claude/docs/stacks.md` → Phase 8 test overlay).
+
 ### Phase-aware stack resolution
 
 Distribution files record `phase`; a historical file without one is phase 1. From phase 5 a

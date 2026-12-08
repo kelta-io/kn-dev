@@ -25,7 +25,7 @@ use crate::models::record_detail::{
     self, KEY as DETAIL_KEY, record_of, record_ref, references_of, schema_ref, schema_types,
     shown_field,
 };
-use crate::models::record_list::{error_of, pagination_model};
+use crate::models::record_list::{error_of, link, pagination_model};
 use crate::models::{record_form, record_write};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
@@ -1060,6 +1060,38 @@ pub(crate) fn related_event(
     true
 }
 
+/// A related row's link when no manifest route names its collection's record page by target:
+/// the enclosing detail's own record route, only when the manifest lists that route without a
+/// target. The MCP view app's manifest lists an admin-written page's routes as `{name, path}`
+/// alone (kn-dev spec p8/10 R18), so its rows open the record through the page's
+/// `routes.detail`, as the header's Open in Kelta and "View all" do. A manifest whose routes
+/// carry targets (the app's) decides by them alone, its permissions included.
+fn untargeted_detail(
+    env: &Env<'_>,
+    detail_route: Option<&str>,
+    collection: &str,
+    id: &str,
+) -> Option<Value> {
+    let route = detail_route?;
+    let untargeted = env.manifest["routes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|row| str_of(row, "name") == Some(route) && row.get("target").is_none());
+    if !untargeted {
+        return None;
+    }
+    let target = link(
+        env,
+        Some(route),
+        Map::from_iter([
+            ("collection".to_owned(), Value::from(collection)),
+            ("id".to_owned(), Value::from(id)),
+        ]),
+    );
+    (!target.is_null()).then_some(target)
+}
+
 fn related_model(
     controller: &Controller,
     env: &Env<'_>,
@@ -1067,6 +1099,7 @@ fn related_model(
     prefix: &str,
     related: &Related,
     list_route: Option<&str>,
+    detail_route: Option<&str>,
 ) -> Value {
     let status = controller
         .local(node, &format!("{prefix}status"))
@@ -1131,7 +1164,8 @@ fn related_model(
     );
     let cells_of = |record: &Value| -> (Value, Vec<Value>) {
         let id = str_of(record, "id").unwrap_or_default();
-        let target = record_route(env, controller.area, &related.collection, id);
+        let target = record_route(env, controller.area, &related.collection, id)
+            .or_else(|| untargeted_detail(env, detail_route, &related.collection, id));
         let cells: Vec<Value> = shown
             .iter()
             .enumerate()
@@ -1253,6 +1287,7 @@ pub(crate) fn default_related_models(
 ) -> Vec<Value> {
     let props = controller.block_props(node).cloned().unwrap_or_default();
     let list = crate::models::record_list::route_name(&props, "list");
+    let detail = crate::models::record_list::route_name(&props, "detail");
     let placed = record_detail::Placed::of(controller, node).related;
     default_related(schema)
         .iter()
@@ -1269,6 +1304,7 @@ pub(crate) fn default_related_models(
                 &format!("related:{index}:"),
                 related,
                 list,
+                detail,
             );
             model["list"] = Value::from(index);
             model
@@ -1395,6 +1431,7 @@ pub(crate) fn related_list_model(
         "",
         &related,
         crate::models::record_list::route_name(&detail_props, "list"),
+        crate::models::record_list::route_name(&detail_props, "detail"),
     )
 }
 

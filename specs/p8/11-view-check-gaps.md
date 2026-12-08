@@ -168,5 +168,7 @@ loaded an `aggregate` source's).
   `view_validate_budgets_and_pointer_corpus`. `acceptance/api/tests/views/validation.spec.ts` does
   not exist; the API cases are `acceptance/api/tests/view-check-gaps.spec.ts` (`› an unbounded
   timeBucket is refused at publish` and two validation cases), `forSlice('p8/11')`. The kn-mcp
-  unit test is `view::tests::the_view_check_refuses_what_would_draw_nothing`. The black-box cases
-  are written and have not run against a stack.
+  unit test is `view::tests::the_view_check_refuses_what_would_draw_nothing`. The kn-mcp black-box cases
+  (`mcp-view.spec.ts`) passed on a local all-in-one stack on 2026-12-07 and are in the Phase 8 gate
+  list ([p8/08](08-mcp-view-app.md) §10 → The black-box run); the api suite's
+  `view-check-gaps.spec.ts` has not run against a stack.

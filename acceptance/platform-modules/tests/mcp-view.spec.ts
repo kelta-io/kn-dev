@@ -37,6 +37,23 @@ function tool(tools: readonly Tool[], name: string): Tool & { _meta?: Record<str
   return found as Tool & { _meta?: Record<string, unknown> };
 }
 
+/** The JSON pointers of every `$ref` member in `schema`. */
+function refsIn(schema: unknown, at = ""): string[] {
+  if (Array.isArray(schema)) return schema.flatMap((entry, index) => refsIn(entry, `${at}/${index}`));
+  if (!isRecord(schema)) return [];
+  return Object.entries(schema).flatMap(([key, value]) => [...(key === "$ref" ? [at] : []), ...refsIn(value, `${at}/${key}`)]);
+}
+
+/** The tenant's system collections' names (`systemCollection`), read as the admin: one page. */
+async function systemNames(request: APIRequestContext): Promise<Set<string>> {
+  const listed = await call(request, admin, "GET", "/api/collections?filter[systemCollection][eq]=true&page[size]=200");
+  expect(listed.status, show(listed)).toBe(200);
+  const body = listed.body;
+  expect(isRecord(body.links) ? body.links.next ?? null : null, "the system collections fit one page").toBeNull();
+  const data = Array.isArray(body.data) ? body.data.filter(isRecord) : [];
+  return new Set(data.map((entry) => (isRecord(entry.attributes) ? String(entry.attributes.name) : "")));
+}
+
 /** A `view.v1` definition with `nodes`, `sources` and `actions`. */
 function view(nodes: unknown[], sources: Record<string, unknown> = {}, actions: Record<string, unknown> = {}): Record<string, unknown> {
   return { schemaVersion: 1, state: {}, sources, actions, nodes };
@@ -133,16 +150,19 @@ test.describe("P8.08 kn-mcp view app", forSlice("p8/08"), () => {
     expect(shown.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
     expect(shown.description ?? "").toContain("kn://docs/view-app");
     expect(isRecord(shown.inputSchema.properties) && isRecord(shown.inputSchema.properties.definition)).toBe(true);
-    expect(JSON.stringify(shown.inputSchema)).not.toContain("$ref");
+    // Dereferenced (R2): no `$ref` member anywhere. view.v1's prose may still name `$ref`.
+    expect(refsIn(shown.inputSchema)).toEqual([]);
   });
 
   test("a caller with only system collections readable gets neither tool", async ({ request }) => {
-    // Both tools follow the caller's non-system read enum (list_records'), nothing else: checked for
-    // each caller the run has, whichever side of the rule it is on.
+    // Both tools follow the caller's non-system read enum (list_records' less the system
+    // collections an agent may read, spec p8/06 R6), nothing else: checked for each caller the run
+    // has, whichever side of the rule it is on.
+    const system = await systemNames(request);
     for (const client of [admin, member].filter((entry): entry is Client => entry !== null)) {
       const tools = await toolsOf(request, client);
       const names = tools.map((entry) => entry.name);
-      const reads = collectionEnum(tools, "list_records").length > 0;
+      const reads = collectionEnum(tools, "list_records").some((name) => !system.has(name));
       expect(names.includes(SHOW_VIEW), client.label).toBe(reads);
       expect(names.includes(VIEW_REQUEST), client.label).toBe(reads);
     }
@@ -246,7 +266,7 @@ test.describe("P8.08 kn-mcp view app", forSlice("p8/08"), () => {
     expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
     const content = result.structuredContent;
     expect(content.kind).toBe("kn-view");
-    expect(content.contractVersion).toBe(1);
+    expect(content.contractVersion).toBe(3); // view-result.v1 contract 3 since p8/17 R21
     expect(content.title).toBe("Scratch rows");
     expect(content.definition).toEqual(definition);
     expect(content.params).toEqual({});

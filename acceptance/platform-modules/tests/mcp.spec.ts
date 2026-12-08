@@ -810,8 +810,13 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
       const text = (Array.isArray(result.content) ? result.content : []).filter(isRecord).map((part) => String(part.text ?? '')).join('\n');
       expect(text).toContain('Era rows');
       const meta = isRecord(result._meta) ? result._meta : {};
-      expect(isRecord(meta.ui), 'p8/08 C1: _meta.ui is still sent').toBe(true);
-      expect(isRecord(meta[META_SERVER_INFO]), 'merged beside it, never replacing it').toBe(true);
+      expect(isRecord(meta[META_SERVER_INFO]), 'the result is a complete 2026 result').toBe(true);
+      // p8/08 C1: the listing's `_meta.ui` is still sent to the same client; the 2026 list's
+      // serverInfo is merged beside each tool's own `_meta`, never replacing it.
+      const listed = resultOf(await modernRpc(request, admin, 'tools/list', {}, { meta: modernMeta({}) }));
+      const tools = Array.isArray(listed.tools) ? listed.tools.filter(isRecord) : [];
+      const shown = tools.find((entry) => entry.name === 'show_view');
+      expect(shown?._meta, 'p8/08 C1: _meta.ui is still sent').toEqual({ ui: { resourceUri: 'ui://kn-mcp/view' } });
     });
 
     test('a 2026 request to an install held at the previous version is told to use a 2025 version', async ({ request }) => {

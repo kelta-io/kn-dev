@@ -150,11 +150,15 @@ export function visibilityOf(tool: { _meta?: unknown } | undefined): readonly st
   return Array.isArray(ui.visibility) ? ui.visibility.map(String) : ['model', 'app'];
 }
 
-/** The View's WASM replaced by bytes that are not a module: `loadUiCore` fails on them. */
+/**
+ * The View's WASM replaced by bytes that cannot load: since kn-dev spec p8/15 the element holds
+ * the core deflated, and these bytes do not inflate, so the View gets no module and `loadUiCore`
+ * fails, as on a host without `DecompressionStream`.
+ */
 export function breakWasm(html: string): string {
   const pattern = /(<script type="application\/octet-stream" id="kn-ui-core-wasm">)[\s\S]*?(<\/script>)/;
   expect(pattern.test(html), 'the View carries #kn-ui-core-wasm').toBe(true);
-  // "\0asm" with no version: a module's magic and nothing else.
+  // "\0asm" with no version, not deflated: a module's magic and nothing else.
   return html.replace(pattern, (_, open: string, close: string) => `${open}AGFzbQ==${close}`);
 }
 

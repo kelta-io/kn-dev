@@ -1,0 +1,56 @@
+# The Phase 8 gate cases: the p8 MCP slices' black-box cases (kn-dev specs p8/08, p8/10, p8/11,
+# p8/12, p8/17). Not cumulative, grouped as p6.yaml is (spec p6/11 C1–C3): each entry selects its
+# slices' cases by their `@p8-NN` tags, so no earlier phase's case runs here. Read by
+# scripts/gate.sh (KN_GATE_PHASE=8, KN_GATE_GROUPS) through `verdict.mjs plan` and by verdict.mjs.
+# Schema: schema/gate-list.schema.json; check with
+# `node acceptance/gate/verdict.mjs validate --list acceptance/gate/p8.yaml`.
+#
+# The rules are p1.yaml's (R1–R5): a gate case must pass on its first and only attempt; a skip, a
+# retry or a missing case fails the run. A case of a not-gated slice or a later phase is out by
+# rule; every other exclusion needs Craig's OK (`status: proposed` until he gives it). `verdict.mjs
+# counts` refuses a selected case of another group's slice or of a slice in no group (p6/11 C2).
+#
+# The gate phase may not exceed distribution.yaml's phase (.claude/docs/gate.md), so this list
+# cannot run as a gate until the platform reaches Phase 8: acceptance.yml validates and counts it,
+# and the cases ran on a local all-in-one Phase 5 test stack plus compose.p8.test.yaml (the specs'
+# §10 say when and how).
+#
+# `cases` is what `playwright test --list` names for the entry with KN_PHASE=8, KN_SLICES unset and
+# the entry's grep (`node acceptance/gate/verdict.mjs counts --list acceptance/gate/p8.yaml`).
+schema: 1
+phase: 8
+topologies: [all-in-one, split]
+env: { KN_PHASE: "8" }                 # KN_SLICES must be unset (R8): the schema refuses it here
+groups:
+  mcp-views:     { slices: [p8/08, p8/10, p8/11, p8/17], needs: [], why: "kn-mcp's view app: show_view, saved views and record pages, view checks, view authoring" }
+  mcp-transport: { slices: [p8/12], needs: [], why: "kn-mcp's 2026-07-28 transport" }
+notGated:
+  - { slice: p8/05, why: "kn-mcp's operation tools are built except C9 (spec p8/05); not in this list's first groups" }
+  - { slice: p8/06, why: "kn-mcp's admin reads and plans are built except R7 (spec p8/06 §10 D4), whose two cases are written as static skips; not in this list's first groups" }
+  - { slice: p8/07, why: "kn-mcp's OAuth discovery is built (spec p8/07); not in this list's first groups" }
+  - { slice: p8/09, why: "metrics are built (spec p8/09); its kn-mcp cases are not in this list's first groups" }
+suites:                                # in run order
+  # kn-mcp's view app (p8/08, with p8/11's three cases in its describe), saved views and record
+  # pages (p8/10) and view authoring (p8/17): the protocol cases and the view app drawn in Chromium.
+  - { id: kn-mcp-views, group: mcp-views, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p8-08|@p8-10|@p8-11|@p8-17", cases: 103, timeout: 1800 }
+  # The 2026-07-28 transport (p8/12), in mcp.spec.ts.
+  - { id: kn-mcp-transport, group: mcp-transport, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p8-12", cases: 17, timeout: 900 }
+exclude:
+  - case: "acceptance/platform-modules/tests/mcp.spec.ts › * › a 2026 request to an install held at the previous version is told to use a 2025 version"
+    status: proposed
+    why: "needs a kn-mcp version before 1.11.0 listed in tenant B, and a stack seeds only its own build's version, so the case always skips; kn-mcp's unit tests an_install_without_list_ttl_serves_2025_only and a_2026_call_through_the_route cover C11 (spec p8/12 §10)"
+timeouts:                              # seconds, except run; not part of any group hash (C3)
+  run: 120                             # minutes
+  job: 36000
+  preflight: 300
+  pull: 900
+  build: 1200
+  leftover: 300
+  up: 900
+  digests: 120
+  fixtures: 1200
+  probe: 300
+  verdict: 120
+  scan: 900
+  teardown: 300
+  report: 900

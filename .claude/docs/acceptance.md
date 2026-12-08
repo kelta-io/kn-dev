@@ -32,6 +32,13 @@ included). The p8/08 cases (`platform-modules`' `tests/mcp-view.spec.ts` and
 test MCP Apps host (`support/mcp-view-host.ts`) in Chromium, and `p5.yaml` counts them the same way. So do the p8/10 cases (`platform-modules`' `tests/mcp-saved-views.spec.ts` and
 `tests/mcp-saved-views-ui.spec.ts`, and `api`'s `tests/views/agent-views.spec.ts`, `forSlice('p8/10')`);
 `mcp-saved-views.spec.ts`'s delegated case uses the module fixture (`support/delegated.ts`).
+The p8 MCP cases (`platform-modules`' `@p8-08`, `@p8-10`, `@p8-11`, `@p8-17` and `@p8-12`) are also
+`acceptance/gate/p8.yaml`'s (groups `mcp-views` and `mcp-transport`), which CI's acceptance job
+validates and counts at `KN_PHASE=8`. No gate runs it until `distribution.yaml` reaches Phase 8, so
+they run on a local all-in-one Phase 5 test stack with `compose.p8.test.yaml`, through
+`gate/env.sh kn-platform-modules` with `KN_PHASE=8` and one worker (kn-dev spec p8/08 §10 → The
+black-box run). Each run of `mcp-view.spec.ts` or the `P5.14` describe of `mcp.spec.ts` is serial, so
+a failure there skips the rest of its file: select by tag.
 
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs

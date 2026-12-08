@@ -1,6 +1,6 @@
 # P8.08 — kn-mcp view app: Kelta views drawn inside the agent's client (MCP Apps)
 
-> **Status:** 🟡 Built and merged ([#926](https://github.com/kelta-io/kn-dev/pull/926), 2026-12-01, after Craig's review: R1–R23 built; R6a passed on Claude Desktop, claude.ai not yet run; the black-box cases are written and not yet run against a stack, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
+> **Status:** 🟡 Built and merged ([#926](https://github.com/kelta-io/kn-dev/pull/926), 2026-12-01, after Craig's review: R1–R23 built; R6a passed on Claude Desktop, claude.ai not yet run; the black-box cases passed on a local all-in-one stack on 2026-12-07 and are the Phase 8 gate list's, after four defects found there were fixed, §10). Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's
 > three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** kn-mcp's crates are
 > a security path whole (spec p5/14 C24), the new `@kn/mcp-view` package decides which effect of
 > the UI core reaches which capability of a third-party host, and R15 adds a call to kn-sdk-rust's
@@ -444,3 +444,66 @@ It fits, with about 152 KB raw and 385 KB brotli to spare.
     test host uses `allow-scripts allow-same-origin`, turns off camera, microphone, geolocation,
     clipboard and payment, and leaves out `frame-ancestors` (a `<meta>` policy cannot carry it).
 11. **R8, the chart.** The case draws a `kn.chart` bar chart of the row count grouped by `body`.
+
+### The black-box run (2026-12-07)
+
+Every written p8 MCP black-box case ran against a stack for the first time: this slice's
+(`mcp-view.spec.ts`, `mcp-view-ui.spec.ts`), [p8/10](10-mcp-saved-views.md)'s
+(`mcp-saved-views.spec.ts`, `mcp-saved-views-ui.spec.ts`), [p8/11](11-view-check-gaps.md)'s three in
+`mcp-view.spec.ts`, [p8/12](12-mcp-2026-07-28.md)'s (`mcp.spec.ts`) and
+[p8/17](17-mcp-view-authoring.md)'s (`mcp-view-authoring.spec.ts`, `mcp-view-authoring-ui.spec.ts`),
+all in `acceptance/platform-modules/`. The stack was the **all-in-one** Phase 5 test stack plus
+`compose.p8.test.yaml`, built from the branch, with `KN_PHASE=8` and one Playwright worker. Each
+selection passed twice in a row on a fresh stack: `@p8-08|@p8-10|@p8-11|@p8-17` (103 cases) and
+`@p8-12` (17 cases, one of them the proposed exclusion below). They are the Phase 8 gate list
+[`acceptance/gate/p8.yaml`](../../acceptance/gate/p8.yaml) (groups `mcp-views` and `mcp-transport`).
+
+**Defects the run found, fixed in the same PR:**
+
+1. **kn-mcp: system collections in a view** (R1, R3, R14.3). Since [p8/06](06-mcp-admin-read-plan.md)
+   R6, `list_records`' enum also names the system collections an agent may read. `show_view` built
+   its catalog from that enum, so a view over `ui-views` checked, `view_request` relayed
+   `/api/ui-views`, and a caller who reads only system collections was still offered both tools.
+   `view::user_enum` keeps the non-system names for all three (`view::tests::agent_readable_system_collections_stay_out_of_views`).
+2. **`@kn/mcp-view`: no error state when the core cannot load** (R6a, R11). Since
+   [p8/15](15-line-grid.md) the WASM is inflated before `loadUiCore`; bytes that do not inflate
+   rejected before the app mounted, so the View stayed blank. A failed inflate now gives the core
+   empty bytes, and the app mounts and shows its error state.
+3. **core-authz: a delegated caller's record page and related lists** ([p8/10](10-mcp-saved-views.md)
+   R8, R18). `GET /api/agent-record-pages/{c}` and the definition's `relatedLists` decided a
+   delegated read with `access::load`'s meet. That meet intersects the held permissions before it
+   meets the grants, so it loses a read the caller has through `VIEW_ALL_DATA`. An admin's
+   delegated `show_record` answered `COLLECTION_NOT_FOUND`, and its related lists were empty. Both
+   now ask the compiled bundle, the record gate's own decision (`Authorization::allows`,
+   `read_fields`); `access::load` stays the fallback before a bundle is compiled
+   (`authz_it::agent_views::{delegated_record_page_reads_on_the_meet, delegated_related_lists_read_on_the_meet}`).
+4. **kn-ui-core: related rows in the View linked nothing** (p8/10 R18). A related row's link is the
+   route whose target names its collection's record page. The View's manifest lists routes as
+   `{name, path}` with no target, so no row matched. A row now falls back to the enclosing
+   `kn.record-detail`'s own `routes.detail` when the manifest lists that route without a target,
+   as its header's Open in Kelta and its "View all" do
+   (`models::tests::related_rows_link_through_the_details_route_without_targets`). A record field's
+   reference in the View still links nothing: it has no enclosing detail route to fall back on
+   (open, p8/10 R18).
+
+**Tests corrected** (the cases were wrong, not the code): `contractVersion` 3 since p8/17; a text
+node's member is `value`, not `text`; `view.v1`'s schema prose names `$ref`, so R2's check walks the
+schema's members, not its text; the chart groups by a field the row has; "neither tool" reads the
+caller's non-system enum (the `systemCollection` attribute); "a draft links nothing" puts the
+record's title in its body slot, which replaces the default fields (p2/34 R4); and p8/12 Q4's case
+checks `_meta.ui` on the 2026 `tools/list` entry, where R1 puts it (a `tools/call` result carries
+no `_meta.ui`). In p8/10's UI cases, an assigned page's `kn.record-section` takes its field as a
+`kn.record-field` child (the section has no `fields` prop), and the inert button's saved view
+launches a flow the case makes with the operation `flow.launch` (publishing checks both); that case
+skipped when the stack refused its view, and now fails instead, since a skip fails a gate run.
+
+**Why CI does not run them.** CI's acceptance job validates and counts the gate lists but brings up
+no stack. The gate (`gate.yml`) runs a list only up to `distribution.yaml`'s phase, which is 5, so
+`p8.yaml` cannot run as a gate until the platform reaches Phase 8. Until then the cases run on a
+local stack, as above.
+
+**Not gated.** `› a 2026 request to an install held at the previous version is told to use a 2025
+version` (p8/12 C11) needs a kn-mcp version before 1.11.0 listed in tenant B; a stack seeds only
+its own build's version, so the case always skips. It is a proposed exclusion in `p8.yaml`, awaiting
+Craig's OK; kn-mcp's unit tests cover C11. The p8/05, p8/06, p8/07 and p8/09 cases are in no group
+(`notGated`).

@@ -153,7 +153,18 @@ pub static COMPONENTS: LazyLock<BTreeMap<String, Descriptor>> = LazyLock::new(||
 
 /// Whether this caller gets the view tools: its non-system read enum is not empty (R1, R13).
 pub fn listed(catalog: &Catalog) -> bool {
-    !catalog.enum_of(LIST_RECORDS).is_empty()
+    !user_enum(catalog, LIST_RECORDS).is_empty()
+}
+
+/// `tool`'s enum without its system collections: the read tools' enums also name the system
+/// collections the agent may read (kn-dev spec p8/06 R6), and a view reads, and its relay serves,
+/// only the caller's own collections (R1, R3, R14.3).
+fn user_enum<'a>(catalog: &'a Catalog, tool: &str) -> Vec<&'a str> {
+    catalog
+        .enum_of(tool)
+        .into_iter()
+        .filter(|name| catalog.collection(name).is_some_and(|c| !c.system))
+        .collect()
 }
 
 /// `tools/list`'s view tools for this caller: all or none. `saved` is the offered views read for
@@ -427,7 +438,7 @@ impl ViewCatalog {
     /// The view catalog of `catalog`'s caller.
     pub fn of(catalog: &Catalog) -> Self {
         let mut collections = BTreeMap::new();
-        for name in catalog.enum_of(LIST_RECORDS) {
+        for name in user_enum(catalog, LIST_RECORDS) {
             let Some(collection) = catalog.collection(name) else {
                 continue;
             };
@@ -1588,7 +1599,7 @@ pub fn relayable(
         )
     };
     let in_enum = |tool: &str, value: Option<&String>| {
-        value.is_some_and(|value| catalog.enum_of(tool).contains(&value.as_str()))
+        value.is_some_and(|value| user_enum(catalog, tool).contains(&value.as_str()))
     };
     let ok = match op.operation_id.as_str() {
         "listRecords" => {
@@ -2346,6 +2357,53 @@ mod tests {
         admit(&catalog, &operations, path, &query)
             .map(|admitted| admitted.operation_id)
             .map_err(|refusal| refusal.reason)
+    }
+
+    /// R1, R3, R14.3 against kn-dev spec p8/06 R6: a system collection the agent may read is in
+    /// the read tools' enums, never in a view's catalog or the relay's record reads, and alone it
+    /// lists no view tool.
+    #[test]
+    fn agent_readable_system_collections_stay_out_of_views() {
+        let definitions = [
+            definition("orders", false, orders_schema()),
+            definition(
+                "collections",
+                true,
+                json!({"properties": {"name": {"type": "string"}}}),
+            ),
+        ];
+        let granted = permissions(&[("orders", true), ("collections", true)]);
+        let catalog = Catalog::of(&definitions, &granted, 500);
+        assert!(
+            catalog.enum_of(LIST_RECORDS).contains(&"collections"),
+            "the read tools name it (p8/06 R6)"
+        );
+        assert!(listed(&catalog));
+        let system = view(
+            json!([table("u")]),
+            json!({"u": query("collections", &["name"])}),
+            json!({}),
+        );
+        assert_eq!(
+            codes(&check(&catalog, &system)),
+            ["VIEW_SOURCE_UNRESOLVED /sources/u/collection"]
+        );
+        let operations = Operations::of(&catalog, &operations::Limits::default());
+        for path in [
+            "/api/collections",
+            "/api/collections/abc",
+            "/api/collection-definitions/collections",
+        ] {
+            let refused = admit(&catalog, &operations, path, &[]).unwrap_err();
+            assert_eq!(refused.reason, ViewRequestOutcome::NotInCatalog, "{path}");
+        }
+        let alone = Catalog::of(
+            &definitions[1..],
+            &permissions(&[("collections", true)]),
+            500,
+        );
+        assert!(!alone.enum_of(LIST_RECORDS).is_empty());
+        assert!(!listed(&alone), "only system collections: no view tool");
     }
 
     /// R14.1: dot segments, encoded slashes, empty segments, fragments and module paths are

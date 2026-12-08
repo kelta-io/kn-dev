@@ -161,6 +161,8 @@ KN_PHASE=8 KN_SLICES=p8/05 npx playwright test tests/mcp-operations.spec.ts
 KN_PHASE=8 KN_SLICES=p8/08 npx playwright test tests/mcp-view.spec.ts tests/mcp-view-ui.spec.ts
 KN_PHASE=8 KN_SLICES=p8/10 npx playwright test tests/mcp-saved-views.spec.ts tests/mcp-saved-views-ui.spec.ts
 KN_PHASE=8 KN_SLICES=p8/17 npx playwright test tests/mcp-view-authoring.spec.ts tests/mcp-view-authoring-ui.spec.ts
+KN_PHASE=8 npx playwright test --workers=1 --grep "@p8-08|@p8-10|@p8-11|@p8-17"   # gate list p8.yaml, kn-mcp-views
+KN_PHASE=8 npx playwright test --workers=1 --grep @p8-12                          # gate list p8.yaml, kn-mcp-transport
 KN_PHASE=8 KN_SLICES=p8/09 npx playwright test tests/mcp-operations.spec.ts tests/mcp-config.spec.ts --grep @p8-09
 KN_PHASE=8 KN_SLICES=p8/05,p8/06 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/mcp-admin.spec.ts tests/cli-approve.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
