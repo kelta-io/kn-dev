@@ -372,8 +372,8 @@ docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f comp
       `v0.1.0`), install store on `kn-campaigns-state`, its own port
       `127.0.0.1:${KN_DEV_CAMPAIGNS_PORT:-8096}` (`KN_CAMPAIGNS_URL`), reached at the fixture's
       `/kn-campaigns`. It calls only the platform (kn-notify's port, records, its quota), so it has
-      no test host, CA or egress entry. Not yet in the gate overlays: its gate group is spec
-      p6/11 C9's PR.
+      no test host, CA or egress entry. The Phase 6 gate overlays run it by digest (below; spec
+      p6/11 C9).
   - profile `conformance`, the conformance probe's modules: `kn-module-stub-conformance` and
     `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
     and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The
@@ -381,7 +381,7 @@ docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f comp
     ready until a kit run serves its keys, so no healthcheck reads `/readyz`: kn-billing's checks
     `/livez`, since `up --wait` refuses a disabled healthcheck (gate run 43626310595).
     Spec p6/11 C6 adds `kn-alerting-conformance` and `kn-support-conformance` the same way, from
-    the tenant modules' build contexts. kn-support's twin gets no S3, SNS or egress host, no plain
+    the tenant modules' build contexts, and C9 `kn-campaigns-conformance`. kn-support's twin gets no S3, SNS or egress host, no plain
     HTTP and no CA (the kit's records API holds no mailbox, so every inbound call is `404` before
     any fetch); its required `KN_SUPPORT_FILES_HOSTS` is the filler `files.example.com:443`, as in
     kn-support's own `conformance.yml`, which nothing calls.
@@ -400,7 +400,7 @@ docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f comp
   their builds and the build secrets, publish no port, and clear the profiles of all but the kit,
   so `up` starts them. The installed modules start once the edge is healthy; on split they use the
   split origin's issuer and `kn-edge`. The Phase 6 twins (`kn-alerting-conformance`,
-  `kn-support-conformance`) only lose their builds there and keep their profile: with the build
+  `kn-support-conformance`, `kn-campaigns-conformance`) only lose their builds there and keep their profile: with the build
   secrets reset, a build that still names them makes `COMPOSE_PROFILES=kit,conformance docker
   compose config` (`conformance.sh` `stack_config`) refuse the project (gate pair 45286621949).
   `kn/tests/compose.rs ›
@@ -647,8 +647,9 @@ Spec p6/11 C5, C6. Both declare `x-kn-phase: 6`; `distribution.py stack-files --
 the all-in-one one after `compose/overlays/p6.test.yaml` and, on split, `compose/overlays/split.p6.gate.yaml` in its
 place after `compose/overlays/split.p6.test.yaml`, so the split file carries everything the shared one does.
 
-- **The tenant modules by digest**: `kn-alerting`, `kn-alerting-previous` and `kn-support` from
-  `KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE` and `KN_SUPPORT_IMAGE` (`distribution.py env`,
+- **The tenant modules by digest**: `kn-alerting`, `kn-alerting-previous`, `kn-support` and
+  `kn-campaigns` (spec C9) from `KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE`,
+  `KN_SUPPORT_IMAGE` and `KN_CAMPAIGNS_IMAGE` (`distribution.py env`,
   named from each `modules` key, spec C7), with `build: !reset null`, `profiles: !reset []` and
   `ports: !reset []`, each started by `up` once the edge is healthy (`kn`; `kn-edge` on split, with
   the split origin's issuer and `kn-edge`'s JWKS and API, as kn-billing's). The gate ignores
@@ -658,7 +659,7 @@ place after `compose/overlays/split.p6.test.yaml`, so the split file carries eve
   content from `KN_GATE_TEST_CA_BUNDLE`, which `gate.sh` sets from phase 4.
 - **MinIO** and `minio-init` publish no port. kn-files runs from `compose/overlays/split.p6.yaml`'s
   pinned image already.
-- **The twins**: `kn-alerting-conformance` and `kn-support-conformance` from the modules' image
+- **The twins**: `kn-alerting-conformance`, `kn-support-conformance` and `kn-campaigns-conformance` from the modules' image
   variables, build reset, profile cleared so `up` starts them. `kn-files-conformance`, split only
   (`compose/overlays/split.p6.gate.yaml`, profile `conformance`), from `KN_FILES_IMAGE`, as
   `compose/overlays/split.p5.gate.yaml`'s kn-mcp twin: a native module trusting the kit's issuer and native

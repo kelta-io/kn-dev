@@ -11,7 +11,8 @@ to slices too, and each of those slices waits for Q1.
 
 **Status (2026-11-23):** ⚪ Slice list approved by Craig (2026-11-19). Q2–Q4 are decided as
 recommended, and Q1 is decided (→ Decisions). Phase 6 builds 01–07 and 10. On 2026-11-23 Craig
-un-parked 08 and 09 ("do 8 and 9"): both are built although no tenant due to move uses them yet.
+un-parked 08 and 09 ("do 8 and 9"): both are built although no tenant due to move uses them yet,
+and each has a gate group of its own since 2026-12-08 (`campaigns`, `bulk-jobs`; spec 11 C9).
 Specs 01–07 and 09–11 are written; 08 is written, and Craig decided its §5 as recommended (2026-11-23). Slice 12 (documents) was added on 2026-11-23 at Craig's request; its spec is built; its Q1–Q3 are decided as recommended (Craig, 2026-11-24: "accept all three recommendations"): it is built in Phase 6 and waits in `notGated:` until a tenant needs it at its move. Legend of the Spec
 column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
@@ -276,8 +277,9 @@ Each item is one slice when its first tenant needs it. The seam that keeps it ch
 Slice 11 reuses the phase-generalized runner (specs p2/39 to p5/23). Only what Phase 6 adds is
 new. Spec [11](11-module-gates.md) holds the detail: one gate group per job a moving tenant
 needs (`alerting`, `sandboxes`, `files`, `support`, `api-calls`), so the core slices 03, 04 and 10
-get groups of their own rather than joining a module's (its D2), and 08, 09 and 12 wait in
-`notGated:` until built:
+get groups of their own rather than joining a module's (its D2). 08 and 09 joined as the groups
+`campaigns` and `bulk-jobs` once built (spec 11 C9, 2026-12-08); 12 waits in `notGated:` until a
+tenant needs it at its move:
 
 - **The gate list** `acceptance/gate/p6.yaml`, with `env: { KN_PHASE: "6" }`. It holds one group
   of entries per built module: its `acceptance/tenant-modules/<module>/` cases, its inbound webhook

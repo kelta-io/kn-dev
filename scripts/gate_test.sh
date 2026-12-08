@@ -304,7 +304,8 @@ PY
 check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
 
 # The out-of-tree repositories' read-only deploy keys (KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY,
-# KN_SUPPORT_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY; spec p4/12 C29, p6/11 C7, ops/monorepo D8): each workflow whose `Private repo access` step feeds
+# KN_SUPPORT_DEPLOY_KEY, KN_CAMPAIGNS_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY; spec p4/12 C29, p6/11 C7,
+# C9, ops/monorepo D8): each workflow whose `Private repo access` step feeds
 # `distribution.py check` configures a repository's alias only when its secret is set, so an
 # absent secret adds no empty key file.
 optional_keys_check() {
@@ -312,7 +313,8 @@ optional_keys_check() {
 import sys, yaml
 root = sys.argv[1]
 keys = {"kn-billing": "KN_BILLING_DEPLOY_KEY", "kn-alerting": "KN_ALERTING_DEPLOY_KEY",
-        "kn-support": "KN_SUPPORT_DEPLOY_KEY", "kn-sdk-rust": "KN_SDK_RUST_DEPLOY_KEY"}
+        "kn-support": "KN_SUPPORT_DEPLOY_KEY", "kn-campaigns": "KN_CAMPAIGNS_DEPLOY_KEY",
+        "kn-sdk-rust": "KN_SDK_RUST_DEPLOY_KEY"}
 seen = []
 for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution")):
     steps = yaml.safe_load(open(f"{root}/{name}"))["jobs"][job]["steps"]
@@ -329,7 +331,7 @@ for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution")
 assert seen[0] == seen[1], "gate.yml and distribution.yml configure the keys differently"
 PY
 }
-check "the topology job receives every module deploy key (kn-billing, kn-alerting, kn-support), each set up only when set" optional_keys_check
+check "the topology job receives every module deploy key (kn-billing, kn-alerting, kn-support, kn-campaigns), each set up only when set" optional_keys_check
 
 # Gate groups (spec p6/11 C4): the dispatch input `groups` reaches gate.sh as KN_GATE_GROUPS, the
 # plan refuses it for a list without groups, and the report merges per group for a grouped list.

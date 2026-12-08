@@ -66,7 +66,8 @@
 #                    http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8096}: the cases read it as
 #                    KN_CAMPAIGNS_URL (kn-dev spec p6/08 C23). It calls only the platform: it mails
 #                    through kn-notify's port and reads records and the quota through the edge, so
-#                    it needs no test host, CA or egress entry.
+#                    it needs no test host, CA or egress entry. The Phase 6 gate overlays run it by
+#                    KN_CAMPAIGNS_IMAGE (spec p6/11 C9).
 #
 # How the stack reaches a module service: through the module fixture's proxy (spec p4/10 C35), at
 # /kn-billing, /kn-alerting, /kn-alerting-previous, /kn-support, /kn-campaigns and /conformance-stub, so core trusts no new CA, name or egress entry.
@@ -90,8 +91,9 @@
 # does). They are not ready until a kit run serves their issuer's keys, so no healthcheck reads
 # `/readyz`: the stub's distroless image has none, and kn-billing's checks its probe listener's
 # `/livez`. `docker compose up --wait` refuses a service whose healthcheck is disabled.
-# kn-alerting-conformance and kn-support-conformance (spec p6/11 C6) are the Phase 6 tenant
-# modules' twins, the same way: they trust the kit's issuer and name no service of the stack.
+# kn-alerting-conformance, kn-support-conformance and kn-campaigns-conformance (spec p6/11 C6, C9)
+# are the Phase 6 tenant modules' twins, the same way: they trust the kit's issuer and name no
+# service of the stack.
 # kn-support's gets no S3, SNS or files host it calls: the kit's records API holds no mailbox, so
 # every inbound call is 404 before any fetch (spec p6/05 C7). KN_SUPPORT_FILES_HOSTS is required,
 # so it takes the filler kn-support's own conformance.yml uses, which nothing calls. Only the
@@ -341,6 +343,23 @@ services:
       timeout: 3s
       retries: 30
 
+  kn-campaigns-conformance:
+    image: kelta-next/kn-campaigns:dev
+    profiles: [conformance]
+    build: *campaigns-build
+    environment:
+      KN_MODULE_BASE_URL: *kit-base
+      KN_MODULE_ISSUER: *kit-issuer
+      KN_CAMPAIGNS_STATE_DIR: /var/lib/kn-campaigns
+    volumes:
+      - kn-campaigns-conformance-state:/var/lib/kn-campaigns
+    healthcheck:
+      # Live, not ready: ready only once a kit run serves the keys it trusts.
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   kn-conformance:
     image: kelta-next/kn-conformance:dev
     profiles: [kit]
@@ -361,6 +380,7 @@ volumes:
   kn-billing-conformance-state:
   kn-alerting-conformance-state:
   kn-support-conformance-state:
+  kn-campaigns-conformance-state:
 
 configs:
   # kn-support's copy of the test CA bundle (compose/overlays/p4.test.yaml's `test-ca-bundle` for `kn`):

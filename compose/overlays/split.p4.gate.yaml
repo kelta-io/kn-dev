@@ -56,6 +56,8 @@ services:
     build: !reset null
   kn-support-conformance:
     build: !reset null
+  kn-campaigns-conformance:
+    build: !reset null
   # The kit stays in its profile: conformance.sh runs it, one `compose run` per target.
   kn-conformance:
     image: ${KN_CONFORMANCE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}

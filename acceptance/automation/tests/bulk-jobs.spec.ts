@@ -43,12 +43,14 @@ import {
   csvFile,
   finished,
   getWithAccept,
-  grantBulkToMembers,
+  grantProfile,
+  bulkMember,
   jsonFile,
   parseCsv,
   postJob,
   readJob,
   resultsOf,
+  retireBulkMember,
   revokeGrant,
   runJob,
   xlsxFixture,
@@ -122,8 +124,9 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
       rowsSucceeded: 2,
       rowsFailed: 0,
     });
-    expect(String(job.attributes.fileSha256)).toMatch(/^[0-9a-f]{64}$/);
+    // The file is not kept on the job, nor its digest (review B2).
     expect(job.attributes).not.toHaveProperty('file');
+    expect(job.attributes).not.toHaveProperty('fileSha256');
     const rows = await records(request, admin, into);
     expect(rows.map((row) => [row.attributes.title, row.attributes.amount])).toEqual([
       ['alpha', 1],
@@ -346,14 +349,13 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
   // ------------------------------------------------------------------------------------------
 
   test('a member without the delete grant cannot create a delete job', async ({ request }) => {
-    const asMember = need(member, 'MEMBER_TOKEN is not set');
     const into = await target(request);
-    await grantMember(request, into, { canRead: true, canCreate: true });
-    const grant = await grantBulkToMembers(request, admin, await profileId(request, 'Standard User'), asMember);
+    const bulk = await bulkMember(request, admin);
     try {
-      expectError(await postJob(request, asMember, { operation: 'delete', collection: into.name, file: csvFile('id\nx\n') }), 403, 'FORBIDDEN');
+      await grantProfile(request, admin, bulk.profile, into, { canRead: true, canCreate: true }, bulk.client);
+      expectError(await postJob(request, bulk.client, { operation: 'delete', collection: into.name, file: csvFile('id\nx\n') }), 403, 'FORBIDDEN');
     } finally {
-      await revokeGrant(request, admin, grant, asMember);
+      await retireBulkMember(request, admin, bulk);
     }
   });
 
@@ -366,11 +368,10 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
   });
 
   test("rows are written as the owner: field security fails a row", async ({ request }) => {
-    const asMember = need(member, 'MEMBER_TOKEN is not set');
     const into = await target(request);
-    await grantMember(request, into, { canRead: true, canCreate: true, canEdit: true });
-    const standard = await profileId(request, 'Standard User');
-    const grant = await grantBulkToMembers(request, admin, standard, asMember);
+    const bulk = await bulkMember(request, admin);
+    const asMember = bulk.client;
+    await grantProfile(request, admin, bulk.profile, into, { canRead: true, canCreate: true, canEdit: true }, asMember);
     const field = await call(request, admin, 'GET', `/api/fields?filter[collectionId][eq]=${into.id}&filter[name][eq]=amount`);
     try {
       // Created while the member may write `amount` (C8 checks the columns then); made read-only
@@ -379,7 +380,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
         const job = await createJob(request, asMember, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(300)) });
         await until(() => readJob(request, asMember, job.id), (read) => Number(read.attributes.rowsProcessed) > 0, 60_000);
         const readOnly = await create(request, admin, '/api/profile-field-permissions', 'profile-field-permissions', { visibility: 'READ_ONLY' }, {
-          profileId: { data: { type: 'profiles', id: standard } },
+          profileId: { data: { type: 'profiles', id: bulk.profile } },
           fieldId: { data: { type: 'fields', id: resourcesOf(field)[0]?.id } },
         });
         expect(readOnly.status, show(readOnly)).toBe(201);
@@ -396,7 +397,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
         }
       });
     } finally {
-      await revokeGrant(request, admin, grant, asMember);
+      await retireBulkMember(request, admin, bulk);
     }
   });
 
@@ -429,24 +430,22 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
   });
 
   test("removing the owner's permission fails the job at its next batch", async ({ request }) => {
-    const asMember = need(member, 'MEMBER_TOKEN is not set');
     const into = await target(request);
-    await grantMember(request, into, { canRead: true, canCreate: true });
-    const grant = await grantBulkToMembers(request, admin, await profileId(request, 'Standard User'), asMember);
-    let revoked = false;
+    const bulk = await bulkMember(request, admin);
+    const asMember = bulk.client;
     try {
+      await grantProfile(request, admin, bulk.profile, into, { canRead: true, canCreate: true }, asMember);
       // Batches of 5 at one row a second: the revoke lands while most rows are still waiting.
       await slowJobs(request, async () => {
         const job = await createJob(request, asMember, { operation: 'insert', collection: into.name, file: csvFile(csvOfRows(400)) });
         await until(() => readJob(request, admin, job.id), (read) => Number(read.attributes.rowsProcessed) > 0, 60_000);
-        await revokeGrant(request, admin, grant, asMember);
-        revoked = true;
+        await revokeGrant(request, admin, bulk.grant, asMember);
         const done = await finished(request, admin, job.id);
         expect(done.attributes).toMatchObject({ status: 'FAILED', errorCode: 'ACTOR_UNAVAILABLE' });
         expect(Number(done.attributes.rowsProcessed)).toBeLessThan(400);
       });
     } finally {
-      if (!revoked) await revokeGrant(request, admin, grant, asMember);
+      await retireBulkMember(request, admin, bulk);
     }
   });
 
@@ -561,6 +560,11 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
 
   test('a bulk write is history source BULK naming the job', async ({ request }) => {
     const into = await target(request);
+    // Versions are written only for a collection that tracks history (spec p2/30).
+    const tracked = await call(request, admin, 'PATCH', `/api/collections/${into.id}`, {
+      data: { type: 'collections', id: into.id, attributes: { trackHistory: true } },
+    });
+    expect(tracked.status, show(tracked)).toBe(200);
     const job = await runJob(request, admin, { operation: 'insert', collection: into.name, file: csvFile('title\nhistoried\n') });
     const [result] = await resultsOf(request, admin, job.id);
     const history = await until(
@@ -601,8 +605,9 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     const jobs = await call(request, admin, 'GET', '/api/scheduled-jobs?filter[jobType]=core.bulk-jobs.retention');
     const [row] = resourcesOf(jobs);
     expect(row?.attributes, show(jobs)).toMatchObject({ active: true, parameters: {} });
-    const effective = await call(request, admin, 'GET', '/api/admin/effective-settings?filter[key]=bulk.retention.dry-run');
-    expect(JSON.stringify(effective.body)).toContain('true');
+    const effective = await call(request, admin, 'GET', '/api/admin/settings/bulk.retention.dry-run');
+    expect(effective.status, show(effective)).toBe(200);
+    expect(resourceOf(effective).attributes.value, show(effective)).toBe(true);
   });
 
   test('a dry run reports every row and writes nothing', async ({ request }) => {

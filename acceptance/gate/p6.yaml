@@ -31,9 +31,9 @@ groups:
   files:     { slices: [p6/04], needs: [], why: "kn-files: attachments" }
   support:   { slices: [p6/05, p6/06, p6/07], needs: [files], why: "kn-support: inbound, console, SLA and auto-reply" }
   api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
+  campaigns: { slices: [p6/08], needs: [], why: "kn-campaigns: campaigns, sends and recipients (spec p6/11 C9)" }
+  bulk-jobs: { slices: [p6/09], needs: [], why: "bulk record jobs (core; spec p6/11 C9)" }
 notGated:
-  - { slice: p6/08, why: "kn-campaigns is built (spec p6/08, kn-campaigns v0.1.0) and is not gated yet: its `campaigns` group comes with spec p6/11 C9 (Craig, 2026-11-23: build it)" }
-  - { slice: p6/09, why: "bulk record jobs are built (spec p6/09, kn-dev #819; the gaps its §10 listed closed 2026-12-06) and are not gated yet: a group for them comes with spec p6/11 C9 (Craig, 2026-11-23: build it)" }
   - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
@@ -51,6 +51,12 @@ suites:                                # in run order
   - { id: kn-conformance-support, group: support, dir: acceptance/modules, env: { TARGETS: kn-support }, probes: { conformance.sh: 42 } }
   # API calls (spec p6/10).
   - { id: kn-api-calls, group: api-calls, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-10", cases: 46, timeout: 1800 }
+  # kn-campaigns (spec p6/08; joined by spec p6/11 C9): campaigns.spec.ts, then the kit against
+  # kn-campaigns' twin (C6).
+  - { id: kn-campaigns, group: campaigns, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-08", cases: 26, timeout: 3600 }
+  - { id: kn-conformance-campaigns, group: campaigns, dir: acceptance/modules, env: { TARGETS: kn-campaigns }, probes: { conformance.sh: 41 } }
+  # Bulk record jobs (spec p6/09; joined by spec p6/11 C9): acceptance/automation's bulk-jobs.spec.ts.
+  - { id: kn-bulk-jobs, group: bulk-jobs, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-09", cases: 36, timeout: 1800 }
 exclude:
   - case: "acceptance/modules/conformance-files.sh › *"
     topologies: [all-in-one]

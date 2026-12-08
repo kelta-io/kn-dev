@@ -36,11 +36,13 @@
 #                           inputs/<target>.json (the module's own kn-conformance.json) with tenant
 #                           A added, whose tenant check the twin makes at core. Before its run the
 #                           probe recreates the twin and seeds a volume as for kn-notify.
-#   kn-alerting, kn-support the Phase 6 tenant modules (http; kn-dev spec p6/11 C6), against their
-#                           twins kn-alerting-conformance and kn-support-conformance (compose/
-#                           modules.yaml, profile `conformance`), inputs/<target>.json (the
-#                           module's own kn-conformance.json). The gate list runs each alone
-#                           (TARGETS=kn-alerting, TARGETS=kn-support).
+#   kn-alerting, kn-support, kn-campaigns
+#                           the Phase 6 tenant modules (http; kn-dev spec p6/11 C6, C9), against
+#                           their twins kn-alerting-conformance, kn-support-conformance and
+#                           kn-campaigns-conformance (compose/modules.yaml, profile `conformance`),
+#                           inputs/<target>.json (the module's own kn-conformance.json). The gate
+#                           list runs each alone (TARGETS=kn-alerting, TARGETS=kn-support,
+#                           TARGETS=kn-campaigns).
 #   kn-files                the Phase 6 native platform module (--native kn-files; spec p6/11 C6),
 #                           against kn-files-conformance on the split gate stack only
 #                           (compose/overlays/split.p6.gate.yaml), prepared as kn-mcp's twin is; run by
@@ -111,7 +113,7 @@ args() {
         --native kn-notify --target http://kn-notify-conformance:8081/modules/kn-notify \
         --manifest "$NOTIFY_DIR/manifest" --fixtures "$NOTIFY_DIR/fixtures.json" \
         --internal-token-file "$NOTIFY_DIR/internal-token" ;;
-    kn-alerting | kn-support)
+    kn-alerting | kn-support | kn-campaigns)
       printf '%s\n' "${common[@]}" --target "http://$1-conformance:8080" \
         --manifest "http://$1-conformance:8080/.well-known/kn-module.json" --fixtures /dev/stdin ;;
     kn-mcp | kn-observability | kn-files)
@@ -125,7 +127,7 @@ inputs() {
   case "$1" in
     conformance-stub) printf '%s' "$DIR/inputs/conformance-stub.json" ;;
     kn-billing) printf '%s' "$DIR/inputs/kn-billing.json" ;;
-    kn-mcp | kn-observability | kn-files | kn-alerting | kn-support) printf '%s' "$DIR/inputs/$1.json" ;;
+    kn-mcp | kn-observability | kn-files | kn-alerting | kn-support | kn-campaigns) printf '%s' "$DIR/inputs/$1.json" ;;
   esac
 }
 

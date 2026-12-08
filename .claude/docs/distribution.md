@@ -86,7 +86,7 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
 - `eval "$(python3 scripts/distribution.py env)"` exports `<NAME>_IMAGE=<image@digest>` for every
   image and module (the name, a module's key, upper-cased, `-` to `_`): `KN_IMAGE`,
   `KN_CORE_IMAGE`, `KN_BILLING_IMAGE`, `KN_ALERTING_IMAGE`, `KN_ALERTING_PREVIOUS_IMAGE`,
-  `KN_SUPPORT_IMAGE`, …. The split and gate stacks read platform images only from these.
+  `KN_SUPPORT_IMAGE`, `KN_CAMPAIGNS_IMAGE`, …. The split and gate stacks read platform images only from these.
 - `python3 scripts/distribution.py get <dotted.key>` prints one value (`get platform.commit`,
   `get gate.playwright`); `stack-files <topology> --phase N` prints the gate's compose files. A
   gate phase above the distribution's phase is refused; an earlier phase's list may run on a
@@ -106,7 +106,8 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
 - **Git access:** this checkout for kn-dev's own commits; `git ls-remote` and shallow fetches of
   `https://github.com/<repo>` for the modules and the kn-sdk-rust mirror. In CI, read-only deploy
   keys reach them: `KN_BILLING_DEPLOY_KEY` (kn-billing), `KN_ALERTING_DEPLOY_KEY` (kn-alerting, both
-  its keys), `KN_SUPPORT_DEPLOY_KEY` (kn-support) and `KN_SDK_RUST_DEPLOY_KEY` (the mirror);
+  its keys), `KN_SUPPORT_DEPLOY_KEY` (kn-support), `KN_CAMPAIGNS_DEPLOY_KEY` (kn-campaigns, spec
+  p6/11 C9) and `KN_SDK_RUST_DEPLOY_KEY` (the mirror);
   `gate.yml`'s topology jobs and `distribution.yml` pass them. The job token pulls the module
   images (`packages: read`), so each module package grants kn-dev read access.
 - `KN_DISTRIBUTION_REPO` (default `kelta-io/kn-dev`) names the repository whose commits and source
