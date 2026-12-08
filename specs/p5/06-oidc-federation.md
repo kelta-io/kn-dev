@@ -432,8 +432,8 @@ Design call 11 (README): real software, pinned by digest, no case reaches the in
   security path), which core's service already trusts in the Phase 4 and 5 test overlays
   (`KN_TLS_EXTRA_CA_FILE`). kn-identity reads the same variable through `kn-egress`'s `Roots`
   (`kn_egress::EXTRA_CA_VAR`): in `kn` it is one process; the split stack's new
-  `compose.split.p5.test.yaml` (this slice adds it; p5/23 extends it) gives `kn-identity` and both
-  `kn-core` replicas the bundle and includes `compose/keycloak.yaml`. `compose.p5.test.yaml`
+  `compose/overlays/split.p5.test.yaml` (this slice adds it; p5/23 extends it) gives `kn-identity` and both
+  `kn-core` replicas the bundle and includes `compose/keycloak.yaml`. `compose/overlays/p5.test.yaml`
   includes it for `kn`. `kn/tests/compose.rs` checks the bundle is exactly the five files and that
   only the Phase 5 test overlays include Keycloak.
 - **Address.** `KN_PHASE=5` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
@@ -611,8 +611,8 @@ kn-core: the collection, hook `oidc-provider-rules` (`crates/core-metadata/src/o
 inputs, the sign-in data, migration for `oidc_provider` and `auth_method.profiles`; seeded
 `ui-routes` and `ui-views`. kn-identity: `federation/` (start, callback, confirmation, the ID token
 checks, the JWKS cache), its migration, the routes, `kn-egress` as a dependency. kn-dev:
-`compose/keycloak.yaml`, `compose/keycloak/`, the bundle, `compose.p5.test.yaml`,
-`compose.split.p5.test.yaml`, `scripts/stack-origin.sh`, `acceptance/gate/fixtures.sh`,
+`compose/keycloak.yaml`, `compose/keycloak/`, the bundle, `compose/overlays/p5.test.yaml`,
+`compose/overlays/split.p5.test.yaml`, `scripts/stack-origin.sh`, `acceptance/gate/fixtures.sh`,
 `kn/tests/compose.rs`; `acceptance/metadata-contract/support/builders.ts` gains an
 `oidc-providers` builder (a provider on an unreachable issuer, so discovery records an error and
 nothing else happens) and the `auth-methods` builder's `prepare` makes an `oidc` row on it (p5/02

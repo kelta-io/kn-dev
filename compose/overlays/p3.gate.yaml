@@ -1,5 +1,5 @@
 # Phase 3 gate overlay used by both topologies (spec p3/16 C4), layered last, after the phase's
-# test overlay (compose.p3.test.yaml or compose.split.p3.test.yaml):
+# test overlay (compose/overlays/p3.test.yaml or compose/overlays/split.p3.test.yaml):
 #
 #   python3 scripts/distribution.py --file <phase 3 file> stack-files <topology> --phase 3
 #

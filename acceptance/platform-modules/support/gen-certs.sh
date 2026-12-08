@@ -11,7 +11,7 @@
 # DNS:sns-fixture and nothing else, and pathlen:0 forbids intermediates. Its private key lives
 # only in a mktemp directory that is removed on exit, so no one can mint another certificate under
 # it, even with this repository. Running the script again replaces every file with a new CA; then
-# rebuild compose/test-ca-bundle.test-only.pem (compose.p4.test.yaml says how). The CA and the
+# rebuild compose/test-ca-bundle.test-only.pem (compose/overlays/p4.test.yaml says how). The CA and the
 # server use ECDSA P-256; the signing key is RSA 2048, as SNS's is (kn-notify refuses a shorter
 # one). About 20 years of validity, so the committed files keep working. Usage: gen-certs.sh
 set -euo pipefail

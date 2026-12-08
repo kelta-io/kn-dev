@@ -1,11 +1,11 @@
-# Phase 5 all-in-one additions (spec p5/19 C25), layered after compose.p5.yaml in the all-in-one
+# Phase 5 all-in-one additions (spec p5/19 C25), layered after compose/overlays/p5.yaml in the all-in-one
 # test and gate stacks: the edge in `kn` routes `/cli/**` (`cli.files`) to kn-cli. A `kn` whose
 # edge predates p5/19 refuses KN_CLI_URL (an unknown KN_* name), so it lives in a Phase 5 overlay;
-# the shared compose.p5.yaml cannot name `kn`, which the split stack does not run.
+# the shared compose/overlays/p5.yaml cannot name `kn`, which the split stack does not run.
 #
 # It also runs the tenant relay stand-in (compose/mailpit-relay.yaml, spec p5/12), which `kn`
 # reaches as `mailpit-relay:587` and trusts through compose/test-ca-bundle.test-only.pem
-# (compose.p4.test.yaml's KN_TLS_EXTRA_CA_FILE).
+# (compose/overlays/p4.test.yaml's KN_TLS_EXTRA_CA_FILE).
 #
 # And it runs the telemetry backends (compose/lgtm.yaml, spec p5/17 C32): `kn`, the one platform
 # process here, exports its spans, metrics and logs to http://lgtm:4318, and kn-observability reads
@@ -15,16 +15,16 @@
 # And `sns-fixture` (spec p5/13 Annex B) resolves to this machine, where the Playwright worker's SNS
 # fixture (acceptance/platform-modules/support/sns-fixture.ts) listens on 8444; the same bundle
 # holds its CA. kn-notify, inside `kn`, fetches the signing certificate and the subscription
-# confirmations there. The split stack's Phase 5 test overlay (compose.split.p5.test.yaml) runs the
+# confirmations there. The split stack's Phase 5 test overlay (compose/overlays/split.p5.test.yaml) runs the
 # relay stand-in too but does not resolve `sns-fixture`; the Phase 5 gate runs the fixture in the
 # runner container, which is `sns-fixture` on the stack's network (spec p5/23 C4).
 #
 # And the test IdP (compose/keycloak.yaml, spec p5/06), which `kn` (core's discovery job,
 # kn-identity's token and JWKS calls) reaches as `keycloak:8443` and trusts through the same bundle,
-# whose fifth CA is Keycloak's. compose.split.p5.test.yaml runs it for the split stack.
+# whose fifth CA is Keycloak's. compose/overlays/split.p5.test.yaml runs it for the split stack.
 #
-#   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
-#     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
+#   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \
+#     -f compose/overlays/p4.test.yaml -f compose/overlays/p5.yaml -f compose/overlays/p5.test.yaml up --build --wait
 x-kn-phase: 5
 include: [compose/mailpit-relay.yaml, compose/lgtm.yaml, compose/keycloak.yaml]
 services:

@@ -285,8 +285,8 @@ get groups of their own rather than joining a module's (its D2), and 08, 09 and 
   probe against it. It does not repeat the Phase 1–5 entries (Q3).
 - **Later-phase cases by rule** (Craig, 2026-11-02): a case tagged `forSlice('p7/…')` or later is
   out of the Phase 6 gate.
-- **The stacks**: Phase 6 overlays (`compose.p6.yaml`, `compose.p6.test.yaml`,
-  `compose.split.p6.yaml`, `compose.split.p6.test.yaml`, and their gate overlays, each
+- **The stacks**: Phase 6 overlays (`compose/overlays/p6.yaml`, `compose/overlays/p6.test.yaml`,
+  `compose/overlays/split.p6.yaml`, `compose/overlays/split.p6.test.yaml`, and their gate overlays, each
   `x-kn-phase: 6`). They add the built modules as registered versions, and the stand-ins of
   design call 11, each by digest in `distribution.yaml`.
 - **Exit, per group**: its group passes twice in a row on both topologies, on a platform whose

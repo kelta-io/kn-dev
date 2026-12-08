@@ -4,12 +4,12 @@
 # config under /cli/ (spec p5/19 C22). It runs the pinned image by digest (KN_CLI_IMAGE, from
 # `eval "$(python3 scripts/distribution.py env)"` on a Phase 5 distribution, or a local
 # `docker build` of kn-cli), builds nothing and is not published: the browser and the CLI reach
-# it only through the edge (`cli.files`, KN_CLI_URL), which compose.p5.test.yaml (all-in-one `kn`)
-# and compose.split.p5.yaml (split `kn-edge`) set. A shared overlay cannot name `kn` or `kn-edge`,
+# it only through the edge (`cli.files`, KN_CLI_URL), which compose/overlays/p5.test.yaml (all-in-one `kn`)
+# and compose/overlays/split.p5.yaml (split `kn-edge`) set. A shared overlay cannot name `kn` or `kn-edge`,
 # which only one topology runs.
 #
 # Its entrypoint writes /cli/config.json from KELTA_AUTH_ISSUER_URI: the all-in-one stack's issuer
-# base here, the split stack's in compose.split.p5.yaml.
+# base here, the split stack's in compose/overlays/split.p5.yaml.
 x-kn-phase: 5
 services:
   kn-cli:

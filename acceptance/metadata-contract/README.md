@@ -11,14 +11,14 @@ without editing a test. Nothing lists a type by name except the Phase 1 floor
 (`config-types.spec.ts`) and the builders (`support/builders.ts`).
 
 **Run (2026-11-02, slice p2/08 built):** the suite with `KN_PHASE=2 KN_SLICES=p2/08`, one worker,
-twice in a row, against a local test stack (`compose.yaml` + `compose.test.yaml`, kn-core v0.24.0,
+twice in a row, against a local test stack (`compose.yaml` + `compose/overlays/test.yaml`, kn-core v0.24.0,
 kn-identity v0.5.2) as its bootstrap admin: 36 passed, 11 skipped (the 10 p2/10 cases, and
 `› the config read API needs VIEW_SETUP` without `MEMBER_TOKEN`). The validator cases send a
 by-id reference as a relationship, as the type's schema says (spec p2/40 D6).
 
 **Run (2026-11-09, with the `credentials` builder of spec p3/05):** the whole suite with
 `KN_PHASE=3` and `KN_SLICES` unset, against a local all-in-one test stack (`compose.yaml`,
-`compose.test.yaml`, `compose.p2.yaml`; `kn` built from `main` at kn-core v0.37.0; fixtures from
+`compose/overlays/test.yaml`, `compose/overlays/p2.yaml`; `kn` built from `main` at kn-core v0.37.0; fixtures from
 `../gate/fixtures.sh`, variables from `../gate/env.sh kn-metadata-contract`): 69 passed. An earlier
 run had one transient `403 FORBIDDEN` on a `ui-slot-assignments` create in
 `validator.spec.ts › each schema constraint is refused at its pointer`; the same request answered

@@ -4,7 +4,7 @@
 #
 # A setup step, not a suite: run it once after the test stack is up, before the ../identity/
 # suites. From slice 09b a password set by `kn bootstrap` must be changed at the first sign-in, so
-# the test stack's `kn-bootstrap` service (kn-dev compose.test.yaml) gives its admin no password:
+# the test stack's `kn-bootstrap` service (kn-dev compose/overlays/test.yaml) gives its admin no password:
 # it writes the admin's claim link to a file in its own container. This script copies the link
 # out of the exited container (`compose cp … -`, a tar stream), redeems it as the claim page does
 # in a browser (the token from the link's fragment, posted with the form), with OIDC_PASSWORD as
@@ -28,10 +28,10 @@
 #                   characters, not a common password, not the email or name). Read from the
 #                   environment only, never from an argument.
 #   COMPOSE         compose command of the test stack (default "docker compose"), e.g.
-#                   "docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose.test.yaml".
+#                   "docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>/compose/overlays/test.yaml".
 #   SERVICE         the bootstrap service (default kn-bootstrap).
 #   LINK_PATH       the --claim-link-out path inside its container (default /tmp/kn-claim-link,
-#                   compose.test.yaml's).
+#                   compose/overlays/test.yaml's).
 #   TENANT_SLUG     optional. A new tenant for a tenant admin (above).
 #   AUTH_BASE_URL   optional. The origin to reach the issuer's host through when it is not the
 #                   issuer's own (a container name), as in ../identity/.
@@ -65,7 +65,7 @@ trap 'rm -rf "$WORK"' EXIT
 # link_of <container>: the claim link in LINK_PATH of a container, running or exited.
 link_of() {
   "${COMPOSE_CMD[@]}" cp "$1:$LINK_PATH" - 2>"$WORK/cp.err" | tar -xO 2>/dev/null \
-    || die "no claim link at $1:$LINK_PATH ($(tr '\n' ' ' <"$WORK/cp.err")): was the stack started with compose.test.yaml?"
+    || die "no claim link at $1:$LINK_PATH ($(tr '\n' ' ' <"$WORK/cp.err")): was the stack started with compose/overlays/test.yaml?"
 }
 
 if [[ -z "${TENANT_SLUG:-}" ]]; then

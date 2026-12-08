@@ -9,7 +9,7 @@
  * {slug}/modules/kn-mcp` (C3, C4), which names the tenant issuer `{OIDC_ISSUER_BASE}/{slug}`.
  *
  * `resourceToken` signs tenant A's admin (`UI_USERNAME`, `UI_PASSWORD`) in with a fresh URL client
- * of the client document host `client-docs.test` (compose.p8.test.yaml; acceptance/auth's
+ * of the client document host `client-docs.test` (compose/overlays/p8.test.yaml; acceptance/auth's
  * fixtures/client-docs/ documents it), as a browser without JavaScript does: the authorization
  * request with `resource` and PKCE, the sign-in form, the consent page's approval, and the code at
  * the token endpoint. The edge's `429` (the URL-client authorize budget, C8) is waited out after

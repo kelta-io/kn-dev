@@ -23,7 +23,7 @@ earlier gate list names them. `tenant-modules` (Phase 6, one folder per tenant m
 platform settings, so run that file alone (`--workers=1`). The p8/07 cases (`auth`'s
 `tests/mcp-oauth.spec.ts` and `platform-modules`' `tests/mcp.spec.ts › OAuth`, `forSlice('p8/07')`)
 sign in with URL clients whose metadata documents the client document host `client-docs.test`
-serves (`compose.p8.test.yaml`, layered last on a Phase 5 or 6 test stack; `stacks.md` → Phase 8
+serves (`compose/overlays/p8.test.yaml`, layered last on a Phase 5 or 6 test stack; `stacks.md` → Phase 8
 test overlay); run them with `KN_PHASE=8 KN_SLICES=p8/07`. They are of a later phase than any gate
 list, so each list's gate cases do not move, but `p5.yaml`'s `cases:` for `kn-auth` and
 `kn-platform-modules` counts them (`cases:` is everything `--list` names, later-phase cases
@@ -35,7 +35,7 @@ test MCP Apps host (`support/mcp-view-host.ts`) in Chromium, and `p5.yaml` count
 The p8 MCP cases (`platform-modules`' `@p8-08`, `@p8-10`, `@p8-11`, `@p8-17` and `@p8-12`) are also
 `acceptance/gate/p8.yaml`'s (groups `mcp-views` and `mcp-transport`), which CI's acceptance job
 validates and counts at `KN_PHASE=8`. No gate runs it until `distribution.yaml` reaches Phase 8, so
-they run on a local all-in-one Phase 5 test stack with `compose.p8.test.yaml`, through
+they run on a local all-in-one Phase 5 test stack with `compose/overlays/p8.test.yaml`, through
 `gate/env.sh kn-platform-modules` with `KN_PHASE=8` and one worker (kn-dev spec p8/08 §10 → The
 black-box run). Each run of `mcp-view.spec.ts` or the `P5.14` describe of `mcp.spec.ts` is serial, so
 a failure there skips the rest of its file: select by tag.

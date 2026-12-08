@@ -9,7 +9,7 @@ import { credentialText, credentialRequest, generatedPassword, registerGenerated
  * Every case here needs slice 09a and skips with "runs when 09a lands" until KN_SLICES lists it
  * (gateOnIdentitySlices); a case that needs more names it.
  *
- * These suites run on kn-dev's test stack (`compose.yaml` plus `compose.test.yaml`), through the
+ * These suites run on kn-dev's test stack (`compose.yaml` plus `compose/overlays/test.yaml`), through the
  * real edge in the all-in-one `kn` (slice 10). Before slice 10 a test edge stood in for it (spec
  * §6, review 2026-11-01, finding 11); no test named it, so the suites are unchanged.
  *

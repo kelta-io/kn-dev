@@ -531,7 +531,7 @@ Each is reflected in the text and test map above.
 - **B10. Staging.** homelab-argo `kelta-next-staging/`'s `namespace-only` NetworkPolicy already
   admits kn-core to kn-identity's `8081`. Its `kn-core` Deployment needs
   `KN_IDENTITY_INTERNAL_URL` (`http://kn-identity:8081`) with the Phase 4 image bump: a Phase 4
-  split `kn-core serve` exits `78` without it (`compose.split.p4.yaml` does the same for the split
+  split `kn-core serve` exits `78` without it (`compose/overlays/split.p4.yaml` does the same for the split
   stack).
 - **B11. `/api/me` (C14).** A `SERVICE` caller's `email` is null in both `principal.v1` schemas
   (kn-protocol #185 for the internal one, #187 for `GET /{slug}/api/me`); kn-shell already falls

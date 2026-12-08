@@ -11,6 +11,9 @@ The gate phase may be at or below `distribution.yaml`'s phase (an earlier phase'
 later pin, as phase 4's on the first phase 5 pin, spec ops/monorepo T12), never above it. From phase
 5 the images are those of one kn-dev commit, `platform.commit`, which must be this checkout's
 `HEAD` or an ancestor of it (spec ops/monorepo D7.7).
+The stack is `distribution.py stack-files <topology> --phase <n>`: the base file at the root, then
+its overlays from `compose/overlays/` (`.claude/docs/stacks.md` → Layout); the runner receives
+`compose.yaml`, `compose.split.yaml` and the whole `compose/` directory.
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
 Phase 2's cumulative list is `acceptance/gate/p2.yaml`; Phase 3's is `acceptance/gate/p3.yaml` (every `p2.yaml` entry at `KN_PHASE=3`,
@@ -55,7 +58,7 @@ topologies on a platform whose Phase 5 gate passed: `reports/p5-gate.json` with 
 `platform.commit` and every Phase 5 image's digest (`distribution.py platform-hash`, `parity.py
 --exit-groups`; Craig, 2026-11-23, spec p6/11 Q1). Runs are counted per dispatch: up to three
 diagnostics, then the pair; a group that fails in the pair gets one re-pair of itself alone (Q2).
-At phase 6 the gate stacks add `compose.p6.gate.yaml` / `compose.split.p6.gate.yaml` (kn-alerting,
+At phase 6 the gate stacks add `compose/overlays/p6.gate.yaml` / `compose/overlays/split.p6.gate.yaml` (kn-alerting,
 kn-alerting-previous and kn-support by digest, `stacks.md`), `fixtures.sh` also waits for their
 `/livez`, and the runner gets `kn-tenant-modules`' variables (`env.sh`, `acceptance/gate/README.md`).
 Phase 8's is `acceptance/gate/p8.yaml`, grouped as p6.yaml is: kn-mcp's `mcp-views` (p8/08,

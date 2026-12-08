@@ -1,6 +1,6 @@
 # The test IdP (kn-dev spec p5/06 → The test IdP: Keycloak in the Phase 5 test stacks): a real
 # OpenID Provider the federation cases sign in at, so no case reaches the internet. One definition,
-# which the Phase 5 test overlays include (compose.p5.test.yaml for `kn`, compose.split.p5.test.yaml
+# which the Phase 5 test overlays include (compose/overlays/p5.test.yaml for `kn`, compose/overlays/split.p5.test.yaml
 # for the split stack).
 # TEST ONLY: no dev or install stack includes this file (kn/tests/compose.rs).
 #

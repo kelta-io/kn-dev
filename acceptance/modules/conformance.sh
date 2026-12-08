@@ -16,7 +16,7 @@
 #   conformance-stub-wasm   the same stub's wasm-only version (/wasm/kn-module.json), no inputs
 #   kn-billing              kn-billing-conformance, inputs/kn-billing.json
 #   kn-notify               kn-notify-conformance, a native module (--native kn-notify; spec p4/15
-#                           C6), on the split gate stack only (compose.split.p4.gate.yaml). Its
+#                           C6), on the split gate stack only (compose/overlays/split.p4.gate.yaml). Its
 #                           manifest is inputs/kn-notify/ (kn-notify's vendored kn-module.json and
 #                           kn-package.json: a native module serves none). Before its run the probe
 #                           copies tenant A's row into the replica's own database, recreates the
@@ -28,7 +28,7 @@
 #   kn-mcp, kn-observability
 #                           the Phase 5 native modules (--native; kn-dev spec p5/23 C9), against
 #                           their twins kn-mcp-conformance and kn-observability-conformance on the
-#                           split gate stack only (compose.split.p5.gate.yaml): each split binary
+#                           split gate stack only (compose/overlays/split.p5.gate.yaml): each split binary
 #                           reads core's internal API for its settings and tenant check, which the
 #                           kit does not serve. Each trusts the kit's issuer and its native JWKS.
 #                           The manifest is inputs/<target>/ (the module's kn-module.json and
@@ -43,7 +43,7 @@
 #                           (TARGETS=kn-alerting, TARGETS=kn-support).
 #   kn-files                the Phase 6 native platform module (--native kn-files; spec p6/11 C6),
 #                           against kn-files-conformance on the split gate stack only
-#                           (compose.split.p6.gate.yaml), prepared as kn-mcp's twin is; run by
+#                           (compose/overlays/split.p6.gate.yaml), prepared as kn-mcp's twin is; run by
 #                           ./conformance-files.sh.
 #
 # Each target's expected outcomes are conformance/<target>.json: every check the kit reports,

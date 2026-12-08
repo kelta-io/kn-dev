@@ -11,4 +11,4 @@ a C extension over Linux `CLOCK_BOOTTIME`, and a PostgreSQL image that carries i
 - `smoke.sh` builds the image and checks the ABI and the grants on a fresh cluster.
 
 The `clock-provider` workflow pushes `ghcr.io/kelta-io/kn-postgres-clock:<commit>` from `main`.
-`compose.p2.yaml` pins that image by digest.
+`compose/overlays/p2.yaml` pins that image by digest.

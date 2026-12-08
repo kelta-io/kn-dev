@@ -11,7 +11,7 @@
 # a mktemp directory that is removed on exit, so no one can mint another certificate under it, even
 # with this repository. Running the script again replaces all three files with a new CA. ECDSA
 # P-256 with SHA-256 throughout; about 20 years of validity, so the committed files keep working.
-# After a run, rebuild compose/test-ca-bundle.test-only.pem (compose.p4.test.yaml says how).
+# After a run, rebuild compose/test-ca-bundle.test-only.pem (compose/overlays/p4.test.yaml says how).
 # Usage: gen-certs.sh
 set -euo pipefail
 

@@ -407,8 +407,8 @@ about SMTP: those are settings. kn-notify declares its names (`kn_notify::config
 
 Implementation clarification: released Phase 1 topology files retain their service/image set.
 Phase 2 selects annotated overlays (`x-kn-phase: 2`) through the source-candidate/gate tooling:
-`compose.p2.yaml` adds Mailpit to both topologies, `compose.split.p2.yaml` adds the Notify
-service/migration and Edge URL, and `compose.p2.gate.yaml` removes Mailpit host ports from both
+`compose/overlays/p2.yaml` adds Mailpit to both topologies, `compose/overlays/split.p2.yaml` adds the Notify
+service/migration and Edge URL, and `compose/overlays/p2.gate.yaml` removes Mailpit host ports from both
 gate topologies. Phase 2 validation requires every new service and image; it never falls back to
 a Phase 1 cohort. `KN_PHASE=2` enables the Mailpit platform settings in stack-origin/fixtures.
 This preserves the specified Phase 2 product behavior while keeping the released Phase 1 gate

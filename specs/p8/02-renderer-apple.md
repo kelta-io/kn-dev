@@ -581,7 +581,7 @@ are merged, so PR 1b joins them:
 
 - **The black-box run** (2026-11-30, after kelta-io/kn-dev#899). No stack runs at `KN_PHASE=8`,
   so the slice's cases had never run. They ran once on a fresh local test stack (`compose.yaml` and
-  `compose.test.yaml`, images built from the branch) through the gate's runner image and
+  `compose/overlays/test.yaml`, images built from the branch) through the gate's runner image and
   `acceptance/gate/fixtures.sh` at `KN_PHASE=1`, then each case file with `KN_PHASE=8`, the
   platform settings `native.apple.app-ids` and `native.android.app-ids` set to test ids. They
   found two faults, fixed in the same PR:

@@ -82,9 +82,9 @@ run-secret inventory `support/run-secrets.ts`.
 | `MAILPIT_URL`, `TENANT_B_ISSUER`, `PLATFORM_TOKEN` | p5/11: `MAILPIT_URL` is required (every link-code is read from it); without `TENANT_B_ISSUER` the cross-tenant challenge case skips and without `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` and `TENANT_B_ISSUER` the cross-tenant link-code case, without `PLATFORM_TOKEN` the seat-limit case. Its portal apps use the redirect URI `http://127.0.0.1:53683/p511/callback`, which no server answers |
 | `MAILPIT_URL` | p6/03 (`tests/sandbox-admin.spec.ts`, 12 cases, draft): `MAILPIT_URL` is required (the first admin's claim link and the "Forgot password?" link are read from it). Each case creates a sandbox of tenant A as `API_TOKEN`'s System Administrator, signs in to it at `OIDC_ISSUER` and `OIDC_REDIRECT_URI` with tenant A's slug replaced by the sandbox's, and archives it; tenant A's `quota.max-sandboxes` must allow one |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
-| `API_BASE_URL`, `API_TOKEN`, `OIDC_ISSUER`, `OIDC_USERNAME`, `OIDC_PASSWORD` | p8/07 (`tests/mcp-oauth.spec.ts`, 23 cases, `forSlice('p8/07')`): tenant A's admin signs in with URL clients; `ALLOW_MUTATION=1` (the cases change tenant A's `identity.client-metadata-documents.*` settings and put them back, disable and enable kn-mcp's install, and make a scratch profile and user). `beforeAll` installs kn-mcp in tenant A, or upgrades an install older than 1.6.0, through the admin's plan and apply. The stack needs the client document host (`compose.p8.test.yaml`) and `client-docs.test:443` in `identity.client-metadata-documents.private-hosts` (`scripts/stack-origin.sh`, `acceptance/gate/fixtures.sh`) |
+| `API_BASE_URL`, `API_TOKEN`, `OIDC_ISSUER`, `OIDC_USERNAME`, `OIDC_PASSWORD` | p8/07 (`tests/mcp-oauth.spec.ts`, 23 cases, `forSlice('p8/07')`): tenant A's admin signs in with URL clients; `ALLOW_MUTATION=1` (the cases change tenant A's `identity.client-metadata-documents.*` settings and put them back, disable and enable kn-mcp's install, and make a scratch profile and user). `beforeAll` installs kn-mcp in tenant A, or upgrades an install older than 1.6.0, through the admin's plan and apply. The stack needs the client document host (`compose/overlays/p8.test.yaml`) and `client-docs.test:443` in `identity.client-metadata-documents.private-hosts` (`scripts/stack-origin.sh`, `acceptance/gate/fixtures.sh`) |
 
-Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
+Run on kn-dev's Phase 5 test stack (`compose/overlays/p5.test.yaml`, slice p5/23) after
 `acceptance/platform/identity-first-access.sh` and `scripts/stack-origin.sh`:
 
 ```bash
@@ -113,7 +113,7 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 
 The p8/07 cases sign in with URL clients: a `client_id` that is the `https` URL of the client's
 metadata document. The client document host `client-docs` (`compose/client-docs.yaml`, which only
-`compose.p8.test.yaml` runs, layered last on a Phase 5 or 6 test stack) serves them as
+`compose/overlays/p8.test.yaml` runs, layered last on a Phase 5 or 6 test stack) serves them as
 `https://client-docs.test/…` from [`fixtures/client-docs/`](fixtures/client-docs/), under a
 test-only CA that is the sixth in `compose/test-ca-bundle.test-only.pem`; kn-identity reaches the
 private address because the stack lists `client-docs.test:443` in
@@ -139,7 +139,7 @@ the cases assert the page and that nothing reached the redirect URI; which error
 kn-identity's unit tests' (`kn_identity::it::oauth_resources`).
 
 ```bash
-# a Phase 5 test stack with compose.p8.test.yaml last, after scripts/stack-origin.sh with KN_PHASE=5
+# a Phase 5 test stack with compose/overlays/p8.test.yaml last, after scripts/stack-origin.sh with KN_PHASE=5
 KN_PHASE=8 KN_SLICES=p8/07 ALLOW_MUTATION=1 npx playwright test tests/mcp-oauth.spec.ts
 ```
 

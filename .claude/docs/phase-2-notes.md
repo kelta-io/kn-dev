@@ -27,13 +27,13 @@ has a distinct internal listener on 8081 for its module routes, and trusts the e
 key for its public routes; it presents the internal token only on its own reads from core (C26).
 
 Released Phase 1 compose files retain their original images and service set. Phase 2 adds
-`compose.p2.yaml` (Mailpit, both topologies), `compose.split.p2.yaml` (Notify and its migration,
-plus the Edge URL) and `compose.p2.gate.yaml` (no Mailpit host port). Every overlay declares
+`compose/overlays/p2.yaml` (Mailpit, both topologies), `compose/overlays/split.p2.yaml` (Notify and its migration,
+plus the Edge URL) and `compose/overlays/p2.gate.yaml` (no Mailpit host port). Every overlay declares
 `x-kn-phase: 2`; gate selection must include all applicable overlays. Dev Mailpit binds only `127.0.0.1:${KN_DEV_MAILPIT_PORT:-8025}`; neither gate topology
 publishes it. `KN_PHASE=2` makes stack-origin/fixtures configure the disposable Mailpit SMTP
 sink with an `example.com` sender. The Phase 1 default never writes Notify settings.
 
-`compose.p2.yaml` also replaces `postgres` with the clock provider image (`clock-provider/`, spec
+`compose/overlays/p2.yaml` also replaces `postgres` with the clock provider image (`clock-provider/`, spec
 p2/18) and adds the one-shot `kn-rate-admission`, which runs `kn rate-admission install` after
 `kn-bootstrap`, so finite budgets answer on both topologies. A later-phase overlay's literal image
 overrides the base file's in `distribution.py`, so `distribution.yaml` pins the provider image as

@@ -14,12 +14,13 @@ class ComposePhaseTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        for name in ('compose.test.yaml', 'compose.gate.yaml', 'compose.split.yaml', 'compose.split.test.yaml', 'compose.split.gate.yaml'):
+        (self.root / "compose" / "overlays").mkdir(parents=True)
+        for name in ('compose/overlays/test.yaml', 'compose/overlays/gate.yaml', 'compose.split.yaml', 'compose/overlays/split.test.yaml', 'compose/overlays/split.gate.yaml'):
             (self.root / name).write_text('services: {}\n')
-        for name in ('compose.split.p2.yaml', 'compose.p2.gate.yaml'):
+        for name in ('compose/overlays/split.p2.yaml', 'compose/overlays/p2.gate.yaml'):
             (self.root / name).write_text('x-kn-phase: 2\nservices: {}\n')
         (self.root / 'compose.yaml').write_text('services:\n  kn:\n    image: ${KN_IMAGE}\n')
-        (self.root / 'compose.p2.yaml').write_text(
+        (self.root / 'compose/overlays/p2.yaml').write_text(
             'x-kn-phase: 2\nservices:\n  kn-notify:\n    image: ${KN_NOTIFY_IMAGE}\n'
             '  mailpit:\n    image: mailpit@sha256:' + 'a' * 64 + '\n')
 
@@ -47,7 +48,7 @@ class ComposePhaseTest(unittest.TestCase):
 
     def test_a_later_phase_overrides_an_earlier_image_only_in_that_phase(self):
         (self.root / 'compose.yaml').write_text('services:\n  store:\n    image: stock@sha256:' + 'b' * 64 + '\n')
-        (self.root / 'compose.p2.yaml').write_text(
+        (self.root / 'compose/overlays/p2.yaml').write_text(
             'x-kn-phase: 2\nservices:\n  store:\n    image: clock@sha256:' + 'c' * 64 + '\n')
         first, problems = d.compose_infrastructure(self.root, 1)
         self.assertEqual((first['store'], problems), ('stock@sha256:' + 'b' * 64, []))
@@ -61,14 +62,14 @@ class ComposePhaseTest(unittest.TestCase):
         self.assertTrue(any('store' in problem for problem in problems))
 
     def test_later_overlays_do_not_enter_an_earlier_phase(self):
-        (self.root / 'compose.p3.yaml').write_text('x-kn-phase: 3\nservices:\n  kn-jobs:\n    image: ${KN_JOBS_IMAGE}\n')
+        (self.root / 'compose/overlays/p3.yaml').write_text('x-kn-phase: 3\nservices:\n  kn-jobs:\n    image: ${KN_JOBS_IMAGE}\n')
         self.assertNotIn('kn-jobs', d.platform_service_names(self.root, 2))
         self.assertIn('kn-jobs', d.platform_service_names(self.root, 3))
 
     def test_invalid_overlay_phase_fails_closed_even_for_legacy_selection(self):
         for value in ('true', '0', '-1', '"2"', 'null'):
             with self.subTest(value=value):
-                (self.root / 'compose.p2.yaml').write_text(f'x-kn-phase: {value}\nservices: {{}}\n')
+                (self.root / 'compose/overlays/p2.yaml').write_text(f'x-kn-phase: {value}\nservices: {{}}\n')
                 with self.assertRaisesRegex(d.Problem, 'x-kn-phase'):
                     d.compose_services(self.root, 1)
 
@@ -82,11 +83,11 @@ class ComposePhaseTest(unittest.TestCase):
 
     def test_gate_overlay_order_is_explicit_for_both_topologies(self):
         self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 1),
-                         ['compose.yaml', 'compose.test.yaml', 'compose.gate.yaml'])
+                         ['compose.yaml', 'compose/overlays/test.yaml', 'compose/overlays/gate.yaml'])
         self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 2)[3:],
-                         ['compose.p2.yaml', 'compose.p2.gate.yaml'])
+                         ['compose/overlays/p2.yaml', 'compose/overlays/p2.gate.yaml'])
         self.assertEqual(d.gate_stack_files(self.root, 'split', 2)[3:],
-                         ['compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml'])
+                         ['compose/overlays/p2.yaml', 'compose/overlays/split.p2.yaml', 'compose/overlays/p2.gate.yaml'])
 
     def test_a_gate_phase_runs_on_its_own_or_a_later_distribution_never_an_earlier_one(self):
         d.check_gate_phase(4, 4)
@@ -95,7 +96,7 @@ class ComposePhaseTest(unittest.TestCase):
             d.check_gate_phase(4, 5)
 
     def test_missing_or_wrong_phase_overlay_never_falls_back_to_phase_one(self):
-        overlay = self.root / 'compose.p2.gate.yaml'
+        overlay = self.root / 'compose/overlays/p2.gate.yaml'
         overlay.unlink()
         with self.assertRaisesRegex(d.Problem, 'unavailable'):
             d.gate_stack_files(self.root, 'split', 2)
@@ -104,66 +105,66 @@ class ComposePhaseTest(unittest.TestCase):
             d.gate_stack_files(self.root, 'split', 2)
 
     def phase_three_overlays(self):
-        for name in ('compose.p3.test.yaml', 'compose.split.p3.yaml', 'compose.split.p3.test.yaml',
-                     'compose.p3.gate.yaml'):
+        for name in ('compose/overlays/p3.test.yaml', 'compose/overlays/split.p3.yaml', 'compose/overlays/split.p3.test.yaml',
+                     'compose/overlays/p3.gate.yaml'):
             (self.root / name).write_text('x-kn-phase: 3\nservices: {}\n')
 
     def test_phase_3_stack_files_layer_the_test_overlay_before_the_gate_overlay(self):
-        # Spec p3/16 C4: a later phase's overlays are each optional (no compose.p3.yaml here).
+        # Spec p3/16 C4: a later phase's overlays are each optional (no compose/overlays/p3.yaml here).
         self.phase_three_overlays()
         self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 3)[5:],
-                         ['compose.p3.test.yaml', 'compose.p3.gate.yaml'])
+                         ['compose/overlays/p3.test.yaml', 'compose/overlays/p3.gate.yaml'])
         self.assertEqual(d.gate_stack_files(self.root, 'split', 3)[6:],
-                         ['compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'])
-        (self.root / 'compose.p3.yaml').write_text('x-kn-phase: 3\nservices: {}\n')
+                         ['compose/overlays/split.p3.yaml', 'compose/overlays/split.p3.test.yaml', 'compose/overlays/p3.gate.yaml'])
+        (self.root / 'compose/overlays/p3.yaml').write_text('x-kn-phase: 3\nservices: {}\n')
         self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 3)[5:],
-                         ['compose.p3.yaml', 'compose.p3.test.yaml', 'compose.p3.gate.yaml'])
+                         ['compose/overlays/p3.yaml', 'compose/overlays/p3.test.yaml', 'compose/overlays/p3.gate.yaml'])
         self.assertEqual(d.gate_stack_files(self.root, 'split', 3)[6:],
-                         ['compose.p3.yaml', 'compose.split.p3.yaml', 'compose.split.p3.test.yaml',
-                          'compose.p3.gate.yaml'])
+                         ['compose/overlays/p3.yaml', 'compose/overlays/split.p3.yaml', 'compose/overlays/split.p3.test.yaml',
+                          'compose/overlays/p3.gate.yaml'])
         # Phase 2's stack is unchanged by phase 3's files.
         self.assertEqual(d.gate_stack_files(self.root, 'split', 2)[3:],
-                         ['compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml'])
+                         ['compose/overlays/p2.yaml', 'compose/overlays/split.p2.yaml', 'compose/overlays/p2.gate.yaml'])
 
     def test_this_checkouts_phase_3_stacks_are_the_specs(self):
         self.assertEqual(d.gate_stack_files(d.ROOT, 'all-in-one', 3), [
-            'compose.yaml', 'compose.test.yaml', 'compose.gate.yaml', 'compose.p2.yaml',
-            'compose.p2.gate.yaml', 'compose.p3.test.yaml', 'compose.p3.gate.yaml'])
+            'compose.yaml', 'compose/overlays/test.yaml', 'compose/overlays/gate.yaml', 'compose/overlays/p2.yaml',
+            'compose/overlays/p2.gate.yaml', 'compose/overlays/p3.test.yaml', 'compose/overlays/p3.gate.yaml'])
         self.assertEqual(d.gate_stack_files(d.ROOT, 'split', 3), [
-            'compose.split.yaml', 'compose.split.test.yaml', 'compose.split.gate.yaml',
-            'compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml',
-            'compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'])
+            'compose.split.yaml', 'compose/overlays/split.test.yaml', 'compose/overlays/split.gate.yaml',
+            'compose/overlays/p2.yaml', 'compose/overlays/split.p2.yaml', 'compose/overlays/p2.gate.yaml',
+            'compose/overlays/split.p3.yaml', 'compose/overlays/split.p3.test.yaml', 'compose/overlays/p3.gate.yaml'])
 
     def test_a_split_gate_overlay_replaces_the_shared_one_in_the_split_stack(self):
-        # Spec p4/01 C24: compose.p4.gate.yaml changes `kn`, which the split stack does not run, so
-        # the split stack layers compose.split.p4.gate.yaml in its place.
+        # Spec p4/01 C24: compose/overlays/p4.gate.yaml changes `kn`, which the split stack does not run, so
+        # the split stack layers compose/overlays/split.p4.gate.yaml in its place.
         self.phase_three_overlays()
-        for name in ('compose.p4.test.yaml', 'compose.split.p4.test.yaml', 'compose.p4.gate.yaml',
-                     'compose.split.p4.gate.yaml'):
+        for name in ('compose/overlays/p4.test.yaml', 'compose/overlays/split.p4.test.yaml', 'compose/overlays/p4.gate.yaml',
+                     'compose/overlays/split.p4.gate.yaml'):
             (self.root / name).write_text('x-kn-phase: 4\nservices: {}\n')
         self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 4)[7:],
-                         ['compose.p4.test.yaml', 'compose.p4.gate.yaml'])
+                         ['compose/overlays/p4.test.yaml', 'compose/overlays/p4.gate.yaml'])
         self.assertEqual(d.gate_stack_files(self.root, 'split', 4)[9:],
-                         ['compose.split.p4.test.yaml', 'compose.split.p4.gate.yaml'])
+                         ['compose/overlays/split.p4.test.yaml', 'compose/overlays/split.p4.gate.yaml'])
         # Without it, the split stack takes the shared one, as in phases 2 and 3.
-        (self.root / 'compose.split.p4.gate.yaml').unlink()
+        (self.root / 'compose/overlays/split.p4.gate.yaml').unlink()
         self.assertEqual(d.gate_stack_files(self.root, 'split', 4)[9:],
-                         ['compose.split.p4.test.yaml', 'compose.p4.gate.yaml'])
-        (self.root / 'compose.split.p4.gate.yaml').write_text('x-kn-phase: 3\nservices: {}\n')
-        with self.assertRaisesRegex(d.Problem, 'compose.split.p4.gate.yaml: phase overlay must declare x-kn-phase: 4'):
+                         ['compose/overlays/split.p4.test.yaml', 'compose/overlays/p4.gate.yaml'])
+        (self.root / 'compose/overlays/split.p4.gate.yaml').write_text('x-kn-phase: 3\nservices: {}\n')
+        with self.assertRaisesRegex(d.Problem, 'compose/overlays/split.p4.gate.yaml: phase overlay must declare x-kn-phase: 4'):
             d.gate_stack_files(self.root, 'split', 4)
 
     def test_this_checkouts_phase_4_stacks_are_the_specs(self):
         self.assertEqual(d.gate_stack_files(d.ROOT, 'all-in-one', 4)[5:], [
-            'compose.p3.test.yaml', 'compose.p3.gate.yaml', 'compose.p4.test.yaml', 'compose.p4.gate.yaml'])
+            'compose/overlays/p3.test.yaml', 'compose/overlays/p3.gate.yaml', 'compose/overlays/p4.test.yaml', 'compose/overlays/p4.gate.yaml'])
         self.assertEqual(d.gate_stack_files(d.ROOT, 'split', 4)[6:], [
-            'compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml',
-            'compose.split.p4.yaml', 'compose.split.p4.test.yaml', 'compose.split.p4.gate.yaml'])
+            'compose/overlays/split.p3.yaml', 'compose/overlays/split.p3.test.yaml', 'compose/overlays/p3.gate.yaml',
+            'compose/overlays/split.p4.yaml', 'compose/overlays/split.p4.test.yaml', 'compose/overlays/split.p4.gate.yaml'])
 
     def test_a_phase_overlay_without_its_marker_is_refused(self):
         self.phase_three_overlays()
-        for name in ('compose.p3.test.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'):
-            topology = 'split' if '.split.' in name else 'all-in-one'
+        for name in ('compose/overlays/p3.test.yaml', 'compose/overlays/split.p3.test.yaml', 'compose/overlays/p3.gate.yaml'):
+            topology = 'split' if '/split.' in name else 'all-in-one'
             for text in ('services: {}\n', 'x-kn-phase: 2\nservices: {}\n'):
                 with self.subTest(name=name, text=text):
                     (self.root / name).write_text(text)
@@ -172,7 +173,7 @@ class ComposePhaseTest(unittest.TestCase):
                     (self.root / name).write_text('x-kn-phase: 3\nservices: {}\n')
 
     def test_the_stand_in_is_phase_3_infrastructure(self):
-        (self.root / 'compose').mkdir()
+        (self.root / 'compose').mkdir(exist_ok=True)
         (self.root / 'compose' / 'stand-in.yaml').write_text(
             'x-kn-phase: 3\nservices:\n  stand-in:\n    image: stand-in@sha256:' + 'd' * 64 + '\n')
         for phase in (1, 2):

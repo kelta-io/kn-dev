@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The stack origin in the shell's sign-in client (spec p1/11 X4): a setup step of the dev stack
-# (compose.yaml) and the test stack (compose.test.yaml), run once per stack.
+# (compose.yaml) and the test stack (compose/overlays/test.yaml), run once per stack.
 #
 # The shipped seed lists only Vite's dev origin, http://localhost:5173, in the SPA client's
 # `redirectUris` and in `identity.cors.allowed-origins` (spec p1/09a → Clients), so the shell
@@ -42,7 +42,7 @@
 #                    test stack, `github-stand-in:443` in net.egress.allowed-hosts, so kn-core
 #                    reaches the GitHub stand-in (compose/github-stand-in.yaml, spec p3/15 C18).
 #                    4: `module-fixture:8443` there too, so kn-core fetches module versions from
-#                    the module fixture (compose.p4.test.yaml, spec p4/01 C24).
+#                    the module fixture (compose/overlays/p4.test.yaml, spec p4/01 C24).
 #                    5: `mailpit-relay:587` there too, so kn-notify reaches the tenant relay
 #                    stand-in (compose/mailpit-relay.yaml, spec p5/12), `sns-fixture:8444`
 #                    there and in notify.feedback.ses.cert-hosts, with `sns-fixture` in
@@ -55,11 +55,11 @@
 #                    spec p5/17 C32, p5/18 C19).
 #                    6: `api.stand-in.test:443` in apis.call.private-hosts (not in
 #                    net.egress.allowed-hosts), so a tenant's API calls reach the echo API of the
-#                    GitHub stand-in (compose.p6.test.yaml, spec p6/10 C20).
+#                    GitHub stand-in (compose/overlays/p6.test.yaml, spec p6/10 C20).
 #                    From 5, when kn-identity defines it (spec p8/07 C8):
 #                    `client-docs.test:443` in identity.client-metadata-documents.private-hosts
 #                    (not in net.egress.allowed-hosts), so kn-identity fetches the URL clients'
-#                    documents from the client document host (compose.p8.test.yaml).
+#                    documents from the client document host (compose/overlays/p8.test.yaml).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail

@@ -5,7 +5,7 @@
  *
  * Kelta Next only. Black-box through the edge: tenant A's issuer metadata, its code flow with a URL
  * client whose document the client document host `client-docs.test` publishes
- * (compose.p8.test.yaml), the token endpoint, kn-mcp's endpoint (the resource), the user's
+ * (compose/overlays/p8.test.yaml), the token endpoint, kn-mcp's endpoint (the resource), the user's
  * `I/app-consents`, and the tenant settings `identity.client-metadata-documents.*`. One worker runs
  * the file in order (playwright.config.ts). `beforeAll` installs kn-mcp, or upgrades an older
  * install, to the version whose route sets `oauthResource` (1.6.0, spec C18). Each case takes its
@@ -136,7 +136,7 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
 
   // Amendment 2026-12-02 (C8, C17): no URL-client budget is seeded, so a URL client's authorize is
   // an unlimited path, which spec p2/18 never sends to the rate admission authority. This stack
-  // runs one (compose.p2.yaml); the case shows the path never reaches it: no rate headers, and
+  // runs one (compose/overlays/p2.yaml); the case shows the path never reaches it: no rate headers, and
   // well past the 30-a-minute rule an operator may add, neither `429` nor `503`. Staging, which
   // runs no authority, answered `503 RATE_LIMIT_UNAVAILABLE` here while the rule was seeded.
   test('a URL client signs in on a stack with no rate admission authority', async ({ request, playwright }) => {

@@ -1,7 +1,7 @@
 # The OpenID Foundation conformance suite in the Phase 5 gate stacks (kn-dev spec p5/23 C8, D2):
 # its server, nginx and mongo, at kn-identity/conformance/pins.env's digests, and the TLS front of
 # the https issuer the suite tests. Only the Phase 5 gate overlays include this file
-# (compose.p5.gate.yaml, compose.split.p5.gate.yaml), and only acceptance/identity/oidf.sh starts
+# (compose/overlays/p5.gate.yaml, compose/overlays/split.p5.gate.yaml), and only acceptance/identity/oidf.sh starts
 # these services, with `--profile oidf up`, after the runner container is up. `up` never starts
 # them: they join the runner's network namespace, which does not exist before the stack is up.
 # TEST ONLY: no dev, test or install stack includes this file.

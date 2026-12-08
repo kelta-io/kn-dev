@@ -627,7 +627,7 @@ The design calls are in §1 → Implementation notes.
 
 ### Acceptance run (2026-11-02)
 
-A local test stack (`compose.yaml` + `compose.test.yaml`) under its own project name and ports,
+A local test stack (`compose.yaml` + `compose/overlays/test.yaml`) under its own project name and ports,
 with `kn` built from kn-dev #170 (kn-core `v0.25.2`, kn-identity `v0.5.5`) and the shell at
 `v0.4.0`. Tenant A's admin was a tenant admin only (`identity-first-access.sh` with
 `TENANT_SLUG`); `identity.direct-login.enabled` was on and the stack origin added

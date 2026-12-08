@@ -558,7 +558,7 @@ p8/09 are `notGated:`. Its one exclusion, the p8/12 held-install case, is `propo
 only its own build's kn-mcp version, so the case always skips. The gate phase may not exceed
 `distribution.yaml`'s, so the list runs as a gate only once the platform reaches Phase 8; until
 then `acceptance.yml` validates and counts it, and its cases run on a local Phase 5 test stack plus
-`compose.p8.test.yaml` (`.claude/docs/stacks.md` → Phase 8 test overlay).
+`compose/overlays/p8.test.yaml` (`.claude/docs/stacks.md` → Phase 8 test overlay).
 
 ### Phase-aware stack resolution
 
@@ -573,17 +573,17 @@ files fail rather than running a Phase1 stack. The stacks take every platform, m
 and infrastructure image from `distribution.py env`, and the runner receives every exported image
 variable.
 
-From phase 3 (spec p3/16 C4) each phase m adds, in order, `compose.p<m>.yaml`, then its test
-overlay (`compose.p<m>.test.yaml` on all-in-one; `compose.split.p<m>.yaml` and
-`compose.split.p<m>.test.yaml` on split), then `compose.p<m>.gate.yaml`. Each is optional, and
+From phase 3 (spec p3/16 C4) each phase m adds, in order, `compose/overlays/p<m>.yaml`, then its test
+overlay (`compose/overlays/p<m>.test.yaml` on all-in-one; `compose/overlays/split.p<m>.yaml` and
+`compose/overlays/split.p<m>.test.yaml` on split), then `compose/overlays/p<m>.gate.yaml`. Each is optional, and
 each one present must declare `x-kn-phase: m`. Phase 3 all-in-one is `compose.yaml`,
-`compose.test.yaml`, `compose.gate.yaml`, `compose.p2.yaml`, `compose.p2.gate.yaml`,
-`compose.p3.test.yaml`, `compose.p3.gate.yaml`; split is `compose.split.yaml`,
-`compose.split.test.yaml`, `compose.split.gate.yaml`, `compose.p2.yaml`, `compose.split.p2.yaml`,
-`compose.p2.gate.yaml`, `compose.split.p3.yaml`, `compose.split.p3.test.yaml`,
-`compose.p3.gate.yaml`. The test overlays bring the GitHub stand-in
+`compose/overlays/test.yaml`, `compose/overlays/gate.yaml`, `compose/overlays/p2.yaml`, `compose/overlays/p2.gate.yaml`,
+`compose/overlays/p3.test.yaml`, `compose/overlays/p3.gate.yaml`; split is `compose.split.yaml`,
+`compose/overlays/split.test.yaml`, `compose/overlays/split.gate.yaml`, `compose/overlays/p2.yaml`, `compose/overlays/split.p2.yaml`,
+`compose/overlays/p2.gate.yaml`, `compose/overlays/split.p3.yaml`, `compose/overlays/split.p3.test.yaml`,
+`compose/overlays/p3.gate.yaml`. The test overlays bring the GitHub stand-in
 (`compose/github-stand-in.yaml`, `x-kn-phase: 3`, so Phase 3 infrastructure), which no dev stack
-runs. `compose.p3.gate.yaml`, one file for both topologies, resets the stand-in's published port
+runs. `compose/overlays/p3.gate.yaml`, one file for both topologies, resets the stand-in's published port
 and replaces the CA config core trusts (`github-stand-in-ca`) with the content of
 `KN_GATE_GITHUB_STAND_IN_CA`: from phase 3 `gate.sh` reads `github-stand-in/certs/ca.test-only.pem`
 into it and passes it to compose and the runner container, as it passes the role init script and

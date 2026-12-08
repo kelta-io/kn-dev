@@ -4,7 +4,7 @@
  *
  * Kelta Next suite: runs on Kelta Next only, once slice 09a lands; before slice 10 on the test
  * stack (spec §6). DIRECT_LOGIN says which state the stack is in: "1" (both keys on: only
- * kn-dev's `compose.test.yaml` allows it, review 2026-11-01, finding 24) runs the "on" cases,
+ * kn-dev's `compose/overlays/test.yaml` allows it, review 2026-11-01, finding 24) runs the "on" cases,
  * "0" runs the "off" case; unset, every case skips. No stack can turn direct login on yet: the
  * platform setting identity.direct-login.enabled cannot be written until kn-core installs module
  * setting definitions (spec §9, item 2). `../../platform/identity-startup.sh` checks both keys on

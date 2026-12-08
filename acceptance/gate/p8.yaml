@@ -12,7 +12,7 @@
 #
 # The gate phase may not exceed distribution.yaml's phase (.claude/docs/gate.md), so this list
 # cannot run as a gate until the platform reaches Phase 8: acceptance.yml validates and counts it,
-# and the cases ran on a local all-in-one Phase 5 test stack plus compose.p8.test.yaml (the specs'
+# and the cases ran on a local all-in-one Phase 5 test stack plus compose/overlays/p8.test.yaml (the specs'
 # §10 say when and how).
 #
 # `cases` is what `playwright test --list` names for the entry with KN_PHASE=8, KN_SLICES unset and

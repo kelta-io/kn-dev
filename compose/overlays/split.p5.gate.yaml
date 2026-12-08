@@ -1,18 +1,18 @@
-# Phase 5 split gate overlay (kn-dev spec p5/23 C6), layered last, after compose.split.p5.test.yaml,
-# in place of compose.p5.gate.yaml:
+# Phase 5 split gate overlay (kn-dev spec p5/23 C6), layered last, after compose/overlays/split.p5.test.yaml,
+# in place of compose/overlays/p5.gate.yaml:
 #
 #   python3 scripts/distribution.py --file <phase 5 file> stack-files split --phase 5
 #
-# The split counterpart of compose.p5.gate.yaml: Keycloak and the tenant relay stand-in publish no
+# The split counterpart of compose/overlays/p5.gate.yaml: Keycloak and the tenant relay stand-in publish no
 # port, and every committed test-only file the Phase 5 stand-ins mount comes by content from its
 # KN_GATE_* variable (scripts/gate.sh). kn-notify needs no host entry: it resolves `sns-fixture`,
 # the runner container's alias on the stack's network (spec C4). kn-mcp and kn-observability run
-# from compose.split.p5.yaml's pinned images and build nothing.
+# from compose/overlays/split.p5.yaml's pinned images and build nothing.
 #
 # The conformance twins of kn-mcp and kn-observability (spec p5/23 C9; profile `conformance`, which
 # acceptance/modules/conformance.sh starts with `up --force-recreate` before each target): the same
 # pinned images, serving as native modules that trust the conformance kit's issuer and its native
-# module-call JWKS route, never the platform's. Like kn-notify's replica (compose.split.p4.gate.yaml),
+# module-call JWKS route, never the platform's. Like kn-notify's replica (compose/overlays/split.p4.gate.yaml),
 # they need core's internal API: each split binary reads its settings layers and checks the call's
 # tenant at KN_CORE_INTERNAL_URL, which the kit does not serve, so they are split only. kn-mcp's
 # platform calls go to the kit's recording platform API. The internal token the kit's JWKS route
@@ -94,6 +94,6 @@ configs:
     environment: KN_GATE_RELAY_KEY
   mailpit-relay-auth: !override
     environment: KN_GATE_RELAY_AUTH
-  # The stack's test-only internal token (compose.split.p5.yaml), as the twins' JWKS token file.
+  # The stack's test-only internal token (compose/overlays/split.p5.yaml), as the twins' JWKS token file.
   conformance-internal-token:
     content: dev-internal-token-0123456789abcdef

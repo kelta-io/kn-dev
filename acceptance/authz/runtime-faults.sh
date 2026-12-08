@@ -63,7 +63,7 @@ if [[ "$AUTHZ_TOPOLOGY" == split ]]; then
   expected_edge="$(docker image inspect --format '{{.Id}}' "$KN_EDGE_IMAGE")"
   image_meta "$KN_EDGE_IMAGE" "$image_source" >/dev/null
   export KN_AUTHZ_CORE_A_URL="http://${cores[0]}:8080" KN_AUTHZ_CORE_B_URL="http://${cores[1]}:8080"
-  compose+=( -f "$stack_root/compose.split.authz-faults.yaml" --profile authz-faults )
+  compose+=( -f "$stack_root/compose/overlays/split.authz-faults.yaml" --profile authz-faults )
   aux=(kn-authz-edge-a kn-authz-edge-b)
   timeout -k 5 120 "${compose[@]}" up --no-build --detach --wait --wait-timeout 120 "${aux[@]}" >&2
   mapfile -t edges < <(for name in "${aux[@]}"; do "${compose[@]}" ps --format '{{.Name}}' "$name"; done)

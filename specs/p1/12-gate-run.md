@@ -181,7 +181,7 @@ measures it. The list's JSON Schema is `kn/gate/schema/gate-list.schema.json` (�
 |---|---|---|
 | Split binaries | `kn-core`, `kn-identity`, `kn-edge` (`crates/*/src/main.rs`), each with `serve`; core and identity with `migrate` | — |
 | Images | `kn` builds from source in compose; kn-shell publishes `ghcr.io/kelta-io/kn-shell:<version>` on `v*` tags (ts-ci `image`) | no `Dockerfile` or image job in kn-core, kn-identity, kn-edge; `kn` is never published; the Rust CI template has no image job |
-| Stack | `compose.yaml` (all-in-one) and `compose.test.yaml` | no split stack file |
+| Stack | `compose.yaml` (all-in-one) and `compose/overlays/test.yaml` | no split stack file |
 | Internal URLs | the variables exist: edge `KN_CORE_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL`, `KN_SHELL_URL` (spec p1/10 → Bootstrap config); identity `KN_CORE_URL`, `KN_IDENTITY_INTERNAL_PORT` (spec p1/09a) | values for a split stack |
 | Internal token | `KN_INTERNAL_TOKEN`, one dev value | the same value in edge, core and identity |
 | Assertion keys | the edge signs with `KN_EDGE_ASSERTION_SIGNING_KEY_FILE` (the test-only PEM of kn-dev#81); `kn serve` derives the public half | core and identity need `KN_ASSERTION_PUBLIC_KEYS` written out in split, and a check that it matches the PEM |
@@ -234,11 +234,11 @@ Files (kn-dev):
 |---|---|---|
 | `compose/infra.yaml` | `postgres`, `nats`, volumes | both stacks (`include`) |
 | `compose.yaml` | all-in-one, as today | dev, small installs, the gate |
-| `compose.test.yaml` | all-in-one test override, as today | kn-acceptance suites, the gate |
+| `compose/overlays/test.yaml` | all-in-one test override, as today | kn-acceptance suites, the gate |
 | `compose.split.yaml` | split, the table above; publishes `kn-edge` on `127.0.0.1:${KN_DEV_HTTP_PORT:-8080}` | split installs copy it; dev; the gate |
-| `compose.split.test.yaml` | split test override: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, first access by claim link on `kn-bootstrap` | the gate, local split runs |
-| `compose.gate.yaml` | all-in-one gate override: `image: ${KN_IMAGE:?}` on `kn`, `kn-migrate`, `kn-bootstrap`; `image: ${KN_SHELL_IMAGE:?}`; `kn` replicas 2; `ports: !reset []` everywhere | the gate |
-| `compose.split.gate.yaml` | split gate override: `ports: !reset []` everywhere | the gate |
+| `compose/overlays/split.test.yaml` | split test override: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, first access by claim link on `kn-bootstrap` | the gate, local split runs |
+| `compose/overlays/gate.yaml` | all-in-one gate override: `image: ${KN_IMAGE:?}` on `kn`, `kn-migrate`, `kn-bootstrap`; `image: ${KN_SHELL_IMAGE:?}`; `kn` replicas 2; `ports: !reset []` everywhere | the gate |
+| `compose/overlays/split.gate.yaml` | split gate override: `ports: !reset []` everywhere | the gate |
 
 ## distribution.yaml
 
@@ -290,7 +290,7 @@ gate:                              # what the gate runs the platform with
 - **How the stacks read it.** `eval "$(python3 scripts/distribution.py env)"` exports one
   variable per service image (`KN_IMAGE`, `KN_CORE_IMAGE`, …: the name upper-cased, `-` to
   `_`, plus `_IMAGE`; no hand-kept list). `compose.split.yaml` and the gate overrides read only
-  these. The dev all-in-one stack keeps building from source unless `compose.gate.yaml` is added.
+  these. The dev all-in-one stack keeps building from source unless `compose/overlays/gate.yaml` is added.
 - **How the gate proves the pins it ran.** The preflight runs `check` and refuses a kn-acceptance
   checkout other than `gate.kn-acceptance.commit`. After `up`, before any fixture, the runner
   reads every container's image digest (`docker inspect`) and fails the run on any difference
@@ -504,13 +504,13 @@ The gate's rules. Nothing here is behavior of today's Kelta.
 | R7 | The gate passes when both topologies passed on the same `distribution.yaml` hash and kn-acceptance commit. | ROADMAP → Phase 1 ("both topologies") |
 | R8 | Every suite runs with `KN_PHASE=1` and `KN_SLICES` unset; the runner refuses a set `KN_SLICES`. | this spec |
 | R9 | *Retired 2026-11-02 (no `@contract` cases, spec ops/acceptance-in-kn-dev).* `@contract` gate cases come only from suites in `CONTRACT_SUITES`, and the preflight fails unless the pinned kn-acceptance commit's `contract` check is green. | kn-acceptance README (a `@contract` test passes on today's Kelta first) |
-| R10 | The all-in-one gate stack is `compose.yaml` + `compose.test.yaml` + `compose.gate.yaml`: `kn` ×2 and kn-shell from the pinned images. | ROADMAP → Application architecture |
-| R11 | The split gate stack is `compose.split.yaml` + `compose.split.test.yaml` + `compose.split.gate.yaml`: the services of §The split topology, every one from a pinned image, bootstrap from the `kn` image. | agent guide (`kn bootstrap` as a Job from the `kn` image) |
+| R10 | The all-in-one gate stack is `compose.yaml` + `compose/overlays/test.yaml` + `compose/overlays/gate.yaml`: `kn` ×2 and kn-shell from the pinned images. | ROADMAP → Application architecture |
+| R11 | The split gate stack is `compose.split.yaml` + `compose/overlays/split.test.yaml` + `compose/overlays/split.gate.yaml`: the services of §The split topology, every one from a pinned image, bootstrap from the `kn` image. | agent guide (`kn bootstrap` as a Job from the `kn` image) |
 | R12 | The gate never builds a platform image: it pulls by digest, and a container whose image digest differs from `distribution.yaml` fails the run before the fixtures. | this spec |
 | R13 | No gate stack publishes a host port. | this spec |
 | R14 | Split: the app is on `http://app.localhost:8080` and the issuer base on `http://auth.app.localhost:8080`. All-in-one: `http://localhost:8080` and `http://localhost:8080/auth`. The browser sees these origins unchanged. | spec p1/11 A3; kn/ui README |
 | R15 | Split: the edge signs with the test-only key file; core and identity trust only its public half, written in `compose.split.yaml`, which matches the key; `KN_INTERNAL_TOKEN` is the same in edge, core and identity. | spec p1/10 → Assertion; spec p1/04 Q6 |
-| R16 | Only `compose.test.yaml` and `compose.split.test.yaml` set `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`. | spec p1/09a Q8 |
+| R16 | Only `compose/overlays/test.yaml` and `compose/overlays/split.test.yaml` set `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`. | spec p1/09a Q8 |
 | R17 | `distribution.yaml` lists every service (tag, commit, image digest), every `kelta-io` library the services build with (tag, commit), the stacks' third-party images and the gate's test inputs (kn-acceptance commit, Playwright image digest). | ROADMAP → Repos |
 | R18 | `distribution.py check` fails on each condition of §distribution.yaml → check, and runs on every kn-dev PR that changes `distribution.yaml`, `kn/Cargo.toml`, `kn/Cargo.lock` or a compose file. | this spec |
 | R19 | The stacks get platform images only from `distribution.py env`; only `distribution.py pin` writes `distribution.yaml`. | agent guide rule 1 |
@@ -874,7 +874,7 @@ starts. Beyond §Fixtures' table, built because the suites need it:
   `.rc`, each under its `timeout`. Every suite runs even after a failure.
 - `verdict.mjs verdict`, then `scan-secrets.sh` over everything the run wrote, then upload; the
   `report` job runs `verdict.mjs merge`.
-- The split stack files (`compose.split*.yaml`, `compose.gate.yaml`, `compose/infra.yaml`) do not
+- The split stack files (`compose.split*.yaml`, `compose/overlays/gate.yaml`, `compose/infra.yaml`) do not
   exist yet; `env.sh` assumes their service names (`kn-core`, `kn-identity`, `kn-edge`,
   `kn-core-migrate`, `kn-bootstrap`, `nats`) and `http://kn-identity:8080/actuator/info`.
 
@@ -960,8 +960,8 @@ secret scan fix, kn-acceptance#40). The digests came from the Image jobs' logs, 
 ### kn-dev step 5: the split and gate stacks (build 2026-11-01)
 
 - **Files**: `compose/infra.yaml` (postgres, nats, volumes; `include`d by `compose.yaml` and
-  `compose.split.yaml`), `compose.split.yaml`, `compose.split.test.yaml`,
-  `compose.split.gate.yaml`, `compose.gate.yaml`, as in → The split topology. `compose.yaml`
+  `compose.split.yaml`), `compose.split.yaml`, `compose/overlays/split.test.yaml`,
+  `compose/overlays/split.gate.yaml`, `compose/overlays/gate.yaml`, as in → The split topology. `compose.yaml`
   works as before (`up --build --wait`).
 - **`kn/tests/compose.rs`** gains: only the two test overrides allow direct login (all seven
   files); the split public half equals the test-only PEM's, and only core and identity trust it;
@@ -971,7 +971,7 @@ secret scan fix, kn-acceptance#40). The digests came from the Image jobs' logs, 
   gate overrides publish no port, bind-mount nothing and source the init script and the key by
   content; `kn` ×2 and `kn-core` ×2; no `container_name`. `kn.yml` now runs on every compose file
   and `compose/`.
-- **Local run** (2026-11-01; project `kngate`, `compose.split.yaml` + `compose.split.test.yaml`
+- **Local run** (2026-11-01; project `kngate`, `compose.split.yaml` + `compose/overlays/split.test.yaml`
   with `kn-edge` on a free host port; images built locally from the pinned tags, since no local
   token reads GHCR): `up --wait` healthy, `kn-core` ×2. In a runner container built from
   kn-acceptance `abf92e8` (`kn/gate/Dockerfile`), on the stack's network with
@@ -991,7 +991,7 @@ Differences from the spec:
 2. **The issuer base follows `KN_DEV_HTTP_PORT`** (`http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}`),
    as `compose.yaml`'s does; the gate never sets it, so the gate sees `:8080`.
 3. **`kn-core-migrate` gets the issuer base** (the reserved slug, as `kn-migrate`), and
-   `compose.gate.yaml` also drops the build secrets, so the gate needs no `GH_TOKEN`.
+   `compose/overlays/gate.yaml` also drops the build secrets, so the gate needs no `GH_TOKEN`.
 
 Findings for kn-acceptance (from the local run):
 

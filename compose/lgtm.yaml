@@ -1,6 +1,6 @@
 # The telemetry backends of the Phase 5 test stacks (kn-dev spec p5/17 C32): Grafana's LGTM image,
 # whose Tempo and Loki kn-observability reads (README design call 11). One definition, which the
-# Phase 5 test overlays include (compose.p5.test.yaml, compose.split.p5.test.yaml).
+# Phase 5 test overlays include (compose/overlays/p5.test.yaml, compose/overlays/split.p5.test.yaml).
 # TEST ONLY: no dev or install stack includes this file (kn/tests/compose.rs).
 #
 #   OTLP/HTTP  http://lgtm:4318, where every platform service exports spans, metrics and logs
