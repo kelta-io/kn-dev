@@ -3634,7 +3634,7 @@
   notes: |
     finding: dead letters are neither listed nor replayable today.
     planned: slice p4/05
-    built: slice p4/05 (kn-core `core-modules` subscriptions and event-types contributors, deliveries, dead letters and their replay, the publish route; `kn_core::module_fanout` and `module_deliveries`). Its black-box cases run in the Phase 5 gate's `kn-modules` entry; spec p4/05 §9's nine integration tests landed 2026-12-06. Partial: C12's four projection tests are not written (spec p4/05 §9).
+    built: slice p4/05 (kn-core `core-modules` subscriptions and event-types contributors, deliveries, dead letters and their replay, the publish route; `kn_core::module_fanout` and `module_deliveries`). Its black-box cases run in the Phase 5 gate's `kn-modules` entry; spec p4/05 §9's nine integration tests landed 2026-12-06, and C12's four projection tests 2026-12-08.
 
 - id: core.modules.ui-bundles
   name: "Module UI bundles and plugins page"

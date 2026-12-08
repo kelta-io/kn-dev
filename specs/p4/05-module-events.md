@@ -4,8 +4,9 @@
 > kn-sdk-rust [#80](https://github.com/kelta-io/kn-sdk-rust/pull/80) (v0.31.0), kn-core
 > [#236](https://github.com/kelta-io/kn-core/pull/236) and [#239](https://github.com/kelta-io/kn-core/pull/239).
 > Its black-box cases run in the Phase 5 gate's `kn-modules` entry (`acceptance/gate/p5.yaml`).
-> §9's nine internal integration tests were written on 2026-12-06 (kn-dev [#995](https://github.com/kelta-io/kn-dev/pull/995)). What is not
-> built or verified: §9.
+> §9's nine internal integration tests were written on 2026-12-06 (kn-dev [#995](https://github.com/kelta-io/kn-dev/pull/995)), and C12's
+> four projection tests on 2026-12-08 (kn-dev PR_LINK). Nothing in §9 is left unbuilt or
+> unverified.
 > Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
 > `crates/core-modules/` (the `subscriptions` contributor, the fan-out, the delivery handler, the
@@ -271,7 +272,7 @@ Internal rules, as unit and integration tests in the repos:
 | C10 | `kn_core::authz_it::module_installs::deliveries::the_supervisor_changes_only_on_config_changed`, `::two_replicas_share_one_durable`, `::uninstall_deletes_the_durable_and_purges`, `::startup_deletes_orphan_durables`, `::a_settings_change_updates_durables_in_place` | kn-core integration |
 | C10 | `kn_nats::work::it::owned_names_and_backoff_list`, `::max_ack_pending_bounds_in_flight`, `::delete_removes_the_durable` | kn-sdk-rust integration |
 | C11 | `core_modules::deliveries::tests::the_body_matches_event_delivery_v1`, `::no_caller_claim`, `::the_deadline_is_the_subscriptions` | kn-core |
-| C12 | `kn_core::authz_it::module_deliveries::a_hidden_field_is_absent_from_record_previous_and_changed_fields`, `::an_unreadable_record_is_dropped` (owner scope), `::a_slim_event_carries_type_and_id`, `::a_replay_is_projected_under_the_grants_of_now` | kn-core integration |
+| C12 | `kn_core::authz_it::module_installs::deliveries::a_hidden_field_is_absent_from_record_previous_and_changed_fields`, `::an_unreadable_record_is_dropped` (owner scope), `::a_slim_event_carries_type_and_id`, `::a_replay_is_projected_under_the_grants_of_now` | kn-core integration |
 | C13 | `core_modules::deliveries::tests::answer_mapping` (every class of C13), `::degraded_waits_for_retry_at_without_calling`, `::the_last_attempt_dead_letters`; `…::what_counts_against_the_breaker` | kn-core |
 | C16 | `kn_core::authz_it::module_installs::deliveries::a_redelivered_last_attempt_writes_one_row`, `::a_failed_dead_letter_write_naks`; `last_error_is_a_code` is `::a_refused_delivery_is_dead_lettered_at_once_with_a_code` | kn-core integration |
 | C17–C19 | `kn_core::cli::tests::events_dead_covers_module_deliveries`, `::a_replay_reaches_one_install_with_a_new_message_id`, `core_modules::dead::tests::routes_and_cli_share_the_functions`, `::uninstall_deletes_the_rows` | kn-core integration |
@@ -333,16 +334,31 @@ durable delete; a subject purge on `kn_nats::streams`); the `StreamDecl` of `KN_
 
 What the build changed or left, each with its reason (2026-11-12).
 
-Not built or not verified:
+Built and verified late:
 
 - **The black-box cases** were written with this spec, before any code. They now run in the Phase
   5 gate's `kn-modules` entry (`acceptance/gate/p5.yaml`, `acceptance/modules/`).
-- **Integration tests not written**, with what covers the rule today:
-  C12's four projection cases (a hidden field, an unreadable record, a slim event, a replay under
-  today's grants): the projection is `record_tools::principal_projection`, spec p3/06's
-  `reader_projection` without the flow check, and `ToolProjection::admits` drops a record the
-  principal's row scope excludes; only the plain read is tested end to end
-  (`a_record_change_is_delivered_once_with_its_idempotency_key`).
+- **C12's four projection tests, written 2026-12-08** in kn-core
+  `authz_it::module_installs::deliveries`, each checked by breaking its rule once. The projection
+  is `record_tools::principal_projection` (spec p3/06's `reader_projection` without the flow
+  check), and `ToolProjection::admits` drops a record the principal's row scope excludes. The
+  version they install (`projected`) has an invoice collection with `amount`, `secret` and `note`
+  and an owner-scoped collection beside it (`ownerField` `createdBy`, `ownerScope` `ALL`, reads
+  scoped):
+  - `a_hidden_field_is_absent_from_record_previous_and_changed_fields`: with `secret` `HIDDEN` in
+    the manifest's field grants, a create and an update by the admin are delivered with `amount`
+    in `record`, `previous` and `changedFields`, and `secret` in none of them, nor its values
+    anywhere in the event. Broken by projecting every field that is not server-only.
+  - `an_unreadable_record_is_dropped`: a record the admin created in the owner-scoped collection
+    is acked (no redelivery, no dead letter) and not delivered; a readable record created after
+    it is. Broken by skipping the `admits` check.
+  - `a_slim_event_carries_type_and_id`: with `events.max-payload-bytes` 2000, a create with a
+    3000-byte `note` is delivered with `payloadOmitted` `true`, `record` `{type, id}` and
+    `previous` `null`. Broken by projecting a slim event's re-read record.
+  - `a_replay_is_projected_under_the_grants_of_now`: a delivery refused with `400` is
+    dead-lettered with `secret` in its record; an upgrade then hides `secret`, and the replay,
+    with the same `Idempotency-Key` and event id, carries `amount` without `secret`. Broken by
+    keeping the first attempt's projection for the delivery id.
 - **The nine internal tests §9 listed as not written, written 2026-12-06** in kn-core
   `authz_it::module_installs::deliveries` and `::publish`, each checked by breaking its rule once:
   - C10 `the_supervisor_changes_only_on_config_changed`: an install failed by SQL, with no event,
@@ -393,7 +409,8 @@ Not built or not verified:
   `404`, the replay at attempt 1 with the same key, `409` on a failed install, the discard),
   `events_dead_covers_module_deliveries` (the CLI's list and replay through the same function),
   `a_publish_is_checked_in_order_and_reaches_the_stream`, `a_named_run_sets_the_correlation_id`
-  and `one_modules_event_is_delivered_to_another_and_not_back` (C2, C7, C21), and the nine above.
+  and `one_modules_event_is_delivered_to_another_and_not_back` (C2, C7, C21), the nine above and
+  C12's four.
   The unit tests keep
   the map's names in `core_modules::{deliveries, dead, publish}` and `kn_core::module_fanout`.
 
