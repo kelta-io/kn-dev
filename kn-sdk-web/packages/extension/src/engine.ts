@@ -10,7 +10,7 @@ export const ENGINE = {
   source: 'kelta-io/kn-sdk-rust',
   tag: 'v0.34.0',
   world: 'kn:extension/js-engine@1.0.0',
-  sha256: '2e6377855c90af021487657a971c85c909b62beef4773b8b515c001a10147ff5',
+  sha256: 'f6694a79e567467bbff60305535f8de75ad81dd8d218da50bdd8af174f719285',
 } as const;
 
 const ENGINE_FILE = new URL('../engine/kn-js-engine.wasm', import.meta.url);
