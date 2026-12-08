@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Host } from './host/index.ts';
 import { loadUiCore } from './index.ts';
 import { CoreRuntime } from './runtime.ts';
+import type { AnswerResult } from './types.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bytes = readFileSync(path.resolve(here, '../wasm/kn_ui_core_wasm_bg.wasm'));
@@ -20,7 +21,7 @@ const fixture = JSON.parse(readFileSync(path.resolve(here, 'render-conformance/o
 };
 
 const host: Host = {
-  http: vi.fn(() => new Promise(() => {})),
+  http: vi.fn(() => new Promise<AnswerResult>(() => {})),
   navigate: vi.fn(),
   openExternal: vi.fn(),
   toast: vi.fn(),
