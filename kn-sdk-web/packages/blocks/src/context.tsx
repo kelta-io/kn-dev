@@ -234,17 +234,32 @@ export function useBlocks(): BlocksContextValue {
 export interface RouteLinkProps extends Omit<ComponentPropsWithRef<'a'>, 'href'> {
   readonly route: string;
   readonly params?: RouteParams | undefined;
+  /**
+   * The destination page's query (a core link's `query`, kn-protocol `kn.record-list.v1`
+   * `$defs/link`): a related list's "show all" opens the child's list filtered (kn-dev spec p2/34
+   * R9). It joins the `href` and goes to `navigate` as `options.query`.
+   */
+  readonly query?: Readonly<Record<string, string>> | undefined;
   readonly testId?: string | undefined;
+}
+
+/** `href` with `query` added; no query leaves it as it is. */
+export function withQuery(href: string, query: Readonly<Record<string, string>> | undefined): string {
+  const search = new URLSearchParams(query ?? {}).toString();
+  return search === '' ? href : `${href}${href.includes('?') ? '&' : '?'}${search}`;
 }
 
 /**
  * A link to a route: a real `href` (open in a new tab works), and a plain click navigates
  * through the shell's router. Other props reach the `a` (a `Button asChild` passes its own).
  */
-export function RouteLink({ route, params, testId, onClick, children, ...rest }: RouteLinkProps): ReactNode {
+export function RouteLink({ route, params, query, testId, onClick, children, ...rest }: RouteLinkProps): ReactNode {
   const { navigation } = useBlocks();
   const t = useT();
   const outside = navigation.opensOutside === true;
+  // Without a query the call stays `navigate(route, params)`, as before links carried one.
+  const go = (): void =>
+    query === undefined ? navigation.navigate(route, params) : navigation.navigate(route, params, { query });
   function handleClick(event: MouseEvent<HTMLAnchorElement>): void {
     onClick?.(event);
     if (event.defaultPrevented) {
@@ -253,17 +268,17 @@ export function RouteLink({ route, params, testId, onClick, children, ...rest }:
     if (outside) {
       // The page opens outside: never follow the `href` in place, whatever the modifiers.
       event.preventDefault();
-      navigation.navigate(route, params);
+      go();
       return;
     }
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
-    navigation.navigate(route, params);
+    go();
   }
   return (
-    <a data-testid={testId} {...rest} href={navigation.href(route, params)} onClick={handleClick}>
+    <a data-testid={testId} {...rest} href={withQuery(navigation.href(route, params), query)} onClick={handleClick}>
       {children}
       {outside ? (
         <>

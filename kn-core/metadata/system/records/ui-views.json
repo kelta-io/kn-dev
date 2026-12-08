@@ -204,16 +204,13 @@
                 {
                   "kind": "component",
                   "id": "routes",
-                  "type": "kn.record-list",
-                  "componentVersion": "1.7.0",
+                  "type": "kn.config-editor",
+                  "componentVersion": "1.3.0",
                   "props": {
-                    "collection": "ui-routes",
-                    "routes": {
-                      "list": "core.routes",
-                      "detail": "core.routes.edit",
-                      "new": "core.routes.new",
-                      "edit": "core.routes.edit"
-                    },
+                    "configType": "ui-routes",
+                    "listRoute": "core.routes",
+                    "recordRoute": "core.routes.edit",
+                    "newRoute": "core.routes.new",
                     "columnLayout": [
                       {
                         "field": "path"
@@ -234,7 +231,6 @@
                         "field": "updatedAt"
                       }
                     ],
-                    "defaultSort": "-updatedAt",
                     "filters": [
                       {
                         "field": "path",
@@ -270,10 +266,7 @@
                         ]
                       }
                     ],
-                    "rowActions": [
-                      "edit",
-                      "delete"
-                    ]
+                    "defaultSort": "-updatedAt"
                   },
                   "slots": {},
                   "events": {}
@@ -335,24 +328,23 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "heading",
-            "type": "kn.page-header",
-            "componentVersion": "1.0.0",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.3.0",
             "props": {
-              "title": {
-                "$message": "core.routes.newTitle"
+              "configType": "ui-routes",
+              "listRoute": "core.routes",
+              "recordRoute": "core.routes.edit",
+              "newRoute": "core.routes.new",
+              "mode": "new",
+              "fieldEditors": {
+                "target": "kn.route-target"
+              },
+              "startValues": {
+                "name": "tenant.",
+                "area": "app",
+                "chrome": "app"
               }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "form",
-            "type": "kn.route-form",
-            "componentVersion": "1.0.0",
-            "props": {
-              "listRoute": "core.routes"
             },
             "slots": {},
             "events": {}
@@ -363,7 +355,7 @@
     {
       "name": "core.routes.edit",
       "displayName": "Edit route",
-      "description": "Edits one route.",
+      "description": "Edits one route, with its provenance and history.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -375,14 +367,20 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "form",
-            "type": "kn.route-form",
-            "componentVersion": "1.0.0",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.3.0",
             "props": {
+              "configType": "ui-routes",
+              "listRoute": "core.routes",
+              "recordRoute": "core.routes.edit",
+              "newRoute": "core.routes.new",
               "id": {
                 "$route": "id"
               },
-              "listRoute": "core.routes"
+              "fieldEditors": {
+                "target": "kn.route-target"
+              }
             },
             "slots": {},
             "events": {}

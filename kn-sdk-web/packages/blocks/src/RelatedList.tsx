@@ -28,6 +28,7 @@ import {
 } from './fields.ts';
 import { includeRefused, referenceOf, useReferenceLabels } from './hooks.ts';
 import { Pagination } from './list/Pagination.tsx';
+import { referenceQuery } from './list/state.ts';
 import { ModelError, ModelValue, RecordContext, type RecordContextValue } from './record-page.tsx';
 import { isLineGrid, LineGrid } from './related-list/LineGrid.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
@@ -66,7 +67,8 @@ export interface RelatedListProps {
  * The child records of the record `kn.record-detail` read (spec p2/34 R2, R9): an ordinary list
  * filter on the reference field, so the child's own authorization applies. A caller without read
  * on the child, or on the reference field, sees nothing. When more rows exist it links to the
- * child's list by route. Test ids: `related-list`, `related-row-<i>`, `related-more`.
+ * child's list by route, filtered on the reference to this record (the list's URL `filter`).
+ * Test ids: `related-list`, `related-row-<i>`, `related-more`.
  */
 export function RelatedList(props: RelatedListProps): ReactNode {
   const context = useContext(RecordContext);
@@ -261,6 +263,7 @@ function Rows({
         <RouteLink
           route={listRoute}
           params={{ collection }}
+          query={referenceQuery(field, parentId)}
           data-testid="related-more"
           className="text-primary text-sm underline"
         >
@@ -375,6 +378,7 @@ export function RelatedListView({
         <RouteLink
           route={more.link.route}
           params={more.link.params}
+          query={more.link.query}
           data-testid="related-more"
           className="text-primary text-sm underline"
         >

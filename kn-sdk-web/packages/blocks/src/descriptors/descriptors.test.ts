@@ -29,6 +29,10 @@ describeDescriptors({
     'kn.record-conflict-dialog': {
       copy: "The prompt's words as the shared core resolved them, from a view node's model.",
     },
+    'kn.record-list': {
+      extraColumns:
+        "Columns a host's code adds, each a function of the record, such as the config editor's provenance.",
+    },
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
       onDirtyChange: "A function: kn-shell's config editor guards unsaved input with it (kn-dev spec p2/19 R14).",
@@ -36,6 +40,9 @@ describeDescriptors({
     'kn.record-page-provider': {
       slotActions: "The shell's resolved `detail.actions` rows.",
       tabs: "The shell's `detail.tab` rows, each with its rendered content.",
+    },
+    'kn.route-link': {
+      query: "The list filter a core link carries, such as a related list's show all (spec p2/34 R9).",
     },
     'kn.record-section': {
       name: "The view node's id, from the runtime.",

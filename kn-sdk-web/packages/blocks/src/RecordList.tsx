@@ -39,7 +39,7 @@ export { RecordListNode } from './list/RecordListNode.tsx';
 import { rowLinkParams } from './list/links.ts';
 import { Pagination } from './list/Pagination.tsx';
 import { RecordListViews } from './list/RecordListViews.tsx';
-import { RecordTable } from './list/RecordTable.tsx';
+import { type ExtraColumn, RecordTable } from './list/RecordTable.tsx';
 import { useRelatedListColumns } from './list/related-columns.ts';
 import { useRecordPage } from './record-page.tsx';
 import { SearchBox } from './SearchBox.tsx';
@@ -110,6 +110,11 @@ export interface RecordListProps {
    * opening the record's route; only on the view path, where the core keeps the selection.
    */
   readonly selectState?: string | undefined;
+  /**
+   * Code only (kn-dev spec p2/33 R32): columns a host adds after the field columns, such as the
+   * config editor's provenance. Not with `views`.
+   */
+  readonly extraColumns?: readonly ExtraColumn[] | undefined;
 }
 
 /**
@@ -309,6 +314,7 @@ function RecordListBody({
   defaultSort,
   schema,
   fixed,
+  extraColumns,
 }: RecordListProps & { readonly schema: CollectionSchema; readonly fixed: Criteria }): ReactNode {
   const t = useT();
   const { navigation, permissions } = useBlocks();
@@ -508,6 +514,7 @@ function RecordListBody({
               sort={sort === null ? [] : [{ field: sort.field, direction: sort.desc ? 'desc' : 'asc' }]}
               onSort={(field) => onSort(field)}
               onOpen={openRecord}
+              extraColumns={extraColumns}
               {...(hasActions
                 ? {
                     actionsLabel: t('blocks.list.actions'),

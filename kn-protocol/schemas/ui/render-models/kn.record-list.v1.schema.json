@@ -26,9 +26,16 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The destination page's query, when it takes one (kn-dev spec p2/34 R9: a related list's \"show all\" opens the child's list with `filter` on the reference field, the list's URL state of spec p2/28). Absent when there is none."
         }
       },
-      "description": "A destination as `{route, params}` (R44): a route the manifest lists."
+      "description": "A destination as `{route, params, query?}` (R44): a route the manifest lists."
     },
     "display": {
       "type": "object",

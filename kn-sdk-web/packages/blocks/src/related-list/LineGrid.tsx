@@ -375,6 +375,7 @@ export function LineGrid({
                             <RouteLink
                               route={row.childrenTruncated.link.route}
                               params={row.childrenTruncated.link.params}
+                              query={row.childrenTruncated.link.query}
                               className="text-primary underline"
                             >
                               {row.childrenTruncated.text}

@@ -6,9 +6,11 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ActionButton } from './ActionButton.tsx';
+import { parseUrl } from './list/state.ts';
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordForm } from './RecordForm.tsx';
 import { RecordList } from './RecordList.tsx';
+import { RelatedListView } from './RelatedList.tsx';
 import { RecordPageProvider } from './record-page.tsx';
 import { createFakeServer } from './testing/fakeServer.ts';
 import { FIELD_TYPES, id, PEOPLE, PEOPLE_RECORDS, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
@@ -43,6 +45,45 @@ describe('RelatedList', () => {
     expect(await screen.findByRole('heading', { name: 'Their tasks' })).toBeInTheDocument();
     expect(await screen.findAllByTestId(/^related-row-/)).toHaveLength(5);
     expect(screen.getByTestId('field-values')).toBeInTheDocument();
+  });
+
+  it("links show all to the child's list filtered on the reference to this record (R9)", async () => {
+    const user = userEvent.setup();
+    const { navigate } = renderBlock(<RecordDetail collection="people" id={id(101)} routes={ROUTES} />, {
+      server: manyTasks(),
+    });
+    const more = await screen.findByTestId('related-more');
+    const filter = JSON.stringify([{ field: 'owner', op: 'eq', value: id(101) }]);
+    expect(more).toHaveAttribute('href', `/app.records/tasks?${new URLSearchParams({ filter }).toString()}`);
+    await user.click(more);
+    expect(navigate).toHaveBeenCalledWith('app.records', { collection: 'tasks' }, { query: { filter } });
+    // The list reads that filter back as its own URL state.
+    expect(parseUrl((name) => (name === 'filter' ? filter : null))).toEqual({
+      filter: [{ field: 'owner', op: 'eq', value: id(101) }],
+    });
+  });
+
+  it("follows the core model's link query on show all", async () => {
+    const user = userEvent.setup();
+    const query = { filter: '[{"field":"owner","op":"eq","value":"p1"}]' };
+    const { navigate } = renderBlock(
+      <RelatedListView
+        model={{
+          status: 'ready',
+          title: 'Tasks',
+          columns: [],
+          rows: [],
+          emptyText: 'None',
+          more: { label: 'All Tasks', link: { route: 'app.records', params: { collection: 'tasks' }, query } },
+        }}
+        onPage={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+    const more = screen.getByTestId('related-more');
+    expect(more.getAttribute('href')).toBe(`/app.records/tasks?${new URLSearchParams(query).toString()}`);
+    await user.click(more);
+    expect(navigate).toHaveBeenCalledWith('app.records', { collection: 'tasks' }, { query });
   });
 });
 

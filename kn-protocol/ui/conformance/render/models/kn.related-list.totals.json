@@ -1717,6 +1717,9 @@
                     "params": {
                       "collection": "order-items"
                     },
+                    "query": {
+                      "filter": "[{\"field\":\"order\",\"op\":\"eq\",\"value\":\"o1\"}]"
+                    },
                     "route": "records.list"
                   }
                 }
@@ -2036,6 +2039,9 @@
                             "link": {
                               "params": {
                                 "collection": "order-items"
+                              },
+                              "query": {
+                                "filter": "[{\"field\":\"order\",\"op\":\"eq\",\"value\":\"o1\"}]"
                               },
                               "route": "records.list"
                             }
@@ -2583,6 +2589,9 @@
                             "link": {
                               "params": {
                                 "collection": "order-items"
+                              },
+                              "query": {
+                                "filter": "[{\"field\":\"order\",\"op\":\"eq\",\"value\":\"o1\"}]"
                               },
                               "route": "records.list"
                             }

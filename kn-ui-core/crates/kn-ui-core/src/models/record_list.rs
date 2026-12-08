@@ -898,6 +898,20 @@ pub(crate) fn link(env: &Env<'_>, route: Option<&str>, params: Map<String, Value
     }
 }
 
+/// `link` with the destination page's query (`kn.record-list.v1` `$defs/link` `query`).
+pub(crate) fn link_with_query(
+    env: &Env<'_>,
+    route: Option<&str>,
+    params: Map<String, Value>,
+    query: Map<String, Value>,
+) -> Value {
+    let mut target = link(env, route, params);
+    if target.is_object() && !query.is_empty() {
+        target["query"] = Value::Object(query);
+    }
+    target
+}
+
 pub(crate) struct Allowed {
     pub(crate) create: bool,
     pub(crate) edit: bool,

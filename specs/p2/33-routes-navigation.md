@@ -1,6 +1,6 @@
 # P2.33 — Routes and navigation
 
-> **Status:** 🟡 Built in kn-protocol, kn-core and kn-shell (§8). R32/R33's provenance and generated-form parts stay open on slices 19 and 41. `tests/routes.spec.ts` passed 19 of 19 on a local all-in-one stack (2026-11-07), not yet on a pinned `kn` or in a gate run (§8).
+> **Status:** 🟡 Built in kn-protocol, kn-core, kn-sdk-web and kn-shell (§8), R32/R33 included: the routes screen is p2/19's `kn.config-editor` with provenance, the "modified" mark, history, diff and revert. `tests/routes.spec.ts` passed 19 of 19 on a local all-in-one stack (2026-11-07); its R32/R33 cases (§6) have not run on a stack yet, and none has run in a gate run (§8).
 > **Repos:** kn-protocol, kn-core, kn-shell, kn-dev · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** p2/33 session of 2026-11-06; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-protocol `16ebb01`, kn-edge `3613015`.
@@ -141,7 +141,8 @@ see `app` would expose every permission-free internal page to portal users.
 | R20 | `tests/routes.spec.ts › a member route cannot pull setup code` | ui-runtime |
 | R25 | `tests/routes.spec.ts › the stamp follows the caller's document` | ui-runtime |
 | R26, R27, R28, R29 | `tests/routes.spec.ts › an open shell gains a route without a reload`; `› a renamed path keeps the mounted page`; `› a disabled route unmounts at once`; `› a missed event is caught before not found` | ui-runtime |
-| R32, R33, R34 | `tests/routes.spec.ts › an admin adds a route on the page by keyboard` | ui-runtime |
+| R32, R33, R34 | `tests/routes.spec.ts › an admin adds a route on the page by keyboard`; `› a refused target shows at its block`; `› the list shows each row's provenance and the modified mark`; `› an admin reverts a route from its history` | ui-runtime |
+| R32, R33 | kn-shell `mfe/setup/src/blocks/routes/routes.test.tsx` (the provenance column and line, a refused provenance read, the target block by kind, start values, the target model); kn-sdk-web `RecordList.test.tsx › adds a host's extra columns after the field columns, before the actions` | kn-shell, kn-sdk-web unit |
 | R20, R21, R23, R30, R31 | Internal (required before Built): core `route_write_takes_the_tenant_fence`, `route_collision_race_one_winner`, `package_route_collision_installs_disabled`, `manifest_drops_setup_rows_that_bypassed_the_validator`; shell `manifest_recheck_failure_keeps_the_table`, `redirect_to_absent_route_is_not_found`, `rebuild_keeps_mounted_page` | kn-core, kn-shell unit |
 
 Also required by the Definition of done: `metadata-contract/` covers `ui-routes` writes, and the
@@ -195,13 +196,41 @@ fix below), kelta-io/kn-dev#356 and the stack-run PR.
 - The shell handles `manifest.changed` before the typed event path, so kn-sdk-web did not change.
   A new version also rereads `/api/me?include=permissions`.
 - "Setup host mounted" reads as the current row's area being `setup`.
-- The form is the setup block `kn.route-form`, not a generated form: p2/19's forms are not built.
-  It names a new route `tenant.route-<path words>-<8 hex>`. The page's tabs are the new block
+- The page's tabs are the new block
   `kn.setup-tabs` (slots `tab1`…`tab4`), because `kn.tabs` has no view placement. The menus tab is
   a `kn.record-list` of `ui-menus` with the route `core.menus.edit` for `kn.menu-tree`.
 - Every exposed setup catalog entry carries `bundle: setup`, pages and actions too, or R20 could
   be passed with a setup page as an app target.
 - `core.routes` sits at sort order 20 in the `userInterface` category.
+
+**R32/R33 (2026-12-06)**
+
+- The routes screen is p2/19's `kn.config-editor` (1.3.0) over `ui-routes`: the Routes tab's list,
+  `core.routes.new` and `core.routes.edit` are each one node of it. The setup block
+  `kn.route-form` and its draft model are deleted; nothing else used them.
+- Provenance is every config type's, not the routes screen's: the config editor reads the config
+  items API (`GET /api/admin/config/types/{type}/items`, `page[size]=1000`) and joins each item to
+  its row by `recordId`. The list gets a Provenance column ("This workspace", "Core", "Module
+  {name}", "Bundle {name}") and an item a provenance line above its form, each with the
+  "Modified" badge on a package row the tenant changed. A refused read (`VIEW_SETUP` missing)
+  leaves the column empty and never hides the list. `kn.record-list` cannot draw a column that is
+  not a field, so `@kn/blocks`' `RecordList` gains the code-only `extraColumns` (a host's columns,
+  each a function of the record, after the field columns).
+- `kn.config-editor` 1.3.0 also takes `kn.record-list`'s `columnLayout`, `filters` and
+  `defaultSort`, so the Routes tab keeps its columns and its path and area filters as data, and
+  `startValues`, a new item's starting field values. The new-route view starts `name` at
+  `tenant.` and `area` and `chrome` at `app`; the admin types the rest of the name, and the server
+  keeps R18's `routeNameReserved`. The old block's generated name
+  (`tenant.route-<path words>-<8 hex>`) is gone: a natural key is the admin's to choose.
+- The one custom block is `kn.route-target`, a `FieldEditor` the config editor's `fieldEditors`
+  names for `target` (as p5/05's MFA rule is for `mfa`), and a view block inside a
+  `kn.record-form`. It edits the kind, then a picker (the components placed on `route`, the views,
+  or the routes) or a URL and its new-tab switch; a changed kind starts empty, and a view's or
+  component's `params` stay. A ref the picker does not list stays shown. The server's field error
+  shows below it.
+- `permissions` is the generic JSON control, not comma-separated text.
+- After a create the editor opens the item (`core.routes.edit`), where history, diff and revert
+  are `ConfigHistory`'s; reset to the package's content stays p2/41's `kn.admin-changes`.
 
 **Accepted risks**
 
@@ -214,8 +243,6 @@ fix below), kelta-io/kn-dev#356 and the stack-run PR.
 
 **Open**
 
-- R32/R33: the provenance column, the "modified" mark, history, diff and revert wait for the
-  record API's provenance and slice 19's forms (with slice 41).
 - The stack run (2026-11-07) used a local `kn` image whose `kn/Cargo.toml` patched every kn-core
   crate to kn-core#129's branch, kn-shell built from #66's branch, and `acceptance/gate/fixtures.sh`
   for the accounts, plus a `PORTAL` user with an admin-minted token. With one worker all 19 cases

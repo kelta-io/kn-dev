@@ -6,14 +6,28 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// A destination as blocks name it: a route key and its params, never a URL (R27).
+/// A destination as blocks name it: a route key and its params, never a URL (R27), and the page's
+/// query when its link carries one (kn-dev spec p2/34 R9: a related list's "show all" opens the
+/// child's list with its `filter`).
 public struct RouteRef: Codable, Hashable, Sendable {
     public var route: String
     public var params: [String: String]
+    public var query: [String: String]
 
-    public init(route: String, params: [String: String] = [:]) {
+    public init(route: String, params: [String: String] = [:], query: [String: String] = [:]) {
         self.route = route
         self.params = params
+        self.query = query
+    }
+
+    private enum CodingKeys: String, CodingKey { case route, params, query }
+
+    /// A stored route from before `query` decodes with none.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        route = try container.decode(String.self, forKey: .route)
+        params = try container.decode([String: String].self, forKey: .params)
+        query = try container.decodeIfPresent([String: String].self, forKey: .query) ?? [:]
     }
 }
 

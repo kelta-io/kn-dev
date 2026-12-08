@@ -573,7 +573,6 @@ pub(crate) fn parse_url(read: impl Fn(&str) -> Option<String>) -> Map<String, Va
 }
 
 /// `JSON.stringify` of conditions, members in `{field, op, value}` order.
-#[cfg(test)]
 fn conditions_json(conditions: &[Value]) -> String {
     let items: Vec<String> = conditions
         .iter()
@@ -590,6 +589,16 @@ fn conditions_json(conditions: &[Value]) -> String {
         })
         .collect();
     format!("[{}]", items.join(","))
+}
+
+/// The list query of one reference's children (kn-dev spec p2/34 R9): `filter` with `<field> eq
+/// <id>`, the URL state a views-mode list reads (`parse_url`), as `@kn/blocks`' `writeUrl` writes it.
+pub(crate) fn reference_query(field: &str, id: &str) -> Map<String, Value> {
+    let condition = serde_json::json!({"field": field, "op": "eq", "value": id});
+    Map::from_iter([(
+        "filter".to_owned(),
+        Value::from(conditions_json(&[condition])),
+    )])
 }
 
 /// The query string of a state (text values); members left out are not written.
@@ -894,6 +903,23 @@ mod tests {
         assert_eq!(
             conditions_json(&conditions),
             r#"[{"field":"a","op":"gt","value":1}]"#
+        );
+    }
+
+    /// Spec p2/34 R9: a related list's "show all" query is the list's own URL state: one `eq`
+    /// condition on the reference field, read back by `parse_url` as that filter alone.
+    #[test]
+    fn reference_query_is_the_lists_url_filter() {
+        let query = reference_query("account", "0190a1b2-c3d4");
+        assert_eq!(query.len(), 1);
+        assert_eq!(
+            query["filter"],
+            r#"[{"field":"account","op":"eq","value":"0190a1b2-c3d4"}]"#
+        );
+        let parsed = parse_url(|name| query.get(name).and_then(Value::as_str).map(str::to_owned));
+        assert_eq!(
+            Value::Object(parsed),
+            serde_json::json!({"filter": [{"field": "account", "op": "eq", "value": "0190a1b2-c3d4"}]})
         );
     }
 }

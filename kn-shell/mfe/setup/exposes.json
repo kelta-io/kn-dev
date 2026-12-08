@@ -99,10 +99,10 @@
     "entry": "src/blocks/index.ts",
     "export": "setupTabsBlock"
   },
-  "kn.route-form": {
+  "kn.route-target": {
     "kind": "block",
     "entry": "src/blocks/index.ts",
-    "export": "routeFormBlock"
+    "export": "routeTargetBlock"
   },
   "kn.config-editor": {
     "kind": "block",

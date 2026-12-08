@@ -718,8 +718,13 @@ impl Supervisor {
     /// The startup task's work: every tenant's loops, and the orphan durables deleted.
     ///
     /// # Errors
-    /// A database or NATS error; the startup task retries.
+    /// A database or NATS error, or the tenant registry not loaded yet; the startup task retries.
     pub async fn load(&self) -> Result<(), BoxError> {
+        // Startup tasks run together: before `settings load` fills the registry it names no
+        // tenant, and every install's durable would look like an orphan.
+        if !self.inner.tenants.is_loaded() {
+            return Err("the tenant registry is not loaded yet".into());
+        }
         let mut known = BTreeMap::new();
         let scopes: Vec<TenantScope> = self.inner.tenants.snapshot().iter().map(|t| t.scope()).collect();
         for scope in &scopes {
