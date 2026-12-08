@@ -190,8 +190,10 @@ test.describe('kn-campaigns: campaigns, sends and recipients (spec p6/08)', forS
         attributes: { name: 'Acc bad filter', collection: (audience as Audience).name, emailField: 'email', templateKey: template, filter: { lang: 'x' } },
       },
     });
-    expect(created.status, show(created)).toBe(400);
-    expect(JSON.stringify(created.body)).toContain('filter');
+    // A validation rule's refusal is 422 VALIDATION_RULE_FAILED (spec p2/26 R2).
+    expect(created.status, show(created)).toBe(422);
+    expect(JSON.stringify(created.body)).toContain('VALIDATION_RULE_FAILED');
+    expect(JSON.stringify(created.body)).toContain('filter-shape');
   });
 
   // -------------------------------------------------------------------------------------------
@@ -244,7 +246,12 @@ test.describe('kn-campaigns: campaigns, sends and recipients (spec p6/08)', forS
   });
 
   test('a template variable that is no field of the collection is refused', async ({ request }) => {
-    const made = await campaignTemplate(request, { variables: { coupon: { type: 'string' } }, text: 'Your code: {{ coupon | default("none") }}' });
+    // The subject keeps `firstName` (a field), so both are declared: kn-notify refuses an
+    // undeclared one (spec p2/07 C4). `coupon` is no field of the collection.
+    const made = await campaignTemplate(request, {
+      variables: { firstName: { type: 'string' }, coupon: { type: 'string' } },
+      text: 'Your code: {{ coupon | default("none") }}',
+    });
     templates.push(made.id);
     const campaign = await newCampaign(request, audience as Audience, made.key);
     const answer = await campaignAction(request, admin, SEND, campaign.id);

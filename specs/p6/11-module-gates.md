@@ -373,7 +373,28 @@ so their hashes and any report of theirs stay valid (C3).
   container (no failure that `main` does not have in the same container); `scripts/gate_test.sh`;
   `cargo test -p kn --test compose` (45 passed); `distribution.py check` against a scratch phase 6
   pin at `33bad0a5` (never committed).
-- **Local runs**: LOCALRUNS
+- **Local runs** (2026-12-08, `gate.sh pair` from a Linux container on an arm64 Mac, the amd64 images
+  emulated; a scratch phase 6 pin at `33bad0a5`, never committed; local runs are evidence, never a
+  gate pass, `.claude/docs/gate.md`):
+  - **At the pin, kn-campaigns v0.1.0** (all-in-one, run 1): `kn-conformance-campaigns` passed (41);
+    `kn-campaigns` failed at install, so its 25 other cases did not run: v0.1.0's package names
+    `kn_campaigns_recipients.send`'s inverse `recipients`, a field `kn_campaigns_sends` already has
+    (spec p6/08, Status). `kn-bulk-jobs` failed 6 of 36 cases, all of them the cases' own drift (spec
+    p6/09 §1); this PR corrects them.
+  - **With the cases corrected and a local kn-campaigns image** (v0.1.0 without that one
+    `inverseName`, `KN_GATE_LOCAL_IMAGES=1`, every other image the pin's): split pair, two runs in a
+    row passed, 103 of 103 gate cases each (`kn-campaigns` 26, `kn-conformance-campaigns` 41,
+    `kn-bulk-jobs` 36); all-in-one pair likewise, two runs in a row passed, 103 of 103 each. Two cases of `kn-campaigns` were corrected on the way (spec
+    p6/08, Gate suites).
+  - **A core defect the fixtures meet** (not this PR's): on the all-in-one stack's two kn pods, a
+    platform-scope `PATCH /api/admin/setting-values/{id}` of `identity.clients` reached both pods'
+    kn-identity at once (`clients.changed` within 5 ms), yet `GET /api/admin/settings/identity.clients`
+    on the pod that did not take the write still answered the old list 2.5 s later. The fixtures'
+    `acceptance/platform/identity-refresh-client.sh` writes back what it reads, so when its read
+    lands there it drops every gate client and the next sign-in fails (`kn-gate-tokens`, authorize
+    `400`). Three of the five local all-in-one runs without a workaround failed in the fixtures this way. The
+    runs above used a local, uncommitted change to that script (base the write on the stored
+    `setting-values` row); a core fix (rule 3) is its own change.
 
 ## Annex A — draft `acceptance/gate/p6.yaml`
 

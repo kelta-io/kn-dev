@@ -63,7 +63,11 @@ The slice adds:
 Black-box cases: `acceptance/automation/tests/bulk-jobs.spec.ts` with `support/bulk.ts`,
 `forSlice('p6/09')`: drafts that typecheck and list. Routes, attribute names and error codes are
 this spec's; the implementer may correct a case in the slice's PR with the spec. The Phase 6 gate
-runs them as the group `bulk-jobs` (spec p6/11 C9, 2026-12-08).
+runs them as the group `bulk-jobs` (spec p6/11 C9, 2026-12-08). Their first run on a stack (that PR)
+corrected six cases, none of them a rule: `fileSha256` is not asserted (review B2 dropped it); the
+three member cases use a user of a custom profile of their own (`bulkMember`), since a built-in
+profile's system permissions cannot change (spec p2/04); the history case sets `trackHistory` on
+its collection (spec p2/30); the retention case reads `/api/admin/settings/{key}`.
 
 ### Production usage (read 2026-11-23, aggregates only)
 
