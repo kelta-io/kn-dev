@@ -16,7 +16,7 @@ const MODULES = path.join(GATE_DIR, "..", "modules");
 const PROBE = path.join(MODULES, "conformance.sh");
 const expected = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8")).checks;
 const TARGETS = ["conformance-stub", "conformance-stub-wasm", "kn-billing"];
-const ALL = [...TARGETS, "kn-notify", "kn-mcp", "kn-observability", "kn-alerting", "kn-support", "kn-files"];
+const ALL = [...TARGETS, "kn-notify", "kn-mcp", "kn-observability", "kn-alerting", "kn-support", "kn-campaigns", "kn-files"];
 
 /** A kit that answers each target's expected outcomes, with `change` applied to `target`'s. */
 function kit(dir, target, change = (lines) => lines, code = 0) {
@@ -41,6 +41,7 @@ case "$manifest" in
   *kn-billing-conformance*) t=kn-billing ;;
   *kn-alerting-conformance*) t=kn-alerting ;;
   *kn-support-conformance*) t=kn-support ;;
+  *kn-campaigns-conformance*) t=kn-campaigns ;;
 esac
 cat "${dir}/stdin-$$" > "${dir}/stdin-$t"
 jq -r --arg t "$t" '.[$t][]' "${dir}/scenarios.json"
@@ -294,15 +295,16 @@ esac`);
     });
   });
 
-  describe("the kn-alerting, kn-support and kn-files targets (spec p6/11 C6)", () => {
+  describe("the kn-alerting, kn-support, kn-campaigns and kn-files targets (spec p6/11 C6, C9)", () => {
     const TENANT = "0190a0a0-0000-7000-8000-00000000000a";
     const passes = (target) => Object.values(expected(target)).filter((v) => v === "passed").length;
     const file = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8"));
 
-    test("the target files record the pinned versions' reports: kn-alerting 44 passes and 13 skips, kn-support 42 and 12", () => {
+    test("the target files record the pinned versions' reports: kn-alerting 44 passes and 13 skips, kn-support 42 and 12, kn-campaigns 41 and 16", () => {
       for (const [target, version, passed, skipped] of [
         ["kn-alerting", "0.2.0", 44, 13],
         ["kn-support", "0.4.0", 42, 12],
+        ["kn-campaigns", "0.1.0", 41, 16],
       ]) {
         const own = file(target);
         assert.equal(own.target, target);
@@ -319,16 +321,17 @@ esac`);
       assert.deepEqual(support.kitArgs, ["--skip", "auth.valid", "auth.replayed-jti", "auth.unknown-kid-refetches"]);
       for (const id of support.kitArgs.slice(1)) assert.equal(support.checks[id], undefined, id);
       assert.equal(file("kn-alerting").kitArgs, undefined);
+      assert.equal(file("kn-campaigns").kitArgs, undefined);
     });
 
     test("the default targets stay the first three", async () => {
       const dir = tempDir("kn-conformance-");
       const result = await probe(kit(dir));
       assert.equal(result.code, 0, result.stdout + result.stderr);
-      for (const target of ["kn-alerting", "kn-support", "kn-files"]) assert.ok(!result.stdout.includes(` ${target} › `), target);
+      for (const target of ["kn-alerting", "kn-support", "kn-campaigns", "kn-files"]) assert.ok(!result.stdout.includes(` ${target} › `), target);
     });
 
-    for (const target of ["kn-alerting", "kn-support"]) {
+    for (const target of ["kn-alerting", "kn-support", "kn-campaigns"]) {
       test(`TARGETS=${target} runs the kit against its twin with its inputs on stdin and prints its passes`, async () => {
         const dir = tempDir("kn-conformance-");
         const result = await probe({ ...kit(dir), TARGETS: target });

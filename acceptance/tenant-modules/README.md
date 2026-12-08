@@ -7,15 +7,16 @@ reference stack (Guiding rule 1).
 | Folder | Module | Spec |
 |---|---|---|
 | `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md` |
-| `kn-campaigns/` | kn-campaigns: campaigns, sends and recipients; send now, schedule, test send and cancel; the daily quota, suppression, one-click unsubscribe, delivery states and counts; the pages (cases skip until slice p6/08 is built) | `specs/p6/08-campaigns.md` |
+| `kn-campaigns/` | kn-campaigns: campaigns, sends and recipients; send now, schedule, test send and cancel; the daily quota, suppression, one-click unsubscribe, delivery states and counts; the pages | `specs/p6/08-campaigns.md` |
 | `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body; SLA due times and escalation, reply templates and auto-reply | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md`, `specs/p6/07-support-sla-auto-reply.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
-built. The Phase 6 gate list `acceptance/gate/p6.yaml` runs it as two entries, `kn-alerting`
-(`@p6-01|@p6-02`, group `alerting`) and `kn-support` (`@p6-05|@p6-06|@p6-07`, group `support`),
+built. The Phase 6 gate list `acceptance/gate/p6.yaml` runs it as three entries, `kn-alerting`
+(`@p6-01|@p6-02`, group `alerting`), `kn-support` (`@p6-05|@p6-06|@p6-07`, group `support`) and
+`kn-campaigns` (`@p6-08`, group `campaigns`, spec p6/11 C9),
 with `testDir: "."` and the fixture mapping `kn-tenant-modules` (`acceptance/gate/env.sh`, spec
 p6/11 C4). In the gate the modules' addresses are their service names (`http://kn-alerting:8080`,
-`http://kn-alerting-previous:8080`, `http://kn-support:8080`), `MINIO_URL` is `http://minio:9000`
+`http://kn-alerting-previous:8080`, `http://kn-support:8080`, `http://kn-campaigns:8080`), `MINIO_URL` is `http://minio:9000`
 and the runner is `sns-fixture` and `module-fixture` on the stack's network.
 
 ## Running

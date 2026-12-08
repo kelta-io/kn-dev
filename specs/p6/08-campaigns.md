@@ -1,6 +1,6 @@
 # P6.08 — kn-campaigns: mass email to the records a filter selects (security)
 
-> **Status:** ✅ Built, 2026-11-24: kn-campaigns v0.1.0 (`kelta-io/kn-campaigns`, beside the test stacks, kn-dev #821); C16 (module quotas, #816) and C14 (`statuses`, #817) in kn-dev. Not in the Phase 6 gate yet: p6/08 waits in `notGated:` until the `campaigns` group of spec p6/11 C9 is added. Drafted 2026-11-23. Craig un-parked slices 08 and 09 on
+> **Status:** ✅ Built, 2026-11-24: kn-campaigns v0.1.0 (`kelta-io/kn-campaigns`, beside the test stacks, kn-dev #821); C16 (module quotas, #816) and C14 (`statuses`, #817) in kn-dev. In the Phase 6 gate list since 2026-12-08: the group `campaigns` (spec p6/11 C9), its 26 cases and kn-conformance against kn-campaigns v0.1.0's twin; not gated until that group passes its pair. Drafted 2026-11-23. Craig un-parked slices 08 and 09 on
 > 2026-11-23 ("do 8 and 9", `README.md` → Status), so campaigns are built although no tenant due to
 > move sends one. **Security slice:** the module holds `VIEW_ALL_DATA` and mails what it reads
 > (C1, C4), and the slice adds module quotas to kn-core's module host (C16) and a status read to
@@ -72,9 +72,9 @@ p5/13). kn-campaigns keeps no suppression list, unsubscribe link or tracking tok
 
 **Gate suites:** this slice moves none. Its black-box cases are
 `acceptance/tenant-modules/kn-campaigns/campaigns.spec.ts` (`forSlice('p6/08')`), written with this
-spec; they skip until the slice is built and kn-campaigns runs beside the stack
-(`KN_CAMPAIGNS_URL`). `acceptance/gate/p6.yaml` keeps p6/08 in `notGated:` until then; the
-implementer adds a `campaigns` group (spec p6/11) when it is built.
+spec; they skip without kn-campaigns beside the stack (`KN_CAMPAIGNS_URL`).
+`acceptance/gate/p6.yaml` runs them as the group `campaigns` (spec p6/11 C9, 2026-12-08), with
+kn-conformance against kn-campaigns' twin.
 
 ### Production usage (README, prod aggregates)
 
@@ -205,7 +205,8 @@ Craig, 2026-11-23: "Yes, as recommended".
 ### Hand-offs
 
 - **Slice 11 (the gate):** a `campaigns` group, `slices: [p6/08]`, the `kn-campaigns` entry with
-  grep `@p6-08`, and `kn-conformance` against kn-campaigns' twin, when it is built.
+  grep `@p6-08`, and `kn-conformance` against kn-campaigns' twin, when it is built. Done on
+  2026-12-08 (spec p6/11 C9).
 - **Phase 7:** the converter turns each reference campaign into a campaign plus a bulk template
   (`transactional: false`), and maps its filter's `op` names (any case) to spec p1/08 R13's.
 
