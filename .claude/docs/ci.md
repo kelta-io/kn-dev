@@ -135,7 +135,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   and macOS, automatic signing with the key, exported `.ipa` and `.pkg`) and, unless a dry run,
   uploads both to TestFlight with `altool`; a dry run keeps the exports as an artifact for 7 days.
   `nightly.yml` calls it with `unsigned: true`: the same archives, no secret, no signing.
-- **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
+- **Others:** `Wasm guests`, `Wasm renderer` (kn-core's document renderer: two builds, one committed digest, its clippy, tests and own `deny.toml`; both upload their build, `wasm-guests` and `renderer`, even when the digest step fails, so a moved digest's binary is CI's to commit), `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
   each when its paths change. `acceptance` also builds the gate runner image
   (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside
   `acceptance/` too (`kn-identity/conformance/**` and the `scripts/` and `schemas/` files it copies).
