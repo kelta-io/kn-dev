@@ -89,7 +89,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "kn.record-detail with no slots (kn-dev spec p1/11 → Record detail, p2/34 R4–R7, p2/46 R25, R27, R46): the block reads the collection's definition and the field types once, then the record with include for its readable reference; its display value is the title, every readable field shows with the core's display text and an inline edit, audit fields last. The definition's related list reads the children by filter[item][eq] and pages. An inline edit PATCHes with If-Match; a 409 STALE_WRITE opens the conflict, Reload reads the record again. Delete asks in the model and, on 204, navigates to the list route with a toast.",
+  "description": "kn.record-detail with no slots (kn-dev spec p1/11 → Record detail, p2/34 R4–R7, p2/46 R25, R27, R46): the block reads the collection's definition and the field types once, then the record with include for its readable reference; its display value is the title, every readable field shows with the core's display text and an inline edit, audit fields last. The definition's related list reads the children by filter[item][eq] and pages; its \"All\" link opens the child's list route with the query filter [{field: item, op: eq, value: <record id>}] (p2/34 R9). An inline edit PATCHes with If-Match; a 409 STALE_WRITE opens the conflict, Reload reads the record again. Delete asks in the model and, on 204, navigates to the list route with a toast.",
   "manifest": {
     "messages": {
       "blocks.conflict.description": "Someone saved this record after you opened it.",
@@ -1629,6 +1629,9 @@
                     "params": {
                       "collection": "tasks"
                     },
+                    "query": {
+                      "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                    },
                     "route": "records.list"
                   }
                 }
@@ -1813,6 +1816,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }
@@ -2101,6 +2107,9 @@
                             "params": {
                               "collection": "tasks"
                             },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                            },
                             "route": "records.list"
                           }
                         },
@@ -2350,6 +2359,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }
@@ -2606,6 +2618,9 @@
                             "params": {
                               "collection": "tasks"
                             },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                            },
                             "route": "records.list"
                           }
                         },
@@ -2824,6 +2839,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }
@@ -3071,6 +3089,9 @@
                             "params": {
                               "collection": "tasks"
                             },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                            },
                             "route": "records.list"
                           }
                         },
@@ -3306,6 +3327,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }
@@ -3550,6 +3574,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }
@@ -3806,6 +3833,9 @@
                             "params": {
                               "collection": "tasks"
                             },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                            },
                             "route": "records.list"
                           }
                         },
@@ -4036,6 +4066,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }
@@ -4296,6 +4329,9 @@
                             "params": {
                               "collection": "tasks"
                             },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                            },
                             "route": "records.list"
                           }
                         },
@@ -4531,6 +4567,9 @@
                             "params": {
                               "collection": "tasks"
                             },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
+                            },
                             "route": "records.list"
                           }
                         },
@@ -4752,6 +4791,9 @@
                           "link": {
                             "params": {
                               "collection": "tasks"
+                            },
+                            "query": {
+                              "filter": "[{\"field\":\"item\",\"op\":\"eq\",\"value\":\"r1\"}]"
                             },
                             "route": "records.list"
                           }

@@ -3159,6 +3159,7 @@
     Phase 2 plan (specs/p2/README.md → Cut or merged): a record page is a view of record blocks, edited in the view builder (slice p2/34).
     Built by spec specs/p2/34-record-pages-slots.md: core, blocks and shell, except R25 (waits for p2/33's manifest.changed) and the round trip of R26 (waits for slice 31). The black-box file has not run on a stack; no gate run yet.
     Slice p8/15 (specs/p8/15-line-grid.md): a record page's related list edits its child rows in place (`shell.related-list-editing`), as today's page layout's related list did with RelatedList's inline CRUD.
+    2026-12-06: spec p2/34 R9 and R5 met. A related list's "show all" opens the child's list filtered on the reference to the record (a removable filter chip), on the web, Apple and the MCP view app; an empty section in the tabs slot is no tab.
 
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"

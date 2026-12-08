@@ -155,15 +155,20 @@ public struct WorkspaceManifest: Sendable, Equatable {
     /// row: a `component` row is `{component: {key, props}, params}` with the row's `params` as
     /// the props (their `$route` bindings are the core's), a `view` row `{view, params}` with its
     /// literal string params under the route's own, and a `redirect` row its target route's (a
-    /// few hops at most). Nil for an unknown route, an `external` row or any other kind.
-    public func coreTarget(route: String, params: [String: String]) -> JSONValue? {
+    /// few hops at most). Nil for an unknown route, an `external` row or any other kind. A link's
+    /// `query` (kn-dev spec p2/34 R9) rides along as the target's `query`: a views-mode
+    /// `kn.record-list` reads its URL state from it.
+    public func coreTarget(route: String, params: [String: String], query: [String: String] = [:]) -> JSONValue? {
         var name = route
         for _ in 0 ..< 4 {
             guard let target = routeTargets[name], let ref = target["ref"]?.string, !ref.isEmpty else { return nil }
             let routeParams = JSONValue.object(params.mapValues(JSONValue.string))
+            let pageQuery: [String: JSONValue] = query.isEmpty ? [:] : ["query": .object(query.mapValues(JSONValue.string))]
             switch target["kind"]?.string {
             case "component":
-                return ["component": ["key": .string(ref), "props": .object(target["params"]?.object ?? [:])], "params": routeParams]
+                var open: [String: JSONValue] = ["component": ["key": .string(ref), "props": .object(target["params"]?.object ?? [:])], "params": routeParams]
+                open.merge(pageQuery) { own, _ in own }
+                return .object(open)
             case "view":
                 var literal = (target["params"]?.object ?? [:]).compactMapValues { value -> JSONValue? in
                     if let text = value.string { return .string(text) }
@@ -171,7 +176,9 @@ public struct WorkspaceManifest: Sendable, Equatable {
                     return nil
                 }
                 literal.merge(params.mapValues(JSONValue.string)) { _, own in own }
-                return ["view": .string(ref), "params": .object(literal)]
+                var open: [String: JSONValue] = ["view": .string(ref), "params": .object(literal)]
+                open.merge(pageQuery) { own, _ in own }
+                return .object(open)
             case "redirect":
                 name = ref
             default:

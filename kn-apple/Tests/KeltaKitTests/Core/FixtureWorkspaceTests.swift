@@ -112,6 +112,15 @@ import Testing
         #expect(manifest.coreTarget(route: "tenant.c", params: [:]) == ["view": "tenant.page", "params": ["mode": "full", "wide": "true"]])
         #expect(manifest.coreTarget(route: "tenant.d", params: [:]) == nil)
         #expect(manifest.coreTarget(route: "tenant.loop", params: [:]) == nil)
+        // Kn-dev spec p2/34 R9: a link's query is the target's `query`, which the list reads.
+        #expect(manifest.coreTarget(route: "tenant.a", params: ["id": "r1"], query: ["filter": "[]"]) == [
+            "component": ["key": "kn.record-detail", "props": ["collection": "items", "id": ["$route": "id"]]],
+            "params": ["id": "r1"],
+            "query": ["filter": "[]"],
+        ])
+        #expect(manifest.coreTarget(route: "tenant.b", params: [:], query: ["filter": "[]"]) == [
+            "view": "tenant.page", "params": ["mode": "full", "wide": "true"], "query": ["filter": "[]"],
+        ])
         #expect(manifest.coreTarget(route: "tenant.none", params: [:]) == nil)
     }
 

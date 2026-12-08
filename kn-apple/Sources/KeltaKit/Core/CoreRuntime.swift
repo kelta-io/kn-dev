@@ -156,7 +156,7 @@ public final class CoreRuntime {
     }
 
     public func follow(_ link: JSONValue) {
-        perform(["kind": "navigate", "route": link["route"] ?? .null, "params": link["params"] ?? [:]])
+        perform(["kind": "navigate", "route": link["route"] ?? .null, "params": link["params"] ?? [:], "query": link["query"] ?? [:]])
     }
 
     /// An `href` the user followed (a phone, an email, a web URL), after R28's checks.
@@ -170,7 +170,8 @@ public final class CoreRuntime {
         case "navigate":
             guard let route = effect["route"]?.string else { return }
             let params = (effect["params"]?.object ?? [:]).compactMapValues(\.string)
-            effects.navigate(RouteRef(route: route, params: params), replace: effect["replace"]?.bool ?? false)
+            let query = (effect["query"]?.object ?? [:]).compactMapValues(\.string)
+            effects.navigate(RouteRef(route: route, params: params, query: query), replace: effect["replace"]?.bool ?? false)
         case "openExternal":
             if let url = CoreHost.externalAllowed(effect["url"]?.string ?? "") { effects.openExternal(url) }
         case "toast":

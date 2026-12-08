@@ -132,7 +132,9 @@ too) installs them as pnpm git dependencies at a release tag of the mirror
 - **Hosts give ports** (spec ops/ui-portability R18–R24, R33, R34): `BlocksProvider` requires
   `files` (the web passes `webFiles`, a test `NO_FILES` or a fake) and `navigation.openExternal`
   (`{url, newTab, replace?}`; no block assigns `window.location`). A block names a destination
-  only as `{route, params}`. A section's collapse goes through `useUserPrefs()`, never
+  only as `{route, params}`, plus a page `query` when a core link carries one (`RouteLink`'s
+  `query`: it joins the `href` and goes to `navigate` as `options.query`; kn-dev spec p2/34 R9's
+  "show all" filter, `list/state.ts` `referenceQuery`). A section's collapse goes through `useUserPrefs()`, never
   `localStorage`. A failed save focuses the first invalid field through a ref. `@kn/ui`'s theme is
   `resolveTheme` (pure) handed to a `Theme` host (`webTheme(root)` on the web, with
   `storageThemeCache` as its `ThemeCache`).
