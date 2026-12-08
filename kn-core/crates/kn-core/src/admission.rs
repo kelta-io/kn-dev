@@ -27,6 +27,10 @@ pub enum Unavailable {
     /// The incarnation's context was fenced: only a new incarnation can create one.
     #[error("fenced")]
     Fenced,
+    /// The call came through a retired internal credential: it may create no context again, so the
+    /// tombstones of its contexts can be reclaimed (spec p2/18 → Ledger capacity).
+    #[error("credential")]
+    Credential,
     /// The caller's revision is not the current policy's, or the policy is unreadable.
     #[error("stale")]
     Stale,
@@ -36,7 +40,8 @@ pub enum Unavailable {
     /// The sequence is past the realm's open window.
     #[error("window")]
     Window,
-    /// A fixed state bound is full. Nothing is evicted.
+    /// A state bound is full: live contexts, tombstones, ledger heads or receipt slots. Nothing is
+    /// evicted.
     #[error("capacity")]
     Capacity,
     /// The arithmetic left its range: never saturated into capacity.

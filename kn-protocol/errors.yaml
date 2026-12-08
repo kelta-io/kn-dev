@@ -2289,6 +2289,12 @@ constraints:
   - code: iconUnknown
     since: p8/14
     description: "An icon member (a schema member marked `x-kn-icon`: a menu, menu item, route, setup category, hierarchy level, collection or picklist value's `icon`) names no icon of the set: not a name or alias of kn-protocol `ui/icons/icon-set.json`, nor `flag:<code>` with a listed code (kn-dev spec p8/14 R3, R4). Pointer: the member's own, e.g. `/data/attributes/items/2/icon` or `/data/attributes/picklist/values/0/icon`."
+  - code: formatMismatch
+    since: p8/14
+    description: "A value format (a field's `display.format`, a list view's `columnDisplay.<column>.format`, a metric's `format`) holds a member its kind does not take, `minDigits` above `digits`, or a `unit` that is not a unit of its kind; or the format's kind is not one the field's type takes (`/data/attributes/display/format/kind`), or `valueIcon` is set on a field that is not text or a picklist (`/data/attributes/display/valueIcon`) (kn-dev spec p8/14 R16, R18, R21). Pointer: the member's own, e.g. `/data/attributes/display/format/minDigits`."
+  - code: columnUnknown
+    since: p8/14
+    description: "A list view's `columnDisplay` names a key that is not one of its `columns` (kn-dev spec p8/14 R24). Pointer `/data/attributes/columnDisplay/<key>`."
 meta:
   - key: scope
     since: p6/09

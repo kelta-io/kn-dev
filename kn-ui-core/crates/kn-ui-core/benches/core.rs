@@ -151,6 +151,69 @@ fn refilter() -> Duration {
     time(&fixture, &inputs[..4], 3..4)
 }
 
+/// kn-dev spec p8/14 R31: the page answer of a 50-row record list with 8 columns, 3 of them with
+/// two display rules each (the existing list threshold, R58's 8 ms). Each rule compiles once per
+/// session; every cell evaluates its rules.
+fn list_50_rows_with_rules() -> Duration {
+    let fixture = fixture("models/kn.record-list.json");
+    let mut inputs = inputs(&fixture);
+    let node = &mut definition(&mut inputs)["nodes"][0]["props"];
+    node["columnLayout"] = json!([
+        {"field": "name"}, {"field": "amount"}, {"field": "done"}, {"field": "project"},
+        {"field": "owner.email"}, {"field": "score"}, {"field": "rank"}, {"field": "state"}
+    ]);
+    let rules = |field: &str| {
+        json!({"format": {"kind": "number", "digits": 1}, "rules": [
+            {"when": format!("{field} > 100"), "icon": "trending-up", "tone": "success"},
+            {"when": format!("{field} < 0"), "icon": "trending-down", "tone": "danger"}
+        ]})
+    };
+    // Rules type the fields by their storage.
+    for entry in inputs[3]["result"]["body"]["data"]
+        .as_array_mut()
+        .expect("field types")
+    {
+        if entry["id"] == "number" {
+            entry["attributes"]["storageType"] = json!("decimal");
+        }
+    }
+    let fields = inputs[4]["result"]["body"]["data"]["attributes"]["fields"]
+        .as_array_mut()
+        .expect("fields");
+    for field in fields.iter_mut() {
+        if field["name"] == "amount" {
+            field["display"] = rules("amount");
+        }
+    }
+    fields.push(json!({"name": "score", "type": "number", "display": rules("score")}));
+    fields.push(json!({"name": "rank", "type": "number", "display": rules("rank")}));
+    let rows: Vec<Value> = (0..50)
+        .map(|n| {
+            json!({"type": "items", "id": format!("r{n}"),
+                   "attributes": {"name": format!("Item {n}"), "amount": n * 7 - 20, "done": n % 2 == 0,
+                                  "state": "open", "score": n * 5, "rank": 60 - n * 3},
+                   "relationships": {"owner": {"data": {"id": "u7", "type": "users"}},
+                                     "project": {"data": {"id": "p2", "type": "projects"}, "meta": {"label": "Projected"}}}})
+        })
+        .collect();
+    inputs[6]["result"]["body"]["data"] = Value::Array(rows);
+    // The rules draw: a scaled fixture that lost them would measure nothing.
+    let mut core = UiCore::new(
+        &fixture["catalog"],
+        fixture["manifest"].clone(),
+        fixture["context"].clone(),
+    );
+    for input in &inputs[..7] {
+        core.handle(input, None);
+    }
+    let drawn = core.tree("s1").expect("the session").to_string();
+    assert!(
+        drawn.contains("trending-up") && drawn.contains("trending-down"),
+        "no rule drew"
+    );
+    time(&fixture, &inputs[..7], 6..7)
+}
+
 /// A JSON:API answer to effect `id`.
 fn answer(id: &Value, body: Value) -> Value {
     json!({"kind": "answer", "id": id, "result": {"status": 200,
@@ -510,7 +573,7 @@ fn wide_record_answer() -> Duration {
 type Case = (&'static str, fn() -> Duration, u64);
 
 fn main() {
-    let cases: [Case; 7] = [
+    let cases: [Case; 8] = [
         ("open: 200 nodes to the first tree (R57)", open, 10),
         (
             "form_change: a change on a 60-field form (R58)",
@@ -536,6 +599,11 @@ fn main() {
         (
             "wide_record_answer: one answer on a 109-field record page with 15 related lists",
             wide_record_answer,
+            8,
+        ),
+        (
+            "list_50_rows_with_rules: a 50-row list, 8 columns, 3 with two display rules (p8/14 R31)",
+            list_50_rows_with_rules,
             8,
         ),
     ];

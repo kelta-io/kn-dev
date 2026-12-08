@@ -10,7 +10,9 @@
 #
 # The image is the toolchain rust-toolchain.toml pins: bump both together, and wasm-bindgen with
 # CI's `tools: wasm-bindgen@…`. The cache volumes are named after the image digest, so a bump
-# starts clean: `docker volume ls -q -f name=kn-ui-core-wasm` lists them.
+# starts clean: `docker volume ls -q -f name=kn-ui-core-wasm` lists them. The target volume is also
+# named after the checkout: Cargo trusts mtimes, so one target shared by two worktrees counts the
+# older worktree's sources as fresh and hands back the other's WASM.
 set -euo pipefail
 out="${1:?usage: build-wasm-linux.sh <out dir>}"
 image="docker.io/library/rust:1.99.1-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd"
@@ -47,6 +49,7 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 key="kn-ui-core-wasm-${image##*:}"
 key="${key:0:40}"
+checkout="$(printf '%s' "$root" | { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; } | cut -c1-12)"
 docker run --rm --platform linux/amd64 \
   -v "$root:/src:ro" -w /src \
   -v "$out:/out" \
@@ -54,7 +57,7 @@ docker run --rm --platform linux/amd64 \
   -v "$key-registry:/usr/local/cargo/registry" \
   -v "$key-git:/usr/local/cargo/git" \
   -v "$key-rustup:/usr/local/rustup" \
-  -v "$key-target:/target" \
+  -v "$key-target-$checkout:/target" \
   -e CARGO_TARGET_DIR=/target \
   -e RUSTUP_TOOLCHAIN="$channel" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \

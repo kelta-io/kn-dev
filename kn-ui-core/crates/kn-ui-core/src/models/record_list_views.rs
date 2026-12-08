@@ -121,7 +121,7 @@ fn view_of(resource: &Value, kind: &str) -> Value {
         ),
     };
     let name = a["name"].as_str().unwrap_or(id);
-    object([
+    let mut view = object([
         ("id", Value::from(id)),
         ("kind", Value::from(kind)),
         ("name", Value::from(name)),
@@ -155,7 +155,15 @@ fn view_of(resource: &Value, kind: &str) -> Value {
                 Value::Null
             },
         ),
-    ])
+    ]);
+    // Kn-dev spec p8/14 R24: the view's per-column display, over each field's own.
+    if a["columnDisplay"]
+        .as_object()
+        .is_some_and(|display| !display.is_empty())
+    {
+        view["columnDisplay"] = a["columnDisplay"].clone();
+    }
+    view
 }
 
 /// `viewName`: a slug of the display name, unique among `taken`.
@@ -351,6 +359,15 @@ fn effective(
         .collect()
     } else {
         picked
+    };
+    // Kn-dev spec p8/14 R24: a column's display in the view replaces the field's member by member.
+    let column_display = view.as_ref().and_then(|view| view.get("columnDisplay"));
+    let shown: Vec<Value> = match column_display {
+        Some(display) => shown
+            .into_iter()
+            .map(|field| crate::display::with_display(&field, display.get(name_of(&field))))
+            .collect(),
+        None => shown,
     };
     // Filters: one that cannot be sent stops the list (C4).
     let search_text = controller
@@ -2912,6 +2929,7 @@ fn body_model(
                                         &references,
                                         false,
                                         true,
+                                        Some(schema),
                                     ),
                                 ),
                             ])

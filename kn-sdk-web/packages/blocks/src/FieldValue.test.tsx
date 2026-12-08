@@ -307,6 +307,46 @@ describe('FieldValue', () => {
     await vi.waitFor(() => expect(screen.queryByTestId('value-map')).toBeNull());
     expect(screen.getByTestId('value')).toHaveTextContent('-33.5, 151');
   });
+
+  it("draws the core's icon and tone", async () => {
+    // Kn-dev spec p8/14 R23, R25: the core's display object, drawn as it is: the icon before the
+    // text (decorative), the tone as a tone badge with its text; no formatting of its own.
+    const amount = field('amount', 'CURRENCY');
+    renderBlock(
+      <>
+        <FieldValue
+          field={amount}
+          value={-1234.5}
+          display={{ text: '(€1,234.50)', icon: 'arrow-down', tone: 'danger', numeric: true }}
+          testId="ruled"
+        />
+        <FieldValue
+          field={field('origin', 'STRING')}
+          value="fr"
+          display={{ text: 'fr', icon: 'flag:fr' }}
+          testId="flag"
+        />
+        <FieldValue field={amount} value={10} display={{ text: '€10.00', numeric: true }} testId="plain" />
+      </>,
+    );
+    const ruled = await screen.findByTestId('ruled');
+    expect(ruled).toHaveTextContent('(€1,234.50)');
+    const badge = ruled.querySelector('[data-tone="danger"]');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent('(€1,234.50)');
+    const icon = ruled.querySelector('[data-icon="arrow-down"]');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    const flag = screen.getByTestId('flag');
+    expect(flag.querySelector('img[data-icon="flag:fr"]')).not.toBeNull();
+    expect(flag).toHaveTextContent('fr');
+    expect(flag.querySelector('[data-tone]')).toBeNull();
+    // No tone and no icon: the text alone, as the core gave it (not reformatted).
+    const plain = screen.getByTestId('plain');
+    expect(plain).toHaveTextContent(/^€10\.00$/);
+    expect(plain.querySelector('[data-tone], [data-icon]')).toBeNull();
+    expect(plain.className).toContain('tabular-nums');
+  });
 });
 
 it('formats exact decimal currency strings without rounding pennies', () => {

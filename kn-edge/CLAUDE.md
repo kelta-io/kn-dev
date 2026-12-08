@@ -326,7 +326,10 @@ kn-dev spec p4/06 C8–C12; [`docs/routes.md`](docs/routes.md) → Module routes
   `kn_routes::Service` stays closed, and a derived route targets `kn-core`.
 - Tests: `testing::module_routes()` and `FakeCore::set_module_routes`;
   `routing::tests` (the match), `pipeline::tests` (each step), `tenant_policies::tests` (the
-  member), `proxy_it::module_sse_route_streams_under_the_module_profile`.
+  member), `proxy_it::module_sse_route_streams_under_the_module_profile`,
+  `module_route_metrics` (the metric values through an in-memory exporter: a derived route under
+  `module`, a miss under `core.modules.routes`, one `kn_edge_module_routes_refused_total` per
+  refused member; a test binary of its own because it installs the global meter provider).
 
 ## P4/16 no module code UI
 

@@ -363,6 +363,29 @@ same check on every changed item: `422 ICON_UNKNOWN` with `meta.problems` (items
 `/data/attributes/items/<i>/content/<member>`; files form: `/data/attributes/files`, the item
 named in the detail).
 
+## Field display (kn-dev spec p8/14)
+
+A `fields` item's `display` (kn-protocol `metadata/field-display.v1`, the column `field.display`)
+says how the field's value is shown: `format` (a value format), `icon`, `valueIcon: "flag"`,
+`rules` (at most 10 `{when, icon?, tone?}`) and `align`. The validator `value-display`
+(`core_metadata::value_display`), and a config plan through `plan_checks`, answer `400`:
+
+- `formatMismatch` at the member's pointer: the format's kind does not fit the field's type (R18,
+  `format_kinds`: INTEGER and LONG take `integer`, `number`, `unit`; AUTO_NUMBER takes none, its
+  value is text), or a member does not fit the kind, or `minDigits` is above `digits`
+  (`core_views::value_format::problems`, shared with the view check and kn-ui-core); a `valueIcon`
+  on a field that is not text or a picklist;
+- `FORMULA_INVALID` at `display/rules/<i>/when`: a rule that does not compile, does not return
+  BOOLEAN or reads an encrypted field (`meta` diagnostic `PROTECTED_FIELD`).
+
+A write that leaves `display`, `fieldType` and `formula` as stored judges nothing. The served
+collection schema carries `display` with each rule that reads a field the caller cannot read left
+out. A `list-views` row's `columnDisplay` (`column-display.v1`, at most 50) holds the same display
+per column: `list-view-rules` answers `columnUnknown` for a key that is not one of its `columns`,
+then judges each entry against its field as above. A metric's `format` and a view prop marked
+`x-kn-value-format` get the member check. `formats.currency.default` (tenant, `client`) is the code
+a currency value takes when neither the record nor the format names one.
+
 ## List views (p2/28)
 
 `list-views` is a config type of `MASTER_DETAIL` rows under a user collection, keyed

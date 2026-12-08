@@ -6,6 +6,7 @@ import type { ComponentDescriptor } from '@kn/sdk';
 import { accordionDescriptor } from './accordion.ts';
 import { accordionItemDescriptor } from './accordion-item.ts';
 import { actionButtonDescriptor } from './action-button.ts';
+import { addCountriesButtonDescriptor } from './add-countries-button.ts';
 import { alertDescriptor } from './alert.ts';
 import { blocksProviderDescriptor } from './blocks-provider.ts';
 import { cardDescriptor } from './card.ts';
@@ -19,6 +20,7 @@ import { dataTableDescriptor } from './data-table.ts';
 import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
 import { fieldControlDescriptor } from './field-control.ts';
+import { fieldDisplayEditorDescriptor } from './field-display-editor.ts';
 import { fieldValueDescriptor } from './field-value.ts';
 import { filterBuilderDescriptor } from './filter-builder.ts';
 import { formulaEditorDescriptor } from './formula-editor.ts';
@@ -68,6 +70,7 @@ export {
   accordionDescriptor,
   accordionItemDescriptor,
   actionButtonDescriptor,
+  addCountriesButtonDescriptor,
   alertDescriptor,
   blocksProviderDescriptor,
   cardDescriptor,
@@ -81,6 +84,7 @@ export {
   dateRangeInputDescriptor,
   favoriteToggleDescriptor,
   fieldControlDescriptor,
+  fieldDisplayEditorDescriptor,
   fieldValueDescriptor,
   filterBuilderDescriptor,
   formulaEditorDescriptor,
@@ -162,6 +166,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   treeDescriptor,
   treeSelectDescriptor,
   iconPickerDescriptor,
+  fieldDisplayEditorDescriptor,
+  addCountriesButtonDescriptor,
   dataTableDescriptor,
   intervalTreeDescriptor,
   uploadButtonDescriptor,

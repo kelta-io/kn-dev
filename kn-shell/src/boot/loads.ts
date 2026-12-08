@@ -19,6 +19,11 @@ export interface Principal {
   readonly profileId: string | null;
   /** The zone views compute in (kn-dev spec p2/43 Q1): the user's, else the tenant default; null for the device's. */
   readonly timeZone: string | null;
+  /**
+   * The BCP 47 locale views format in (kn-dev spec p8/14 R29): the user's, else the tenant
+   * default; null for the browser's.
+   */
+  readonly locale: string | null;
 }
 
 /** The `principal-permissions` attributes, as loaded: the object and field maps are checked later. */
@@ -410,6 +415,7 @@ export function readMe(document: unknown): {
       displayName: str(a.displayName),
       profileId: str(profile.id),
       timeZone: str(a.timeZone),
+      locale: str(a.locale),
     },
     permissions: toPermissions(permissions.attributes),
   };

@@ -41,7 +41,7 @@ pub const COLLECTION_KEYS: [&str; 8] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 21] = [
+pub const FIELD_KEYS: [&str; 22] = [
     "name",
     "type",
     "displayName",
@@ -63,6 +63,7 @@ pub const FIELD_KEYS: [&str; 21] = [
     "autoNumber",
     "applicableWhen",
     "derive",
+    "display",
 ];
 
 /// The keys of a field's `reference`.
@@ -304,6 +305,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("autoNumber", "autoNumber"),
         ("applicableWhen", "applicableWhen"),
         ("derive", "derive"),
+        ("display", "display"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());
@@ -585,13 +587,45 @@ pub async fn define(
     pending.extend(created.pending);
     let id_value = created.record.get("id").cloned().unwrap_or(Value::Null);
     let id = uuid(&created.record, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
+    // Kn-dev spec p8/14 R22: a display's rules read the record, so they are written once every
+    // field exists. They are not stored values: they order nothing and form no cycle.
+    let mut ruled = Vec::new();
+    let mut ruled_ids = Vec::new();
     for index in order {
         let field = &list[index];
+        let mut body = field_body(&id_value, index, field);
+        if let Some(Value::Object(display)) = body.get_mut("display")
+            && display
+                .get("rules")
+                .and_then(Value::as_array)
+                .is_some_and(|r| !r.is_empty())
+        {
+            display.remove("rules");
+            ruled.push(index);
+        }
         let written = pipeline
-            .create(tx, request, fields, field_body(&id_value, index, field))
+            .create(tx, request, fields, body)
             .await
             .map_err(|e| at(e, Some(index)))?;
+        if ruled.last() == Some(&index) {
+            let id = uuid(&written.record, "id").ok_or_else(|| WriteError::Internal("a field without an id".into()))?;
+            ruled_ids.push((index, id));
+        }
         pending.extend(written.pending);
+    }
+    for (index, id) in ruled_ids {
+        let display = list[index].get("display").cloned().unwrap_or(Value::Null);
+        let updated = pipeline
+            .update(
+                tx,
+                request,
+                fields,
+                id,
+                Record::from_iter([("display".to_owned(), display)]),
+            )
+            .await
+            .map_err(|e| at(e, Some(index)))?;
+        pending.extend(updated.pending);
     }
     let mut stored_fields = store::find_by(tx, fields, "collectionId", &id_value).await?;
     let order = |r: &Record| r.get("fieldOrder").and_then(Value::as_i64).unwrap_or(i64::MAX);

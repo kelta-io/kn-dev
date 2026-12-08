@@ -218,6 +218,41 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   none), and `icon` on `kn.record-header`, `kn.record-detail` and each related list (the
   collection's). Absent when there is none. Tests: `display::tests::{picklist_icon_replaces_dot,
   reference_carries_target_icon}`, `models::tests::header_carries_collection_icon`.
+- **Value display** (kn-dev spec p8/14 R14–R26, `display.rs`). `field_display` takes the field's
+  served `display` (kn-protocol `field-display.v1`) and the collection definition. No display, an
+  empty one or null is the built-in output (`built_in`, R19). Otherwise:
+  - `format` replaces the built-in format. `format.rs` sends the host spec's new members only when
+    set: `minDigits`, `grouping: false`, `signDisplay`, compact `notation` (no `digits` then),
+    `currencyDisplay`, `accounting`, the kind `unit` (`unitDisplay`), the kind `date`, `dateForm`
+    as `style`. A percent's `scale: points` is divided by 100 here; hosts never see `scale`.
+  - A currency's code is the record's companion, else the format's, else the client setting
+    `formats.currency.default` (`Env::setting`), else none (a fixed number). The built-in
+    currency display takes the setting too, and so do `kn.stat`'s `format` and each `kn.chart`
+    measure's (`with_currency_default`, R30, `display::tests::stat_and_chart_take_currency_default`).
+  - The icon is the first true rule's, else a picklist option's own, else `valueIcon: flag`'s
+    `flag:<code>` (`flag_of`: an ISO code the icon set lists, any case), else the fixed `icon`.
+  - The tone is the first true rule's; a picklist's badges take it. `align: end` sets `numeric`,
+    `start` removes it.
+  - Rules: `first_rule` compiles each `when` with `core_formula` against
+    `record_form::formula_schema` once per session (`CellMemo::rule`, keyed by collection, field
+    and expression) and evaluates it in `Env.time_zone` at `Env.now`. A rule that does not
+    compile, is not BOOLEAN or fails is false.
+  - Narrower places lie over the field's display member by member (`with_display`, R24):
+    `kn.record-list`'s list view `columnDisplay`, `kn.record-field`'s `display` prop.
+  - `kn.data-table`'s column `format` may be a value format object (`data_table::formatted_cell`,
+    memoized by the format's JSON); a value its kind cannot read shows as text.
+  - A form control (`record_form::control_of`) of a currency, percent or `unit` amount carries
+    `affix {start?, end?}` (`display::affix`, R26): a zero formatted by the host's locale in that
+    kind, split at its digits, so the symbol sits where the locale puts it. A currency takes the
+    typed companion code first.
+
+  Tests: `display::tests::{no_display_keeps_built_in_output, currency_code_precedence,
+  flag_from_string_value, unknown_code_no_icon, flag_from_picklist_value, option_icon_wins,
+  rule_compiles_once_per_session, narrower_member_replaces}`,
+  `models::data_table::tests::value_format_column`,
+  `models::record_form::tests::currency_control_has_affix`, fixtures
+  `render/models/kn.record-detail.display-rules.json` and `kn.data-table.value-format.json`, the
+  bench `list_50_rows_with_rules`.
 
 ## Fixtures and tests
 
@@ -235,7 +270,7 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
 - `tests/fuzz_handle.rs` (R62): every fixture replayed with seeded mutations of one input; the
   core must not panic. 40 rounds per push; nightly runs the `#[ignore]`d 2,000
   (`KN_FUZZ_ROUNDS`). A failure names the fixture and the seed.
-- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms): seven cases at
+- `benches/core.rs` (R57, R58; p2/45 R45's `map_points`, 2,000 points in 16 ms; kn-dev spec p8/14 R31's `list_50_rows_with_rules`): eight cases at
   the spec's sizes, thresholds enforced, nightly
   (`UI core benches`); timings in `reports/p2-46-ui-core-performance.md`.
   `cargo bench -p kn-ui-core --bench core -- <text>` runs the cases whose name contains the text.

@@ -354,7 +354,7 @@ impl Parts {
 
 /// A migrated database with [`SLUG`] provisioned: a copy of one template per Postgres server,
 /// provisioned once (its outbox rows still pending, as after a provision here).
-async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
+pub(crate) async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let sets = [crate::schema::migrations()];
     let fingerprint =
         kn_db::testing::migrations_fingerprint(&sets, &format!("{}\nrecords_it one tenant", env!("CARGO_PKG_VERSION")));
@@ -383,7 +383,7 @@ async fn provision_tenant(tdb: &TestDatabase) {
 }
 
 /// [`SLUG`]'s id in a copy of [`provisioned`] and its first admin's user id.
-async fn provisioned_tenant(tdb: &TestDatabase) -> (TenantId, Uuid) {
+pub(crate) async fn provisioned_tenant(tdb: &TestDatabase) -> (TenantId, Uuid) {
     let mut admin = tdb.admin().await;
     let (id, user): (Uuid, Uuid) = sqlx::query_as(
         "SELECT t.id, u.id FROM tenant t JOIN platform_user u ON u.tenant_id = t.id \

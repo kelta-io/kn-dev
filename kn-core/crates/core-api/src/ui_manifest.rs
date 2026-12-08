@@ -987,5 +987,14 @@ pub fn stamp(document: &Value) -> String {
     canonical::sha256_hex(canonical::to_canonical_string(&body).as_bytes())
 }
 
+/// The principal's `locale` (kn-dev spec p8/14 R29): the user's own `locale`, else the tenant's
+/// `users.locale.default`, as BCP 47 (`en_US` is `en-US`); `None` when neither is set, and the
+/// client falls back to the device.
+pub fn principal_locale(own: Option<&str>, tenant_default: Option<&str>) -> Option<String> {
+    own.filter(|locale| !locale.trim().is_empty())
+        .or(tenant_default.filter(|locale| !locale.trim().is_empty()))
+        .map(|locale| locale.trim().replace('_', "-"))
+}
+
 #[cfg(test)]
 mod tests;

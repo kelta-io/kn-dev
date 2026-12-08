@@ -969,3 +969,15 @@ fn record_page_and_manifest_share_resolution() {
         }
     }
 }
+
+/// Kn-dev spec p8/14 R29: the user's locale, else the tenant's default, as BCP 47.
+#[test]
+fn principal_locale_falls_back_to_tenant_default() {
+    assert_eq!(
+        super::principal_locale(Some("de_DE"), Some("en_US")).as_deref(),
+        Some("de-DE")
+    );
+    assert_eq!(super::principal_locale(None, Some("en_US")).as_deref(), Some("en-US"));
+    assert_eq!(super::principal_locale(Some(" "), Some("fr")).as_deref(), Some("fr"));
+    assert_eq!(super::principal_locale(None, None), None);
+}

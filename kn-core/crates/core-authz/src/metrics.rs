@@ -339,6 +339,13 @@ pub fn problems(collection: Option<&Collection>, row: &Map<String, Value>, limit
         errors.extend(shape);
     }
     errors.extend(nesting);
+    // Kn-dev spec p8/14 R16: the format's members fit its kind.
+    if let Some(format) = row
+        .get("format")
+        .filter(|f| f.is_object() && !failed.contains("format"))
+    {
+        errors.extend(core_metadata::value_display::format_problems("format", format));
+    }
     let Some(collection) = collection else {
         if let Some(name) = text(row, "collection") {
             errors.push(invalid(

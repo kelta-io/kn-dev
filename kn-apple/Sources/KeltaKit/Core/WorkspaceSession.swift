@@ -51,7 +51,10 @@ public final class WorkspaceSession: CoreEffects {
     @ObservationIgnored private let http: any HttpPort
     @ObservationIgnored private let auth: any AuthPort
     @ObservationIgnored private let clock: any ClockPort
-    @ObservationIgnored private let locale: AppleLocale?
+    /// The host locale: the device's until `start` reads the principal's (kn-dev spec p8/14 R29).
+    @ObservationIgnored private var locale: AppleLocale?
+    /// The locale the core formats in, for tests.
+    var hostLocale: AppleLocale? { locale }
     @ObservationIgnored private let catalog: () throws -> String
     @ObservationIgnored private let transport: any RealtimeTransport
     @ObservationIgnored private let toasts: ToastCenter
@@ -99,6 +102,10 @@ public final class WorkspaceSession: CoreEffects {
     public func start() async throws {
         let manifest = try await readManifest()
         let messages = try? await get("/api/ui/messages")
+        // R29: the principal's locale wins over the device's; none (or no answer) keeps the device's.
+        if let device = locale, device.followsDevice {
+            locale = device.principal((try? await get("/api/me"))?["data"]?["attributes"]?["locale"]?.string)
+        }
         self.manifest = manifest
         density = manifest.settings["ui.density"]?.string.flatMap(Density.init(rawValue:)) ?? .normal
         readAt = clock.now()
@@ -215,7 +222,8 @@ public final class WorkspaceSession: CoreEffects {
         try? runtime?.send(["kind": "realtime", "frame": frame])
     }
 
-    /// The core's host context (p2/46 R11): the caller's locale and zone, the renderer, the slug.
+    /// The core's host context (p2/46 R11): the caller's locale (the principal's, else the
+    /// device's, kn-dev spec p8/14 R29) and zone, the renderer, the slug.
     private func context(_ manifest: WorkspaceManifest) -> JSONValue {
         let weekStart = manifest.settings["calendar.week-start"]?.number ?? 1
         return [

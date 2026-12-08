@@ -36,7 +36,7 @@
         "text"
       ],
       "additionalProperties": false,
-      "description": "How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a value's `icon` draws before its label in place of the dot, else a free `color` is the dot only), `icon` (a reference's target collection's icon, kn-dev spec p8/14 R10), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).",
+      "description": "How one value shows (kn-dev spec p2/46 R25; ops/ui-ledger R18, R19: what each type shows is decided here, so every renderer draws the same): `text`, and `href` (phone, email, an http(s)/ftp url), `copy` (email and url: a copy button beside the link), `link` (a reference's record route), `unavailable` (a reference that could not be read), `richText` (on a detail, the rich-text.v1 document), `error` (a computed field's formula error), `empty` (`text` is the dash, drawn in `muted-fg`), `multiline` (textarea), `code` (json: `text` is the raw value), `rows` and `more` (a JSON object's top-level keys, at most eight, as key/value rows, with the count left over), `badges` (a picklist's values, each a tone badge; a value's `icon` draws before its label in place of the dot, else a free `color` is the dot only), `icon` (a reference's target collection's icon, kn-dev spec p8/14 R10, or the field display's icon: its fixed icon, a value's flag or the first true rule's, R21–R23), `tone` (the first true display rule's tone: the value draws as a tone badge with its text, R23), `check` (a boolean: true draws a check and `text`, false a dash with `text` for assistive technology), `age` (a date's or date-time's relative age, drawn in `muted-fg`), `numeric` (a formatted number: tabular figures, right-aligned in a table cell, R9).",
       "properties": {
         "text": {
           "type": "string"
@@ -50,7 +50,11 @@
         "icon": {
           "type": "string",
           "maxLength": 50,
-          "description": "Kn-dev spec p8/14 R10: a reference's target collection's icon, drawn before its link or chip (decorative: the text carries the value). Absent when the collection has none or its definition is not loaded."
+          "description": "Kn-dev spec p8/14: a reference's target collection's icon (R10), drawn before its link or chip, or the field display's icon (R21–R23: the first true rule's, else a value's flag, else the fixed icon), drawn before the text. Always decorative: the text carries the value. Absent when there is none."
+        },
+        "tone": {
+          "enum": ["success", "info", "warning", "danger", "neutral"],
+          "description": "Kn-dev spec p8/14 R23: the first true display rule's tone. The value draws as a tone badge with its text (ops/ui-ledger R5: never color alone); a picklist's badges take it too. Absent when no rule is true."
         },
         "unavailable": {
           "type": "string"

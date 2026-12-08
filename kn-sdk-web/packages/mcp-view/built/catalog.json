@@ -376,15 +376,48 @@
               "format": {
                 "additionalProperties": false,
                 "properties": {
+                  "accounting": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "age": {
+                    "default": true,
+                    "type": "boolean"
+                  },
                   "currency": {
                     "pattern": "^[A-Z]{3}$",
                     "type": "string",
                     "x-kn-bindable": true
                   },
+                  "currencyDisplay": {
+                    "enum": [
+                      "symbol",
+                      "narrowSymbol",
+                      "code",
+                      "name"
+                    ],
+                    "type": "string"
+                  },
+                  "dateForm": {
+                    "enum": [
+                      "medium",
+                      "full",
+                      "time",
+                      "monthDay",
+                      "monthYear",
+                      "year",
+                      "weekday"
+                    ],
+                    "type": "string"
+                  },
                   "digits": {
                     "maximum": 6,
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "grouping": {
+                    "default": true,
+                    "type": "boolean"
                   },
                   "kind": {
                     "enum": [
@@ -394,17 +427,52 @@
                       "duration",
                       "bytes",
                       "currency",
+                      "unit",
                       "datetime",
+                      "date",
                       "text"
                     ],
                     "type": "string"
                   },
-                  "unit": {
+                  "minDigits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "notation": {
                     "enum": [
-                      "ms",
-                      "s",
-                      "min",
-                      "h"
+                      "standard",
+                      "compact"
+                    ],
+                    "type": "string"
+                  },
+                  "scale": {
+                    "default": "fraction",
+                    "enum": [
+                      "fraction",
+                      "points"
+                    ],
+                    "type": "string"
+                  },
+                  "signDisplay": {
+                    "enum": [
+                      "auto",
+                      "always",
+                      "exceptZero",
+                      "negative"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 40,
+                    "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                    "type": "string"
+                  },
+                  "unitDisplay": {
+                    "enum": [
+                      "short",
+                      "narrow",
+                      "long"
                     ],
                     "type": "string"
                   }
@@ -412,7 +480,8 @@
                 "required": [
                   "kind"
                 ],
-                "type": "object"
+                "type": "object",
+                "x-kn-value-format": true
               },
               "label": {
                 "maxLength": 200,
@@ -560,7 +629,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "events": [],
@@ -737,17 +806,131 @@
             "additionalProperties": false,
             "properties": {
               "format": {
-                "default": "text",
-                "enum": [
-                  "text",
-                  "number",
-                  "duration",
-                  "datetime",
-                  "bytes",
-                  "status",
-                  "reference"
+                "anyOf": [
+                  {
+                    "enum": [
+                      "text",
+                      "number",
+                      "duration",
+                      "datetime",
+                      "bytes",
+                      "status",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accounting": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "age": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "currency": {
+                        "pattern": "^[A-Z]{3}$",
+                        "type": "string",
+                        "x-kn-bindable": true
+                      },
+                      "currencyDisplay": {
+                        "enum": [
+                          "symbol",
+                          "narrowSymbol",
+                          "code",
+                          "name"
+                        ],
+                        "type": "string"
+                      },
+                      "dateForm": {
+                        "enum": [
+                          "medium",
+                          "full",
+                          "time",
+                          "monthDay",
+                          "monthYear",
+                          "year",
+                          "weekday"
+                        ],
+                        "type": "string"
+                      },
+                      "digits": {
+                        "maximum": 6,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "grouping": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "kind": {
+                        "enum": [
+                          "number",
+                          "integer",
+                          "percent",
+                          "duration",
+                          "bytes",
+                          "currency",
+                          "unit",
+                          "datetime",
+                          "date",
+                          "text"
+                        ],
+                        "type": "string"
+                      },
+                      "minDigits": {
+                        "maximum": 6,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "notation": {
+                        "enum": [
+                          "standard",
+                          "compact"
+                        ],
+                        "type": "string"
+                      },
+                      "scale": {
+                        "default": "fraction",
+                        "enum": [
+                          "fraction",
+                          "points"
+                        ],
+                        "type": "string"
+                      },
+                      "signDisplay": {
+                        "enum": [
+                          "auto",
+                          "always",
+                          "exceptZero",
+                          "negative"
+                        ],
+                        "type": "string"
+                      },
+                      "unit": {
+                        "maxLength": 40,
+                        "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                        "type": "string"
+                      },
+                      "unitDisplay": {
+                        "enum": [
+                          "short",
+                          "narrow",
+                          "long"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "type": "object",
+                    "x-kn-value-format": true
+                  }
                 ],
-                "type": "string"
+                "default": "text"
               },
               "label": {
                 "maxLength": 200,
@@ -942,7 +1125,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   {
     "events": [],
@@ -1376,15 +1559,48 @@
         "format": {
           "additionalProperties": false,
           "properties": {
+            "accounting": {
+              "default": false,
+              "type": "boolean"
+            },
+            "age": {
+              "default": true,
+              "type": "boolean"
+            },
             "currency": {
               "pattern": "^[A-Z]{3}$",
               "type": "string",
               "x-kn-bindable": true
             },
+            "currencyDisplay": {
+              "enum": [
+                "symbol",
+                "narrowSymbol",
+                "code",
+                "name"
+              ],
+              "type": "string"
+            },
+            "dateForm": {
+              "enum": [
+                "medium",
+                "full",
+                "time",
+                "monthDay",
+                "monthYear",
+                "year",
+                "weekday"
+              ],
+              "type": "string"
+            },
             "digits": {
               "maximum": 6,
               "minimum": 0,
               "type": "integer"
+            },
+            "grouping": {
+              "default": true,
+              "type": "boolean"
             },
             "kind": {
               "enum": [
@@ -1394,17 +1610,52 @@
                 "duration",
                 "bytes",
                 "currency",
+                "unit",
                 "datetime",
+                "date",
                 "text"
               ],
               "type": "string"
             },
-            "unit": {
+            "minDigits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "notation": {
               "enum": [
-                "ms",
-                "s",
-                "min",
-                "h"
+                "standard",
+                "compact"
+              ],
+              "type": "string"
+            },
+            "scale": {
+              "default": "fraction",
+              "enum": [
+                "fraction",
+                "points"
+              ],
+              "type": "string"
+            },
+            "signDisplay": {
+              "enum": [
+                "auto",
+                "always",
+                "exceptZero",
+                "negative"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "maxLength": 40,
+              "pattern": "^[a-z]+(?:-[a-z]+)*$",
+              "type": "string"
+            },
+            "unitDisplay": {
+              "enum": [
+                "short",
+                "narrow",
+                "long"
               ],
               "type": "string"
             }
@@ -1412,7 +1663,8 @@
           "required": [
             "kind"
           ],
-          "type": "object"
+          "type": "object",
+          "x-kn-value-format": true
         },
         "kind": {
           "default": "bar",
@@ -1509,7 +1761,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "events": [],
@@ -1677,6 +1929,187 @@
     "propsSchema": {
       "additionalProperties": false,
       "properties": {
+        "display": {
+          "additionalProperties": false,
+          "properties": {
+            "align": {
+              "enum": [
+                "start",
+                "end"
+              ],
+              "type": "string"
+            },
+            "format": {
+              "additionalProperties": false,
+              "properties": {
+                "accounting": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "age": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "currency": {
+                  "pattern": "^[A-Z]{3}$",
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "currencyDisplay": {
+                  "enum": [
+                    "symbol",
+                    "narrowSymbol",
+                    "code",
+                    "name"
+                  ],
+                  "type": "string"
+                },
+                "dateForm": {
+                  "enum": [
+                    "medium",
+                    "full",
+                    "time",
+                    "monthDay",
+                    "monthYear",
+                    "year",
+                    "weekday"
+                  ],
+                  "type": "string"
+                },
+                "digits": {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "grouping": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "number",
+                    "integer",
+                    "percent",
+                    "duration",
+                    "bytes",
+                    "currency",
+                    "unit",
+                    "datetime",
+                    "date",
+                    "text"
+                  ],
+                  "type": "string"
+                },
+                "minDigits": {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "notation": {
+                  "enum": [
+                    "standard",
+                    "compact"
+                  ],
+                  "type": "string"
+                },
+                "scale": {
+                  "default": "fraction",
+                  "enum": [
+                    "fraction",
+                    "points"
+                  ],
+                  "type": "string"
+                },
+                "signDisplay": {
+                  "enum": [
+                    "auto",
+                    "always",
+                    "exceptZero",
+                    "negative"
+                  ],
+                  "type": "string"
+                },
+                "unit": {
+                  "maxLength": 40,
+                  "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                  "type": "string"
+                },
+                "unitDisplay": {
+                  "enum": [
+                    "short",
+                    "narrow",
+                    "long"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object",
+              "x-kn-value-format": true
+            },
+            "icon": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-icon": true
+            },
+            "rules": {
+              "items": {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "icon"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "tone"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "icon": {
+                    "maxLength": 50,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-kn-icon": true
+                  },
+                  "tone": {
+                    "enum": [
+                      "success",
+                      "info",
+                      "warning",
+                      "danger",
+                      "neutral"
+                    ],
+                    "type": "string"
+                  },
+                  "when": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "when"
+                ],
+                "type": "object"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            "valueIcon": {
+              "enum": [
+                "flag"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "field": {
           "type": "string"
         },
@@ -1712,7 +2145,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "events": [],
@@ -2252,15 +2685,48 @@
         "format": {
           "additionalProperties": false,
           "properties": {
+            "accounting": {
+              "default": false,
+              "type": "boolean"
+            },
+            "age": {
+              "default": true,
+              "type": "boolean"
+            },
             "currency": {
               "pattern": "^[A-Z]{3}$",
               "type": "string",
               "x-kn-bindable": true
             },
+            "currencyDisplay": {
+              "enum": [
+                "symbol",
+                "narrowSymbol",
+                "code",
+                "name"
+              ],
+              "type": "string"
+            },
+            "dateForm": {
+              "enum": [
+                "medium",
+                "full",
+                "time",
+                "monthDay",
+                "monthYear",
+                "year",
+                "weekday"
+              ],
+              "type": "string"
+            },
             "digits": {
               "maximum": 6,
               "minimum": 0,
               "type": "integer"
+            },
+            "grouping": {
+              "default": true,
+              "type": "boolean"
             },
             "kind": {
               "enum": [
@@ -2270,17 +2736,52 @@
                 "duration",
                 "bytes",
                 "currency",
+                "unit",
                 "datetime",
+                "date",
                 "text"
               ],
               "type": "string"
             },
-            "unit": {
+            "minDigits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "notation": {
               "enum": [
-                "ms",
-                "s",
-                "min",
-                "h"
+                "standard",
+                "compact"
+              ],
+              "type": "string"
+            },
+            "scale": {
+              "default": "fraction",
+              "enum": [
+                "fraction",
+                "points"
+              ],
+              "type": "string"
+            },
+            "signDisplay": {
+              "enum": [
+                "auto",
+                "always",
+                "exceptZero",
+                "negative"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "maxLength": 40,
+              "pattern": "^[a-z]+(?:-[a-z]+)*$",
+              "type": "string"
+            },
+            "unitDisplay": {
+              "enum": [
+                "short",
+                "narrow",
+                "long"
               ],
               "type": "string"
             }
@@ -2288,7 +2789,8 @@
           "required": [
             "kind"
           ],
-          "type": "object"
+          "type": "object",
+          "x-kn-value-format": true
         },
         "label": {
           "maxLength": 200,
@@ -2354,7 +2856,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "events": [],
@@ -2496,15 +2998,48 @@
         "format": {
           "additionalProperties": false,
           "properties": {
+            "accounting": {
+              "default": false,
+              "type": "boolean"
+            },
+            "age": {
+              "default": true,
+              "type": "boolean"
+            },
             "currency": {
               "pattern": "^[A-Z]{3}$",
               "type": "string",
               "x-kn-bindable": true
             },
+            "currencyDisplay": {
+              "enum": [
+                "symbol",
+                "narrowSymbol",
+                "code",
+                "name"
+              ],
+              "type": "string"
+            },
+            "dateForm": {
+              "enum": [
+                "medium",
+                "full",
+                "time",
+                "monthDay",
+                "monthYear",
+                "year",
+                "weekday"
+              ],
+              "type": "string"
+            },
             "digits": {
               "maximum": 6,
               "minimum": 0,
               "type": "integer"
+            },
+            "grouping": {
+              "default": true,
+              "type": "boolean"
             },
             "kind": {
               "enum": [
@@ -2514,17 +3049,52 @@
                 "duration",
                 "bytes",
                 "currency",
+                "unit",
                 "datetime",
+                "date",
                 "text"
               ],
               "type": "string"
             },
-            "unit": {
+            "minDigits": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "notation": {
               "enum": [
-                "ms",
-                "s",
-                "min",
-                "h"
+                "standard",
+                "compact"
+              ],
+              "type": "string"
+            },
+            "scale": {
+              "default": "fraction",
+              "enum": [
+                "fraction",
+                "points"
+              ],
+              "type": "string"
+            },
+            "signDisplay": {
+              "enum": [
+                "auto",
+                "always",
+                "exceptZero",
+                "negative"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "maxLength": 40,
+              "pattern": "^[a-z]+(?:-[a-z]+)*$",
+              "type": "string"
+            },
+            "unitDisplay": {
+              "enum": [
+                "short",
+                "narrow",
+                "long"
               ],
               "type": "string"
             }
@@ -2532,7 +3102,8 @@
           "required": [
             "kind"
           ],
-          "type": "object"
+          "type": "object",
+          "x-kn-value-format": true
         },
         "goodDirection": {
           "default": "up",
@@ -2571,7 +3142,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "events": [],

@@ -179,7 +179,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   writes. It builds the WASM in a pinned `linux/amd64` Rust container (CI's bytes: Cargo hashes the
   host into symbols, so a native macOS build differs), runs the proof, and rebuilds the view app;
   files equal to the committed ones are left alone. It needs Docker, Node, pnpm and wasm-bindgen
-  0.2.130; the first run takes a few minutes under emulation, later ones seconds. Without it the
+  0.2.130; the first run in a checkout takes a few minutes under emulation, later ones seconds (its
+  Cargo target is a Docker volume named after the checkout, since a target shared by two worktrees
+  hands one the other's WASM; `docker volume ls -q -f name=kn-ui-core-wasm` lists them, and a
+  removed worktree's goes with `docker volume rm`). Without it the
   first push fails `UI core WASM` and `MCP view app` (and the TypeScript job's
   `conformance.test.ts` and `build.test.ts`), and their two artifacts hold the files to commit.
 - **Test databases:** `eval "$(scripts/test-db.sh up)"` runs CI's PostgreSQL and PgBouncer step on

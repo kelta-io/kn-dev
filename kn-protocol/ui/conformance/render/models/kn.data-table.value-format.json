@@ -1,0 +1,939 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.data-table",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "format": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "text",
+                        "number",
+                        "duration",
+                        "datetime",
+                        "bytes",
+                        "status",
+                        "reference"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    }
+                  ],
+                  "default": "text",
+                  "description": "A cell format name, or a value format (kn-dev spec p8/14 R24). duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
+                  "title": "Format"
+                },
+                "label": {
+                  "maxLength": 200,
+                  "title": "Label",
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "path": {
+                  "description": "The value: a path into the row, as a source binding.",
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "maxItems": 16,
+                  "minItems": 1,
+                  "title": "Path",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "label",
+                "path"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array",
+            "x-kn-order": 1
+          },
+          "empty": {
+            "description": "A message key shown when there are no rows.",
+            "maxLength": 200,
+            "title": "Empty message",
+            "type": "string",
+            "x-kn-order": 6
+          },
+          "label": {
+            "maxLength": 200,
+            "title": "Accessible name",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 5
+          },
+          "rowActions": {
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "navigate"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "description": "Each route param, from a path into the row.",
+                      "type": "object"
+                    },
+                    "route": {
+                      "description": "A ui-routes name.",
+                      "maxLength": 200,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "route"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "confirm": {
+                      "description": "A message key asked before the call.",
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "description": "A save's file name when the answer names none: a path into the row.",
+                      "items": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "moduleRoute"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "method": {
+                      "description": "`POST` by default; `GET` only with `save`, its default.",
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "DELETE"
+                      ],
+                      "type": "string"
+                    },
+                    "module": {
+                      "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                      "type": "string"
+                    },
+                    "params": {
+                      "description": "One path into the row per * segment of the route's path, in order.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ]
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "maxItems": 8,
+                      "type": "array"
+                    },
+                    "route": {
+                      "pattern": "^[a-z][a-z0-9-]{0,55}$",
+                      "type": "string"
+                    },
+                    "save": {
+                      "description": "A GET whose answer is a file, saved on the user's device; named by its Content-Disposition, else by fileName.",
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "description": "A POST's JSON:API data type.",
+                      "maxLength": 100,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "module",
+                    "route"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 4,
+            "title": "Row actions",
+            "type": "array",
+            "x-kn-order": 4
+          },
+          "rowKey": {
+            "default": [
+              "id"
+            ],
+            "description": "The path of a row's key.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Row key",
+            "type": "array",
+            "x-kn-order": 2
+          },
+          "select": {
+            "description": "A string state entry: choosing a row writes its key.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Selection entry",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-state": "string"
+          },
+          "source": {
+            "description": "A source of the view; its result's data list is the rows.",
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "title": "Source",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-source": true
+          }
+        },
+        "required": [
+          "source",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.4.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.data-table with value formats (kn-dev spec p8/14 R14, R15, R24): a column's format may be a value format object; each cell is drawn through the host's Locale with the format's members (a points percent divided by 100 first, a compact number with no digits, a duration in seconds), a null cell is empty, and the text memo is keyed by the format.",
+  "manifest": {},
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/jobs",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ],
+              [
+                "fields[jobs]",
+                "name,runtime,size,share,startedAt"
+              ]
+            ],
+            "timeoutMs": 5000
+          },
+          {
+            "afterMs": 5000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "label": "Jobs",
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "table",
+                        "key": "kn.data-table",
+                        "kind": "component",
+                        "model": {
+                          "data": "pending"
+                        },
+                        "props": {
+                          "columns": [
+                            {
+                              "label": "Name",
+                              "path": [
+                                "attributes",
+                                "name"
+                              ]
+                            },
+                            {
+                              "format": {
+                                "digits": 1,
+                                "kind": "duration",
+                                "unit": "ms"
+                              },
+                              "label": "Runtime",
+                              "path": [
+                                "attributes",
+                                "runtime"
+                              ]
+                            },
+                            {
+                              "format": {
+                                "kind": "number",
+                                "notation": "compact"
+                              },
+                              "label": "Size",
+                              "path": [
+                                "attributes",
+                                "size"
+                              ]
+                            },
+                            {
+                              "format": {
+                                "digits": 1,
+                                "kind": "percent",
+                                "scale": "points"
+                              },
+                              "label": "Share",
+                              "path": [
+                                "attributes",
+                                "share"
+                              ]
+                            },
+                            {
+                              "format": {
+                                "dateForm": "monthDay",
+                                "kind": "date"
+                              },
+                              "label": "Started",
+                              "path": [
+                                "attributes",
+                                "startedAt"
+                              ]
+                            }
+                          ],
+                          "label": "Jobs",
+                          "select": "chosen",
+                          "source": "jobs"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-table",
+                        "version": "1.4.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "5bb0fc7e8e4e21025c1f49bca0ac61ee2fb1b0f0622505e702c295ca8be690dd",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "5bb0fc7e8e4e21025c1f49bca0ac61ee2fb1b0f0622505e702c295ca8be690dd",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.4.0",
+                      "events": {},
+                      "id": "table",
+                      "kind": "component",
+                      "props": {
+                        "columns": [
+                          {
+                            "label": "Name",
+                            "path": [
+                              "attributes",
+                              "name"
+                            ]
+                          },
+                          {
+                            "format": {
+                              "digits": 1,
+                              "kind": "duration",
+                              "unit": "ms"
+                            },
+                            "label": "Runtime",
+                            "path": [
+                              "attributes",
+                              "runtime"
+                            ]
+                          },
+                          {
+                            "format": {
+                              "kind": "number",
+                              "notation": "compact"
+                            },
+                            "label": "Size",
+                            "path": [
+                              "attributes",
+                              "size"
+                            ]
+                          },
+                          {
+                            "format": {
+                              "digits": 1,
+                              "kind": "percent",
+                              "scale": "points"
+                            },
+                            "label": "Share",
+                            "path": [
+                              "attributes",
+                              "share"
+                            ]
+                          },
+                          {
+                            "format": {
+                              "dateForm": "monthDay",
+                              "kind": "date"
+                            },
+                            "label": "Started",
+                            "path": [
+                              "attributes",
+                              "startedAt"
+                            ]
+                          }
+                        ],
+                        "label": "Jobs",
+                        "select": "chosen",
+                        "source": "jobs"
+                      },
+                      "slots": {},
+                      "type": "kn.data-table"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {
+                    "jobs": {
+                      "collection": "jobs",
+                      "kind": "query",
+                      "pageSize": 2,
+                      "select": [
+                        "name",
+                        "runtime",
+                        "size",
+                        "share",
+                        "startedAt"
+                      ]
+                    }
+                  },
+                  "state": {
+                    "chosen": {
+                      "default": null,
+                      "schema": {
+                        "maxLength": 64,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render: the table reads its source"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "table",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "table",
+                "op": "add",
+                "path": "/model/confirm",
+                "value": null
+              },
+              {
+                "id": "table",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "table",
+                "op": "add",
+                "path": "/model/paging",
+                "value": {
+                  "failed": false,
+                  "loading": false,
+                  "more": true
+                }
+              },
+              {
+                "id": "table",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": [],
+                    "cells": [
+                      {
+                        "raw": "Import",
+                        "text": "Import",
+                        "tone": null
+                      },
+                      {
+                        "raw": 93000,
+                        "text": "1 min 33 s",
+                        "tone": null
+                      },
+                      {
+                        "raw": "1500000",
+                        "text": "⟦number:1500000|notation=compact⟧",
+                        "tone": null
+                      },
+                      {
+                        "raw": 12.5,
+                        "text": "⟦percent:0.125|digits=1⟧",
+                        "tone": null
+                      },
+                      {
+                        "raw": "2026-03-30T08:15:00Z",
+                        "text": "⟦date:2026-03-30|style=monthDay⟧",
+                        "tone": null
+                      }
+                    ],
+                    "key": "j1",
+                    "selected": false
+                  },
+                  {
+                    "actions": [],
+                    "cells": [
+                      {
+                        "raw": "Export",
+                        "text": "Export",
+                        "tone": null
+                      },
+                      {
+                        "raw": "n/a",
+                        "text": "n/a",
+                        "tone": null
+                      },
+                      {
+                        "raw": null,
+                        "text": "",
+                        "tone": null
+                      },
+                      {
+                        "raw": null,
+                        "text": "",
+                        "tone": null
+                      },
+                      {
+                        "raw": "yesterday",
+                        "text": "yesterday",
+                        "tone": null
+                      }
+                    ],
+                    "key": "j2",
+                    "selected": false
+                  }
+                ]
+              },
+              {
+                "id": "table",
+                "op": "add",
+                "path": "/model/selectable",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "name": "Import",
+                  "runtime": 93000,
+                  "share": 12.5,
+                  "size": "1500000",
+                  "startedAt": "2026-03-30T08:15:00Z",
+                  "status": "done"
+                },
+                "id": "j1",
+                "type": "jobs"
+              },
+              {
+                "attributes": {
+                  "name": "Export",
+                  "runtime": "n/a",
+                  "share": null,
+                  "size": null,
+                  "startedAt": "yesterday",
+                  "status": "Failed"
+                },
+                "id": "j2",
+                "type": "jobs"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "links": {
+              "next": "/api/jobs?page[number]=2&page[size]=2"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the first page: two rows, a next link"
+    }
+  ]
+}
