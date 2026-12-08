@@ -1,5 +1,5 @@
 {
-  "description": "A host's Locale (kn-dev spec p2/46 R11, R33): format(spec) and plural(n), the two synchronous calls the core makes into a host. The core has already chosen the kind, rounded `value` exactly (decimal text) and decided nulls, durations and byte units; a host only draws the locale's glyphs. Styles: a number's `fixed` draws exactly `digits`; a datetime's or a date's `time`, `monthDay`, `monthYear`, `year`, `weekday` and `full` (none: a medium date, with a short time for a datetime). A date is a calendar date, never moved by a zone. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there. `plurals` are CLDR categories of decimal text, its fraction digits counted.",
+  "description": "A host's Locale (kn-dev spec p2/46 R11, R33): format(spec) and plural(n), the two synchronous calls the core makes into a host. The core has already chosen the kind, rounded `value` exactly (decimal text) and decided nulls, durations and byte units; a host only draws the locale's glyphs. Styles: a number's `fixed` draws exactly `digits`; kn-dev spec p8/14 R15's members: `minDigits` (at least that many fraction digits), `notation` `compact` (with no `digits`, the locale's compact rounding), `grouping` false, `signDisplay` (`auto`, `always`, `exceptZero`, `negative`), a currency's `currencyDisplay` (`symbol`, `narrowSymbol`, `code`, `name`) and `accounting` (a negative in the locale's accounting form), and the kind `unit` (`unit` an ECMA-402 simple unit, `unitDisplay` `short` (default), `narrow` or `long`); a datetime's or a date's `time`, `monthDay`, `monthYear`, `year`, `weekday` and `full` (none: a medium date, with a short time for a datetime). A date is a calendar date, never moved by a zone. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there. `plurals` are CLDR categories of decimal text, its fraction digits counted.",
   "cases": [
     {
       "name": "a number at its digits",
@@ -186,6 +186,219 @@
       "expected": "Sunday, March 1, 2026"
     },
     {
+      "name": "minDigits pads to at least that many",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "2",
+        "digits": 3,
+        "minDigits": 1
+      },
+      "expected": "2.0"
+    },
+    {
+      "name": "compact notation",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "1234567",
+        "notation": "compact"
+      },
+      "expected": "1.2M"
+    },
+    {
+      "name": "compact notation at given digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "1234567",
+        "digits": 2,
+        "notation": "compact"
+      },
+      "expected": "1.23M"
+    },
+    {
+      "name": "grouping off",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "1234567.5",
+        "digits": 1,
+        "grouping": false
+      },
+      "expected": "1234567.5"
+    },
+    {
+      "name": "signDisplay always",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "5",
+        "digits": 0,
+        "signDisplay": "always"
+      },
+      "expected": "+5"
+    },
+    {
+      "name": "signDisplay exceptZero on zero",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "0",
+        "digits": 0,
+        "signDisplay": "exceptZero"
+      },
+      "expected": "0"
+    },
+    {
+      "name": "an integer, compact",
+      "locale": "en-US",
+      "spec": {
+        "kind": "integer",
+        "value": "15300",
+        "notation": "compact"
+      },
+      "expected": "15K"
+    },
+    {
+      "name": "a percent with minDigits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "percent",
+        "value": "0.5",
+        "digits": 2,
+        "minDigits": 2
+      },
+      "expected": "50.00%"
+    },
+    {
+      "name": "a percent, signDisplay exceptZero",
+      "locale": "en-US",
+      "spec": {
+        "kind": "percent",
+        "value": "0.05",
+        "digits": 0,
+        "signDisplay": "exceptZero"
+      },
+      "expected": "+5%"
+    },
+    {
+      "name": "a currency, accounting",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "-1234.5",
+        "currency": "EUR",
+        "digits": 2,
+        "accounting": true
+      },
+      "expected": "(€1,234.50)"
+    },
+    {
+      "name": "a currency, accounting positive",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "1234.5",
+        "currency": "EUR",
+        "digits": 2,
+        "accounting": true
+      },
+      "expected": "€1,234.50"
+    },
+    {
+      "name": "a currency as its code",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "10",
+        "currency": "USD",
+        "currencyDisplay": "code"
+      },
+      "expected": "USD 10.00"
+    },
+    {
+      "name": "a currency as its name",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "2",
+        "currency": "EUR",
+        "currencyDisplay": "name"
+      },
+      "expected": "2.00 euros"
+    },
+    {
+      "name": "a currency, compact",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "1234567",
+        "currency": "EUR",
+        "notation": "compact"
+      },
+      "expected": "€1.2M"
+    },
+    {
+      "name": "a currency with minDigits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "currency",
+        "value": "3.5",
+        "currency": "USD",
+        "digits": 3,
+        "minDigits": 1
+      },
+      "expected": "$3.5"
+    },
+    {
+      "name": "a unit, short",
+      "locale": "en-US",
+      "spec": {
+        "kind": "unit",
+        "value": "5",
+        "unit": "kilogram",
+        "unitDisplay": "short",
+        "digits": 3
+      },
+      "expected": "5 kg"
+    },
+    {
+      "name": "a unit, long",
+      "locale": "en-US",
+      "spec": {
+        "kind": "unit",
+        "value": "2.5",
+        "unit": "kilometer",
+        "unitDisplay": "long",
+        "digits": 3
+      },
+      "expected": "2.5 kilometers"
+    },
+    {
+      "name": "a unit, narrow",
+      "locale": "en-US",
+      "spec": {
+        "kind": "unit",
+        "value": "21",
+        "unit": "celsius",
+        "unitDisplay": "narrow",
+        "digits": 3
+      },
+      "expected": "21°C"
+    },
+    {
+      "name": "a unit, by default short",
+      "locale": "en-US",
+      "spec": {
+        "kind": "unit",
+        "value": "1.5",
+        "unit": "liter",
+        "digits": 3
+      },
+      "expected": "1.5 L"
+    },
+    {
       "name": "a number at its digits",
       "locale": "de-DE",
       "spec": {
@@ -368,6 +581,219 @@
         "style": "full"
       },
       "expected": "Sonntag, 1. März 2026"
+    },
+    {
+      "name": "minDigits pads to at least that many",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "2",
+        "digits": 3,
+        "minDigits": 1
+      },
+      "expected": "2,0"
+    },
+    {
+      "name": "compact notation",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "1234567",
+        "notation": "compact"
+      },
+      "expected": "1,2 Mio."
+    },
+    {
+      "name": "compact notation at given digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "1234567",
+        "digits": 2,
+        "notation": "compact"
+      },
+      "expected": "1,23 Mio."
+    },
+    {
+      "name": "grouping off",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "1234567.5",
+        "digits": 1,
+        "grouping": false
+      },
+      "expected": "1234567,5"
+    },
+    {
+      "name": "signDisplay always",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "5",
+        "digits": 0,
+        "signDisplay": "always"
+      },
+      "expected": "+5"
+    },
+    {
+      "name": "signDisplay exceptZero on zero",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "0",
+        "digits": 0,
+        "signDisplay": "exceptZero"
+      },
+      "expected": "0"
+    },
+    {
+      "name": "an integer, compact",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "integer",
+        "value": "15300",
+        "notation": "compact"
+      },
+      "expected": "15.300"
+    },
+    {
+      "name": "a percent with minDigits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "percent",
+        "value": "0.5",
+        "digits": 2,
+        "minDigits": 2
+      },
+      "expected": "50,00 %"
+    },
+    {
+      "name": "a percent, signDisplay exceptZero",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "percent",
+        "value": "0.05",
+        "digits": 0,
+        "signDisplay": "exceptZero"
+      },
+      "expected": "+5 %"
+    },
+    {
+      "name": "a currency, accounting",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "-1234.5",
+        "currency": "EUR",
+        "digits": 2,
+        "accounting": true
+      },
+      "expected": "-1.234,50 €"
+    },
+    {
+      "name": "a currency, accounting positive",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "1234.5",
+        "currency": "EUR",
+        "digits": 2,
+        "accounting": true
+      },
+      "expected": "1.234,50 €"
+    },
+    {
+      "name": "a currency as its code",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "10",
+        "currency": "USD",
+        "currencyDisplay": "code"
+      },
+      "expected": "10,00 USD"
+    },
+    {
+      "name": "a currency as its name",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "2",
+        "currency": "EUR",
+        "currencyDisplay": "name"
+      },
+      "expected": "2,00 Euro"
+    },
+    {
+      "name": "a currency, compact",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "1234567",
+        "currency": "EUR",
+        "notation": "compact"
+      },
+      "expected": "1,2 Mio. €"
+    },
+    {
+      "name": "a currency with minDigits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "currency",
+        "value": "3.5",
+        "currency": "USD",
+        "digits": 3,
+        "minDigits": 1
+      },
+      "expected": "3,5 $"
+    },
+    {
+      "name": "a unit, short",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "unit",
+        "value": "5",
+        "unit": "kilogram",
+        "unitDisplay": "short",
+        "digits": 3
+      },
+      "expected": "5 kg"
+    },
+    {
+      "name": "a unit, long",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "unit",
+        "value": "2.5",
+        "unit": "kilometer",
+        "unitDisplay": "long",
+        "digits": 3
+      },
+      "expected": "2,5 Kilometer"
+    },
+    {
+      "name": "a unit, narrow",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "unit",
+        "value": "21",
+        "unit": "celsius",
+        "unitDisplay": "narrow",
+        "digits": 3
+      },
+      "expected": "21 °C"
+    },
+    {
+      "name": "a unit, by default short",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "unit",
+        "value": "1.5",
+        "unit": "liter",
+        "digits": 3
+      },
+      "expected": "1,5 l"
     }
   ],
   "plurals": [

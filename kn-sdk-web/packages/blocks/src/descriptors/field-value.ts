@@ -7,7 +7,7 @@ export const fieldValueDescriptor: ComponentDescriptor = {
   description: "Shows one field's value by its field type's formatter.",
   category: 'data',
   icon: 'file',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -72,6 +72,13 @@ export const fieldValueDescriptor: ComponentDescriptor = {
         description: 'A geolocation shows the static map when the map settings allow.',
         default: false,
         'x-kn-order': 5,
+      },
+      display: {
+        type: 'object',
+        title: 'Display',
+        description:
+          "The shared core's display object for the value (kn.record-list.v1 $defs/display, kn-dev spec p8/14 R25): drawn as the core decided it, its icon before the text and its tone as a tone badge; nothing is formatted.",
+        'x-kn-order': 9,
       },
     },
     additionalProperties: false,

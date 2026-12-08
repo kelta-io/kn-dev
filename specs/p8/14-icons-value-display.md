@@ -1,7 +1,8 @@
 # P8.14 — Icons, value formats and display rules
 
-> **Status:** 🟡 PR 1 (icons, R1–R13, C1, C2) built; PR 2 (formats and display) to come. Product
-> decisions Q1–Q3 recorded with Craig on 2026-12-05 (§5).
+> **Status:** ✅ Built: PR 1 (icons, R1–R13, C1, C2, kelta-io/kn-dev#971) and PR 2 (formats and
+> display, R14–R31, C3–C5; what PR 2 settled is in §10). Product decisions Q1–Q3 recorded with Craig
+> on 2026-12-05 (§5).
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (the icon set, schemas, vectors),
 > `kn-core/` (`core-model`, `core-metadata`, `core-views`, `core-settings`, `core-api`, a migrate
 > step), `kn-ui-core/` (display, format, rules), `kn-sdk-web/` (`@kn/ui` `Icon`, `@kn/blocks`
@@ -173,7 +174,7 @@ and cleared (C1, C2); a narrower display replaces member by member (R24).
 | R16 | `acceptance/api/tests/value-display.spec.ts › a format member that does not fit its kind is refused`; kn-core `core_metadata::value_format::tests::member_fits_kind` | black-box; kn-core unit |
 | R17, R18 | `acceptance/api/tests/value-display.spec.ts › a field's display is served`, `› a format the type does not take is refused` | black-box |
 | R19 | every existing file under `kn-protocol/ui/conformance/render/` unchanged; kn-ui-core `display::tests::no_display_keeps_built_in_output` | conformance; kn-ui-core unit |
-| R20, R30 | kn-ui-core `display::tests::currency_code_precedence`; `acceptance/ui/tests/end-user/value-display.spec.ts › a money field shows its format` | kn-ui-core unit; black-box |
+| R20, R30 | kn-ui-core `display::tests::{currency_code_precedence, stat_and_chart_take_currency_default}`; `acceptance/ui/tests/end-user/value-display.spec.ts › a money field shows its format` | kn-ui-core unit; black-box |
 | R21 | kn-ui-core `display::tests::{flag_from_string_value, flag_from_picklist_value, option_icon_wins, unknown_code_no_icon}` | kn-ui-core unit |
 | R22 | `acceptance/api/tests/value-display.spec.ts › a rule that does not check is refused at its pointer`; kn-core `core_metadata::value_display::tests::rule_reads_no_encrypted_field` | black-box; kn-core unit |
 | R23 | `kn-protocol/ui/conformance/render/models/kn.record-detail.display-rules.json` (first match wins, tone badge, a failing rule shows plain); kn-ui-core `display::tests::rule_compiles_once_per_session`; `acceptance/ui/tests/end-user/value-display.spec.ts › a rule gives a negative amount its icon and tone` | conformance; kn-ui-core unit; black-box |
@@ -244,3 +245,41 @@ reviews each one.
 
 The acceptance cases are tagged by PR: PR 1's with `forSlice('p8/14')`, PR 2's with
 `forSlice('p8/14b')`, so a stack that has built PR 1 runs its cases alone.
+
+## 10. What PR 2 settled
+
+The implementer's answers to what the rules above left open; each is in the code and its test.
+
+- **R14 on `duration`.** `digits` is also taken by `duration` (the rounding of its largest unit),
+  as it was before this slice; R16's member check allows it.
+- **R16 for a view prop.** A component prop that holds a value format is marked
+  `x-kn-value-format: true` in its descriptor's props schema (the component dialect), and kn-core's
+  view check and kn-ui-core's admission run the same member-fits-kind check on it
+  (`view-corpus.v1.json` cases `value-format-fits`, `value-format-member-mismatch`). `kn.stat`'s
+  `format` is the first such prop.
+- **R18 and AUTO_NUMBER.** An AUTO_NUMBER's value is its formatted text (prefix and padding), not a
+  number, so it takes no `format`: R18's list for it is empty, and a `format` on it is
+  `formatMismatch`.
+- **R23's client typing.** kn-ui-core types each field by its type's `storageType` in the
+  `field-types` catalog. A field whose type has no storage reads as text, so a numeric comparison
+  on it is false and the value shows plain.
+- **R24 in the record field.** `kn.record-field`'s `display` prop is merged over the field's
+  before the record detail's own model runs; `kn.data-table`'s value-format column (1.4.0) formats
+  each cell through the host, and a value its kind cannot read shows as text.
+- **R26's affix.** kn-ui-core asks the host to format a zero in the control's kind (the currency
+  with the record's companion code first, R20; `%`; the unit's short name) and keeps the text before
+  the first digit as `start` (at most 16 characters) and after the last as `end` (at most 32). The
+  host's locale decides the side, so `de-DE` puts `€` at the end.
+- **R27's editor in setup.** The field dialog's Display section and the generic config editor both
+  use `@kn/blocks`' `kn.field-display-editor`; the config editor reaches it through
+  `fieldEditors: {display: "core.fields.display"}` on the seeded `core.config-editor` view
+  (`kn.config-editor` 1.2.0).
+- **R28's global picklists.** A global picklist's `values` gets the same rows and Add countries
+  through `fieldEditors: {values: "core.global-picklists.values"}` (kn-shell
+  `globalPicklistValues.test.tsx`); `@kn/blocks`' `kn.add-countries-button` is the button both use.
+- **The end-user budget.** kn-shell's B5 rose to its measured 1,156,353 bytes plus 4% for the
+  value-format contracts, members and display drawing; `FieldDisplayEditor` is a lazy chunk of
+  `@kn/blocks`, so the setup editor stays outside the walk.
+- **R29's test.** The fallback is tested in kn-core `core_api::ui_manifest::tests::
+  principal_locale_falls_back_to_tenant_default`, where `/api/me` and the manifest build the
+  principal.

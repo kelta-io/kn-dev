@@ -85,6 +85,8 @@ const VALIDATION_KEYWORDS = new Set([
   'x-kn-source',
   // ...and refuses a name outside the icon set (kn-dev spec p8/14 R5).
   'x-kn-icon',
+  // ...and refuses a value format's member that does not fit its kind (kn-dev spec p8/14 R16).
+  'x-kn-value-format',
 ]);
 
 function compiledSchema(schema: unknown): unknown {

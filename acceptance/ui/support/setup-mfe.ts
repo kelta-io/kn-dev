@@ -44,7 +44,9 @@ export function setupMfeBuilt(): boolean {
 // their `blocks.*` messages and the web device ports the shell offers the core; the blocks are lazy chunks.
 // Kn-dev spec p8/18 raised it to its measured 1,097,844 plus 4%: `@kn/blocks`' relative-value binder in the record
 // blocks' chunk and `kn.record-list` 1.11.0's and `kn.stage-path` 1.1.0's contracts in `compiled.json`.
-export const END_USER_JS_BUDGET = 1_141_758;
+// Kn-dev spec p8/14 PR 2 raised it to its measured 1,156,353 plus 4%: the value-format contracts in `compiled.json`,
+// the format members, unit list and display drawing in `@kn/blocks`, and the field-display editor's messages.
+export const END_USER_JS_BUDGET = 1_202_607;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';

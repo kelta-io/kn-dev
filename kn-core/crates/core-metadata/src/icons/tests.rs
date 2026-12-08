@@ -83,7 +83,7 @@ fn unknown_icons_are_refused_at_their_pointers() {
         ("ui-setup-categories", vec!["icon"]),
         ("ui-hierarchies", vec!["levels"]),
         ("collections", vec!["icon"]),
-        ("fields", vec!["picklist"]),
+        ("fields", vec!["display", "picklist"]),
         ("global-picklists", vec!["values"]),
     ] {
         assert_eq!(
