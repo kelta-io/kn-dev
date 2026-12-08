@@ -1,5 +1,6 @@
 [package]
 name = "core-authz"
+license = "Apache-2.0"
 description = "Who calls core and what they may do (spec p1/06, security path): the assertion check and principal read, the record gate and the collection permission hook (spec p1/08), the users grant-holder stage, the platform-admin grant, and the /api/me, platform tenant and internal tenancy routes."
 version.workspace = true
 edition.workspace = true

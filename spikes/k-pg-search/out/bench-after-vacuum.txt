@@ -1,6 +1,0 @@
-# search after the writes and VACUUM
-after-vacuum-mixed-bm25_or-c8 22319 1487.9 4.97 11.72
-after-vacuum-mixed-ts_today-c8 2799 186.6 8.78 273.34
-after-vacuum-search-bm25_or-large 1562 156.2 6.31 12.30
-after-vacuum-search-bm25_or-small 3132 313.2 3.10 4.78
-after-vacuum-search-ts_today-large 204 20.4 52.51 60.05

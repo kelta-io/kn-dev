@@ -1,4 +1,0 @@
-empty loop       2e9 fuel in 166.721346ms -> 1.20e10 fuel/s
-allocating loop  2e9 fuel in 239.063196ms -> 8.37e9 fuel/s
-default fuel+epoch, empty loop, timeout 1 s: "Script execution timed out after 1 seconds" after 1.01615515s, fuel used 9.92e9 of 1.00e10 -> epoch
-default fuel+epoch, allocating loop, timeout 1 s: "Script execution timed out after 1 seconds" after 1.015991433s, fuel used 7.11e9 of 1.00e10 -> epoch

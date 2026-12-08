@@ -1,9 +1,0 @@
-{
-  "_comment": "Copied from spikes/g-crypto-compat/vectors/jwt.json (oidc_rs256): a token Nimbus RSASSASigner signed with fixtures/jwk_set.json. Synthetic.",
-  "_reference_commit": "ef88109646df22b979fea913a0791732a4f6e0df",
-  "generated_with": "nimbus-jose-jwt 10.4 RSASSASigner (the signer NimbusJwtEncoder uses)",
-  "token": "eyJraWQiOiJzcGlrZS1yczI1NiIsImFsZyI6IlJTMjU2In0.eyJ0ZW5hbnRfaWQiOiJkZTgyNmM1Yi04YzAyLTNjYzQtYjljNC1mNThjZmU4NTc4NjIiLCJzdWIiOiJjZDc5MjRlZS1lOTY1LTNhYzgtYmY5Ni1hMzhlODk4ODEwMWYiLCJhdWQiOiJrZWx0YS11aSIsInNjb3BlIjoib3BlbmlkIHByb2ZpbGUiLCJpc3MiOiJodHRwczovL2F1dGguZXhhbXBsZS50ZXN0L2FjbWUiLCJleHAiOjE3OTM0NTE2MDAsImlhdCI6MTc5MzQ0ODAwMCwianRpIjoiNWJlY2JkOTItNzg3Ny0zMzRkLTk2ZjktZWE2MjgwNzk1YjA5In0.MME3T6WnqOtdCLh2n4ver48aQUBMYokxdcd2v16Ha5R1NwzaYaEVkNXg2VlPEhEwj0JFwLozQQIP_p6ecJQ7rRsRO7EMEyp55Z4Ux6ajCHLGUKduX9WetqPHkJbV3upWEAduCIvg6E5QMh4KibvwTGpzUgRXPLrayDkcTOvh24mm60VTH4ZYMa2oDc5hhQP20SBBKl5anCFEyEG10GCpMAqLuGEn7v1GXwYippeWCXQxX3nCUPUJXCJduuNmIYcRXFQm9y8T1ElcJSd5WMEdqdTavCF1cBqFqH24Fl89W2ZCucA-4mlySTdZZriLO4HbF4qnSPSuKKWXw-g0R-cQ-Q",
-  "issuer": "https://auth.example.test/acme",
-  "audience": "kelta-ui",
-  "now": 1793448000
-}

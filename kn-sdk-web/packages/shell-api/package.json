@@ -1,7 +1,7 @@
 {
   "name": "@kn/shell-api",
   "version": "0.12.0",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "The first-party shell API a UI bundle of the shell may reach (kn-dev spec p2/09a): the root holds the workspace, permissions, route table, navigation and collections hooks; @kn/shell-api/setup holds the first-party members. Not a module contract: a module's UI is catalog views (kn-dev spec p4/16). The shell provides the value; bundles take it as a shared singleton through the import map.",
   "sideEffects": false,

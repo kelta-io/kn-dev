@@ -1,5 +1,6 @@
 [package]
 name = "kn-core"
+license = "Apache-2.0"
 description = "Kelta Next core service and its split-topology binary."
 version.workspace = true
 edition.workspace = true

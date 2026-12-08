@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           pattern='#\[ctor|linkme|inventory::submit!|distributed_slice'
-          if git grep -nE "$pattern" -- '*.rs' '*Cargo.toml' ':!spikes'; then
+          if git grep -nE "$pattern" -- '*.rs' '*Cargo.toml'; then
             echo "::error::Self-registration found. Wire services explicitly in main() (CLAUDE.md, rule 6)."
             exit 1
           fi
@@ -179,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
-          if git grep -niE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-db' ':!spikes' ':!gate0'; then
+          if git grep -niE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-db'; then
             echo "::error::Tenant binding or raw SQL outside kn-sdk-rust/crates/kn-db. Use kn_db's TenantTx/PlatformTx (CLAUDE.md, rule 4)."
             exit 1
           fi
@@ -190,7 +190,7 @@ jobs:
           # The tenant of a signal comes only from kn_telemetry::tenant::record; its attribute names
           # are kn-telemetry's constants (`tenant::ATTRIBUTE`, `LOKI_ATTRIBUTE`, `VISIBLE_FIELD`).
           pattern='kn\.tenant\.id|kn_tenant_id|kn_telemetry_visible'
-          if git grep -nE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-telemetry' ':!spikes'; then
+          if git grep -nE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-telemetry'; then
             echo "::error::A tenant field name outside kn-telemetry. Record the tenant with kn_telemetry::tenant::record and use its constants (spec p5/17 C1)."
             exit 1
           fi
@@ -199,7 +199,7 @@ jobs:
         run: |
           set -euo pipefail
           bad=0
-          if git ls-files | grep -E '(^|/)scripts/vendor-[^/]*\.sh$|(^|/)SOURCE$' | grep -v '^spikes/'; then
+          if git ls-files | grep -E '(^|/)scripts/vendor-[^/]*\.sh$|(^|/)SOURCE$'; then
             echo "::error::A vendor script or SOURCE file: read kn-protocol in place (spec ops/monorepo D6)."; bad=1
           fi
           if git grep -nE 'git\+ssh://[^"]*kelta-io|github\.com[:/]kelta-io/kn-(sdk-web|protocol)' -- '*package.json'; then
@@ -560,9 +560,6 @@ jobs:
           done)
           args=()
           for c in "${crates[@]}"; do args+=(--package "$c"); done
-          # cargo-semver-checks finds each package by walking the tree; the spikes are not
-          # workspace members but reuse SDK crate names (kn-db, kn-outbox).
-          rm -rf spikes
           echo "Comparing ${crates[*]} with $tag"
           cargo semver-checks check-release --baseline-root "$base/$root" "${args[@]}"
 

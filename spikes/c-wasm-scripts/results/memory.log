@@ -1,9 +1,0 @@
-keep_resident=0 threads=1: peak RSS 191304 KiB (base 191048, after 191560), 3143 inv
-keep_resident=0 threads=8: peak RSS 196048 KiB (base 191048, after 195524), 13891 inv
-keep_resident=0 threads=32: peak RSS 205652 KiB (base 191048, after 203664), 22034 inv
-keep_resident=0 threads=60: peak RSS 214280 KiB (base 191048, after 204076), 21311 inv
-keep_resident=4194304 threads=1: peak RSS 220064 KiB (base 220064, after 220064), 4726 inv
-keep_resident=4194304 threads=8: peak RSS 229792 KiB (base 220064, after 229792), 25464 inv
-keep_resident=4194304 threads=32: peak RSS 267424 KiB (base 220064, after 267164), 24081 inv
-keep_resident=4194304 threads=60: peak RSS 308380 KiB (base 220064, after 307336), 17449 inv
--> /home/craig/GitHub/kn-dev/spikes/c-wasm-scripts/crates/kn-script-spike/../../results/memory.json

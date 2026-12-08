@@ -1,6 +1,0 @@
-# search after the writes and VACUUM
-after-reindex-mixed-bm25_or-c8 36240 2416.0 2.79 7.79
-after-reindex-mixed-ts_today-c8 2986 199.1 8.63 224.00
-after-reindex-search-bm25_or-large 2431 243.1 4.12 6.69
-after-reindex-search-bm25_or-small 6277 627.7 1.54 2.40
-after-reindex-search-ts_today-large 217 21.7 49.24 58.72

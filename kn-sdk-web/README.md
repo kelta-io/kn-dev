@@ -2,7 +2,7 @@
 
 Kelta Next web SDK, catalog v0 (spec kn-dev `specs/p1/11-catalog-shell.md`): `@kn/ui`
 (tokens, primitives, layout), `@kn/blocks` (the record blocks) and `@kn/sdk` (the JSON:API
-client and React Query hooks). MIT.
+client and React Query hooks). Apache-2.0.
 
 The SDK speaks JSON:API 1.1 exactly (kn-dev `specs/p2/40-jsonapi-conformance.md`): it sends and
 accepts only `application/vnd.api+json`, reads reference fields from `relationships`

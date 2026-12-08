@@ -1,5 +1,6 @@
 [package]
 name = "core-outbox"
+license = "Apache-2.0"
 description = "Record-change events and the size-checked emitter every core event goes through (spec p1/05)."
 version.workspace = true
 edition.workspace = true

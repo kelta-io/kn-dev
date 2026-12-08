@@ -12,8 +12,8 @@
 #   PROBE_USER (default acc_probe), PROBE_PASSWORD
 #                                               the probe role from P1.02's
 #                                               provision-probe-role.sql; only P1.02's
-#                                               rls-isolation.sh connects as it (both still in
-#                                               kn-dev acceptance-drafts/p1-02/)
+#                                               rls-isolation.sh connected as it (both retired
+#                                               with the Phase 1 drafts)
 #   SCHEMAS (default public)                    comma-separated schemas whose tables the probes
 #                                               discover and check
 #   TENANT_STATUS (default ACTIVE)              the `tenant.status` value fixture tenants get

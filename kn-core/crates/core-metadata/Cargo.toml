@@ -1,5 +1,6 @@
 [package]
 name = "core-metadata"
+license = "Apache-2.0"
 description = "The generic metadata framework: validator, write pipeline, history, provenance and the package loader (spec p1/03)."
 version.workspace = true
 edition.workspace = true

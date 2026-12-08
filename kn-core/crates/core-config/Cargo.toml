@@ -1,5 +1,6 @@
 [package]
 name = "core-config"
+license = "Apache-2.0"
 description = "Plan and apply (spec p2/31): compares a config tree with a tenant's live configuration, lists what would change in dependency order, and runs that list through the write pipeline."
 version.workspace = true
 edition.workspace = true

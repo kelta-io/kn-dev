@@ -1,5 +1,6 @@
 [package]
 name = "core-events"
+license = "Apache-2.0"
 description = "Config broadcast wiring for the core: emit_config_changed and the kn_nats::config re-exports (spec p1/05)."
 version.workspace = true
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "kn-identity-admin"
+license = "Apache-2.0"
 description = "Kelta Next identity's one-shot admin commands: `kn bootstrap` and `kn identity-client-secret` (spec p1/09a → Bootstrap, Clients). Only the all-in-one `kn` binary links it."
 version.workspace = true
 edition.workspace = true
