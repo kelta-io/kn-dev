@@ -1,10 +1,11 @@
 # P4.06 — Module routes through the edge
 
-> **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#193; kn-sdk-rust v0.30.0,
+> **Status:** ✅ Built and verified (kn-protocol kelta-io/kn-protocol#193; kn-sdk-rust v0.30.0,
 > kelta-io/kn-sdk-rust#79; kn-edge v0.8.0, kelta-io/kn-edge#65; kn-core kelta-io/kn-core#232 and
-> #234, 2026-11-12; kn-core is not yet released, nothing is pinned in `kn` or `distribution.yaml`,
-> and its black-box cases and `kn/tests/modules.rs` have not run: they need those pins and a
-> stack). What the build changed or left is in "As built". Spec reviewed (Craig, 2026-11-11:
+> #234, 2026-11-12). The black-box cases run in the Phase 4 gate's `kn-modules` entry,
+> `kn/tests/modules.rs` runs `http`, `sse` and `ws` routes through `kn serve`, and the metric
+> values and a socket to a module that offers `h2` are tested (2026-12-06). What the build
+> changed or left is in "As built". Spec reviewed (Craig, 2026-11-11:
 > "Auto-approve everything"; drafted 2026-11-11).
 > Security slice: the reviewer bot reviewed the spec, and its findings and answers are in §9. Code
 > PRs touch security paths: all of kn-edge (module routes in the tenant document, the
@@ -282,16 +283,16 @@ preflight case also needs `CORS_ORIGIN` (an origin the stack's CORS settings all
 | C10 | `kn_edge_core::pipeline::tests::a_module_route_checks_its_permission`, `::a_pat_on_a_module_route_spends_pat_ip`, `::a_service_token_on_a_module_route_is_refused`, `::a_public_module_route_strips_credentials_and_takes_public_admission`, `::module_route_errors_are_json_api`, `::only_required_module_routes_are_counted`, `::an_sse_route_refuses_a_pat_and_signs_cexp_and_cjti` | kn-edge |
 | C11 | `kn_edge_core::headers::tests::module_profile_replaces_upstream_headers`; kn-edge `package` seed test (the `module` profile); `kn_core::migrate::tests::warns_when_stored_response_headers_lack_the_module_profile` | kn-edge, kn-core |
 | C13 | `kn_core::modules_it::route_calls::checks_run_in_order_before_any_call` (a recording server sees nothing for each refusal), `::caps_are_taken_before_the_read_and_the_body`, `::a_declared_length_over_the_cap_is_413_before_reading`, `::buffered_bytes_past_the_budget_are_module_busy`, `::a_slow_body_is_408`, `::a_service_principal_is_refused`, `::a_disable_committed_after_the_edge_matched_is_404`, `::api_access_and_the_permission_are_checked_again`, `::encoded_slashes_are_400` | kn-core integration |
-| C14 | `kn_core::modules_it::route_calls::url_is_the_base_routes_rest_and_raw_query`, `::binary_body_is_sent_byte_for_byte`, `::required_routes_forward_only_the_allowlist`, `::public_routes_forward_all_but_the_denylist`, `::route_claim_url_and_client_only_on_public_routes`, `::caller_only_on_required_routes`, `::no_token_on_ws`; `kn_egress::tests::the_guard_holds_on_a_streamed_call`, `::the_guard_holds_on_an_upgraded_call`, `::a_streamed_call_counts_its_cap_and_idle_timeout` | kn-core integration, kn-sdk-rust |
+| C14 | `kn_core::modules_it::route_calls::url_is_the_base_routes_rest_and_raw_query`, `::binary_body_is_sent_byte_for_byte`, `::required_routes_forward_only_the_allowlist`, `::public_routes_forward_all_but_the_denylist`, `::route_claim_url_and_client_only_on_public_routes`, `::caller_only_on_required_routes`, `::no_token_on_ws`; `kn_egress::tests::the_guard_holds_on_a_streamed_call`, `::the_guard_holds_on_an_upgraded_call`, `::a_streamed_call_counts_its_cap_and_idle_timeout`, `::an_upgrade_negotiates_http1_with_a_server_offering_h2` | kn-core integration, kn-sdk-rust |
 | C15 | kn-protocol `module-call-vectors.json` (M14 cases); `kn_jose::verify::tests::module_call_vectors` | kn-protocol, kn-sdk-rust |
 | C16 | `core_modules::route_answer::tests::status_mapping`, `::header_allowlist`, `::media_type_essence_and_suffixes`, `::disposition_is_forced_and_keeps_filename`, `::content_encoding_is_refused`; `kn_core::modules_it::route_calls::content_length_over_the_cap_is_502`, `::a_body_over_the_cap_is_cut` | kn-core |
 | C17 | `kn_core::modules_it::route_calls::deadline_before_and_after_the_head`, `::caps_answer_module_busy`, `::public_calls_cannot_take_the_tenants_other_slots`, `::unreachable_reasons`, `::no_error_names_the_module_address` | kn-core integration |
 | C18 | `kn_core::modules_it::streams::sse_is_unbuffered`, `::sse_ends_at_idle_max_cexp_and_revocation` | kn-core integration |
 | C19 | `kn_core::modules_it::streams::ws_handshake_is_signed_without_a_token`, `::ws_refuses_a_bad_module_handshake` (accept key, subprotocol, extension), `::ws_relays_and_passes_close_codes`, `::ws_message_over_the_cap_closes_1009`, `::ws_ends_4001_at_cexp_and_on_revocation` | kn-core integration |
 | C20 | `kn_core::modules_it::streams::disable_ends_open_streams_within_2s`, `::an_upgrade_that_drops_a_route_ends_its_streams`, `::losing_the_permission_ends_the_stream`, `::an_unroutable_tenant_ends_its_streams`, `::reloaded_rechecks_every_stream` | kn-core integration |
-| C21 | `kn_core::modules_it::route_calls::metrics_carry_no_tenant_or_module_label`, `::spans_carry_no_query_body_or_header_value` | kn-core integration |
+| C21 | `kn_core::modules_it::route_calls::metrics_carry_no_tenant_or_module_label`, `::metrics_record_each_calls_values` (each call's `outcome`, `kind` and `auth`, one duration per call by kind, the open-stream gauge up and back to zero, read through an in-memory exporter), `::spans_carry_no_query_body_or_header_value`; kn-edge `module_route_metrics::module_routes_record_their_values_under_the_module_label` (`kn_edge_requests_total` and `kn_edge_request_duration_seconds` under `module`, a miss under `core.modules.routes`, `kn_edge_module_routes_refused_total` once per refused member) | kn-core integration, kn-edge |
 | C22 | `core_settings::seed::tests::module_route_settings_ranges`, `::response_media_types_refuse_active_content` | kn-core |
-| C9, C10, C14, C19 | `kn/tests/modules.rs › a_module_route_through_the_edge_reaches_a_recording_module` (`kn serve`: http, sse and ws) | kn integration |
+| C9, C10, C14, C19 | `kn/tests/modules.rs › a_module_route_through_the_edge_reaches_a_recording_module` (`kn serve`: http, sse and ws, the socket tunnelled through the edge's listener to a module whose TLS offers `h2` and `http/1.1`: its handshake negotiates `http/1.1`, every other call offers no protocol) | kn integration |
 
 ## 7. Contracts touched
 
@@ -391,26 +392,49 @@ taken; where the reviewer offered two fixes, the answer names the one taken.
 
 What the build changed or left, each with its reason (2026-11-12).
 
-Not built or not verified:
+Not built or not verified (each closed 2026-12-06 unless it says otherwise):
 
-- **`kn/tests/modules.rs`** (§6's last row: http, sse and ws through `kn serve`) is not written.
-  It needs kn-core released with both PRs and pinned in `kn/Cargo.toml` with kn-edge v0.8.0 and
-  kn-sdk-rust v0.30.0. At that pin `kn::steps` lists the migrate steps
-  `warn-ui-routes-on-reserved-segments` and `warn-response-headers-without-module-profile`, and
-  `kn serve` gains core's critical background task `module route streams` (the broadcast consumer
-  `kn-core-module-route-streams` on `KN_INVAL`).
-- **The black-box cases have not run.** `module-routes.spec.ts` was written with this spec, before
-  any code; it typechecks and lists. Its exact codes, `meta` keys and header names are unproven
-  until a stack with the pins runs it.
-- **No run through a real edge and a real module.** Each repo's tests use its own stand-in. A
-  WebSocket tunnel on a derived route is not tested through the edge's listener (the decision is:
-  upgrade allowed, claims signed, the bearer entry removed). `kn-egress`'s `upgrade` relies on
-  HTTP/1.1-only ALPN and is tested only against a server that offers no ALPN.
-- **Metrics tests assert names and label sets**, not exported values
-  (`metrics_carry_no_tenant_or_module_label`, `kn_edge_module_routes_refused_total`): neither repo
-  has a metric reader. `stream-max-seconds`' 60 s floor is not waited out in a test; idle, `cexp`
-  and revocation ends are tested over the wire.
-- **The X2 hand-off to slice 10** (`kn-conformance` cases) and **X5** (the gate list) are theirs.
+- ~~**`kn/tests/modules.rs`** is not written.~~ Done (kn-dev #538, after the monorepo made the
+  pins moot): `a_module_route_through_the_edge_reaches_a_recording_module` installs a module
+  through the public API of `kn serve` and calls its `http`, `sse` and `ws` routes through the
+  edge to a recording HTTPS module.
+- ~~**The black-box cases have not run.**~~ Done: `module-routes.spec.ts` runs in the Phase 4
+  gate's `kn-modules` entry (`acceptance/gate/p4.yaml`, and every later phase's list).
+- ~~**No run through a real edge and a real module.**~~ Done: the `kn` test above runs every kind
+  through the edge's listener and core's proxy, the socket's tunnel included. `kn-egress`'s
+  `upgrade` no longer relies on the HTTP client leaving ALPN unset: its TLS handshake now offers
+  `http/1.1` alone (reqwest sets no ALPN on a preconfigured TLS config), so a module behind an
+  ordinary HTTPS server that offers `h2` first still agrees on the protocol a WebSocket runs on.
+  Tested in `kn_egress::tests::an_upgrade_negotiates_http1_with_a_server_offering_h2` (the server
+  offers `h2` and `http/1.1`; the upgrade negotiates `http/1.1`, the socket echoes, and an
+  ordinary send offers nothing) and in the `kn` test, whose module now offers both: the socket's
+  connection negotiates `http/1.1` and every other call none. Nothing failed before the change;
+  it removes the dependence on a client default.
+- ~~**Metrics tests assert names and label sets**, not exported values.~~ Done: both now read
+  values through `opentelemetry_sdk`'s in-memory exporter.
+  `kn_core::modules_it::route_calls::metrics_record_each_calls_values` checks one
+  `kn.module.route.calls` sample per call by `outcome`, `kind` and `auth` (`2xx`, `4xx`, a refusal's
+  code, `1xx` for a socket), one `kn.module.route.call.duration` sample per call by kind, and
+  `kn.module.route.streams.open` at one per open `sse` stream and socket and back to zero after
+  they end. It installs the global meter provider before core is wired, so it relies on nextest's
+  process per test. kn-edge's `module_route_metrics` (a test binary of its own, so its global
+  provider is safe under any runner) checks `kn_edge_requests_total` and
+  `kn_edge_request_duration_seconds` under the label `module` for a derived route, and
+  `kn_edge_module_routes_refused_total` once for a refused member. A path under the module
+  prefix that matches no derived route is counted under the table route that matched,
+  `core.modules.routes`: no derived route answered it, and the label still names no tenant or
+  module.
+- **`stream-max-seconds`' 60 s floor is not waited out in a test**, and stays so: the setting's
+  minimum is 60 s, so a test of its end would hold a stream open for a minute in every run. On an
+  `sse` stream the bound is the same deadline as `cexp` (`until` is the earlier of the stream's
+  start plus `stream-max-seconds` and the credential's expiry, one timer), and that timer's end is
+  tested over the wire (`sse_ends_at_idle_max_cexp_and_revocation`). On a socket it is its own
+  arm of the relay's `select!` beside `cexp`'s, closing `1001` where `cexp` closes `4001`;
+  `ws_ends_4001_at_cexp_and_on_revocation` tests the `cexp` arm, and the life arm is the same
+  `sleep_until` on a different instant.
+- ~~**The X2 hand-off to slice 10** and **X5**.~~ Done: spec p4/10 C30's `auth.route-claim-missing`,
+  `auth.route-claim-elsewhere`, `route.raw-body`, `route.answer-media`, `route.sse-stream` and
+  `route.ws-handshake` (kn-conformance), and the gate list above.
 
 Changed from the text above:
 

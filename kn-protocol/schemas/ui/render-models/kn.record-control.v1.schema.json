@@ -137,6 +137,9 @@
         "placeholder": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/placeholder"
         },
+        "affix": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/affix"
+        },
         "decimal": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/decimal"
         },

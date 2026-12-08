@@ -675,11 +675,12 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
         .map_err(|e| ApiError::internal(&e))
 }
 
-/// The caller's time zone (kn-dev spec p2/43 Q1): the user's own `timezone`, else the tenant's
-/// `users.timezone.default`; `None` when neither is set, and the client falls back to the device.
-/// The setting is read before the transaction (a cached snapshot), the row in the caller's
+/// The caller's time zone (kn-dev spec p2/43 Q1) and locale (p8/14 R29): the user's own
+/// `timezone` and `locale`, else the tenant's `users.timezone.default` and `users.locale.default`
+/// (the locale as BCP 47); `None` when neither is set, and the client falls back to the device.
+/// The settings are read before the transaction (a cached snapshot), the row in the caller's
 /// `TenantTx`.
-async fn time_zone(state: &AuthzState, caller: &Caller) -> Result<Option<String>, ApiError> {
+async fn zone_and_locale(state: &AuthzState, caller: &Caller) -> Result<(Option<String>, Option<String>), ApiError> {
     let settings = state
         .settings
         .tenant(caller.tenant.id)
@@ -689,20 +690,23 @@ async fn time_zone(state: &AuthzState, caller: &Caller) -> Result<Option<String>
         .get::<String>(core_settings::hooks::TIMEZONE_DEFAULT_KEY)
         .ok()
         .filter(|zone| !zone.trim().is_empty());
+    let locale_default: Option<String> = settings.get::<String>(core_settings::hooks::LOCALE_DEFAULT_KEY).ok();
     let mut tx = state
         .db
         .begin_tenant(&caller.tenant.scope())
         .await
         .map_err(|e| ApiError::busy(&e.to_string()))?;
-    let own: Option<Option<String>> =
-        sqlx::query_scalar("SELECT timezone FROM platform_user WHERE tenant_id = $1 AND id = $2")
+    let own: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT timezone, locale FROM platform_user WHERE tenant_id = $1 AND id = $2")
             .bind(caller.tenant.id.as_uuid())
             .bind(caller.principal.user_id)
             .fetch_optional(tx.conn())
             .await
             .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
-    Ok(own.flatten().filter(|zone| !zone.trim().is_empty()).or(fallback))
+    let (zone, locale) = own.unwrap_or_default();
+    let locale = core_api::ui_manifest::principal_locale(locale.as_deref(), locale_default.as_deref());
+    Ok((zone.filter(|zone| !zone.trim().is_empty()).or(fallback), locale))
 }
 
 /// `GET /{slug}/api/me` (spec p2/40 → `/api/me`): the caller as a `principals` resource; with
@@ -731,7 +735,7 @@ async fn me(
     let profile = principal
         .profile_id
         .map(|id| Identifier::new("profiles", id.to_string()));
-    let zone = time_zone(&state, &caller).await?;
+    let (zone, locale) = zone_and_locale(&state, &caller).await?;
     let data = Resource::new("principals", user_id.clone())
         .attribute("email", principal.email.clone())
         .attribute("displayName", principal.display_name.clone())
@@ -742,6 +746,8 @@ async fn me(
         .attribute("emailVerifiedAt", principal.email_verified_at.map(|at| at.to_string()))
         // Kn-dev spec p2/43 Q1: the zone views compute in (time buckets, date ranges).
         .attribute("timeZone", zone)
+        // Kn-dev spec p8/14 R29: the locale the runtime formats in.
+        .attribute("locale", locale)
         .relationship(
             "user",
             Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),

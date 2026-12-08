@@ -1,3 +1,4 @@
+import type { RenderModelRecordListDisplay } from '@kn/protocol';
 import type { CollectionSchemaField, FormulaDiagnostic } from '@kn/sdk';
 import { cn, Icon, Skeleton, useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
@@ -5,6 +6,7 @@ import { RouteLink, useBlocks } from './context.tsx';
 import { formatDecimal, numericValue } from './decimal.ts';
 import { companionAttribute, geoPoint, isRecordId, type Renderer } from './fields.ts';
 import { type ReferenceTarget, useRenderers } from './hooks.ts';
+import { DisplayValue } from './list/DisplayValue.tsx';
 import { MAP_SIZE, mapImageUrl } from './map.ts';
 import { RichTextView } from './RichTextView.tsx';
 import { documentOf, oneLine } from './richText.ts';
@@ -31,6 +33,12 @@ export interface FieldValueProps {
    * and rich text its formatting (ops/ui-portability R32).
    */
   readonly map?: boolean;
+  /**
+   * The shared core's display object for this value (`kn.record-list.v1` `$defs/display`, kn-dev
+   * spec p8/14 R23, R25): when given, it is drawn as the core decided it (text, icon, tone, badges,
+   * link) and nothing here formats the value.
+   */
+  readonly display?: RenderModelRecordListDisplay | undefined;
 }
 
 function isEmpty(value: unknown): boolean {
@@ -166,6 +174,8 @@ function formatDateTime(value: unknown): string {
  * (a `rich-text.v1` document, never HTML) formatted on a record's detail and as one line of text
  * elsewhere, a geolocation as `lat, lng` with a pin, and on a record's detail a
  * static map. ARIA: plain text and links; the map is decorative (the coordinates are its text).
+ * Given the core's `display` object (kn-dev spec p8/14 R25), it draws that instead and formats
+ * nothing: the core's icon before the text and its tone as a tone badge.
  */
 export function FieldValue({
   field,
@@ -177,10 +187,15 @@ export function FieldValue({
   className,
   attributes,
   map = false,
+  display,
 }: FieldValueProps): ReactNode {
   const t = useT();
   const { ready, formatterOf, companionsOf } = useRenderers();
   const { navigation } = useBlocks();
+  if (display !== undefined) {
+    // R25: the core's display object, drawn as it is; no formatting of its own.
+    return <DisplayValue value={display} interactive={linkReference} testId={testId} className={className} />;
+  }
   if (field.type === 'CUSTOM_PDF_DOCUMENT' && value && linkReference)
     return (
       <Suspense fallback={null}>

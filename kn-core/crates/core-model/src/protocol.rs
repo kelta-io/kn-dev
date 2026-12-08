@@ -20,11 +20,19 @@ pub const META_SCHEMA_ID: &str =
 pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
+/// `field-display.v1`: the value of `fields.display` (kn-dev spec p8/14 R17).
+pub const FIELD_DISPLAY_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json";
+
+/// `column-display.v1`: the value of `list-views.columnDisplay` (kn-dev spec p8/14 R24).
+pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json";
+
 /// `derive.v1`: the value of `fields.derive` (kn-dev spec p8/16).
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 44] = [
+const FILES: [(&str, &str); 46] = [
     (
         "metadata/derive.v1.schema.json",
         include_str!("../../../schemas/metadata/derive.v1.schema.json"),
@@ -202,6 +210,15 @@ const FILES: [(&str, &str); 44] = [
     (
         "ui/value-format.v1.schema.json",
         include_str!("../../../schemas/ui/value-format.v1.schema.json"),
+    ),
+    // Kn-dev spec p8/14 R17, R24: a field's `display` and a list view's `columnDisplay`.
+    (
+        "metadata/field-display.v1.schema.json",
+        include_str!("../../../schemas/metadata/field-display.v1.schema.json"),
+    ),
+    (
+        "ui/column-display.v1.schema.json",
+        include_str!("../../../schemas/ui/column-display.v1.schema.json"),
     ),
     // Kn-dev spec p8/17 R1: `ui-views.definition`, the view language an agent reads.
     (

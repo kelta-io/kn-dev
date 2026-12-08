@@ -365,7 +365,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig 2026-12-05: formatting options for money and numbers, values bound to icons such as country flags): a field's `display` (field-display.v1) with a value format, a fixed icon, a flag binding and rules as BOOLEAN formulas giving an icon and a tone; list-view column overrides; the runtime formats in the user's locale. kn-ui-core decides every displayed value, so web, Apple and the MCP view app agree"
   target: { repo: kn-ui-core, phase: 8 }
-  status: planned
+  status: complete
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
@@ -373,9 +373,9 @@
     - "kn-dev:acceptance/api/tests/value-display.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/value-display.spec.ts"
   notes: |
-    planned: slice p8/14
-    Spec specs/p8/14-icons-value-display.md (product decisions Q1–Q3 with Craig, 2026-12-05).
-    Black-box cases written, not yet run: the slice is a draft (`forSlice('p8/14')`).
+    complete: slice p8/14 (§9 PR 2; a security slice)
+    Spec specs/p8/14-icons-value-display.md R14–R31, C3–C5 (product decisions Q1–Q3 with Craig, 2026-12-05). `value-format.v1`'s new members and kind `unit` on every host (format vectors on kn-ui-core, `@kn/ui-core` and `AppleLocale`); `field-display.v1` on `fields` (migration 0125) with kn-core's `formatMismatch`, `columnUnknown` and rule checks; list views' `columnDisplay`; kn-ui-core's merged display, rules, flags, currency code precedence and control affixes; `formats.currency.default`; the principal's `locale`; `ui/units.json`, `ui/countries.json`; `kn.field-display-editor`, `kn.add-countries-button`, setup's `core.fields.display` and `core.global-picklists.values`.
+    Black-box cases: `forSlice('p8/14b')`.
 
 - id: core.metadata.unique-constraints
   name: "Composite unique constraints"
@@ -3610,6 +3610,7 @@
     planned: slice p4/04
     built: slice p4/04, the calls half (kn-core `core-modules` actions, jobs, tasks, settings, admission, health; `core-flow-runs` module tasks; `vault::module_read`). Not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     planned: slice p4/06
+    built: slice p4/06, module routes (kn-edge's derived routes, kn-core's route proxy, kn-egress's streamed send and upgrade); verified 2026-12-06: its cases run in the gate's kn-modules entry, kn/tests/modules.rs runs http, sse and ws through kn serve, and the metric values and a socket to a module offering h2 are tested.
     planned: slice p4/11
     built: slice p4/11, the hooks half (kn-core `core-wasm`, `kn-core/src/extensions/`, the wasm contributor; kn-sdk-rust `kn-extension`, `kn-js-engine`; kn-sdk-web `@kn/extension`). kn-core#243 is not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     finding: module routes declare no permission; the circuit breaker is per pod.
@@ -3896,6 +3897,7 @@
     planned: slice p2/18
     Slice p2/18: GCRA on Core's durable ledger, edge admission and the clock provider are built; `rate-limits.spec.ts` passed live (10 cases).
     deferred: three-edge fleet accuracy, real partitions and full-cardinality runs — Phase 2 (spec p2/18 §6 Build record)
+    built: slice p2/18, 2026-12-06 (three-replica fleet accuracy against a central GCRA oracle, a real partition and a crash in `kn/tests/rate_fleet.rs`, nightly; the full-cardinality benchmark; the ledger's head and receipt-slot caps as settings and tombstone reclaim; `clear --tier` and tenant `clear` fixed). The split topology, HA PostgreSQL, the wall-clock fleet soak and the production throughput run stay with the gate (spec p2/18 §6 Build record).
 
 - id: edge.ip-allowlist
   name: "Tenant IP allowlist"
@@ -7677,7 +7679,7 @@
   notes: |
     complete: slice p8/14 (§9 PR 1)
     Spec specs/p8/14-icons-value-display.md R1–R13, C1, C2. `kn-protocol/ui/icons/icon-set.json` (lucide-static 1.61.0, flag-icons 7.6.0) and `icon-names.json`; kn-core `iconUnknown` on writes, config plans and view props, and the `clear-unknown-icons` migrate step; collection and picklist value icons; `@kn/ui` `Icon` (static chrome, lazy per-icon modules, flags at `/ui/shell/flags/`); kn-apple `LucideIcons.xcassets`; `@kn/mcp-view`'s compressed inline sheet; `kn.icon`, `kn.badge` placeable; `kn.icon-picker`.
-    Black-box cases: `forSlice('p8/14')`. The format and display cases (PR 2) wait for `forSlice('p8/14b')`.
+    Black-box cases: `forSlice('p8/14')`. The format and display cases (PR 2, row `core.metadata.value-display`) are `forSlice('p8/14b')`.
 
 - id: shell.related-list-editing
   name: "Line grid: a record's child rows edited in place, nested, reordered and totalled in its related list"

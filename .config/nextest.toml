@@ -67,6 +67,14 @@ default-filter = '''
 # 1 s, `identity.core-call.timeout-ms` 2 s) time out after readiness and the sign-in answers its
 # `503` page, as it must when its dependencies are late. Four at a time keeps one shard under
 # both limits.
+#
+# `rate_fleet` (spec p2/18 R9, C5; `#[ignore]`d, nightly) runs three replicas per test: it runs
+# alone, so it never shares PostgreSQL's connections with another platform.
+[[profile.default.overrides]]
+filter = 'package(kn) & binary(=rate_fleet)'
+test-group = 'kn-platform-fixtures'
+threads-required = "num-test-threads"
+
 [[profile.default.overrides]]
 filter = 'package(kn) & (binary(=config_export) | binary(=edge) | binary(=identity) | binary(=listeners) | binary(=live_tenants) | binary(=modules) | binary(=notify) | binary(=process))'
 test-group = 'kn-platform-fixtures'

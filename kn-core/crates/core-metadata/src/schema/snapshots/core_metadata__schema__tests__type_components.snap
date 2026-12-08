@@ -264,6 +264,10 @@ expression: to_canonical_pretty(schema)
                 "string-array"
               ]
             },
+            "x-kn-value-format": {
+              "const": true,
+              "description": "The prop's value is a value format (kn-protocol `schemas/ui/value-format.v1`, kn-dev spec p8/14 R16): a member that does not fit its `kind`, `minDigits` above `digits`, or a `unit` kind's unit that `ui/units.json` does not list is `VIEW_PROP_INVALID` at the member, in kn-core, kn-ui-core and `@kn/blocks`' check. An object prop only."
+            },
             "x-kn-widget": {
               "description": "The inspector control to edit the value with (spec p2/08's vocabulary, slice 19's form).",
               "maxLength": 100,

@@ -11,7 +11,7 @@ export const progressDescriptor: ComponentDescriptor = {
   description: "A value in a range as a bar or a ring: a task's progress or a measurement, with threshold tones.",
   category: 'data',
   icon: 'gauge',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],

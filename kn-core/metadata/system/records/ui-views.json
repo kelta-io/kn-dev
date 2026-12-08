@@ -434,7 +434,7 @@
             "kind": "component",
             "id": "editor",
             "type": "kn.config-editor",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.2.0",
             "props": {
               "configType": {
                 "$route": "collection"
@@ -447,7 +447,11 @@
               },
               "listRoute": "core.config",
               "recordRoute": "core.config.record",
-              "newRoute": "core.config.new"
+              "newRoute": "core.config.new",
+              "fieldEditors": {
+                "display": "core.fields.display",
+                "values": "core.global-picklists.values"
+              }
             },
             "slots": {},
             "events": {}

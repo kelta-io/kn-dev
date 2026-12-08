@@ -1,4 +1,4 @@
-import type { RenderModelRecordDetailField, RenderModelRecordField } from '@kn/protocol';
+import type { FieldDisplay, RenderModelRecordDetailField, RenderModelRecordField } from '@kn/protocol';
 import type { CollectionSchemaField } from '@kn/sdk';
 import { Button, cn, ErrorMessage, Icon, useT, VisuallyHidden } from '@kn/ui';
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react';
@@ -22,6 +22,13 @@ export interface RecordFieldProps {
   readonly readOnly?: boolean | undefined;
   /** An inline edit may not empty it. */
   readonly required?: boolean | undefined;
+  /**
+   * How the value shows here (kn-protocol `field-display.v1`, kn-dev spec p8/14 R24): each member
+   * replaces the field's own. The shared core applies it when the block draws in a view
+   * (`RecordFieldNode`, whose model carries the merged display); this code-only form shows the
+   * field's own display.
+   */
+  readonly display?: FieldDisplay | undefined;
   readonly testId?: string | undefined;
 }
 

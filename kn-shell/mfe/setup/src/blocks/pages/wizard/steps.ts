@@ -5,6 +5,7 @@ import type { ApiError } from '@kn/sdk';
 import {
   autoNumberOf,
   conditionOf,
+  displayFor,
   type FieldDraft,
   type FieldTypes,
   formulaOf,
@@ -101,6 +102,7 @@ export function defineBody(
           ...(formulaOf(field, types) === undefined ? {} : { formula: formulaOf(field, types) }),
           ...(autoNumberOf(field) === undefined ? {} : { autoNumber: autoNumberOf(field) }),
           ...(conditionOf(field, types) === undefined ? {} : { applicableWhen: conditionOf(field, types) }),
+          ...(displayFor(field, types) === undefined ? {} : { display: displayFor(field, types) }),
           ...(isReferenceType(types, field.type) ? { reference: { collection: field.referenceTarget } } : {}),
         })),
       },

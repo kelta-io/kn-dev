@@ -138,6 +138,13 @@
           ],
           "description": "A derived value (kn-dev spec p8/16): the server stores the formula's result on create and whenever a write supplies one of its sources. Refused on a computed, `systemMaintained`, encrypted, multi-valued or conditional field, on a field with a `default`, and on a system collection's field."
         },
+        "display": {
+          "anyOf": [
+            {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json"},
+            {"type": "null"}
+          ],
+          "description": "How the field's value is shown (kn-dev spec p8/14 R17): a value format, a fixed icon, a flag from the value and display rules. Served as written; a rule that reads a field the reader cannot read is left out."
+        },
         "unique": {
           "type": "boolean"
         },

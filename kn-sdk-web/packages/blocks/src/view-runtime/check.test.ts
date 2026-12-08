@@ -185,3 +185,53 @@ describe('the metric source (kn-dev spec p8/09 R18)', () => {
     ).toEqual(['/filter/team/eq', '/rangeTo', '/timeBucket']);
   });
 });
+
+describe('a value format prop (kn-dev spec p8/14 R16)', () => {
+  const stat = (format: unknown) => ({
+    kind: 'component',
+    id: 'tile',
+    type: 'kn.stat',
+    componentVersion: '1.3.0',
+    props: { label: 'Total', value: 1, format },
+    slots: {},
+    events: {},
+  });
+  const field = (display: unknown) => ({
+    kind: 'component',
+    id: 'amount',
+    type: 'kn.record-field',
+    componentVersion: '1.2.0',
+    props: { field: 'amount', display },
+    slots: {},
+    events: {},
+  });
+  const problems = (node: unknown) =>
+    catalogProblems(definition({}, [node]), contractOf).filter((problem) => problem.code === 'VIEW_PROP_INVALID');
+  const at = (pointer: string) => [{ code: 'VIEW_PROP_INVALID', pointer }];
+
+  it('takes the members that fit its kind', () => {
+    expect(problems(stat({ kind: 'currency', currency: 'EUR', accounting: true, notation: 'compact' }))).toEqual([]);
+    expect(problems(stat({ kind: 'unit', unit: 'kilogram', unitDisplay: 'long', digits: 1 }))).toEqual([]);
+    expect(problems(stat({ kind: 'duration', unit: 's' }))).toEqual([]);
+    expect(problems(stat({ kind: 'date', dateForm: 'monthDay', age: false }))).toEqual([]);
+    expect(problems(field({ format: { kind: 'percent', scale: 'points', minDigits: 1, digits: 2 } }))).toEqual([]);
+  });
+
+  it('refuses a member of another kind at the member', () => {
+    expect(problems(stat({ kind: 'integer', currencyDisplay: 'code' }))).toEqual(
+      at('/nodes/0/props/format/currencyDisplay'),
+    );
+    expect(problems(stat({ kind: 'text', digits: 2 }))).toEqual(at('/nodes/0/props/format/digits'));
+    expect(problems(field({ format: { kind: 'currency', dateForm: 'full' } }))).toEqual(
+      at('/nodes/0/props/display/format/dateForm'),
+    );
+  });
+
+  it('refuses minDigits above digits, a unit not of its kind and a date at a time', () => {
+    expect(problems(stat({ kind: 'percent', digits: 1, minDigits: 2 }))).toEqual(at('/nodes/0/props/format/minDigits'));
+    expect(problems(stat({ kind: 'unit', unit: 'furlong' }))).toEqual(at('/nodes/0/props/format/unit'));
+    expect(problems(stat({ kind: 'unit' }))).toEqual(at('/nodes/0/props/format/unit'));
+    expect(problems(stat({ kind: 'duration', unit: 'kilogram' }))).toEqual(at('/nodes/0/props/format/unit'));
+    expect(problems(stat({ kind: 'date', dateForm: 'time' }))).toEqual(at('/nodes/0/props/format/dateForm'));
+  });
+});

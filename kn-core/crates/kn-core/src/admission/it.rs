@@ -20,6 +20,8 @@ use super::{Refusal, Unavailable, ledger, recovery};
 use crate::testing::{clock_provider, migrated};
 
 const SEC: i64 = 1_000_000_000;
+/// The credential generation of the tests' internal token.
+const GENERATION: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
 struct Fixture {
     tdb: TestDatabase,
@@ -65,6 +67,17 @@ impl Fixture {
             .bind(id.as_uuid())
             .bind(slug)
             .bind(format!("t_{slug}"))
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            // A provisioned tenant's definition row of `setting-values`: a tenant `clear` writes
+            // the value's `record_version` against it.
+            sqlx::query(
+                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
+                 VALUES ($1, $2, 'setting-values', true, true, 1, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(id.as_uuid())
             .execute(tx.conn())
             .await
             .unwrap();
@@ -160,7 +173,9 @@ impl Fixture {
     }
 
     async fn context(&self) -> Context {
-        ledger::create_context(&self.db, Uuid::now_v7()).await.unwrap()
+        ledger::create_context(&self.db, Uuid::now_v7(), GENERATION)
+            .await
+            .unwrap()
     }
 
     async fn admit(&self, body: &Admission) -> Result<Decision, Refusal> {
@@ -222,7 +237,7 @@ async fn migrate_and_serve_need_no_clock_provider(pool: PgPoolOptions, connect: 
     assert_eq!(exit, Exit::Failed);
     assert!(out.contains("clock provider: missing"), "{out}");
     assert!(out.contains("authority: not installed"), "{out}");
-    match ledger::create_context(&f.db, Uuid::now_v7()).await {
+    match ledger::create_context(&f.db, Uuid::now_v7(), GENERATION).await {
         Err(Refusal::Unavailable(Unavailable::NoAuthority)) => {}
         other => panic!("{other:?}"),
     }
@@ -392,8 +407,8 @@ async fn clear_closes_guests_and_needs_tenant(pool: PgPoolOptions, connect: PgCo
 async fn lost_create_reply_returns_the_same_context(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let incarnation = Uuid::now_v7();
-    let first = ledger::create_context(&f.db, incarnation).await.unwrap();
-    let second = ledger::create_context(&f.db, incarnation).await.unwrap();
+    let first = ledger::create_context(&f.db, incarnation, GENERATION).await.unwrap();
+    let second = ledger::create_context(&f.db, incarnation, GENERATION).await.unwrap();
     assert_eq!(first, second);
 }
 
@@ -1539,7 +1554,7 @@ async fn ledger_capacity_never_evicts_debt(pool: PgPoolOptions, connect: PgConne
          FROM rate_authority a, generate_series(1, 4095)",
     )
     .await;
-    match ledger::create_context(&f.db, Uuid::now_v7()).await {
+    match ledger::create_context(&f.db, Uuid::now_v7(), GENERATION).await {
         Err(Refusal::Unavailable(Unavailable::Capacity)) => {}
         other => panic!("{other:?}"),
     }
@@ -1635,4 +1650,473 @@ async fn a_tool_call_needs_the_authority_only_on_a_finite_budget(pool: PgPoolOpt
         spend(&f, user).await,
         Err(Refusal::Unavailable(Unavailable::NoAuthority))
     ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn clear_tier_names_only_tenants_on_that_tier(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let key = "quota.api-calls-per-day";
+    tier_value(&f, "FREE", key, &json!(100)).await;
+    // `other` is on ENTERPRISE: its own finite value does not outrank FREE's, so it is not named.
+    f.sql("UPDATE tenant SET edition = 'ENTERPRISE' WHERE slug = 'beta'")
+        .await;
+    f.tenant_value(f.other, key, &json!(5)).await;
+    let (exit, out) = f.clear(key, ClearScope::Tier("FREE".to_owned())).await;
+    assert_eq!(exit, Exit::Ok, "{out}");
+    assert!(!out.contains(&f.other.to_string()), "{out}");
+    // An edition no tier has falls back to `tenancy.default-tier`, PROFESSIONAL.
+    f.sql("UPDATE tenant SET edition = 'NO-SUCH-TIER' WHERE slug = 'beta'")
+        .await;
+    let (exit, out) = f.clear(key, ClearScope::Tier("FREE".to_owned())).await;
+    assert_eq!(exit, Exit::Ok, "{out}");
+    let (exit, out) = f.clear(key, ClearScope::Tier("PROFESSIONAL".to_owned())).await;
+    assert_eq!(exit, Exit::Failed, "{out}");
+    assert!(out.contains(&format!("tenant {}", f.other)), "{out}");
+    // A stored null below the tier is not in force.
+    f.tenant_value(f.other, key, &Value::Null).await;
+    let (exit, out) = f.clear(key, ClearScope::Tier("PROFESSIONAL".to_owned())).await;
+    assert_eq!(exit, Exit::Ok, "{out}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn clear_at_tenant_scope_writes_its_record_version(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = crate::records_it::provisioned(pool, connect).await;
+    let (tenant, _) = crate::records_it::provisioned_tenant(&tdb).await;
+    let db = tdb.db();
+    let tenants = TenantTable::new(db.clone());
+    let key = "quota.api-calls-per-day";
+    let versions = async || -> Vec<(i32, String, String, Option<Uuid>, Value)> {
+        let mut admin = tdb.admin().await;
+        sqlx::query_as(
+            "SELECT r.version_number, r.change_type, r.change_source, r.changed_by, r.snapshot \
+             FROM record_version r JOIN collection c ON c.id = r.collection_id \
+             JOIN setting_value v ON v.id = r.record_id \
+             WHERE c.name = 'setting-values' AND r.tenant_id = $1 AND v.key = $2 ORDER BY r.version_number",
+        )
+        .bind(tenant.as_uuid())
+        .bind(key)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    };
+    let clear = async || {
+        let mut out = Vec::new();
+        operator::clear(&db, &tenants, key, &ClearScope::Tenant(tenant.as_uuid()), &mut out)
+            .await
+            .unwrap()
+    };
+
+    assert_eq!(clear().await, Exit::Ok);
+    let first = versions().await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    let (number, change, source, by, snapshot) = &first[0];
+    assert_eq!(
+        (*number, change.as_str(), source.as_str(), *by),
+        (1, "CREATED", "SYSTEM", None)
+    );
+    assert_eq!(snapshot["value"], Value::Null, "{snapshot}");
+
+    // A rerun that changes nothing writes no version.
+    assert_eq!(clear().await, Exit::Ok);
+    assert_eq!(versions().await.len(), 1);
+
+    // A finite value cleared again is version 2, an update of `value`.
+    let mut admin = tdb.admin().await;
+    sqlx::query("UPDATE setting_value SET value = '7'::jsonb WHERE tenant_id = $1 AND key = $2")
+        .bind(tenant.as_uuid())
+        .bind(key)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    assert_eq!(clear().await, Exit::Ok);
+    let all = versions().await;
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(
+        (all[1].0, all[1].1.as_str(), all[1].2.as_str()),
+        (2, "UPDATED", "SYSTEM")
+    );
+}
+
+async fn capacity_used(f: &Fixture, kind: &str) -> i64 {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_scalar("SELECT sum(used)::bigint FROM rate_capacity WHERE kind = $1")
+        .bind(kind)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+async fn count(f: &Fixture, statement: &'static str, tenant: Uuid) -> i64 {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_scalar(statement)
+        .bind(tenant)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_full_head_cap_is_503_and_evicts_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.platform_value(operator::MAX_HEADS, &json!(16)).await;
+    let key = "quota.api-calls-per-day";
+    f.tenant_value(f.tenant, key, &json!(2)).await;
+    f.tenant_value(f.other, key, &json!(2)).await;
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    let revision = tenant_revision(f.tenant, json!(2), Value::Null);
+    let decision = f
+        .admit(&postauth(&context, 1, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(decision.decision, Verdict::Allow);
+    assert_eq!(capacity_used(&f, ledger::HEADS).await, 1, "one head, one unit");
+
+    // Every stripe full: a cold key answers 503 and leaves no head, realm or receipt behind.
+    f.sql("UPDATE rate_capacity SET used = 1 WHERE kind = 'heads'").await;
+    let other = tenant_revision(f.other, json!(2), Value::Null);
+    is_unavailable(
+        f.admit(&postauth(&context, 1, f.other, user, &other)).await,
+        Unavailable::Capacity,
+    );
+    let heads = "SELECT count(*) FROM rate_tenant_head WHERE tenant_id = $1";
+    assert_eq!(count(&f, heads, f.other).await, 0);
+    let realms = "SELECT count(*) FROM rate_tenant_realm WHERE tenant_id = $1";
+    assert_eq!(
+        count(&f, realms, f.other).await,
+        0,
+        "the realm's slots went back with it"
+    );
+    assert_eq!(capacity_used(&f, ledger::HEADS).await, 16);
+
+    // A key that has its head is answered from it: its debt was not evicted (burst 1).
+    let decision = f
+        .admit(&postauth(&context, 2, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(decision.decision, Verdict::Deny, "nothing was evicted");
+
+    // Once refilled and idle, the pass collects the head and gives its unit back.
+    f.advance(3 * 86_400 * SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    assert_eq!(count(&f, heads, f.tenant).await, 0);
+    assert_eq!(capacity_used(&f, ledger::HEADS).await, 15);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_full_receipt_slot_cap_is_503_for_a_new_realm_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    // 65536 slots: one realm's window in each of the 16 stripes.
+    f.platform_value(operator::MAX_RECEIPT_SLOTS, &json!(65536)).await;
+    // A burst above one (100000 a day over 10 burst seconds is 11), so the realm's second call passes.
+    let key = "quota.api-calls-per-day";
+    f.tenant_value(f.tenant, key, &json!(100_000)).await;
+    f.tenant_value(f.other, key, &json!(100_000)).await;
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    let revision = tenant_revision(f.tenant, json!(100_000), Value::Null);
+    f.admit(&postauth(&context, 1, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(capacity_used(&f, ledger::RECEIPT_SLOTS).await, ledger::WINDOW_SLOTS);
+
+    f.sql("UPDATE rate_capacity SET used = 4096 WHERE kind = 'receipt-slots'")
+        .await;
+    let other = tenant_revision(f.other, json!(100_000), Value::Null);
+    is_unavailable(
+        f.admit(&postauth(&context, 1, f.other, user, &other)).await,
+        Unavailable::Capacity,
+    );
+    let decision = f
+        .admit(&postauth(&context, 2, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(decision.decision, Verdict::Allow, "a started realm keeps its window");
+
+    // The context expires and is fenced; the pass collects its realm and gives the window back.
+    f.advance(61 * SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    let realms = "SELECT count(*) FROM rate_tenant_realm WHERE tenant_id = $1";
+    assert_eq!(count(&f, realms, f.tenant).await, 0);
+    assert_eq!(
+        capacity_used(&f, ledger::RECEIPT_SLOTS).await,
+        15 * ledger::WINDOW_SLOTS
+    );
+}
+
+const ROTATED: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+#[sqlx::test(migrations = false)]
+async fn tombstones_of_a_retired_credential_are_reclaimed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(100)).await;
+    let revision = tenant_revision(f.tenant, json!(100), Value::Null);
+    let incarnation = Uuid::now_v7();
+    let old = ledger::create_context(&f.db, incarnation, GENERATION).await.unwrap();
+    let user = Uuid::now_v7();
+    f.admit(&postauth(&old, 1, f.tenant, user, &revision)).await.unwrap();
+    let tombstones = "SELECT count(*) FROM rate_context";
+
+    // Expired and collected, but its credential is still current: the tombstone stays.
+    f.advance(61 * SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    assert_eq!(f.scalar_i64(tombstones).await, 1);
+    match ledger::create_context(&f.db, incarnation, GENERATION).await {
+        Err(Refusal::Unavailable(Unavailable::Fenced)) => {}
+        other => panic!("{other:?}"),
+    }
+
+    // The first create through a new credential retires the old one for good.
+    let _new = ledger::create_context(&f.db, Uuid::now_v7(), ROTATED).await.unwrap();
+    match ledger::create_context(&f.db, incarnation, GENERATION).await {
+        Err(Refusal::Unavailable(Unavailable::Credential)) => {}
+        other => panic!("a replayed old create: {other:?}"),
+    }
+    match ledger::create_context(&f.db, Uuid::now_v7(), GENERATION).await {
+        Err(Refusal::Unavailable(Unavailable::Credential)) => {}
+        other => panic!("the old credential creates nothing: {other:?}"),
+    }
+    recovery::pass(&f.db).await.unwrap();
+    assert_eq!(
+        f.scalar_i64(tombstones).await,
+        1,
+        "only the current credential's context stays"
+    );
+
+    // A replay naming the reclaimed context finds none and debits nothing.
+    let head = "SELECT tat_ns FROM rate_tenant_head WHERE key_kind = 'tenant'";
+    let tat = f.scalar_i64(head).await;
+    is_unavailable(
+        f.admit(&postauth(&old, 1, f.tenant, user, &revision)).await,
+        Unavailable::Context,
+    );
+    assert_eq!(f.scalar_i64(head).await, tat);
+
+    // The current credential's own tombstone is not reclaimed.
+    f.advance(61 * SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    let state = "SELECT count(*) FROM rate_context WHERE state = 'FENCED'";
+    assert_eq!(f.scalar_i64(state).await, 1);
+}
+
+/// One phase of the benchmark: every call's latency, in order of completion.
+struct Measured {
+    name: &'static str,
+    latencies: Vec<std::time::Duration>,
+    wall: std::time::Duration,
+    allowed: usize,
+}
+
+impl Measured {
+    fn line(&self) -> String {
+        let mut sorted = self.latencies.clone();
+        sorted.sort();
+        let at = |q: f64| {
+            let index = ((sorted.len() as f64 - 1.0) * q).round() as usize;
+            sorted[index].as_secs_f64() * 1000.0
+        };
+        format!(
+            "{:<34} calls {:>6}  allowed {:>6}  {:>7.0}/s  p50 {:>6.2} ms  p99 {:>6.2} ms  max {:>7.2} ms",
+            self.name,
+            sorted.len(),
+            self.allowed,
+            sorted.len() as f64 / self.wall.as_secs_f64(),
+            at(0.5),
+            at(0.99),
+            sorted.last().map_or(0.0, |d| d.as_secs_f64() * 1000.0),
+        )
+    }
+}
+
+/// Runs `calls` admissions on each of `workers` contexts at once, each worker's sequences in
+/// order with the watermark one below, as an edge closes them.
+async fn measure(
+    f: &Fixture,
+    name: &'static str,
+    workers: usize,
+    calls: usize,
+    body: impl Fn(&Context, usize, usize, u64) -> Admission + Send + Sync + Clone + 'static,
+) -> Measured {
+    let mut contexts = Vec::new();
+    for _ in 0..workers {
+        contexts.push(f.context().await);
+    }
+    let started = std::time::Instant::now();
+    let mut tasks = tokio::task::JoinSet::new();
+    for (worker, context) in contexts.into_iter().enumerate() {
+        let db = f.db.clone();
+        let tenants = f.tenants.clone();
+        let body = body.clone();
+        tasks.spawn(async move {
+            let mut latencies = Vec::with_capacity(calls);
+            let mut allowed = 0;
+            for call in 0..calls {
+                let sequence = u64::try_from(call).unwrap() + 1;
+                let request = body(&context, worker, call, sequence);
+                let one = std::time::Instant::now();
+                let decision = ledger::admit(&db, &tenants, &request).await.unwrap();
+                latencies.push(one.elapsed());
+                allowed += usize::from(decision.decision == Verdict::Allow);
+            }
+            (latencies, allowed)
+        });
+    }
+    let mut latencies = Vec::new();
+    let mut allowed = 0;
+    while let Some(done) = tasks.join_next().await {
+        let (some, admitted) = done.unwrap();
+        latencies.extend(some);
+        allowed += admitted;
+    }
+    Measured {
+        name,
+        latencies,
+        wall: started.elapsed(),
+        allowed,
+    }
+}
+
+fn closing(mut body: Admission, sequence: u64) -> Admission {
+    match &mut body {
+        Admission::Preauth(b) => b.closed_through = sequence - 1,
+        Admission::Postauth(b) => b.closed_through = sequence - 1,
+        Admission::Guest(b) => b.closed_through = sequence - 1,
+    }
+    body
+}
+
+/// The feasibility benchmark (spec p2/18 → Mandatory feasibility evidence, test map C5, C7): real
+/// durable admissions at the maximum policy values, cold one-shot and hot keys, from many contexts
+/// at once, and the ledger's bytes per head and receipt. It prints its numbers for the spec's
+/// build record and asserts only the ledger's arithmetic: every cold key's first call passes, a
+/// hot B1 key passes once, and no head is lost.
+///
+/// `cargo nextest run -p kn-core --run-ignored only -E 'test(=admission::it::maximum_rate_and_full_cardinality)' --no-capture`
+#[ignore = "a benchmark: tens of thousands of durable commits"]
+#[sqlx::test(migrations = false)]
+async fn maximum_rate_and_full_cardinality(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const WORKERS: usize = 16;
+    let calls: usize = std::env::var("KN_RATE_BENCH_CALLS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(2500);
+    let f = Fixture::new(pool, connect).await;
+    // The schema maxima: 1,000,000 a minute with a burst of one, and the PAT lookup budget.
+    let rules = json!([{"surface": "app", "pathPrefix": "/api", "requestsPerMinute": 1_000_000, "burst": 1}]);
+    f.platform_value("edge.rate-limit.ip-path-budgets", &rules).await;
+    f.platform_value("edge.rate-limit.pat-lookup-per-minute", &json!(1_000_000))
+        .await;
+    let ip = ip_revision(rules, json!([]), Value::Null, json!(1_000_000));
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(1_000_000_000))
+        .await;
+    f.tenant_value(f.tenant, "edge.rate-limit.user-share", &json!(0.001))
+        .await;
+    let tenant = f.tenant;
+    let member = tenant_revision(tenant, json!(1_000_000_000), json!(0.001));
+
+    let mut results = Vec::new();
+    let cold = ip.clone();
+    results.push(
+        measure(
+            &f,
+            "cold one-shot IP keys (B1)",
+            WORKERS,
+            calls,
+            move |context, worker, call, sequence| {
+                let client = format!("10.{}.{}.{}", worker, call / 250, call % 250);
+                closing(preauth_from(context, sequence, &cold, "/api/x", &client), sequence)
+            },
+        )
+        .await,
+    );
+    let cold_pat = ip.clone();
+    results.push(
+        measure(
+            &f,
+            "cold IP + PAT pairs (B1, 2 keys)",
+            WORKERS,
+            calls / 2,
+            move |context, worker, call, sequence| {
+                let client = format!("10.{}.{}.{}", 100 + worker, call / 250, call % 250);
+                closing(
+                    with_pat(preauth_from(context, sequence, &cold_pat, "/api/x", &client)),
+                    sequence,
+                )
+            },
+        )
+        .await,
+    );
+    let hot = ip.clone();
+    results.push(
+        measure(
+            &f,
+            "one hot IP key from 16 contexts",
+            WORKERS,
+            calls / 5,
+            move |context, _, _, sequence| {
+                closing(preauth_from(context, sequence, &hot, "/api/x", "192.0.2.1"), sequence)
+            },
+        )
+        .await,
+    );
+    let members = member.clone();
+    results.push(
+        measure(
+            &f,
+            "hot tenant + cold member pairs",
+            WORKERS,
+            calls / 2,
+            move |context, _, _, sequence| {
+                closing(postauth(context, sequence, tenant, Uuid::now_v7(), &members), sequence)
+            },
+        )
+        .await,
+    );
+
+    let ip_heads = f.scalar_i64("SELECT count(*) FROM rate_ip_head").await;
+    let tenant_heads = f.scalar_i64("SELECT count(*) FROM rate_tenant_head").await;
+    let expected_ip = i64::try_from(WORKERS * calls + WORKERS * (calls / 2) * 2 + 1).unwrap();
+    assert_eq!(ip_heads, expected_ip, "every cold key has its head");
+    assert_eq!(results[0].allowed, WORKERS * calls, "every cold B1 key passes once");
+    assert_eq!(results[1].allowed, WORKERS * (calls / 2));
+    assert_eq!(results[2].allowed, 1, "a hot B1 key passes once on a frozen clock");
+    assert_eq!(
+        f.scalar_i64("SELECT sum(used)::bigint FROM rate_capacity WHERE kind = 'heads'")
+            .await,
+        ip_heads + tenant_heads,
+        "the head cap counts every head"
+    );
+
+    f.sql("VACUUM ANALYZE rate_ip_head, rate_tenant_head, rate_ip_receipt, rate_tenant_receipt")
+        .await;
+    let tdb = &f.tdb;
+    let size = |table: &'static str| async move {
+        let mut admin = tdb.admin().await;
+        let bytes: i64 = sqlx::query_scalar("SELECT pg_total_relation_size($1::regclass)")
+            .bind(table)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        bytes
+    };
+    let ip_bytes = size("rate_ip_head").await;
+    let tenant_bytes = size("rate_tenant_head").await;
+    let receipts = f
+        .scalar_i64("SELECT (SELECT count(*) FROM rate_ip_receipt) + (SELECT count(*) FROM rate_tenant_receipt)")
+        .await;
+    let receipt_bytes = size("rate_ip_receipt").await + size("rate_tenant_receipt").await;
+    eprintln!("p2/18 rate admission benchmark: {WORKERS} contexts at once, durable commits");
+    for result in &results {
+        eprintln!("  {}", result.line());
+    }
+    eprintln!(
+        "  heads: {ip_heads} IP in {ip_bytes} B ({} B each), {tenant_heads} tenant in {tenant_bytes} B ({} B each)",
+        ip_bytes / ip_heads.max(1),
+        tenant_bytes / tenant_heads.max(1)
+    );
+    eprintln!(
+        "  receipts retained under the watermark: {receipts} in {receipt_bytes} B; at the head cap 2^25: {} GiB of heads",
+        (ip_bytes / ip_heads.max(1)) * (1 << 25) / (1 << 30)
+    );
 }

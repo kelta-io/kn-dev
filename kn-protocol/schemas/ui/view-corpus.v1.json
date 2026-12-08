@@ -516,15 +516,45 @@
           "format": {
             "additionalProperties": false,
             "properties": {
+              "accounting": {
+                "type": "boolean"
+              },
+              "age": {
+                "type": "boolean"
+              },
               "currency": {
                 "pattern": "^[A-Z]{3}$",
                 "type": "string",
                 "x-kn-bindable": true
               },
+              "currencyDisplay": {
+                "enum": [
+                  "symbol",
+                  "narrowSymbol",
+                  "code",
+                  "name"
+                ],
+                "type": "string"
+              },
+              "dateForm": {
+                "enum": [
+                  "medium",
+                  "full",
+                  "time",
+                  "monthDay",
+                  "monthYear",
+                  "year",
+                  "weekday"
+                ],
+                "type": "string"
+              },
               "digits": {
                 "maximum": 6,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "grouping": {
+                "type": "boolean"
               },
               "kind": {
                 "enum": [
@@ -534,17 +564,51 @@
                   "duration",
                   "bytes",
                   "currency",
+                  "unit",
                   "datetime",
+                  "date",
                   "text"
                 ],
                 "type": "string"
               },
-              "unit": {
+              "minDigits": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notation": {
                 "enum": [
-                  "ms",
-                  "s",
-                  "min",
-                  "h"
+                  "standard",
+                  "compact"
+                ],
+                "type": "string"
+              },
+              "scale": {
+                "enum": [
+                  "fraction",
+                  "points"
+                ],
+                "type": "string"
+              },
+              "signDisplay": {
+                "enum": [
+                  "auto",
+                  "always",
+                  "exceptZero",
+                  "negative"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "maxLength": 40,
+                "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                "type": "string"
+              },
+              "unitDisplay": {
+                "enum": [
+                  "short",
+                  "narrow",
+                  "long"
                 ],
                 "type": "string"
               }
@@ -552,7 +616,8 @@
             "required": [
               "kind"
             ],
-            "type": "object"
+            "type": "object",
+            "x-kn-value-format": true
           },
           "goodDirection": {
             "default": "up",
@@ -7046,6 +7111,74 @@
       ],
       "onlyErrors": true,
       "schemaValid": true
+    },
+    {
+      "name": "value-format-fits",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "total",
+            "type": "kn.stat",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Total",
+              "value": 1250,
+              "format": {
+                "kind": "currency",
+                "currency": "EUR",
+                "notation": "compact",
+                "accounting": true
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "value-format-member-mismatch",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "total",
+            "type": "kn.stat",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Total",
+              "value": 1250,
+              "format": {
+                "kind": "integer",
+                "currencyDisplay": "code"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/format/currencyDisplay"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
     }
   ]
 }
