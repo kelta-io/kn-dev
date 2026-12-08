@@ -5,7 +5,7 @@
 > [#236](https://github.com/kelta-io/kn-core/pull/236) and [#239](https://github.com/kelta-io/kn-core/pull/239).
 > Its black-box cases run in the Phase 5 gate's `kn-modules` entry (`acceptance/gate/p5.yaml`).
 > §9's nine internal integration tests were written on 2026-12-06 (kn-dev [#995](https://github.com/kelta-io/kn-dev/pull/995)), and C12's
-> four projection tests on 2026-12-08 (kn-dev PR_LINK). Nothing in §9 is left unbuilt or
+> four projection tests on 2026-12-08 (kn-dev [#1000](https://github.com/kelta-io/kn-dev/pull/1000)). Nothing in §9 is left unbuilt or
 > unverified.
 > Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
