@@ -359,11 +359,14 @@ so their hashes and any report of theirs stay valid (C3).
   `env.sh` maps `kn-conformance-campaigns` as the other targets; `gate.yml` and `distribution.yml`
   pass `KN_CAMPAIGNS_DEPLOY_KEY` (the secret exists since 2026-11-24). The target file
   `acceptance/modules/conformance/kn-campaigns.json` takes kn-campaigns' own conformance report at
-  `v0.1.0` (run 45322748800, kit 0.45.0: 40 passed, 17 skipped), with `version.ui` (skipped, "no
+  `v0.1.1` (run 48100376536, kit 0.45.0: 40 passed, 17 skipped), with `version.ui` (skipped, "no
   UI") read as `version.no-ui` (passed), the name the gate's kit reports (spec p4/16 C11), so 41
-  passes and 16 skips; its inputs are kn-campaigns' `kn-conformance.json` at `v0.1.0`. `pin --phase 6`
-  finds the module from the overlays (`--module kn-campaigns=v0.1.0`, repo `kelta-io/kn-campaigns`
-  by default); the pin stays the orchestrator's step (C7).
+  passes and 16 skips; its inputs are kn-campaigns' `kn-conformance.json` at `v0.1.1`. `pin --phase 6`
+  finds the module from the overlays (`--module kn-campaigns=v0.1.1`, repo `kelta-io/kn-campaigns`
+  by default); the pin stays the orchestrator's step (C7). The group was added against `v0.1.0`
+  (run 45322748800, the same outcomes), which cannot be installed (below); `v0.1.1` (2026-12-08)
+  drops the colliding `inverseName`, and the target file, `KN_DEV_CAMPAIGNS_REF`'s default and
+  `conformance.test.mjs` moved to it in a follow-up PR.
 - **`bulk-jobs`** (p6/09): `kn-bulk-jobs` (`acceptance/automation`, `--grep @p6-09`, fixture
   `kn-automation`, 36 cases). C9 named `acceptance/api`; the cases are in `acceptance/automation`
   (spec p6/09 §6), so the entry is there. Nothing else changes: core serves bulk jobs on both

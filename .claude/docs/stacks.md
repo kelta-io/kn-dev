@@ -369,7 +369,7 @@ docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f comp
       `KN_SUPPORT_EGRESS_ALLOWED_HOSTS`. Its inbound cases need the Phase 6 test overlay (MinIO).
       The Phase 6 gate overlays run it by digest (below).
     - `kn-campaigns` (kn-dev spec p6/08 C23), built the same way (`KN_DEV_CAMPAIGNS_REF`, default
-      `v0.1.0`), install store on `kn-campaigns-state`, its own port
+      `v0.1.1`), install store on `kn-campaigns-state`, its own port
       `127.0.0.1:${KN_DEV_CAMPAIGNS_PORT:-8096}` (`KN_CAMPAIGNS_URL`), reached at the fixture's
       `/kn-campaigns`. It calls only the platform (kn-notify's port, records, its quota), so it has
       no test host, CA or egress entry. The Phase 6 gate overlays run it by digest (below; spec

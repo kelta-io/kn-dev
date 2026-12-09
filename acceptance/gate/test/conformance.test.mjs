@@ -304,7 +304,7 @@ esac`);
       for (const [target, version, passed, skipped] of [
         ["kn-alerting", "0.2.0", 44, 13],
         ["kn-support", "0.4.0", 42, 12],
-        ["kn-campaigns", "0.1.0", 41, 16],
+        ["kn-campaigns", "0.1.1", 41, 16],
       ]) {
         const own = file(target);
         assert.equal(own.target, target);

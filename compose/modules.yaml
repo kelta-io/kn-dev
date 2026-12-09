@@ -120,7 +120,7 @@ x-support-build: &support-build
   context: https://github.com/kelta-io/kn-support.git#${KN_DEV_SUPPORT_REF:-v0.4.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-campaigns-build: &campaigns-build
-  context: https://github.com/kelta-io/kn-campaigns.git#${KN_DEV_CAMPAIGNS_REF:-v0.1.0}
+  context: https://github.com/kelta-io/kn-campaigns.git#${KN_DEV_CAMPAIGNS_REF:-v0.1.1}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-stub-build: &stub-build
   context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}
