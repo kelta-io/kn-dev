@@ -1,7 +1,7 @@
 {
   "target": "kn-campaigns",
-  "moduleVersion": "0.1.0",
-  "description": "kn-campaigns (kn-dev spec p6/08), an http module, against kn-campaigns-conformance (kn-dev spec p6/11 C6, C9), which names no service of the stack: it calls only the platform, which the kit plays. No module route, UI, wasm component, async action, subscription, port or http route. The outcomes are its own conformance.yml report at v0.1.0 (run 45322748800, kit 0.45.0), with version.ui become version.no-ui, as the gate's kit reports a version that ships no UI code (kn-dev spec p4/16 C11).",
+  "moduleVersion": "0.1.1",
+  "description": "kn-campaigns (kn-dev spec p6/08), an http module, against kn-campaigns-conformance (kn-dev spec p6/11 C6, C9), which names no service of the stack: it calls only the platform, which the kit plays. No module route, UI, wasm component, async action, subscription, port or http route. The outcomes are its own conformance.yml report at v0.1.1 (run 48100376536, kit 0.45.0), with version.ui become version.no-ui, as the gate's kit reports a version that ships no UI code (kn-dev spec p4/16 C11).",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
