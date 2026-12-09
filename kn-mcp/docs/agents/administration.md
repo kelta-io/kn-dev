@@ -13,6 +13,9 @@ system collections you may read (`list_collections` with `includeSystem` marks e
 users and profiles and their grants, the audit trail, connected apps, sandboxes, egress hosts,
 credentials and other setup.
 
+The `admin` toolset also reads the tenant's **request log, logs and metrics** (`list_requests`,
+`get_request`, `list_logs`, the metric reads), for a person who holds `KN_OBSERVABILITY__READ`.
+
 Some of these reads come from **read-only grants**: `MANAGE_USERS`, `MANAGE_CONNECTED_APPS` and
 `MANAGE_SANDBOXES`. This server may use them to read what they show, for a person who holds them,
 and can never use them to change anything: a write that needs one is refused, whatever your person

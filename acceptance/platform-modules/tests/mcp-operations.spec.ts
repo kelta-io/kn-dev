@@ -1,7 +1,7 @@
 // Spec p8/05: kn-mcp's generated operation tools, one per `x-kn-agent` operation with a toolset,
 // always as the caller. Kelta Next only; every case skips until the stack has built p8/05
 // (support/slices.ts). The cases run in order: one changes the install's settings and restores
-// them. C9 (kn-files' tools) is deferred (spec §10 N1), so no case here reads an attachment.
+// them. C9's cases (kn-files' tools, `delegatedCallers`) have their own describe at the end.
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
 import {
@@ -26,6 +26,7 @@ import {
   ensureLatest,
   expectToolError,
   grant,
+  installApply,
   MODULE_ID,
   profileId,
   resultOf,
@@ -37,6 +38,8 @@ import {
   type Scratch,
   type Tool,
 } from "../support/mcp";
+import { closeFixture, delegatedClient, installActing, uninstall, type FixtureInstall } from "../support/delegated";
+import { ATTACHMENTS, createAttachment, dropParent, list as listAttachments, parentRecord, PNG, stored, type Parent } from "../support/files";
 import { forSlice } from "../support/slices";
 
 /** The hand-written tools a full admin catalog starts with (spec p5/14–16). */
@@ -736,5 +739,81 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
     for (const word of ["list_metric_definitions", "aggregate_records", "displayName", "drivers"]) expect(read, word).toContain(word);
     const configuration = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/configuration" })));
     expect(configuration).toContain("metrics");
+  });
+});
+
+// Spec p8/05 C9 (with p8/06 R7): kn-files' reads through kn-mcp, on its `delegatedCallers` routes,
+// which kn-mcp's consent names in `moduleRoutes`. A delegated token reaches only their `GET`, the
+// parent check is two-sided, and no token is forwarded to kn-files.
+test.describe("P8.05 C9 kn-files through kn-mcp", forSlice("p8/05"), () => {
+  test.describe.configure({ mode: "serial" });
+
+  let parent: Parent | null = null;
+  let attachment = "";
+  /** A fixture install consenting to kn-files' reads, with no grant of the parent's collection. */
+  let narrow: FixtureInstall | null = null;
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    parent = await parentRecord(request, admin);
+    attachment = await stored(request, admin, parent, PNG);
+  });
+
+  test.afterAll(async ({ request }) => {
+    await uninstall(request, admin, narrow);
+    await closeFixture();
+    if (parent !== null) await dropParent(request, parent);
+  });
+
+  test("list_attachments and get_attachment_content read a record's file, its mimeType the answer's Content-Type; a record the caller cannot read is not found", async ({ request }) => {
+    const target = parent as Parent;
+    const listed = documentOf(
+      await callTool(request, admin, "list_attachments", { filter: { collection: target.collection, record: target.record } }),
+    );
+    expect(rowsOf(listed).map((row) => row.id), JSON.stringify(listed)).toContain(attachment);
+    const read = await callTool(request, admin, "get_attachment_content", { id: attachment });
+    expect(read.isError, JSON.stringify(read.structuredContent)).toBe(false);
+    // kn-files answers every download as `application/octet-stream`; the blob carries that type,
+    // never the declared one or a sniffed one.
+    expect(read.structuredContent).toEqual({ mediaType: "application/octet-stream", bytes: PNG.length });
+    expect(read.content).toEqual([
+      {
+        type: "resource",
+        resource: {
+          uri: `kn://operations/getAttachmentContent/${attachment}`,
+          mimeType: "application/octet-stream",
+          blob: PNG.toString("base64"),
+        },
+      },
+    ]);
+    // Two-sided: an install that consents to the routes but reads no row of the parent's
+    // collection gets the parent's 404, though its caller reads it.
+    narrow = await installActing(request, admin, "p805-c9-narrow", {
+      system: ["KN_FILES__USE"],
+      moduleRoutes: [{ module: "kn-files", routes: ["attachments", "attachment", "content"] }],
+    });
+    const agent = await delegatedClient(request, admin, narrow);
+    const hidden = await listAttachments(request, agent, target);
+    expect(hidden.status, show(hidden)).toBe(404);
+    const own = await listAttachments(request, admin, target);
+    expect(own.status, show(own)).toBe(200);
+  });
+
+  test("a delegated POST /attachments and DELETE /attachments/{id} are 403 at the platform", async ({ request }) => {
+    const target = parent as Parent;
+    const agent = await delegatedClient(request, admin, narrow as FixtureInstall);
+    const created = await createAttachment(request, agent, target, PNG);
+    expect(created.status, show(created)).toBe(403);
+    const deleted = await call(request, agent, "DELETE", `${ATTACHMENTS}/${attachment}`);
+    expect(deleted.status, show(deleted)).toBe(403);
+    const still = await listAttachments(request, admin, target);
+    expect(resourcesOf(still).map((row) => row.id), show(still)).toContain(attachment);
+  });
+
+  test("kn-mcp's consent names KN_FILES__USE and kn-files' routes", async ({ request }) => {
+    const text = JSON.stringify(await installApply(request, admin, null));
+    expect(text).toContain("KN_FILES__USE");
+    expect(text).toContain("moduleRoutes");
+    expect(text).toContain("kn-files");
   });
 });

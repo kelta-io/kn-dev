@@ -270,6 +270,9 @@ paths:
   - path: /kn-protocol/modules/kn-files/
     spec: p6/04
     reason: "kn-files' manifest and package: its routes' permission, its port and its settings' guards (kn-dev spec p6/04 C4, C7, C9)."
+  - path: /kn-protocol/modules/kn-observability/package/module-routes.json
+    spec: p8/06
+    reason: "kn-observability's routes, their permission and delegatedCallers: which of the tenant's request log, logs and metrics a delegated token may read (kn-dev spec p8/06 R7)."
   - path: /kn-mcp/crates/
     spec: p5/14
     reason: "kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do"
@@ -302,7 +305,7 @@ paths:
     reason: "generates agent-tools.json and agent-surface.json: which operations an agent gets, their tier and gate, and the inputs of kn-mcp's grant (kn-dev spec p8/06 R2, R17)."
   - path: /kn-protocol/scripts/agent-grant.mjs
     spec: p8/06
-    reason: "writes kn-mcp's delegated grant (objects, system, readOnlySystem) into its manifest: a mistake widens what an agent may read for every caller (kn-dev spec p8/06 R2)."
+    reason: "writes kn-mcp's delegated grant (objects, system, readOnlySystem, moduleRoutes) into its manifest: a mistake widens what an agent may read for every caller (kn-dev spec p8/06 R2, R7)."
   - path: /kn-protocol/openapi/core/operation-plans.yaml
     spec: p8/06
     reason: "the operation plans: what an agent may draft and how a person's request is bound to the plan it carries out (kn-dev spec p8/06 R9, R10, R12)."

@@ -512,6 +512,13 @@ service profile with `delegation`, held by no user) must both permit it.
   `RecordGate::run_identity(tenant, actor, via)`. When the install is disabled, the next step's
   read is `403` and the run fails. An approval answered with a delegated token writes its outcome
   with `via`.
+- **Module routes** (kn-dev spec p8/06 R7, p8/05 C9). A delegated token reaches only a
+  `delegatedCallers` route's `GET` that the calling install consented to
+  (`permissions.delegated.moduleRoutes`), and the route's permission is decided through the
+  delegated principal. The target module never sees the token: the assertion carries
+  `caller.via`, and `POST /internal/modules/record-access` decides a `via` caller two-sided
+  (`record_tools::principal_record_access`; the delegation side is the `via` install's profile).
+  See [modules](modules.md) → Delegated reads of another module's route.
 
 ### Read-only delegated grants (kn-dev spec p8/06 R3, R4)
 

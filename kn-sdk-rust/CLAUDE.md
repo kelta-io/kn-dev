@@ -641,9 +641,23 @@ kn-identity's admin reads live on the issuer base (`/{slug}/connected-app-grants
 (the built URL is checked to stay on it and below the slug), no redirect is followed (C24), and a
 path is refused (`ClientError::Request`) before any request when it is not absolute, has an empty,
 `.` or `..` segment (also percent-encoded), an encoded `/` or `\`, a `\`, `?`, `#` or control
-character, or begins with `/modules/` (p8/06 R7 is deferred: no module route is open to delegated
-use). `request` is unchanged. Tests: `client::tests::{token_only_to_the_api_base_origin,
-no_dot_segments, issuer_paths_reach_the_slug, unlisted_module_path_refused}`.
+character, or begins with `/modules/`. `request` is unchanged. Tests:
+`client::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_reach_the_slug,
+unlisted_module_path_refused}`.
+
+## P8/06 R7 delegated module reads
+
+kn-dev spec p8/06 R7 and p8/05 C9 (security rules; Craig's decision 2026-12-08). A module route may
+declare `delegatedCallers: true` (`kn-routes`: only on a non-acting `required` route whose methods
+include `GET`; the derived `Route` carries it). `kn-module`'s `PlatformClient::module_get(module,
+path, query)` (JSON:API) and `module_bytes(module, path, query, max_bytes)` (`ModuleBytes
+{content_type, body}`, `Accept: */*`, a body past `max_bytes` refused as it streams) send a `GET`
+to `/{slug}/modules/{module}{path}`. The module id must pass `kn_jose::call::is_module_id` and the
+path the same segment checks as `request_path`; the token goes only to the API base's origin.
+`Outbound.max_body` lets the transport cap a body below `MAX_ANSWER_BYTES`. Tests:
+`client::tests::{module_route_needs_get, module_route_refuses_other_methods,
+bytes_refuses_a_long_content_length, bytes_stops_at_the_bound, bytes_keeps_content_type}`;
+`kn-routes` vectors `delegated-callers*`.
 
 ## P6/02 conditional updates
 

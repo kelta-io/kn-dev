@@ -4,8 +4,8 @@
 // Kelta Next only; every case skips until the stack has built p8/06 (support/slices.ts). The
 // cases run in order. Where kn-mcp makes no call a case needs (a DELETE or POST of a plan-tier
 // route, or an install without the read-only grants), a fixture module's delegated token stands in
-// for it (support/delegated.ts). R7 (kn-observability through `delegatedCallers`) is deferred with
-// p8/05 C9 (spec p8/05 §10 N1), so its two cases are skipped.
+// for it (support/delegated.ts). R7: kn-observability's routes through `delegatedCallers`, as kn-mcp's
+// consent (`moduleRoutes`) names them.
 import { randomUUID } from "node:crypto";
 
 import { expect, test, type APIRequestContext } from "@playwright/test";
@@ -50,6 +50,7 @@ import {
   userIdOf,
   withdraw,
 } from "../support/plans";
+import { MODULE as OBSERVABILITY, TRACE_ID, traced, waitForRequest } from "../support/observability";
 import { registerSecret } from "../support/run-secrets";
 import { forSlice } from "../support/slices";
 
@@ -363,7 +364,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
   });
 
   // -------------------------------------------------------------------------------------------
-  // Consent (R21) and kn-observability (R7, deferred)
+  // Consent (R21) and kn-observability (R7)
   // -------------------------------------------------------------------------------------------
 
   test("the upgrade's consent lists the read-only grants", async ({ request }) => {
@@ -376,8 +377,49 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     for (const refused of ["MODIFY_ALL_DATA", "MANAGE_MODULES", "MANAGE_DELEGATED_ADMINS"]) expect(text, refused).not.toContain(refused);
   });
 
-  // R7 is deferred with p8/05 C9 (spec p8/05 §10 N1): the delegated module-route mechanism needs one
-  // design call for both slices, so kn-observability's routes are not reachable by delegation yet.
-  test.skip("reads the request log and a request's spans through kn-observability", async () => {});
-  test.skip("an install without the moduleRoutes consent is 403 on kn-observability", async () => {});
+  test("reads the request log and a request's spans through kn-observability", async ({ request }) => {
+    // R7: the generated tools read kn-observability's `delegatedCallers` routes as the caller.
+    const names = (await toolsOf(request, admin)).map((tool) => tool.name);
+    for (const name of ["list_requests", "get_request", "list_request_spans", "get_request_span", "list_logs"]) {
+      expect(names, name).toContain(name);
+    }
+    const { requestId } = await traced(request, admin, "/api/me");
+    const row = await waitForRequest(request, admin, requestId);
+    const traceId = String(row.attributes.traceId);
+    expect(traceId).toMatch(TRACE_ID);
+    const listed = documentOf(await callTool(request, admin, "list_requests", { filter: { requestId } }));
+    expect(rowsOf(listed).length, JSON.stringify(listed)).toBe(1);
+    const detail = documentOf(await callTool(request, admin, "get_request", { traceId }));
+    expect(isRecord(detail.data) && detail.data.id, JSON.stringify(detail)).toBe(traceId);
+    const spans = documentOf(await callTool(request, admin, "list_request_spans", { traceId }));
+    const first = rowsOf(spans)[0];
+    expect(first, JSON.stringify(spans)).toBeDefined();
+    const span = documentOf(await callTool(request, admin, "get_request_span", { traceId, spanId: String(first.id) }));
+    expect(isRecord(span.data) && span.data.id, JSON.stringify(span)).toBe(first.id);
+  });
+
+  test("an install without the moduleRoutes consent is 403 on kn-observability", async ({ request }) => {
+    // R7, p8/05 C9: the route permission alone is not consent; `moduleRoutes` names the route. A
+    // delegated POST is refused even where the GET is consented.
+    let without: FixtureInstall | null = null;
+    let consented: FixtureInstall | null = null;
+    try {
+      without = await installActing(request, admin, "p806-r7-without", { system: ["KN_OBSERVABILITY__READ"] });
+      const plain = await delegatedClient(request, admin, without);
+      const refused = await call(request, plain, "GET", `${OBSERVABILITY}/requests`);
+      expect(refused.status, show(refused)).toBe(403);
+      consented = await installActing(request, admin, "p806-r7-consented", {
+        system: ["KN_OBSERVABILITY__READ"],
+        moduleRoutes: [{ module: "kn-observability", routes: ["requests"] }],
+      });
+      const agent = await delegatedClient(request, admin, consented);
+      const read = await call(request, agent, "GET", `${OBSERVABILITY}/requests`);
+      expect(read.status, show(read)).toBe(200);
+      const logs = await call(request, agent, "GET", `${OBSERVABILITY}/logs`);
+      expect(logs.status, `a route the consent does not name: ${show(logs)}`).toBe(403);
+    } finally {
+      await uninstall(request, admin, without);
+      await uninstall(request, admin, consented);
+    }
+  });
 });

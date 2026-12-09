@@ -656,6 +656,37 @@ place of the principal token, and the claim's `route.actsFor`. A failed mint ans
 **What a delegated token reaches** is the caller's grants intersected with the delegation
 profile's, decided at the edge and in core; see [authorization](authorization.md).
 
+### Delegated reads of another module's route (kn-dev spec p8/06 R7, p8/05 C9)
+
+Craig's decision, 2026-12-08. A delegated token (`amr` `delegated`, `act` = the calling install's
+principal) reaches a module route only when all of these hold; anything else is `403 FORBIDDEN`
+(a missing route too, so a delegated caller cannot probe which routes exist):
+
+- **The route opts in.** It declares `delegatedCallers: true` (`kn_routes::module::check`: a
+  `required`, non-acting route whose methods include `GET`). The flag travels in the derived
+  route's JSON (`edge-route.v1` `delegatedCallers`), like `oauthResource`; no column.
+- **`GET` only.** The edge (`kn-edge-core` pipeline, refusal `delegated-module-route`) and core
+  (`ModuleRoutes::admit`) admit a delegated token on that route's `GET` and nothing else.
+- **The calling install consented.** The install whose principal is `act` is `active` and its
+  manifest declares `permissions.delegated.moduleRoutes: [{module, routes: [routeId…]}]`, stored in
+  its grants (`installs::grants::Grants.module_routes`, `allows_module_route`); adding an entry
+  widens (`plan::module_routes_widening`). Core reads the consent at
+  the moment of the call (`module_routes::consented_route`).
+- **Both sides hold the route's permission.** Step (5) decides it through the delegated
+  principal (`delegated::holds`), so the permission must also be in the calling install's
+  `delegated.system` (p8/06 Q5) and held by the user.
+
+**The token is never forwarded.** The route call carries the target install's own principal
+token, as for any other caller, and core signs `caller.via = {type: "module", userId: <act>}`
+into the module-call assertion (kn-jose `CallerVia`). A target that asks
+`POST /internal/modules/record-access` with that assertion gets the two-sided answer (the user's
+grants intersected with the calling install's delegation profile, `record_tools::
+principal_record_access(..., via, ...)`), and audits `Actor::user_via`. DB tests:
+`modules_it::route_calls::{delegated_get_on_delegated_callers_carries_via_not_the_token,
+delegated_post_on_delegated_callers_is_403, delegated_without_consent_is_403}`,
+`authz_it::record_access::module_record_access_is_two_sided`,
+`authz_it::delegated::a_module_route_refuses_a_delegated_caller`.
+
 ### OAuth resources (kn-dev spec p8/07)
 
 **Declaring.** An acting route whose path holds no `*` or `**` may declare `oauthResource: true`

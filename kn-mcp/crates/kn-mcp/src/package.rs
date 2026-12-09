@@ -170,7 +170,9 @@ mod tests {
                 "GENERATE_DOCUMENTS",
                 "VIEW_CREDENTIALS",
                 "VIEW_EMAIL_LOG",
-                "SEND_EMAIL"
+                "SEND_EMAIL",
+                "KN_FILES__USE",
+                "KN_OBSERVABILITY__READ"
             ])
         );
     }

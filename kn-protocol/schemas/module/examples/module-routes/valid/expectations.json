@@ -578,5 +578,34 @@
         "responseHeaders": "module"
       }
     ]
+  },
+  "delegated-callers": {
+    "moduleId": "acc-files",
+    "derived": [
+      {
+        "id": "module.acc-files.attachments",
+        "owner": "module:acc-files",
+        "base": "root",
+        "tenant": true,
+        "path": "/modules/acc-files/attachments",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "target": {
+          "service": "kn-core"
+        },
+        "auth": "required",
+        "permission": "ACC__USE",
+        "kind": "http",
+        "delegatedCallers": true,
+        "timeouts": {
+          "readMs": 35000
+        },
+        "maxBodyBytes": 262144,
+        "cors": "edge",
+        "responseHeaders": "module"
+      }
+    ]
   }
 }

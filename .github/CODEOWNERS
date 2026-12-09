@@ -179,6 +179,8 @@
 /kn-files/ @cklinker
 # spec p6/04: kn-files' manifest and package: its routes' permission, its port and its settings' guards (kn-dev spec p6/04 C4, C7, C9).
 /kn-protocol/modules/kn-files/ @cklinker
+# spec p8/06: kn-observability's routes, their permission and delegatedCallers: which of the tenant's request log, logs and metrics a delegated token may read (kn-dev spec p8/06 R7).
+/kn-protocol/modules/kn-observability/package/module-routes.json @cklinker
 # spec p5/14: kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do
 /kn-mcp/crates/ @cklinker
 # spec p8/05: kn-mcp's manifest and package: its delegated grants, the consent's description and the settings that pick which operation tools an agent gets (kn-dev spec p8/05 C10, C14).
@@ -199,7 +201,7 @@
 /kn-protocol/generated/agent-surface.json @cklinker
 # spec p8/06: generates agent-tools.json and agent-surface.json: which operations an agent gets, their tier and gate, and the inputs of kn-mcp's grant (kn-dev spec p8/06 R2, R17).
 /kn-protocol/scripts/agent-surface.mjs @cklinker
-# spec p8/06: writes kn-mcp's delegated grant (objects, system, readOnlySystem) into its manifest: a mistake widens what an agent may read for every caller (kn-dev spec p8/06 R2).
+# spec p8/06: writes kn-mcp's delegated grant (objects, system, readOnlySystem, moduleRoutes) into its manifest: a mistake widens what an agent may read for every caller (kn-dev spec p8/06 R2, R7).
 /kn-protocol/scripts/agent-grant.mjs @cklinker
 # spec p8/06: the operation plans: what an agent may draft and how a person's request is bound to the plan it carries out (kn-dev spec p8/06 R9, R10, R12).
 /kn-protocol/openapi/core/operation-plans.yaml @cklinker

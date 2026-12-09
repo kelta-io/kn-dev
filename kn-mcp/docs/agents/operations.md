@@ -37,6 +37,11 @@ that answers no content (a delete) is `{done: {operation, id}}`. A result over t
 platform error is a tool error with the platform's `status` and `errors`, unchanged: a `403` means
 you may not, and the tool would not have been listed if you could never.
 
+A few tools read a module's own routes, such as an attachment's file or the request log. They only
+read. A file is answered as an embedded resource: its `blob` is the bytes in base64 and its
+`mimeType` is the file's type, exactly as stored; `structuredContent` gives `{mediaType, bytes}`. A
+file over about three quarters of `max-result-bytes` is `RESULT_TOO_LARGE`: you cannot read it here.
+
 ## Toolsets
 
 The tools come in toolsets, which the install can switch off (`operation-toolsets`), and a catalog

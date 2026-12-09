@@ -171,7 +171,13 @@ base, kn-identity's issuer routes too, kn-dev spec p8/06 R18) send one request, 
 token goes only to `KN_MODULE_API_BASE`'s origin and no redirect is followed; `request_path`
 refuses before any request a path that is not absolute, has an empty, `.` or `..` segment (also
 `%2e`), an encoded `/` or `\` (`%2F`, `%5C`), a `\`, `?`, `#` or control character, or begins with
-`/modules/` (no module route is open to delegated use). The
+`/modules/`. `module_get(module, path, query)` and `module_bytes(module, path, query, max_bytes)`
+send a `GET` to another module's route, `/{slug}/modules/{module}{path}` (kn-dev spec p8/05 C9,
+p8/06 R7): JSON:API for `module_get`, any body for `module_bytes` (`ModuleBytes {content_type,
+body}`, read up to `max_bytes`, a longer answer refused). They send only `GET`, check the module
+id and the path like `request_path`, and the platform admits a delegated token only on a route
+that declares `delegatedCallers` and that the calling install consented to
+(`permissions.delegated.moduleRoutes`). The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native
 call carries one. The client's deadline is the least of `KN_MODULE_API_TIMEOUT_MS` and the call's.

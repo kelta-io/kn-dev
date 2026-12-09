@@ -13,6 +13,7 @@
 //   permissions.delegated.system          the hand-written tools' grants (HAND_GRANTS) plus each
 //                                         delegationGrantable permission a read or a gate needs
 //   permissions.delegated.readOnlySystem  each delegationReadable permission a read or a gate needs
+//   permissions.delegated.moduleRoutes    the delegatedCallers routes the module-route reads use
 //
 // Meeting an any-of list (a collection's readPermission, or an operation's one-name gate):
 //   1. empty, or a member already in system (or readOnlySystem): nothing is added;
@@ -20,9 +21,17 @@
 //   3. else the first delegationReadable member, in catalog order, joins readOnlySystem;
 //   4. else nothing: the collection or operation is reported "not reachable by delegation".
 // Collections come first, by name; then the `toolset: admin` operations of tier read or plan, in
-// surface order. An operation behind a module route is left out: its permission comes with the
-// route's consent (R7, deferred), so no `moduleRoutes` are written. `userCollections`,
-// `directActions` and every other member of the manifest stay as they are.
+// surface order; then the operations behind a module route (`/{tenantSlug}/modules/<id>`, spec
+// p8/05 C9 and p8/06 R7, Craig 2026-12-08): each one of tier read in any toolset must be the `GET`
+// of a route of that module's package (modules/<id>/package/module-routes.json, its path with each
+// `{param}` read as `*`) that declares `delegatedCallers: true`. Its route key joins
+//
+//   permissions.delegated.moduleRoutes    `{module, routes}`, by module, its keys sorted
+//
+// and its gate permission is met as above, so the delegation side holds it (core decides the
+// route's permission two-sided). One without such a route is reported "not reachable by
+// delegation". `userCollections`, `directActions` and every other member of the manifest stay as
+// they are.
 //
 //   node scripts/agent-grant.mjs           # writes the manifest, prints the unreachable list
 //   node scripts/agent-grant.mjs --check   # fails when the committed manifest is stale
@@ -74,11 +83,40 @@ export function catalog() {
 /** Whether an operation is served behind a module route (`/{tenantSlug}/modules/<id>`). */
 const moduleRoute = (op) => /\/modules\//.test(op.server ?? '') || /^\/modules\//.test(op.path ?? '')
 
+/** The module id of an operation behind a module route, from its server. */
+const moduleOf = (op) => /\/modules\/([a-z][a-z0-9-]*)$/.exec(op.server ?? '')?.[1]
+
+/** Each module package's `module-routes.json` routes, by module id (absent: none). */
+export function moduleRoutesFiles() {
+  const out = {}
+  const modules = join(root, 'modules')
+  for (const id of existsSync(modules) ? readdirSync(modules).sort() : []) {
+    const file = join(modules, id, 'package/module-routes.json')
+    if (existsSync(file)) out[id] = read(file).routes ?? []
+  }
+  return out
+}
+
+/**
+ * The route key that serves `op` and admits a delegated caller: the route of its module whose
+ * path is the operation's with each `{param}` as `*`, whose methods hold the operation's, which
+ * declares `delegatedCallers`, and the operation is a `GET`. `undefined` otherwise.
+ */
+export function delegatedRouteKey(op, routesByModule) {
+  const module = moduleOf(op)
+  if (!module || op.method !== 'GET') return undefined
+  const path = (op.path ?? '').replace(/\{[^}]+\}/g, '*')
+  const route = (routesByModule[module] ?? []).find(
+    (r) => r.path === path && (r.methods ?? []).includes('GET') && r.delegatedCallers === true,
+  )
+  return route?.key
+}
+
 /**
  * The grant from the inputs: `{system, readOnlySystem, objects, unreachable}`. `objects` keeps an
  * existing entry's other actions (`current` is the manifest's current `objects`).
  */
-export function grant({ operations, collections, permissions, current = [] }) {
+export function grant({ operations, collections, permissions, current = [], routes = {} }) {
   const order = new Map(permissions.map((p, i) => [p.name, i]))
   const byName = new Map(permissions.map((p) => [p.name, p]))
   const system = [...HAND_GRANTS]
@@ -113,12 +151,32 @@ export function grant({ operations, collections, permissions, current = [] }) {
     if (needed === undefined) continue
     if (!meet([needed])) unreachable.push({ kind: 'operation', name: op.operationId, needs: [needed] })
   }
+  const keys = new Map()
+  for (const op of operations) {
+    if (!moduleRoute(op) || op.tier !== 'read' || !op.toolset) continue
+    const needed = op.gate && typeof op.gate === 'object' ? op.gate.system : undefined
+    const key = delegatedRouteKey(op, routes)
+    if (key === undefined) {
+      unreachable.push({ kind: 'operation', name: op.operationId, needs: ['a delegatedCallers GET route'] })
+      continue
+    }
+    if (needed !== undefined && !meet([needed])) {
+      unreachable.push({ kind: 'operation', name: op.operationId, needs: [needed] })
+      continue
+    }
+    const module = moduleOf(op)
+    if (!keys.has(module)) keys.set(module, new Set())
+    keys.get(module).add(key)
+  }
+  const moduleRoutes = [...keys.keys()]
+    .sort(cmp)
+    .map((module) => ({ module, routes: [...keys.get(module)].sort(cmp) }))
   const kept = new Map(current.map((o) => [o.collection, o.actions ?? []]))
   const objects = reads.map((name) => {
     const others = (kept.get(name) ?? []).filter((a) => a !== 'read')
     return { collection: name, actions: ['read', ...others] }
   })
-  return { system, readOnlySystem, objects, unreachable }
+  return { system, readOnlySystem, objects, moduleRoutes, unreachable }
 }
 
 /** The manifest with the grant written into it; every other member as it was. */
@@ -128,6 +186,7 @@ export function manifestWith(manifest, g) {
   const { system: _s, readOnlySystem: _r, objects: _o, moduleRoutes: _m, ...rest } = delegated
   const out = { system: g.system }
   if (g.readOnlySystem.length > 0) out.readOnlySystem = g.readOnlySystem
+  if ((g.moduleRoutes ?? []).length > 0) out.moduleRoutes = g.moduleRoutes
   out.objects = g.objects
   next.permissions.delegated = { ...out, ...rest }
   return next
@@ -139,6 +198,7 @@ const defaults = () => {
     operations: read(SURFACE).operations,
     collections: read(COLLECTIONS).collections,
     permissions: catalog(),
+    routes: moduleRoutesFiles(),
     manifest,
   }
 }

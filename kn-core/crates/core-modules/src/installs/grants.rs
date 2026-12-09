@@ -80,7 +80,51 @@ pub fn declared_delegated(manifest: &Value) -> Grants {
     grants.user_collections = user_collections_of(delegated);
     grants.direct_actions = direct_actions_of(delegated);
     grants.read_only_system = read_only_system_of(delegated);
+    grants.module_routes = module_routes_of(delegated);
     grants
+}
+
+/// A grant set's `moduleRoutes` (kn-dev spec p8/05 C9, p8/06 R7): one entry per module, sorted by
+/// module, its keys sorted without repeats; an entry without a module id or a key is left out.
+fn module_routes_of(set: Option<&Value>) -> Vec<crate::principals::ModuleRouteGrant> {
+    let mut by_module: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for entry in set
+        .and_then(|s| s.get("moduleRoutes"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(module) = entry.get("module").and_then(Value::as_str) else {
+            continue;
+        };
+        let keys = entry
+            .get("routes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned);
+        by_module.entry(module.to_owned()).or_default().extend(keys);
+    }
+    by_module
+        .into_iter()
+        .filter(|(_, routes)| !routes.is_empty())
+        .map(|(module, routes)| crate::principals::ModuleRouteGrant {
+            module,
+            routes: routes.into_iter().collect(),
+        })
+        .collect()
+}
+
+/// The stored or declared `moduleRoutes` as JSON, in its fixed order.
+fn module_routes_json(grants: &Grants) -> Value {
+    json!(
+        grants
+            .module_routes
+            .iter()
+            .map(|grant| json!({"module": grant.module, "routes": grant.routes}))
+            .collect::<Vec<_>>()
+    )
 }
 
 /// A grant set's `readOnlySystem` (kn-dev spec p8/06 R3), in its order, without repeats.
@@ -191,6 +235,7 @@ fn of_set(permissions: Option<&Value>) -> Grants {
         user_collections: Vec::new(),
         direct_actions: false,
         read_only_system: Vec::new(),
+        module_routes: Vec::new(),
     }
 }
 
@@ -252,6 +297,10 @@ pub fn stored(grants: &Grants) -> Value {
         let names: BTreeSet<&str> = grants.read_only_system.iter().map(String::as_str).collect();
         value["readOnlySystem"] = json!(names);
     }
+    // Kn-dev spec p8/05 C9, p8/06 R7: the same, for `moduleRoutes`, sorted by module and key.
+    if !grants.module_routes.is_empty() {
+        value["moduleRoutes"] = module_routes_json(grants);
+    }
     value
 }
 
@@ -262,6 +311,7 @@ pub fn of_stored(value: &Value) -> Grants {
     grants.user_collections = user_collections_of(Some(value));
     grants.direct_actions = direct_actions_of(Some(value));
     grants.read_only_system = read_only_system_of(Some(value));
+    grants.module_routes = module_routes_of(Some(value));
     grants
 }
 
@@ -676,6 +726,14 @@ pub fn delegated_consent(manifest: &Value, acting: bool, catalog: &Catalog, owne
                 "disclosure": READ_ONLY_SYSTEM_DISCLOSURE,
             });
         }
+        // Kn-dev spec p8/05 C9, p8/06 R7: other modules' routes the module may read for a caller.
+        if !grants.module_routes.is_empty() {
+            consent["moduleRoutes"] = json!({
+                "kind": "moduleRoutes",
+                "routes": module_routes_json(&grants),
+                "disclosure": MODULE_ROUTES_DISCLOSURE,
+            });
+        }
         // Kn-dev spec p5/16 C8: approvals declare no permission list, so every delegated grant
         // passes them, decisions included.
         consent["disclosure"] = json!(APPROVALS_DISCLOSURE);
@@ -686,6 +744,11 @@ pub fn delegated_consent(manifest: &Value, acting: bool, catalog: &Catalog, owne
 /// Kn-dev spec p8/06 R3: what the consent screen says of `readOnlySystem`.
 pub const READ_ONLY_SYSTEM_DISCLOSURE: &str = "This module may read what these permissions show, for each signed-in \
      caller who holds them. It can never use them to change anything.";
+
+/// Kn-dev spec p8/05 C9, p8/06 R7: what the consent screen says of `moduleRoutes`.
+pub const MODULE_ROUTES_DISCLOSURE: &str = "This module may read these routes of other modules for each signed-in \
+     caller, only with GET, never beyond what the caller may read there, and only where the caller and this module \
+     both hold the route's permission.";
 
 /// Kn-dev spec p5/16 C6: what the consent screen says of `directActions`.
 pub const DIRECT_ACTIONS_DISCLOSURE: &str = "This module may call, for each signed-in caller, every module action \
@@ -1149,6 +1212,67 @@ mod tests {
         assert_eq!(only_acting["system"].as_array().unwrap().len(), 1);
         assert_eq!(only_acting["system"][0]["name"], API_ACCESS);
         assert!(delegated_consent(&plain, false, &catalog, &Owned::default()).is_none());
+    }
+
+    /// Kn-dev spec p8/05 C9, p8/06 R7: `moduleRoutes` is read per module with its keys sorted
+    /// and unique, stored and read back as declared, allows only a listed key of a listed module,
+    /// and is consented with its disclosure.
+    #[test]
+    fn module_routes_are_stored_and_consented() {
+        let set = delegated(json!({
+            "system": ["VIEW_ALL"],
+            "moduleRoutes": [
+                {"module": "kn-observability", "routes": ["requests", "logs"]},
+                {"module": "kn-files", "routes": ["content", "attachments", "content"]},
+            ],
+        }));
+        let listed: Vec<(&str, Vec<&str>)> = set
+            .module_routes
+            .iter()
+            .map(|g| (g.module.as_str(), g.routes.iter().map(String::as_str).collect()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("kn-files", vec!["attachments", "content"]),
+                ("kn-observability", vec!["logs", "requests"]),
+            ]
+        );
+        assert!(set.allows_module_route("kn-files", "content"));
+        assert!(!set.allows_module_route("kn-files", "upload"));
+        assert!(!set.allows_module_route("acc-crm", "content"));
+        let kept = stored(&set);
+        assert_eq!(
+            kept["moduleRoutes"],
+            json!([
+                {"module": "kn-files", "routes": ["attachments", "content"]},
+                {"module": "kn-observability", "routes": ["logs", "requests"]},
+            ])
+        );
+        assert_eq!(of_stored(&kept).module_routes, set.module_routes);
+        assert!(
+            stored(&delegated(json!({"system": ["VIEW_ALL"]})))
+                .get("moduleRoutes")
+                .is_none()
+        );
+        assert!(of_stored(&json!({"system": ["VIEW_ALL"]})).module_routes.is_empty());
+
+        let manifest = json!({"permissions": {"delegated": {
+            "system": ["VIEW_ALL"],
+            "moduleRoutes": [{"module": "kn-files", "routes": ["attachments"]}],
+        }}});
+        let consent = delegated_consent(&manifest, true, &catalog(), &Owned::default()).unwrap();
+        assert_eq!(
+            consent["moduleRoutes"],
+            json!({
+                "kind": "moduleRoutes",
+                "routes": [{"module": "kn-files", "routes": ["attachments"]}],
+                "disclosure": MODULE_ROUTES_DISCLOSURE,
+            })
+        );
+        let without = json!({"permissions": {"delegated": {"system": ["VIEW_ALL"]}}});
+        let consent = delegated_consent(&without, true, &catalog(), &Owned::default()).unwrap();
+        assert!(consent.get("moduleRoutes").is_none());
     }
 
     /// Kn-dev spec p5/14 C5: a caller whose catalog holds `MODIFY_ALL` (every data action) beside

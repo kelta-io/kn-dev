@@ -174,6 +174,21 @@ async fn an_acting_route_sends_the_delegated_token_not_the_principal_token(
 }
 
 #[sqlx::test(migrations = false)]
+async fn delegated_get_on_delegated_callers_carries_via_not_the_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::delegated_get_on_delegated_callers_carries_via_not_the_token(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn delegated_post_on_delegated_callers_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::delegated_post_on_delegated_callers_is_403(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn delegated_without_consent_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::delegated_without_consent_is_403(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_revoked_pat_source_is_401_before_any_call(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::a_revoked_pat_source_is_401_before_any_call(pool, connect).await;
 }

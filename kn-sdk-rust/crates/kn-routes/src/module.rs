@@ -249,6 +249,9 @@ pub struct ModuleRoute {
     /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1); only on a `required` acting
     /// route whose path holds no `*` and no `**`.
     pub oauth_resource: bool,
+    /// `true`: the route admits a delegated token on its `GET` (kn-dev spec p8/05 C9, p8/06 R7);
+    /// only on a `required` `http` route without `actsFor` whose methods hold `GET`.
+    pub delegated_callers: bool,
     /// Request headers core forwards beside spec p4/06 C14's allowlist (kn-dev spec p5/14 C4), as
     /// declared: at most [`MAX_REQUEST_HEADERS`] distinct names, only on a `required` route.
     pub request_headers: Vec<String>,
@@ -487,7 +490,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 13] = [
+const MEMBERS: [&str; 14] = [
     "key",
     "path",
     "methods",
@@ -496,6 +499,7 @@ const MEMBERS: [&str; 13] = [
     "kind",
     "actsFor",
     "oauthResource",
+    "delegatedCallers",
     "requestHeaders",
     "timeoutMs",
     "maxBodyBytes",
@@ -771,6 +775,36 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     };
 
+    // Kn-dev spec p8/05 C9, p8/06 R7: `delegatedCallers` is `true`, and only on a required http
+    // route that does not act for its caller and serves GET: the one method it admits a delegated
+    // token on.
+    let delegated_callers = match object.get("delegatedCallers") {
+        None => false,
+        Some(Value::Bool(true)) => {
+            let serves_get = methods.as_ref().is_some_and(|m| m.contains(&Method::Get));
+            if auth == Some(Auth::Public)
+                || kind.is_some_and(|kind| kind != Kind::Http)
+                || object.contains_key("actsFor")
+                || (methods.is_some() && !serves_get)
+            {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/delegatedCallers"),
+                    "delegatedCallers is only on a required http route without actsFor whose methods hold GET",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem(
+                "const",
+                format!("{at}/delegatedCallers"),
+                "delegatedCallers must be true",
+            ));
+            false
+        }
+    };
+
     let request_headers = entry_request_headers(object, &at, auth, problems);
 
     let answer = entry_answer(object, &at, problems);
@@ -841,6 +875,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         kind: kind?,
         acts_for,
         oauth_resource,
+        delegated_callers,
         request_headers,
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
@@ -1004,6 +1039,7 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         kind: route.kind,
         acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
         oauth_resource: route.oauth_resource,
+        delegated_callers: route.delegated_callers,
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
             idle_ms: stream.then_some(STREAM_IDLE_MS),
@@ -1364,6 +1400,65 @@ mod tests {
         table[0].acts_for = None;
         table[0].oauth_resource = true;
         assert!(validate(&table, ApiPrefixes::contract()).is_err());
+    }
+
+    /// Kn-dev spec p8/05 C9, p8/06 R7: `delegatedCallers` only on a required http route without
+    /// `actsFor` whose methods hold `GET`; the derived route carries it, serialized only when
+    /// `true`, and the table refuses it anywhere compile would never derive it.
+    #[test]
+    fn delegated_callers_admit_get_only() {
+        let route = |extra: Value| {
+            let mut route = json!({"key": "files", "path": "/files/*", "methods": ["GET", "POST"],
+                "auth": "required", "permission": "ACC__USE"});
+            for (k, v) in extra.as_object().unwrap() {
+                route[k] = v.clone();
+            }
+            route
+        };
+        let checked = check_value(&file(json!([route(json!({"delegatedCallers": true}))]))).unwrap();
+        assert!(checked.routes[0].delegated_callers);
+        let derived = compile("acc-files", &checked);
+        assert!(derived[0].delegated_callers);
+        assert_eq!(serde_json::to_value(&derived[0]).unwrap()["delegatedCallers"], true);
+        validate(&derived, ApiPrefixes::contract()).unwrap();
+        check_document(&derived, ApiPrefixes::contract()).unwrap();
+        let plain = compile("acc-files", &check_value(&file(json!([route(json!({}))]))).unwrap());
+        assert!(!plain[0].delegated_callers);
+        assert!(
+            serde_json::to_value(&plain[0])
+                .unwrap()
+                .get("delegatedCallers")
+                .is_none()
+        );
+        for refused in [
+            route(json!({"delegatedCallers": true, "methods": ["POST"]})),
+            route(json!({"delegatedCallers": true, "kind": "sse", "methods": ["GET"]})),
+            route(json!({"delegatedCallers": true, "actsFor": "caller"})),
+        ] {
+            assert_eq!(
+                one(refused.clone()),
+                ["notAllowed /routes/0/delegatedCallers"],
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            one(
+                json!({"key": "hook", "path": "/hook", "methods": ["GET"], "auth": "public",
+                "delegatedCallers": true})
+            ),
+            ["notAllowed /routes/0/delegatedCallers"]
+        );
+        assert_eq!(
+            one(route(json!({"delegatedCallers": false}))),
+            ["const /routes/0/delegatedCallers"]
+        );
+        // The table refuses the flag on an acting route and on a route without GET.
+        let mut acting_table = derived.clone();
+        acting_table[0].acts_for = Some(crate::ActsFor::Caller);
+        assert!(validate(&acting_table, ApiPrefixes::contract()).is_err());
+        let mut post_only = derived.clone();
+        post_only[0].methods = Some(vec![Method::Post]);
+        assert!(validate(&post_only, ApiPrefixes::contract()).is_err());
     }
 
     /// Kn-dev spec p8/07 C1, B8: a resource has one URI, so a path with `*` or `**` is refused.

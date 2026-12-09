@@ -2624,7 +2624,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_FILES__USE"
-      }
+      },
+      "toolset": "files"
     },
     {
       "area": "modules/kn-files",
@@ -2646,7 +2647,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_FILES__USE"
-      }
+      },
+      "toolset": "files"
     },
     {
       "area": "modules/kn-files",
@@ -2680,7 +2682,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_FILES__USE"
-      }
+      },
+      "toolset": "files"
     },
     {
       "area": "modules/kn-files",
@@ -2720,7 +2723,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_OBSERVABILITY__READ"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "modules/kn-observability",
@@ -2732,7 +2736,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_OBSERVABILITY__READ"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "modules/kn-observability",
@@ -2744,7 +2749,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_OBSERVABILITY__READ"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "modules/kn-observability",
@@ -2756,7 +2762,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_OBSERVABILITY__READ"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "modules/kn-observability",
@@ -2768,7 +2775,8 @@
       "tier": "read",
       "gate": {
         "system": "KN_OBSERVABILITY__READ"
-      }
+      },
+      "toolset": "admin"
     },
     {
       "area": "modules/kn-observability",
@@ -2780,7 +2788,34 @@
       "tier": "read",
       "gate": {
         "system": "KN_OBSERVABILITY__READ"
-      }
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "modules/kn-observability",
+      "server": "/{tenantSlug}/modules/kn-observability",
+      "method": "GET",
+      "path": "/requests/{traceId}/spans",
+      "operationId": "listRequestSpans",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "modules/kn-observability",
+      "server": "/{tenantSlug}/modules/kn-observability",
+      "method": "GET",
+      "path": "/requests/{traceId}/spans/{spanId}",
+      "operationId": "getRequestSpan",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "KN_OBSERVABILITY__READ"
+      },
+      "toolset": "admin"
     },
     {
       "area": "modules/oauth-protected-resource",

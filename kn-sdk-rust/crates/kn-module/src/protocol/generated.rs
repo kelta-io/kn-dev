@@ -220,7 +220,7 @@ pub mod manifest {
                 })
         }
     }
-    ///`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
+    ///`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `moduleRoutes` (kn-dev spec p8/05 C9, p8/06 R7), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
     pub struct DelegatedGrantSet {
@@ -232,6 +232,13 @@ pub mod manifest {
         pub direct_actions: ::std::option::Option<bool>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub fields: ::std::option::Option<GrantSetFields>,
+        ///kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): other modules' routes the module may call for each signed-in caller with a delegated token, `GET` only. Each entry names a module and route keys of its `module-routes.json` that declare `delegatedCallers: true`. Core admits such a call only for an install whose stored delegated grants name the module and key, decides the route's `permission` two-sided (so `system` must also hold it, a `delegationGrantable` permission of that module's catalog, p8/06 §5 Q5), and never forwards the delegated token: the call carries the signed `caller.via`. The consent lists the routes (`{kind: "moduleRoutes", routes}`); a route key not named before widens. A name that is not, or no longer, a `delegatedCallers` route of an active install is refused at the call (`403`), not at plan, so the two modules install in any order. Allowed only in `permissions.delegated`, never in `permissions`.
+        #[serde(
+            rename = "moduleRoutes",
+            default,
+            skip_serializing_if = "::std::vec::Vec::is_empty"
+        )]
+        pub module_routes: ::std::vec::Vec<DelegatedGrantSetModuleRoutesItem>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub objects: ::std::option::Option<GrantSetObjects>,
         ///kn-dev spec p8/06 R3: system permissions the module may use for a caller **for reads only** (a `GET` or `HEAD`, or a compute-only `POST`), never for a write. 0–16 names, each a catalog entry with `delegationReadable: true` and not also in `system`; otherwise the plan refuses it `PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated-read"`. Stored as grant rows of the install's delegation profile with `read_only = true`, filtered by the catalog's `delegationReadable` at every decision. The consent lists them as `{kind: "readOnlySystem", permissions, setupGrade}`; the consenting admin must hold each (`CONSENT_EXCEEDS_CALLER`), and adding one widens.
@@ -249,6 +256,131 @@ pub mod manifest {
             skip_serializing_if = "::std::option::Option::is_none"
         )]
         pub user_collections: ::std::option::Option<DelegatedGrantSetUserCollections>,
+    }
+    ///`DelegatedGrantSetModuleRoutesItem`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct DelegatedGrantSetModuleRoutesItem {
+        ///The other module's id.
+        pub module: DelegatedGrantSetModuleRoutesItemModule,
+        ///Route keys of that module's `module-routes.json`.
+        pub routes: ::std::vec::Vec<DelegatedGrantSetModuleRoutesItemRoutesItem>,
+    }
+    ///The other module's id.
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct DelegatedGrantSetModuleRoutesItemModule(::std::string::String);
+    impl ::std::ops::Deref for DelegatedGrantSetModuleRoutesItemModule {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<DelegatedGrantSetModuleRoutesItemModule>
+    for ::std::string::String {
+        fn from(value: DelegatedGrantSetModuleRoutesItemModule) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for DelegatedGrantSetModuleRoutesItemModule {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{1,62}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{1,62}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for DelegatedGrantSetModuleRoutesItemModule {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for DelegatedGrantSetModuleRoutesItemModule {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for DelegatedGrantSetModuleRoutesItemModule {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///`DelegatedGrantSetModuleRoutesItemRoutesItem`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct DelegatedGrantSetModuleRoutesItemRoutesItem(::std::string::String);
+    impl ::std::ops::Deref for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<DelegatedGrantSetModuleRoutesItemRoutesItem>
+    for ::std::string::String {
+        fn from(value: DelegatedGrantSetModuleRoutesItemRoutesItem) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[a-z][a-z0-9-]{0,55}$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-z][a-z0-9-]{0,55}$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for DelegatedGrantSetModuleRoutesItemRoutesItem {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
     }
     ///`DelegatedGrantSetReadOnlySystemItem`
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2679,7 +2811,7 @@ pub mod manifest {
 }
 /// Types of kn-protocol `schemas/module/module-routes.v1.schema.json`.
 pub mod module_routes {
-    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may declare `oauthResource: true` (kn-dev spec p8/07 C1): only a `required` route with `actsFor` and a path without `*` or `**`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may declare `oauthResource: true` (kn-dev spec p8/07 C1): only a `required` route with `actsFor` and a path without `*` or `**`, else the member is `notAllowed`. A route may declare `delegatedCallers: true` (kn-dev spec p8/05 C9, p8/06 R7): only a `required` `http` route without `actsFor` whose `methods` hold `GET`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct ModuleRoutes {
@@ -2701,6 +2833,12 @@ pub mod module_routes {
         pub answer: ::std::option::Option<RouteAnswer>,
         ///`required`: a signed-in caller who holds `API_ACCESS` and `permission`. `public`: no credential is read; the module gets the raw body and the caller's headers and verifies its provider's signature.
         pub auth: RouteAuth,
+        ///kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): the route admits a delegated token (`amr` `delegated`: an agent module such as kn-mcp acting for its signed-in caller) on its `GET`. Every other method of the route stays `403` to a delegated token, at the edge and in core. Core admits the call only for an acting install that consented to the route (its manifest's `permissions.delegated.moduleRoutes` names this module and key, and its `delegated.system` holds the route's `permission`), decides the route's permission two-sided (the caller's side and the install's delegation side), and **never forwards the delegated token**: the call carries the module's usual credentials, and the signed `caller.via` names the acting install, so a platform check the module makes for the caller (`POST /internal/modules/record-access`) is two-sided too. Only on a `required` route of `kind` `http` without `actsFor` whose `methods` hold `GET`: anywhere else the member is `notAllowed`. The derived edge route carries it. The plan shows it, and an upgrade that adds it widens consent.
+        #[serde(
+            rename = "delegatedCallers",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub delegated_callers: ::std::option::Option<::serde_json::Value>,
         ///Unique in the file. The derived route's id is `module.<moduleId>.<key>`, and a route call's `route.key` claim names it.
         pub key: RouteKey,
         ///`sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20).

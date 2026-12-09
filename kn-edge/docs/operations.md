@@ -287,7 +287,10 @@ then (JWT check 12, `jwt::Delegation`):
   `{amr: "delegated"}`, so `session-only` and `credential-issuance` refuse it. Neither side is a
   platform admin. An actor without a delegation profile is `403`.
 - `403` on the realtime socket and on every `sse` route (a stream ends with its credential, and
-  kn-service's step 14 names no delegated one), and on every module path.
+  kn-service's step 14 names no delegated one), and on every module path but one: the `GET` of a
+  module route that declares `delegatedCallers` (kn-dev spec p8/06 R7, p8/05 C9; Craig,
+  2026-12-08). Core then checks the calling install's `permissions.delegated.moduleRoutes` consent
+  and never forwards the token. Test: `pipeline::tests::delegated_callers_admit_a_delegated_get_only`.
 
 Each check-12 or principal failure is the one `401` with `WWW-Authenticate`
 (`auth.refused` reasons `delegated-malformed`, `delegated-source-revoked`,

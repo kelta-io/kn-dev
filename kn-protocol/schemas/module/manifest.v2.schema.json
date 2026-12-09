@@ -333,7 +333,7 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
+      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `readOnlySystem` (kn-dev spec p8/06 R3), `moduleRoutes` (kn-dev spec p8/05 C9, p8/06 R7), `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
       "properties": {
         "system": { "$ref": "#/$defs/grantSet/properties/system" },
         "readOnlySystem": {
@@ -357,6 +357,27 @@
               "maxItems": 4,
               "uniqueItems": true,
               "items": { "enum": ["read", "create", "edit", "delete"] }
+            }
+          }
+        },
+        "moduleRoutes": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "kn-dev spec p8/05 C9, p8/06 R7 (Craig, 2026-12-08): other modules' routes the module may call for each signed-in caller with a delegated token, `GET` only. Each entry names a module and route keys of its `module-routes.json` that declare `delegatedCallers: true`. Core admits such a call only for an install whose stored delegated grants name the module and key, decides the route's `permission` two-sided (so `system` must also hold it, a `delegationGrantable` permission of that module's catalog, p8/06 §5 Q5), and never forwards the delegated token: the call carries the signed `caller.via`. The consent lists the routes (`{kind: \"moduleRoutes\", routes}`); a route key not named before widens. A name that is not, or no longer, a `delegatedCallers` route of an active install is refused at the call (`403`), not at plan, so the two modules install in any order. Allowed only in `permissions.delegated`, never in `permissions`.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["module", "routes"],
+            "properties": {
+              "module": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "description": "The other module's id." },
+              "routes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$" },
+                "description": "Route keys of that module's `module-routes.json`."
+              }
             }
           }
         },

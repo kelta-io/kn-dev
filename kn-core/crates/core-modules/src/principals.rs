@@ -120,6 +120,17 @@ pub struct FieldGrant {
     pub visibility: Visibility,
 }
 
+/// One `permissions.delegated.moduleRoutes` entry (kn-dev spec p8/05 C9, p8/06 R7): the route
+/// keys of another module whose `GET` the module may call for a caller, each a route that declares
+/// `delegatedCallers`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleRouteGrant {
+    /// The other module's id.
+    pub module: String,
+    /// Its route keys, sorted, without repeats.
+    pub routes: Vec<String>,
+}
+
 /// The grants a principal's profile holds: a module version's declared `permissions` (manifest
 /// v2, C15a), which slice 03's consent approved. `API_ACCESS` is added, never listed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -140,9 +151,20 @@ pub struct Grants {
     /// Kn-dev spec p8/06 R3: `permissions.delegated.readOnlySystem`, in the manifest's order. Only a
     /// delegation profile holds any (its `delegatedReadOnlySystem`); empty everywhere else.
     pub read_only_system: Vec<String>,
+    /// Kn-dev spec p8/05 C9, p8/06 R7: `permissions.delegated.moduleRoutes`, sorted by module. Only
+    /// an install's stored delegated grants hold any; core reads them when a delegated token calls
+    /// a `delegatedCallers` route. Empty everywhere else.
+    pub module_routes: Vec<ModuleRouteGrant>,
 }
 
 impl Grants {
+    /// Kn-dev spec p8/05 C9, p8/06 R7: whether `moduleRoutes` names `module`'s route `key`.
+    pub fn allows_module_route(&self, module: &str, key: &str) -> bool {
+        self.module_routes
+            .iter()
+            .any(|grant| grant.module == module && grant.routes.iter().any(|route| route == key))
+    }
+
     /// The grant names an audit entry lists (C25): `system:<name>`, `object:<collection>:<actions>`,
     /// `field:<collection>.<field>:<visibility>`, (kn-dev spec p5/14 C5) `userCollections:<actions>`
     /// and (kn-dev spec p5/16 C6) `directActions`. `API_ACCESS`, always held, is not listed.
@@ -171,6 +193,11 @@ impl Grants {
         }
         for name in &self.read_only_system {
             names.insert(format!("readOnlySystem:{name}"));
+        }
+        for grant in &self.module_routes {
+            for key in &grant.routes {
+                names.insert(format!("moduleRoute:{}.{key}", grant.module));
+            }
         }
         names
     }

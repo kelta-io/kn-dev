@@ -1,7 +1,10 @@
-//! The operation tools (kn-dev spec p8/05 C1–C8, as p8/06 R17 amends them): one MCP tool for each
-//! operation of kn-protocol's `generated/agent-tools.json` that is tagged with a toolset, is tier
-//! `read` or `write`, is served under `/{tenantSlug}/api/` or below the slug of kn-identity's issuer
-//! base (never `/{slug}/modules/`), and that no hand-written tool claims ([`CLAIMS`]); and one draft
+//! The operation tools (kn-dev spec p8/05 C1–C9, as p8/06 R7 and R17 amend them): one MCP tool for
+//! each operation of kn-protocol's `generated/agent-tools.json` that is tagged with a toolset, is
+//! tier `read` or `write`, is served under `/{tenantSlug}/api/`, below the slug of kn-identity's
+//! issuer base (never `/{slug}/modules/`), or is a `GET` read of a module this install's manifest
+//! consents to in `permissions.delegated.moduleRoutes` (`/{tenantSlug}/modules/<id>`, p8/05 C9: the
+//! platform admits only the consented `delegatedCallers` routes), and that no hand-written tool
+//! claims ([`CLAIMS`]); and one draft
 //! tool, `draft_<name>`, for each `plan`-tier operation in a toolset, whose call is always
 //! `POST /api/operation-plans` (p8/06 R9): it stores a plan the person carries out with
 //! `kelta approve`, and changes nothing else.
@@ -18,10 +21,18 @@
 //! called directly (its draft tool sends only the plan), and an operation in a security area (kn-protocol
 //! `schemas/agent/security-areas.json`, through the link `crates/kn-mcp/agent-schemas`) is never a
 //! direct-call tool unless it is tier `read`.
+//!
+//! A module route whose success is not JSON (a file's bytes) answers one embedded `resource` item:
+//! `blob` base64, `mimeType` the answer's `Content-Type` exactly, `uri`
+//! `kn://operations/<operationId>/<path parameters>` (a label: `resources/read` of it is `-32002`),
+//! and `structuredContent` `{mediaType, bytes}`; its bytes are bounded at
+//! `floor(max-result-bytes × 3 / 4)` (p8/05 C5).
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 use std::time::Instant;
 
+use base64::Engine as _;
 use http::Method;
 use serde_json::{Map, Value, json};
 
@@ -37,6 +48,13 @@ pub const AGENT_TOOLS: &str = include_str!("../agent/agent-tools.json");
 pub const SECURITY_AREAS: &str = include_str!("../agent-schemas/security-areas.json");
 /// kn-protocol `schemas/agent/toolsets.json` (C7).
 pub const TOOLSETS: &str = include_str!("../agent-schemas/toolsets.json");
+/// kn-mcp's own manifest (kn-protocol `modules/kn-mcp/kn-module.json`): its
+/// `permissions.delegated.moduleRoutes` names the modules whose routes it may read (p8/05 C9).
+pub const MANIFEST: &str = include_str!("../module/kn-module.json");
+/// The prefix of a module route's server (p8/05 C9): `/{tenantSlug}/modules/<id>`.
+pub const MODULE_SERVER_PREFIX: &str = "/{tenantSlug}/modules/";
+/// The prefix of a blob's `uri` (p8/05 C5): a label, never a resource kn-mcp serves.
+pub const BLOB_URI_PREFIX: &str = "kn://operations/";
 
 /// The default of the module setting `max-operation-tools` (C7).
 pub const DEFAULT_MAX_OPERATION_TOOLS: usize = 100;
@@ -65,6 +83,42 @@ pub const JSON_API: &str = "application/vnd.api+json";
 
 /// What a result over `max-result-bytes` asks for (C5).
 const HINT: &str = "Ask for fewer fields or a smaller page.size.";
+/// What a blob over its bound says (C5).
+const BLOB_HINT: &str =
+    "The file is larger than this install's max-result-bytes allows; open it in the app instead.";
+
+/// The modules whose routes this install's manifest consents to read
+/// (`permissions.delegated.moduleRoutes[].module`, p8/05 C9).
+pub static CONSENTED_MODULES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+    serde_json::from_str::<Value>(MANIFEST)
+        .ok()
+        .and_then(|manifest| {
+            manifest
+                .pointer("/permissions/delegated/moduleRoutes")
+                .and_then(Value::as_array)
+                .map(|grants| {
+                    grants
+                        .iter()
+                        .filter_map(|grant| grant.get("module").and_then(Value::as_str))
+                        .map(str::to_owned)
+                        .collect()
+                })
+        })
+        .unwrap_or_default()
+});
+
+/// A module id: `^[a-z][a-z0-9-]{1,62}$` (kn-protocol `manifest.v2`).
+fn is_module_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && (2..=63).contains(&id.len())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// The bytes a blob may have so that its base64 stays within `max_bytes` (C5).
+pub fn blob_bound(max_bytes: usize) -> usize {
+    max_bytes / 4 * 3 + (max_bytes % 4) * 3 / 4
+}
 
 /// Every hand-written tool and the operations it serves (C6). A claimed operation gets no
 /// operation tool: the hand-written one adds an enum from the catalog read, a wait, a pairing
@@ -307,6 +361,10 @@ pub struct Operation {
     pub path: String,
     /// The OpenAPI file it is in.
     pub file: String,
+    /// The module of a module route (`/{tenantSlug}/modules/<id>`, p8/05 C9).
+    pub module: Option<String>,
+    /// Its success is not JSON:API (a file's bytes): the result is a blob (C5).
+    pub blob: bool,
     /// The security area it is in (spec p8/04 R11), by name.
     pub security_area: Option<String>,
     /// `title`.
@@ -331,8 +389,8 @@ pub enum Exclusion {
     NoToolset,
     /// Its tier is `plan` (C8): no direct tool, only its draft tool (p8/06 R17).
     Plan,
-    /// Its server is neither the tenant's `/api/**` nor below the issuer base's slug (C1, p8/06
-    /// R18), or it is a module route.
+    /// Its server is neither the tenant's `/api/**`, below the issuer base's slug (C1, p8/06 R18)
+    /// nor a `GET` read of a module this install consents to (C9).
     Server,
     /// A hand-written tool serves it (C6).
     Claimed,
@@ -362,8 +420,19 @@ impl Operation {
     }
 
     /// Whether its server and path are ones this build calls (C1, spec p8/06 R18): the tenant's
-    /// `/api/**`, or kn-identity's issuer base below `/{slug}/` but never `/{slug}/modules/`.
+    /// `/api/**`, kn-identity's issuer base below `/{slug}/` but never `/{slug}/modules/`, or a
+    /// `GET` read of a module route of a module the manifest consents to (C9). A JSON:API answer
+    /// or a blob; any other success of the tenant's or the issuer's server is JSON:API.
     pub fn served(&self) -> bool {
+        if let Some(module) = &self.module {
+            return self.method == Method::GET
+                && self.tier == Tier::Read
+                && self.body.is_none()
+                && CONSENTED_MODULES.contains(module);
+        }
+        if self.blob {
+            return false;
+        }
         match self.server.as_str() {
             TENANT_SERVER => self.path.starts_with("/api/"),
             ISSUER_SERVER => {
@@ -619,11 +688,19 @@ impl Operation {
             about.push_str(detail);
         }
         let description = format!("{about}\n\n{tier_line}");
-        let base = if text("server") == ISSUER_SERVER {
+        let module = text("server")
+            .strip_prefix(MODULE_SERVER_PREFIX)
+            .filter(|id| is_module_id(id))
+            .map(str::to_owned);
+        let base = if module.is_some() {
+            Base::Module
+        } else if text("server") == ISSUER_SERVER {
             Base::Tenant
         } else {
             Base::Api
         };
+        // A `204` names no media type: no blob.
+        let blob = !matches!(text("successMediaType"), "" | JSON_API);
         let security_area = security_area_of(&file, &path);
         Ok(Self {
             name: text("name").to_owned(),
@@ -653,6 +730,8 @@ impl Operation {
             security_area,
             path,
             file,
+            module,
+            blob,
             operation_id,
         })
     }
@@ -1442,10 +1521,17 @@ fn build(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResult> {
     let rest = match op.base {
         Base::Api => op.path.strip_prefix("/api/"),
         Base::Tenant => op.path.strip_prefix("/{slug}/"),
+        Base::Module => op.path.strip_prefix('/'),
     }
     .unwrap_or(&op.path);
     let mut segments = Vec::new();
-    for segment in rest.split('/') {
+    if op.base == Base::Module {
+        segments.push(op.module.clone().unwrap_or_default());
+    }
+    for segment in rest
+        .split('/')
+        .filter(|s| !(op.base == Base::Module && s.is_empty()))
+    {
         match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
             Some(name) => segments.push(scalar(value(name)).unwrap_or_default()),
             None => segments.push(segment.to_owned()),
@@ -1681,6 +1767,12 @@ async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize
         Ok(request) => request,
         Err(result) => return result,
     };
+    if op.blob {
+        return match api.bytes(request, blob_bound(max_bytes)).await {
+            Ok(file) => sized(blob(op, arguments, &file), max_bytes, BLOB_HINT),
+            Err(error) => platform_error(error, max_bytes, BLOB_HINT),
+        };
+    }
     match api.send(request).await {
         // `204`: the platform answered no document.
         Ok(Value::Null) => {
@@ -1694,6 +1786,37 @@ async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize
         Ok(document) => sized(ToolResult::ok(document), max_bytes, HINT),
         Err(error) => platform_error(error, max_bytes, HINT),
     }
+}
+
+/// A non-JSON success as one embedded `resource` item (C5): `blob` base64, `mimeType` the
+/// answer's `Content-Type` exactly (`application/octet-stream` without one), `uri`
+/// `kn://operations/<operationId>/<path parameters>`; `structuredContent` `{mediaType, bytes}`.
+fn blob(op: &Operation, arguments: &Value, file: &kn_module::client::ModuleBytes) -> ToolResult {
+    let media_type = file
+        .content_type
+        .clone()
+        .unwrap_or_else(|| "application/octet-stream".to_owned());
+    let ids: Vec<String> = op
+        .parameters
+        .iter()
+        .filter(|p| p.path)
+        .map(|p| scalar(arguments.get(&p.name)).unwrap_or_default())
+        .collect();
+    let uri = format!(
+        "{BLOB_URI_PREFIX}{}{}",
+        op.operation_id,
+        crate::platform::tenant_path(&ids)
+    );
+    let mut result = ToolResult::ok(json!({"mediaType": media_type, "bytes": file.body.len()}));
+    result.content = Some(Box::new(json!([{
+        "type": "resource",
+        "resource": {
+            "uri": uri,
+            "mimeType": media_type,
+            "blob": base64::engine::general_purpose::STANDARD.encode(&file.body),
+        }
+    }])));
+    result
 }
 
 /// A draft's call (spec p8/06 R17): the created plan, plus `approval: {command}`, the command the

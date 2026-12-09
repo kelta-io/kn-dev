@@ -822,13 +822,18 @@ impl ModuleRoutes {
                 return Err(Refusal::forbidden());
             }
             match caller {
+                // Kn-dev spec p8/05 C9, p8/06 R7: a delegated caller's call names the acting install
+                // in the signed `caller.via`; the delegated token itself is never forwarded.
                 RecordCaller::User(principal) => Some((
                     principal.user_id,
                     Caller {
                         sub: principal.user_id.to_string(),
                         user_type: principal.user_type.clone(),
                         source: None,
-                        via: None,
+                        via: identity.via().map(|install| kn_jose::call::CallerVia {
+                            kind: kn_jose::call::VIA_MODULE.to_owned(),
+                            user_id: install.to_string(),
+                        }),
                     },
                 )),
                 _ => return Err(ApiError::unauthorized().into()),
@@ -850,15 +855,28 @@ impl ModuleRoutes {
     async fn admit(&self, head: &RequestHead, body: Body) -> Result<Admission, Refusal> {
         let inner = &self.inner;
         let gate = &inner.gate;
-        // (1) The assertion, as on every route; never a module acting for its caller (kn-dev spec
-        // p5/01 C12): no module makes another act. A `service` assertion is refused below, in
-        // (4)'s transaction, when its `sub` is an install's principal (kn-dev spec p6/02 C6).
+        // (1) The assertion, as on every route. A module acting for its caller (kn-dev spec p5/01
+        // C12) reaches only the `GET` of a `delegatedCallers` route its install consented to
+        // (kn-dev spec p8/05 C9, p8/06 R7), checked in (4) once the route is known; a delegated
+        // request that is not a `GET` is refused here, before anything is read. A `service`
+        // assertion is refused below, in (4)'s transaction, when its `sub` is an install's
+        // principal (kn-dev spec p6/02 C6).
         let identity = gate.identify(head).await?;
-        if identity.is_delegated() {
+        let delegated = identity.is_delegated();
+        if delegated && head.method != axum::http::Method::GET {
             return Err(Refusal::forbidden());
         }
+        // A delegated request learns nothing of what is installed: a missing module or route is
+        // `403`, as a route it may not call.
+        let missing = || {
+            if delegated {
+                Refusal::forbidden()
+            } else {
+                Refusal::not_found()
+            }
+        };
         // (2) The rest goes on a request line: an encoded separator would not survive it.
-        let (module_id, rest) = split(head.uri.path()).ok_or_else(Refusal::not_found)?;
+        let (module_id, rest) = split(head.uri.path()).ok_or_else(missing)?;
         if encoded_separator(rest) {
             return Err(Refusal::invalid_path());
         }
@@ -891,7 +909,15 @@ impl ModuleRoutes {
         // read now in their own short platform read.
         let (served, platform_module) = match installed {
             Some(served) => (served, false),
-            None => (platform_served(&inner.db, module_id).await?, true),
+            None => (
+                platform_served(&inner.db, module_id)
+                    .await
+                    .map_err(|refusal| match refusal.error.status() {
+                        StatusCode::NOT_FOUND if delegated => Refusal::forbidden(),
+                        _ => refusal,
+                    })?,
+                true,
+            ),
         };
         let install_call = match &inner.modules {
             Some(modules) if !platform_module => admission::load(modules, &mut tx, module_id)
@@ -902,14 +928,19 @@ impl ModuleRoutes {
         let segments: Vec<&str> = head.uri.path().split('/').skip(2).collect();
         let (key, route, redirect_hosts) = {
             let matched = kn_routes::module::find(served.routes.iter().map(|r| &r.route), &segments, method)
-                .ok_or_else(Refusal::not_found)?;
+                .ok_or_else(missing)?;
             let entry = served
                 .routes
                 .iter()
                 .find(|r| r.route.id == matched.id)
-                .ok_or_else(Refusal::not_found)?;
+                .ok_or_else(missing)?;
             (entry.key.clone(), entry.route.clone(), entry.redirect_hosts.clone())
         };
+        // (4), continued (kn-dev spec p8/05 C9, p8/06 R7): a delegated request reaches only a
+        // `delegatedCallers` route that its acting install's stored delegated grants name.
+        if delegated {
+            consented_route(&mut tx, &identity, &route, module_id, &key).await?;
+        }
         // Kn-dev spec p8/07 C4: core's own `401`s on a resource route name its metadata.
         let metadata = {
             let public_base: String = platform.get(PUBLIC_BASE_URL).unwrap_or_default();
@@ -1394,8 +1425,34 @@ fn not_deployed() -> Refusal {
     .retry()
 }
 
-/// Kn-dev spec p5/17 C20: the routes of `module_id` as a distribution platform module, served
-/// to every routable tenant with no install, or `404`.
+/// Kn-dev spec p8/05 C9, p8/06 R7: whether a delegated request may call `route` (`key` of
+/// `module_id`): the route declares `delegatedCallers` and the request is its `GET`, and the
+/// acting install (the assertion's `act`, the delegation `via`) is an install of this tenant whose
+/// stored delegated grants name the route in `moduleRoutes`. Anything else is `403`. The caller's
+/// and the install's permissions are decided after, two-sided, in [`ModuleRoutes::check_caller`].
+async fn consented_route(
+    tx: &mut kn_db::TenantTx<'_>,
+    identity: &Identity,
+    route: &Route,
+    module_id: &str,
+    key: &str,
+) -> Result<(), Refusal> {
+    if !route.delegated_callers || route.acts_for.is_some() {
+        return Err(Refusal::forbidden());
+    }
+    let via = identity.via().ok_or_else(Refusal::forbidden)?;
+    let install = core_modules::installs::store::by_principal(tx, via)
+        .await
+        .map_err(|e| Refusal::from(ApiError::busy(&e.to_string())))?
+        .ok_or_else(Refusal::forbidden)?;
+    let consented = install
+        .delegated_grants
+        .as_ref()
+        .map(core_modules::installs::grants::of_stored)
+        .is_some_and(|grants| grants.allows_module_route(module_id, key));
+    if consented { Ok(()) } else { Err(Refusal::forbidden()) }
+}
+
 /// Kn-dev spec p6/02 C6: whether a `service` assertion's `sub` is the principal of one of the
 /// tenant's installs (a module's own principal), read in the route's transaction. A `service`
 /// assertion with no subject is treated as one: it is refused.
@@ -1409,6 +1466,8 @@ async fn is_install_principal(tx: &mut kn_db::TenantTx<'_>, subject: Option<Uuid
         .map_err(|e| ApiError::busy(&e.to_string()).into())
 }
 
+/// Kn-dev spec p5/17 C20: the routes of `module_id` as a distribution platform module, served
+/// to every routable tenant with no install, or `404`.
 async fn platform_served(db: &Db, module_id: &str) -> Result<Served, Refusal> {
     let mut ptx = db
         .begin_platform_read(core_modules::store::REGISTRY_READ)

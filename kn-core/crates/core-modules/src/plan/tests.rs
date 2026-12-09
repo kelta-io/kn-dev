@@ -1151,6 +1151,58 @@ fn widening_table_delegated() {
     assert!(route_widening(Some(&routes_file(json!([acting]))), Some(&routes_file(json!([plain])))).is_empty());
 }
 
+/// Kn-dev spec p8/05 C9, p8/06 R7: a module route key added to `moduleRoutes` widens (`kind:
+/// capability` at its module entry, `after` the added keys); the same or fewer keys do not. A route
+/// that newly sets `delegatedCallers` widens at its route; one that drops it does not, and a new
+/// route shows it.
+#[test]
+fn module_routes_widen() {
+    let manifest = |routes: Value| json!({"permissions": {"delegated": {"moduleRoutes": routes}}});
+    let before = manifest(json!([{"module": "kn-files", "routes": ["attachments"]}]));
+    let after = manifest(json!([
+        {"module": "kn-files", "routes": ["attachments", "content"]},
+        {"module": "kn-observability", "routes": ["logs"]},
+    ]));
+    let found = widened(&side(&before, None, "tenant"), &side(&after, None, "tenant"));
+    assert_eq!(
+        found,
+        vec![
+            json!({"kind": "capability", "pointer": "/permissions/delegated/moduleRoutes/0",
+                "before": null, "after": {"module": "kn-files", "routes": ["content"]}}),
+            json!({"kind": "capability", "pointer": "/permissions/delegated/moduleRoutes/1",
+                "before": null, "after": {"module": "kn-observability", "routes": ["logs"]}}),
+        ]
+    );
+    assert!(widened(&side(&after, None, "tenant"), &side(&before, None, "tenant")).is_empty());
+    assert!(widened(&side(&after, None, "tenant"), &side(&after, None, "tenant")).is_empty());
+
+    let route = |flag: bool| {
+        let mut route = json!({"key": "attachments", "path": "/attachments", "methods": ["GET", "POST"],
+            "auth": "required", "permission": "KN_FILES__USE"});
+        if flag {
+            route["delegatedCallers"] = json!(true);
+        }
+        routes_file(json!([route]))
+    };
+    assert_eq!(
+        route_widening(Some(&route(false)), Some(&route(true))),
+        vec![
+            json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
+            "before": {"delegatedCallers": null}, "after": {"delegatedCallers": true}})
+        ]
+    );
+    assert!(route_widening(Some(&route(true)), Some(&route(false))).is_empty());
+    assert_eq!(
+        route_widening(None, Some(&route(true)))[0]["after"]["delegatedCallers"],
+        true
+    );
+    assert!(
+        route_widening(None, Some(&route(false)))[0]["after"]
+            .get("delegatedCallers")
+            .is_none()
+    );
+}
+
 /// Kn-dev spec p5/14 C5: adding `permissions.delegated.userCollections`, or an action to it,
 /// widens (`kind: object` at its `actions`); the same or fewer actions do not. Its consent entry is
 /// consent, so it moves the digest.
@@ -1202,16 +1254,20 @@ fn user_collections_widens() {
 }
 
 /// Kn-dev spec p5/15 C1, p8/05 C10: kn-mcp's delegated system grants are exactly its three setup
-/// grants, each setup-grade, and `GENERATE_DOCUMENTS`, which is not; every one is
+/// grants, each setup-grade, and `GENERATE_DOCUMENTS`, which is not, with p8/06 R2's generated
+/// ones (p8/05 C9's `KN_FILES__USE` and p8/06 R7's `KN_OBSERVABILITY__READ` among them); every one is
 /// delegation-grantable in core's seeded catalog, and the consenting admin must hold every one.
 #[test]
 fn delegated_setup_grants_are_setup_grade_and_bound() {
     let manifest: Value = serde_json::from_str(include_str!("../../../../modules/kn-mcp/kn-module.json")).unwrap();
     let mut catalog = Catalog::default();
-    // Core's catalog and kn-notify's: kn-dev spec p8/06 R2 generates grants of both.
+    // Core's catalog, kn-notify's, and (kn-dev spec p8/05 C9, p8/06 R7) the route permissions of
+    // kn-files and kn-observability: kn-dev spec p8/06 R2 generates grants of each.
     for seed in [
         include_str!("../../../../metadata/system/records/permissions.json"),
         include_str!("../../../../modules/kn-notify/package/records/permissions.json"),
+        include_str!("../../../../modules/kn-files/package/records/permissions.json"),
+        include_str!("../../../../modules/kn-observability/package/records/permissions.json"),
     ] {
         let seed: Value = serde_json::from_str(seed).unwrap();
         for row in seed["records"].as_array().unwrap() {
@@ -1232,14 +1288,16 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
             "GENERATE_DOCUMENTS",
             "VIEW_CREDENTIALS",
             "VIEW_EMAIL_LOG",
-            "SEND_EMAIL"
+            "SEND_EMAIL",
+            "KN_FILES__USE",
+            "KN_OBSERVABILITY__READ"
         ]
     );
     assert_eq!(
         delegated.read_only_system,
         ["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES"]
     );
-    let not_setup_grade = ["GENERATE_DOCUMENTS", "VIEW_CREDENTIALS", "SEND_EMAIL"];
+    let not_setup_grade = ["GENERATE_DOCUMENTS", "VIEW_CREDENTIALS", "SEND_EMAIL", "KN_FILES__USE"];
     for name in &delegated.system {
         let facts = &catalog.permissions[name];
         assert!(facts.delegation_grantable && !facts.platform_only, "{name}");

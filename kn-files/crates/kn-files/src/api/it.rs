@@ -337,3 +337,45 @@ async fn content_streams_the_stored_bytes_to_a_reader(
         .await;
     assert_ne!(answer.status, StatusCode::OK);
 }
+
+/// Kn-dev spec p8/05 C9: a delegated call (core signed `caller.via`) reads a stored file, and its
+/// audit event names the user and the install it acted through; a delegated `POST` or `DELETE`
+/// is `403` and writes nothing.
+#[sqlx::test(migrations = false)]
+async fn delegated_call_audits_via(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = Stack::new(pool, connect).await;
+    let row = s.stored("cases", "r1", PDF).await;
+    let via = Uuid::now_v7();
+    let before = s.audit_payloads().await.len();
+    let path = format!("/attachments/{}/content", row.id);
+    let answer = s.route_via(via, "content", Method::GET, &path).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.body.as_ref(), PDF);
+    let events = s.audit_payloads().await;
+    let issued: Vec<&Value> = events[before..]
+        .iter()
+        .filter(|e| {
+            e.to_string()
+                .contains("files.attachment.download-link-issued")
+        })
+        .collect();
+    assert_eq!(issued.len(), 1, "{events:?}");
+    let text = issued[0].to_string();
+    assert!(text.contains(&s.user.to_string()), "{text}");
+    assert!(
+        text.contains(&format!(r#""via":{{"type":"module","userId":"{via}"}}"#)),
+        "{text}"
+    );
+    let one = format!("/attachments/{}", row.id);
+    let deleted = s.route_via(via, "attachment", Method::DELETE, &one).await;
+    assert_eq!(deleted.status, StatusCode::FORBIDDEN);
+    let created = s
+        .route_via(via, "attachments", Method::POST, "/attachments")
+        .await;
+    assert_eq!(created.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        s.audit_payloads().await.len(),
+        events.len(),
+        "a refused write audits nothing"
+    );
+}

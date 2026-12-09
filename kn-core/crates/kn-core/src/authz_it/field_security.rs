@@ -567,6 +567,13 @@ const REACH: Duration = Duration::from_millis(500);
 #[sqlx::test(migrations = false)]
 async fn a_grant_moves_the_head_and_the_outbox_together(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect, all()).await;
+    // Hold the relay before counting: it may still be publishing (and deleting) the setup's
+    // rows, which would move the count under the test.
+    let mut relay = w.h.db.begin_platform("test: hold the relay").await.unwrap();
+    sqlx::query("SELECT partition FROM outbox_partition ORDER BY partition FOR UPDATE")
+        .execute(relay.conn())
+        .await
+        .unwrap();
     let (head, outbox) = (w.head().await, w.outbox().await);
     let (writer, _pending) = w.staged("hidden", "HIDDEN").await;
     writer.rollback().await.unwrap();
@@ -575,11 +582,6 @@ async fn a_grant_moves_the_head_and_the_outbox_together(pool: PgPoolOptions, con
         (head, outbox),
         "a rollback moves neither"
     );
-    let mut relay = w.h.db.begin_platform("test: hold the relay").await.unwrap();
-    sqlx::query("SELECT partition FROM outbox_partition ORDER BY partition FOR UPDATE")
-        .execute(relay.conn())
-        .await
-        .unwrap();
     let (writer, pending) = w.staged("hidden", "HIDDEN").await;
     w.h.emitter.outbox().commit(writer, vec![pending]).await.unwrap();
     assert_eq!(w.head().await, head + 1);

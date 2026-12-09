@@ -6736,7 +6736,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_FILES__USE"
-        }
+        },
+        "toolset": "files"
       },
       "summary": "The parent's STORED attachments, newest first.",
       "description": "Needs read access to the parent. Both filters are required: a missing one is `400\nrequired` with `source.parameter` naming it. A parent the caller cannot read, or that does\nnot exist, answers `404 NOT_FOUND`. `links.next` is present when more rows follow; it\nrepeats the filters and the page size with `page[after]`, the last row's id.\n`meta.editable` is whether the caller may edit the parent, the check a create or delete\nmakes (kn-dev spec p4/16 C9): the attachments view shows attach and delete only when it is\n`true`. A failed check is `424 FILES_ACCESS_UNAVAILABLE`, never a guess.",
@@ -6806,7 +6807,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_FILES__USE"
-        }
+        },
+        "toolset": "files"
       },
       "summary": "One attachment, PENDING or STORED.",
       "description": "Needs read access to the parent. A `DELETING` attachment is `404 NOT_FOUND`, as is an id that is not a UUID.",
@@ -6870,7 +6872,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_FILES__USE"
-        }
+        },
+        "toolset": "files"
       },
       "summary": "The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).",
       "description": "Needs read access to the parent, the check a get makes: a parent the caller cannot read is\n`404 NOT_FOUND`, before any byte. Not STORED is `409 ATTACHMENT_NOT_STORED`. The module\nroute is `responseMode: stream`: kn-files streams the object from the store without\nbuffering it, and the edge passes it through. `Content-Length` is the stored size; a store\nobject of another size is `424 FILES_STORE_UNAVAILABLE`. `Content-Type` is\n`application/octet-stream` and `Content-Disposition` is `attachment; filename=\"<ASCII\nfallback>\"; filename*=UTF-8''<RFC 5987 name>`: every download is saved, never rendered.\nEach download is audited (`files.attachment.download-link-issued`) before its first byte.\nThe attachments view's download row action is this route with `save: true`.",
@@ -6902,7 +6905,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's visible log records (`kn.visible`, C7), newest first.",
       "description": "",
@@ -7023,7 +7027,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's endpoints (route and method) with requests in the range (spec p5/18 C8).",
       "description": "",
@@ -7133,7 +7138,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One metric's time series, one point per step (spec p5/18 C8).",
       "description": "",
@@ -7246,7 +7252,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's request counts, errors and latency over a range (spec p5/18 C8).",
       "description": "",
@@ -7319,7 +7326,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "The tenant's requests (entry spans), newest first.",
       "description": "",
@@ -7477,7 +7485,8 @@
         "tier": "read",
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
-        }
+        },
+        "toolset": "admin"
       },
       "summary": "One request's trace, the tenant's spans only.",
       "description": "",
@@ -7490,6 +7499,82 @@
           "schema": {
             "type": "string",
             "pattern": "^[0-9A-Fa-f]{32}$"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_request_spans",
+      "operationId": "listRequestSpans",
+      "server": "/{tenantSlug}/modules/kn-observability",
+      "method": "GET",
+      "path": "/requests/{traceId}/spans",
+      "file": "openapi/modules/kn-observability.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "KN_OBSERVABILITY__READ"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One request's spans, oldest first, each a spans resource.",
+      "description": "The rows of a request view's interval tree (kn-dev spec p4/16 C10). The trace id is checked as `getRequest` checks it; no query parameter is taken (`400 INVALID_QUERY`).",
+      "parameters": [
+        {
+          "name": "traceId",
+          "in": "path",
+          "required": true,
+          "description": "Either case, answered lower case; all zeros is `400 INVALID_TRACE_ID`.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_request_span",
+      "operationId": "getRequestSpan",
+      "server": "/{tenantSlug}/modules/kn-observability",
+      "method": "GET",
+      "path": "/requests/{traceId}/spans/{spanId}",
+      "file": "openapi/modules/kn-observability.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "KN_OBSERVABILITY__READ"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One span of a request's trace, with its exposed attributes.",
+      "description": "A span the tenant's trace does not hold is `404 SPAN_NOT_FOUND` (kn-dev spec p4/16 C10); a span id that is not 16 hexadecimal digits is `400 INVALID_SPAN_ID`.",
+      "parameters": [
+        {
+          "name": "traceId",
+          "in": "path",
+          "required": true,
+          "description": "Either case, answered lower case; all zeros is `400 INVALID_TRACE_ID`.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{32}$"
+          }
+        },
+        {
+          "name": "spanId",
+          "in": "path",
+          "required": true,
+          "description": "16 hexadecimal digits, either case.",
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{16}$"
           }
         }
       ],

@@ -198,6 +198,10 @@
           "const": true,
           "description": "(kn-dev spec p8/07 C1, C22) Only on a route derived from a module route that declares `oauthResource: true` (owner `module:<moduleId>`, auth `required`, `actsFor` `caller`, a path with no `*` and no `**`): the route is an OAuth protected resource. The edge serves its RFC 9728 metadata, names it in every `401`'s challenge, and admits on it a resource token whose `aud` is exactly its resource URI (C3–C5). Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
         },
+        "delegatedCallers": {
+          "const": true,
+          "description": "(kn-dev spec p8/05 C9, p8/06 R7) Only on a route derived from a module route that declares `delegatedCallers: true` (owner `module:<moduleId>`, auth `required`, kind `http`, no `actsFor`, methods holding `GET`): the edge admits a delegated token (`amr` `delegated`) on the route's `GET`. Every other method, and every other module route, stays `403` to a delegated token. Core then admits the call only for an install that consented to the route (`permissions.delegated.moduleRoutes`) and never forwards the token. Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
+        },
         "timeouts": {
           "type": "object",
           "additionalProperties": false,

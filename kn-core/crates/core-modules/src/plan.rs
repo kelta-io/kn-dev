@@ -1164,6 +1164,27 @@ fn read_only_system_widening(before: &Value, after: &Value, out: &mut Vec<Value>
     }
 }
 
+/// Kn-dev spec p8/05 C9, p8/06 R7: each route key `after`'s `moduleRoutes` names that `before`'s
+/// does not widens, at its module entry's pointer in `after`.
+fn module_routes_widening(before: &Value, after: &Value, out: &mut Vec<Value>) {
+    let old = grants::declared_delegated(before);
+    for (i, grant) in grants::declared_delegated(after).module_routes.iter().enumerate() {
+        let added: Vec<&String> = grant
+            .routes
+            .iter()
+            .filter(|key| !old.allows_module_route(&grant.module, key))
+            .collect();
+        if !added.is_empty() {
+            out.push(widening(
+                "capability",
+                format!("/permissions/delegated/moduleRoutes/{i}"),
+                Value::Null,
+                json!({"module": grant.module, "routes": added}),
+            ));
+        }
+    }
+}
+
 /// Kn-dev spec p5/16 C1: whether `entry` differs from `previous` only by turning `direct` off,
 /// which narrows: no widening.
 fn only_direct_turned_off(previous: &Value, entry: &Value) -> bool {
@@ -1202,6 +1223,7 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
     user_collections_widening(before.manifest, after.manifest, &mut out);
     direct_actions_widening(before.manifest, after.manifest, &mut out);
     read_only_system_widening(before.manifest, after.manifest, &mut out);
+    module_routes_widening(before.manifest, after.manifest, &mut out);
     for name in ["actions", "jobs", "subscriptions", "hooks", "validators"] {
         let olds = keyed(before.manifest, name, "key");
         for (i, entry) in list(after.manifest, name).iter().enumerate() {
@@ -1305,7 +1327,8 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
 /// `before`'s, as `capability` widenings with `file` and a pointer into `after`'s file. A route
 /// is matched by its `key`. An added route widens, and so does a route that becomes `public`, a
 /// changed `permission`, an added method, a changed `kind`, a changed `path`, a newly listed
-/// request header (kn-dev spec p5/14 C4) and a newly set `oauthResource` (kn-dev spec p8/07 C1);
+/// request header (kn-dev spec p5/14 C4), a newly set `oauthResource` (kn-dev spec p8/07 C1) and
+/// a newly set `delegatedCallers` (kn-dev spec p8/05 C9);
 /// `before` and
 /// `after` hold the members that widen. A removed route or method, a route that stops being
 /// `public`, and a changed `timeoutMs` or `maxBodyBytes` do not.
@@ -1332,6 +1355,9 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 }
                 if route.oauth_resource {
                     now["oauthResource"] = json!(true);
+                }
+                if route.delegated_callers {
+                    now["delegatedCallers"] = json!(true);
                 }
                 if !route.request_headers.is_empty() {
                     now["requestHeaders"] = json!(route.request_headers);
@@ -1373,6 +1399,12 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.oauth_resource && !old.oauth_resource {
                     was.insert("oauthResource".into(), Value::Null);
                     now.insert("oauthResource".into(), json!(true));
+                }
+                // Kn-dev spec p8/05 C9, p8/06 R7: a route that starts admitting delegated callers
+                // widens.
+                if route.delegated_callers && !old.delegated_callers {
+                    was.insert("delegatedCallers".into(), Value::Null);
+                    now.insert("delegatedCallers".into(), json!(true));
                 }
                 // Kn-dev spec p5/14 C4: a request header the route did not list before widens; a
                 // removed one does not. Names compare case-insensitively.
