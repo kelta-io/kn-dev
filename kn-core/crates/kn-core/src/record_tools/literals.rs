@@ -15,7 +15,7 @@ use core_metadata::flows::FLOWS;
 use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, WriteError};
-use core_model::kernel::{COLLECTIONS, FIELDS};
+use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use core_model::spec::AUDIT_FIELDS;
 use core_model::{Collection, FlowAccess};
 use futures::FutureExt as _;
@@ -78,8 +78,10 @@ fn active(row: &Record) -> bool {
     row.get("active").and_then(Value::as_bool) != Some(false)
 }
 
-/// The active collection `name`, its flow access and its field names (`id` and the audit fields
-/// included), or `None` when there is none.
+/// The active collection `name`, its flow access and its field names, or `None` when there is
+/// none. The names are the record API's: `id` and the fields of the collection as it resolves
+/// (spec p2/05: a companion, such as a `CURRENCY` field's `<name>_currency_code`, is a field of
+/// the resolved collection, which reads, filters, sorts and groups by it).
 async fn target(context: &HookContext<'_>, tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<Target>, WriteError> {
     let collections = registry(context, COLLECTIONS)?;
     let Some(row) = store::find_by(tx, collections, "name", &json!(name))
@@ -90,18 +92,43 @@ async fn target(context: &HookContext<'_>, tx: &mut Tx<'_, '_>, name: &str) -> R
         return Ok(None);
     };
     let access = FlowAccess::parse(row.get("flowAccess").and_then(Value::as_str).unwrap_or_default());
-    let Some(id) = row.get("id").cloned() else {
+    let Some(names) = field_names(context, tx, name).await? else {
         return Ok(None);
     };
-    let mut names: BTreeSet<String> = ["id"].into_iter().chain(AUDIT_FIELDS).map(str::to_owned).collect();
-    for field in store::find_by(tx, registry(context, FIELDS)?, "collectionId", &id).await? {
-        if active(&field)
-            && let Some(name) = field.get("name").and_then(Value::as_str)
-        {
-            names.insert(name.to_owned());
-        }
-    }
     Ok(Some(Target { access, names }))
+}
+
+/// `id`, the audit fields and every field of collection `name` as the record API resolves it: a
+/// system collection from the registry, a user collection from its stored definition with the
+/// tenant's field types. `None` when the tenant has no such collection.
+async fn field_names(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+) -> Result<Option<BTreeSet<String>>, WriteError> {
+    let names = |collection: &Collection| -> BTreeSet<String> {
+        ["id"]
+            .into_iter()
+            .chain(AUDIT_FIELDS)
+            .chain(collection.fields.iter().map(|field| field.name()))
+            .map(str::to_owned)
+            .collect()
+    };
+    if let Some(system) = context.registry.get(name) {
+        return Ok(Some(names(system)));
+    }
+    let catalog = core_metadata::fields::tenant_catalog(context.registry, tx).await?;
+    let Tx::Tenant(tenant) = tx else {
+        return Ok(None);
+    };
+    let Some(mut user) = core_storage::definition::load_by_name(tenant, name, false).await? else {
+        return Ok(None);
+    };
+    user.field_types = catalog.entries().cloned().collect();
+    let collection = user
+        .resolve(context.registry)
+        .map_err(|problems| WriteError::Internal(format!("{name}: {}", problems.join("; "))))?;
+    Ok(Some(names(&collection)))
 }
 
 /// `name` as one JSON pointer token.
@@ -290,7 +317,13 @@ impl ValidatorHook for Literals {
                     COLLECTIONS,
                     &["name", "active", "flowAccess"],
                 ));
-                reads.extend(StoredRead::each(trigger, FIELDS, &["collectionId", "name", "active"]));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    FIELDS,
+                    &["collectionId", "name", "active", "fieldType"],
+                ));
+                // A field's type gives its companions (spec p2/05), which are names too.
+                reads.extend(StoredRead::each(trigger, FIELD_TYPES, &["key", "companions"]));
                 // Kn-dev spec p6/12 C29: reviewed, no read of `document-templates`. The save reads
                 // a literal template as config to find its collections; its refusal names only
                 // the task's pointer and a collection's name, which the reads above already need.

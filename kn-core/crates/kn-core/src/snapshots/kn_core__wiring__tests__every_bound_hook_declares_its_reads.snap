@@ -849,6 +849,8 @@ flows on AnyCreate: collections.name
 flows on AnyCreate: event-types.name
 flows on AnyCreate: event-types.scope
 flows on AnyCreate: event-types.triggerable
+flows on AnyCreate: field-types.companions
+flows on AnyCreate: field-types.key
 flows on AnyCreate: fields.active
 flows on AnyCreate: fields.collectionId
 flows on AnyCreate: fields.encrypted
@@ -886,6 +888,8 @@ flows on AnyUpdate: collections.name
 flows on AnyUpdate: event-types.name
 flows on AnyUpdate: event-types.scope
 flows on AnyUpdate: event-types.triggerable
+flows on AnyUpdate: field-types.companions
+flows on AnyUpdate: field-types.key
 flows on AnyUpdate: fields.active
 flows on AnyUpdate: fields.collectionId
 flows on AnyUpdate: fields.encrypted

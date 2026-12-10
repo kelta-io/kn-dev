@@ -352,9 +352,11 @@ of spec p3/03. The documents tool `document.generate` (kn-dev spec p6/12 C29,
   cannot answer are `Record.Busy` too.
 - **Literal names on save** (C12): the validator `record-tool-literals` on `flows`, after the
   definition rules, reads each record tool task's literal `collection` (its `collections` row and
-  active `fields` rows) and answers `422 FLOW_PARAMETERS_INVALID` at a collection without the
-  tool's flow access and at each literal name under `attributes`, `references`, `filter` (field
-  and operator), `sort`, `fields`, `groupBy` and the measures that the collection lacks. A key
+  its definition as the record API resolves it) and answers `422 FLOW_PARAMETERS_INVALID` at a
+  collection without the tool's flow access and at each literal name under `attributes`,
+  `references`, `filter` (field and operator), `sort`, `fields`, `groupBy` and the measures that
+  the collection lacks. Its names are the API's: `id`, the audit fields and the resolved fields,
+  companions included (a `CURRENCY` field `amount` gives `amount_currency_code`). A key
   with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
   step runs. A literal that names no collection is the reference walker's `400 reference`.
 
