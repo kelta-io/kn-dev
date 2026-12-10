@@ -21,6 +21,7 @@ import {
 } from '@kn/ui-core';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { lazyWithReload } from '../boot/chunk.ts';
 import type { PrincipalPermissions } from '../boot/loads.ts';
 import { bridgeCoreRealtime } from '../realtime/coreBridge.ts';
 import { useRealtimeRegistry, useViewWatch } from '../realtime/provider.tsx';
@@ -172,6 +173,15 @@ export function coreManifest(
   return { ...document, ...host };
 }
 
+/**
+ * The setup bundle's compiled contracts, a lazy chunk of their own (the end-user budget, B5). The
+ * import names no `type: 'json'` attribute: Vite's dev server answers a JSON import as a
+ * JavaScript module, which the browser refuses under that attribute, and the build makes it a
+ * JavaScript chunk too (`setupContracts.test.ts`). A failed load reloads the page once, then is
+ * `NewVersionError` (spec p1/11 C16), as every lazy chunk's.
+ */
+export const loadSetupContracts = lazyWithReload(() => import('./setup-compiled.json'));
+
 /** The adapters the web host registers with the core (kn-ui-core `controller.rs`, `invoke`). */
 const WEB_ADAPTERS = { module: true, flow: ['flow.launch'] } as const;
 
@@ -191,6 +201,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   const watches = useViewWatch();
   const [runtime, setRuntime] = useState<CoreRuntime | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
+  const [failed, setFailed] = useState<Error | null>(null);
   // The host reads the latest shell values; the core is made once per workspace mount.
   // Files an upload block's own input chose (its click is the gesture): the next pick takes them.
   const offered = useRef<readonly File[]>([]);
@@ -284,7 +295,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
     const locale = runtimeLocale(principal);
     // The setup bundle's contracts are their own chunk, read beside the WASM: a setup view is
     // admitted against them, and its code still loads only on a setup row (`pages/viewBlocks.ts`).
-    void import('./setup-compiled.json', { with: { type: 'json' } })
+    void loadSetupContracts()
       .then((setup) =>
         loadUiCore(
           [...(blocksCompiled as unknown[]), ...(shellCompiled as unknown[]), ...(setup.default as unknown[])],
@@ -316,6 +327,11 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
         }
         made = new CoreRuntime({ core, host });
         setRuntime(made);
+      })
+      .catch((error: unknown) => {
+        // A core that cannot load is the route's error page (a lost chunk: "A new version is
+        // available"), never a skeleton that waits for good.
+        if (live) setFailed(error instanceof Error ? error : new Error(String(error)));
       });
     return () => {
       live = false;
@@ -357,6 +373,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       } as never);
   }, [runtime, manifest, clientSettings, permissions, userId]);
 
+  // To the route's `RouteError`, after every hook of this render.
+  if (failed !== null) throw failed;
   const copy = (key: string): string => shell.messageText(key, {}) ?? key;
   return (
     <CoreRuntimeContext.Provider value={runtime}>
