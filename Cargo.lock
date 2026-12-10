@@ -4042,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4058,6 +4058,7 @@ dependencies = [
  "kn-conformance",
  "kn-core",
  "kn-db",
+ "kn-jose",
  "kn-module",
  "kn-nats",
  "kn-service",
@@ -4068,6 +4069,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "stats_alloc",
  "tokio",
  "tower",
  "tracing",

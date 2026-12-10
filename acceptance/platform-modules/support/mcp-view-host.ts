@@ -125,7 +125,16 @@ export interface HostOptions {
   readonly visibility?: Readonly<Record<string, readonly string[]>>;
   /** Changes the View document before it is served (the loadUiCore failure case). */
   readonly transform?: (html: string) => string;
+  /**
+   * Kn-dev spec p8/21 R1: answer every `ui/notifications/size-changed` with
+   * `ui/notifications/host-context-changed` carrying `containerDimensions` (the frame's width and
+   * the new height), as a host that reports its container on each resize does.
+   */
+  readonly echoSizeChanges?: boolean;
 }
+
+/** The test page's iframe width (`hostPage`'s style). */
+const FRAME_WIDTH = 900;
 
 /** The View document kn-mcp serves for `ui://kn-mcp/view`. */
 export async function viewDocument(request: APIRequestContext, client: Client): Promise<string> {
@@ -181,7 +190,7 @@ function underPolicy(html: string, policy: HostPolicy): string {
 function hostPage(policy: HostPolicy): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>kn-acceptance MCP Apps test host</title>
-<style>body{margin:0;font:13px system-ui,sans-serif}iframe{display:block;width:900px;height:600px;border:0}</style>
+<style>body{margin:0;font:13px system-ui,sans-serif}iframe{display:block;width:${FRAME_WIDTH}px;height:600px;border:0}</style>
 </head><body>
 <iframe id="view" title="Kelta view" sandbox="${escapeAttribute(policy.sandbox)}" allow="${escapeAttribute(policy.allow)}"></iframe>
 <script>
@@ -234,6 +243,16 @@ export async function openView(page: Page, request: APIRequestContext, client: C
     if (message.id === undefined) {
       if (method === 'ui/notifications/initialized') {
         return [{ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: toolResultMessage(options.result) }];
+      }
+      if (method === 'ui/notifications/size-changed' && options.echoSizeChanges === true) {
+        const height = isRecord(message.params) ? Number(message.params.height) || 0 : 0;
+        return [
+          {
+            jsonrpc: '2.0',
+            method: 'ui/notifications/host-context-changed',
+            params: { containerDimensions: { width: FRAME_WIDTH, height } },
+          },
+        ];
       }
       return [];
     }

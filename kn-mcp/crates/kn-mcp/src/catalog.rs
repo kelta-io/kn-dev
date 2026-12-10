@@ -1067,6 +1067,92 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
 pub(crate) mod tests {
     use super::*;
 
+    /// The counting allocator of [`catalog_read_peak_is_bounded`]: kn-mcp's unit test binary
+    /// allocates through it. nextest runs each test in its own process, so the counts a test reads
+    /// are its own.
+    mod alloc_probe {
+        use std::alloc::System;
+
+        use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
+
+        #[global_allocator]
+        static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
+
+        /// Bytes live now.
+        pub(super) fn live() -> usize {
+            let stats = GLOBAL.stats();
+            stats
+                .bytes_allocated
+                .saturating_sub(stats.bytes_deallocated)
+        }
+
+        /// A region: what was allocated from its start, growth by `realloc` included.
+        pub(super) fn region() -> Region<'static, System> {
+            Region::new(GLOBAL)
+        }
+    }
+
+    /// A platform whose definitions pages are already decoded: [`Api::send`] hands each over by
+    /// move, so what the read allocates is the read's own.
+    struct Decoded(std::sync::Mutex<Vec<Value>>);
+
+    impl Api for Decoded {
+        fn send<'a>(
+            &'a self,
+            _call: ApiCall,
+        ) -> futures::future::BoxFuture<'a, Result<Value, ApiError>> {
+            let page = self.0.lock().unwrap().pop().unwrap_or(json!({"data": []}));
+            Box::pin(async move { Ok(page) })
+        }
+    }
+
+    /// Kn-dev spec p8/21 R10: one copy of a page. Over the 75-collection fixture, everything
+    /// `read_definitions` allocates beyond the decoded page it is handed (and so its peak above
+    /// the decoded size) stays under a quarter of that size; a clone of the page would double it.
+    #[test]
+    fn catalog_read_peak_is_bounded() {
+        let fields = |n: usize| {
+            let mut properties = Map::new();
+            for i in 0..12 {
+                properties.insert(
+                    format!("field_{n}_{i}"),
+                    json!({"type": "string", "maxLength": 255, "x-kn-type": "TEXT", "title": format!("Field {i} of collection {n}")}),
+                );
+            }
+            json!({"type": "object", "properties": properties, "required": [format!("field_{n}_0")]})
+        };
+        let rows: Vec<Value> = (0..75)
+            .map(|n| definition(&format!("collection_{n}"), false, fields(n)))
+            .collect();
+        let text = serde_json::to_string(&json!({"data": rows, "links": {}})).unwrap();
+        let before = alloc_probe::live();
+        let page: Value = serde_json::from_str(&text).unwrap();
+        let decoded = alloc_probe::live().saturating_sub(before);
+        drop(text);
+        assert!(
+            decoded > 100_000,
+            "the fixture is a real page: {decoded} bytes"
+        );
+        let api = Decoded(std::sync::Mutex::new(vec![page]));
+        let region = alloc_probe::region();
+        let definitions = futures::executor::block_on(read_definitions(
+            &api,
+            Limits::default().max_collections,
+            None,
+        ))
+        .unwrap();
+        let change = region.change();
+        assert_eq!(definitions.len(), 75);
+        let grown =
+            change.bytes_allocated + usize::try_from(change.bytes_reallocated.max(0)).unwrap();
+        eprintln!("p8/21 R10: decoded page {decoded} bytes, read allocated {grown} bytes more");
+        assert!(
+            grown * 4 <= decoded,
+            "peak {} bytes over a decoded page of {decoded}: more than 1.25x",
+            decoded + grown
+        );
+    }
+
     pub(crate) fn definition(name: &str, system: bool, schema: Value) -> Value {
         json!({
             "type": "collection-definitions",

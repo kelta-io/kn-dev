@@ -378,6 +378,11 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
         if core_model::package::MODULE_FILES.contains(&path) {
             continue;
         }
+        // Kn-dev spec p8/21 C3: a seeded version's platform settings, which the seed wrote as the
+        // platform; never a tenant's row (only a seeded version holds it: `package::check`).
+        if path == crate::package::SEEDED_PLATFORM_SETTINGS {
+            continue;
+        }
         let Some(kind) = path
             .strip_prefix("records/")
             .and_then(|rest| rest.strip_suffix(".json"))

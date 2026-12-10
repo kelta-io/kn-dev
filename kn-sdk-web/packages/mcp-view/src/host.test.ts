@@ -11,6 +11,7 @@ import { type Bridge, BridgeError } from './bridge.ts';
 import {
   createViewHost,
   guardBridge,
+  RelayGate,
   relayFetch,
   VIEW_NOTIFICATIONS,
   VIEW_REQUESTS,
@@ -122,7 +123,7 @@ describe('relayFetch', () => {
     const { bridge, requests } = recording(() =>
       Promise.resolve({ structuredContent: { status: 200, headers: {}, body: { data: [] } } }),
     );
-    const fetch = relayFetch(bridge, 'acme');
+    const fetch = relayFetch(new RelayGate(bridge), 'acme');
     const answer = await fetch('https://kelta.example/acme/api/orders/r1/_history?page%5Bsize%5D=5');
     expect(answer.status).toBe(200);
     await expect(answer.json()).resolves.toEqual({ data: [] });
@@ -521,5 +522,172 @@ describe('the View host', () => {
     expect(screen.queryByTestId(/^related-row-menu-/)).toBeNull();
     expect(screen.queryByTestId('related-delete-confirm')).toBeNull();
     expect(document.querySelector('input, textarea, select, [draggable="true"]')).toBeNull();
+  });
+});
+
+/** Kn-dev spec p8/21 R3–R5, R9: the View's one relay gate. */
+describe('RelayGate', () => {
+  /** A bridge whose `view_request`s wait until the test answers them, in order. */
+  function held() {
+    const calls: { path: unknown; signal: AbortSignal | undefined; answer(value: unknown, error?: unknown): void }[] =
+      [];
+    const bridge: Bridge = {
+      request: (_method, params, signal) =>
+        new Promise((resolve, reject) => {
+          const path = (params as { arguments: { path: unknown } }).arguments.path;
+          calls.push({
+            path,
+            signal,
+            answer: (value, error) => (error === undefined ? resolve(value) : reject(error)),
+          });
+          signal?.addEventListener('abort', () => reject(new BridgeError(-32800, 'cancelled')));
+        }),
+      notify: () => {},
+      on: () => () => {},
+    };
+    return { bridge, calls };
+  }
+
+  function clock() {
+    let now = 0;
+    const timers: { at: number; run: () => void }[] = [];
+    return {
+      now: () => now,
+      later: (run: () => void, ms: number) => timers.push({ at: now + ms, run }),
+      advance(ms: number) {
+        now += ms;
+        const due = timers.filter((t) => t.at <= now);
+        timers.splice(0, timers.length, ...timers.filter((t) => t.at > now));
+        for (const timer of due) timer.run();
+      },
+      pending: () => timers.length,
+    };
+  }
+
+  const ok = (status = 200, headers: Record<string, string> = {}) => ({
+    isError: false,
+    structuredContent: { status, headers, body: { data: [] } },
+  });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('at most maxRelaysInFlight relays pending across sessions', async () => {
+    const { bridge, calls } = held();
+    const gate = new RelayGate(bridge);
+    gate.setLimit(2);
+    const one = createViewHost(bridge, ui(), undefined, gate);
+    const two = createViewHost(bridge, ui(), undefined, gate);
+    const answers = [
+      one.http(http('GET', '/api/a'), signal()),
+      two.http(http('GET', '/api/b'), signal()),
+      one.http(http('GET', '/api/c'), signal()),
+      two.http(http('GET', '/api/d'), signal()),
+    ];
+    await tick();
+    expect(calls.map((c) => c.path)).toEqual(['/api/a', '/api/b']);
+    calls[1]?.answer(ok());
+    await tick();
+    // First in, first out.
+    expect(calls.map((c) => c.path)).toEqual(['/api/a', '/api/b', '/api/c']);
+    for (const call of calls) call.answer(ok());
+    await tick();
+    calls[3]?.answer(ok());
+    await expect(Promise.all(answers)).resolves.toHaveLength(4);
+    expect(gate.sending).toBe(0);
+  });
+
+  it("a disposed session's waiting effects are dropped", async () => {
+    const { bridge, calls } = held();
+    const gate = new RelayGate(bridge);
+    gate.setLimit(1);
+    const first = gate.relay(http('GET', '/api/a'), signal());
+    const disposed = new AbortController();
+    const waiting = gate.relay(http('GET', '/api/b'), disposed.signal);
+    const later = gate.relay(http('GET', '/api/c'), signal());
+    disposed.abort();
+    await expect(waiting).resolves.toEqual({ failure: 'cancelled' });
+    calls[0]?.answer(ok());
+    await first;
+    await tick();
+    expect(calls.map((c) => c.path)).toEqual(['/api/a', '/api/c']);
+    calls[1]?.answer(ok());
+    await later;
+  });
+
+  it('an identical pending GET joins', async () => {
+    const { bridge, calls } = held();
+    const gate = new RelayGate(bridge);
+    const a = gate.relay(http('GET', '/api/jobs', [['page[size]', '5']]), signal());
+    const b = gate.relay(http('GET', '/api/jobs', [['page[size]', '5']]), signal());
+    const other = gate.relay(http('GET', '/api/jobs', [['page[size]', '6']]), signal());
+    await tick();
+    expect(calls).toHaveLength(2);
+    calls[0]?.answer(ok());
+    calls[1]?.answer(ok());
+    const [first, second] = await Promise.all([a, b, other]);
+    expect(second).toEqual(first);
+    expect(first).toMatchObject({ status: 200 });
+  });
+
+  it('429 and 503 hold new relays for Retry-After, doubling to 30 s, reset by an answer', async () => {
+    const { bridge, calls } = held();
+    const time = clock();
+    const gate = new RelayGate(bridge, time);
+    const sent = () => calls.length;
+    const refuse = async (index: number, answer: unknown, error?: unknown) => {
+      calls[index]?.answer(answer, error);
+      await tick();
+    };
+    // A 429 with Retry-After: 3 holds for 3 s; the refused read is answered as it came.
+    const refused = gate.relay(http('GET', '/api/a'), signal());
+    await tick();
+    await refuse(0, ok(429, { 'Retry-After': '3' }));
+    await expect(refused).resolves.toMatchObject({ status: 429 });
+    void gate.relay(http('GET', '/api/b'), signal());
+    await tick();
+    expect(sent()).toBe(1);
+    time.advance(2_999);
+    await tick();
+    expect(sent()).toBe(1);
+    time.advance(1);
+    await tick();
+    expect(sent()).toBe(2);
+    // kn-mcp's 503 as the host's error, with no Retry-After: 2 s (the second refusal in a row).
+    await refuse(1, undefined, new BridgeError(-32000, 'busy', { code: 'MCP_BUSY' }));
+    void gate.relay(http('GET', '/api/c'), signal());
+    time.advance(1_999);
+    await tick();
+    expect(sent()).toBe(2);
+    time.advance(1);
+    await tick();
+    expect(sent()).toBe(3);
+    // Doubling stops at 30 s.
+    for (let n = 0; n < 6; n += 1) {
+      await refuse(calls.length - 1, ok(503));
+      void gate.relay(http('GET', `/api/d${n}`), signal());
+      time.advance(30_000);
+      await tick();
+    }
+    expect(time.pending()).toBe(0);
+    // An answer resets the doubling: the next refusal holds 1 s.
+    await refuse(calls.length - 1, ok());
+    void gate.relay(http('GET', '/api/e'), signal());
+    await tick();
+    await refuse(calls.length - 1, ok(429));
+    void gate.relay(http('GET', '/api/f'), signal());
+    const before = sent();
+    time.advance(1_000);
+    await tick();
+    expect(sent()).toBe(before + 1);
+  });
+
+  it('no limits means 4', async () => {
+    const { bridge, calls } = held();
+    const gate = new RelayGate(bridge);
+    for (const limit of [undefined, 0, 17, 2.5, '3']) {
+      gate.setLimit(limit);
+    }
+    for (const n of [1, 2, 3, 4, 5, 6]) void gate.relay(http('GET', `/api/${n}`), signal());
+    await tick();
+    expect(calls).toHaveLength(4);
   });
 });

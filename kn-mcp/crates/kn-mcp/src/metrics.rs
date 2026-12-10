@@ -1,14 +1,15 @@
 //! kn-mcp's instruments (kn-dev spec p5/14 C19, p5/15 C13): `kn_mcp_requests_total{method, era,
 //! outcome}` (`era`: `2025`, `2026` or `unknown`, kn-dev spec p8/12 C10), `kn_mcp_tool_calls_total{tool, outcome}`, `kn_mcp_tool_call_duration_seconds{tool}`
 //! `kn_mcp_catalog_reads_total{part, outcome}` and kn-dev spec p8/08 R17's
-//! `kn_mcp_view_requests_total{outcome}`. Every label is from a closed set: no tenant,
+//! `kn_mcp_view_requests_total{outcome}`, and kn-dev spec p8/21 R12's gauge `kn.mcp.in_flight` (no
+//! label) and the request outcomes `busy-caller` and `busy`. Every label is from a closed set: no tenant,
 //! user, collection, config type, key or argument ever becomes one, so the cardinality never grows
 //! with tenants or their data.
 
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Counter, Histogram};
+use opentelemetry::metrics::{Counter, Gauge, Histogram};
 
 /// The methods C9 and kn-dev spec p8/12 C5 serve; any other is counted as [`OTHER`].
 pub const METHODS: [&str; 8] = [
@@ -57,6 +58,10 @@ pub enum RequestOutcome {
     Accepted,
     /// An HTTP refusal (`400`, `405`, `406`, `415`).
     Refused,
+    /// Kn-dev spec p8/21 R6: the caller's bound, `429`.
+    BusyCaller,
+    /// Kn-dev spec p8/21 R7: the process's bound, `503`.
+    Busy,
 }
 
 impl RequestOutcome {
@@ -67,6 +72,8 @@ impl RequestOutcome {
             Self::RpcError => "rpc_error",
             Self::Accepted => "accepted",
             Self::Refused => "refused",
+            Self::BusyCaller => "busy-caller",
+            Self::Busy => "busy",
         }
     }
 }
@@ -235,6 +242,7 @@ pub struct Metrics {
     catalog_reads: Counter<u64>,
     view_requests: Counter<u64>,
     saved_views: Counter<u64>,
+    in_flight: Gauge<u64>,
 }
 
 impl Metrics {
@@ -271,6 +279,12 @@ impl Metrics {
                     "show_view {view} and show_record answers by outcome (kn-dev spec p8/10 R13).",
                 )
                 .build(),
+            in_flight: meter
+                .u64_gauge("kn.mcp.in_flight")
+                .with_description(
+                    "MCP requests holding a slot in this process (kn-dev spec p8/21 R12).",
+                )
+                .build(),
         }
     }
 
@@ -297,6 +311,12 @@ impl Metrics {
     /// One relay decision of `view_request` (kn-dev spec p8/08 R17).
     pub fn view_request(&self, outcome: ViewRequestOutcome) {
         self.view_requests.add(1, &view_request_labels(outcome));
+    }
+
+    /// The slots held in this process now (kn-dev spec p8/21 R12); no label.
+    pub fn in_flight(&self, held: usize) {
+        self.in_flight
+            .record(u64::try_from(held).unwrap_or(u64::MAX), &[]);
     }
 
     /// One answer of a saved view or a record page (kn-dev spec p8/10 R13).
@@ -447,6 +467,44 @@ mod tests {
         );
         let tool = tool_labels(crate::components::DESCRIBE_VIEW_COMPONENTS, ToolOutcome::Ok);
         assert_eq!(tool[0].value.as_str(), "describe_view_components");
+    }
+
+    /// Kn-dev spec p8/21 R12: the two shed outcomes join the closed `outcome` list; the request's
+    /// labels stay method, era and outcome, never a tenant or a user.
+    #[test]
+    fn busy_outcomes_are_closed_labels() {
+        let outcomes: Vec<&str> = [
+            RequestOutcome::Ok,
+            RequestOutcome::RpcError,
+            RequestOutcome::Accepted,
+            RequestOutcome::Refused,
+            RequestOutcome::BusyCaller,
+            RequestOutcome::Busy,
+        ]
+        .iter()
+        .map(|outcome| outcome.label())
+        .collect();
+        assert_eq!(
+            outcomes,
+            [
+                "ok",
+                "rpc_error",
+                "accepted",
+                "refused",
+                "busy-caller",
+                "busy"
+            ]
+        );
+        let labels = request_labels("tools/call", "2025", RequestOutcome::BusyCaller);
+        let keys: Vec<String> = labels.iter().map(|kv| kv.key.to_string()).collect();
+        assert_eq!(keys, ["method", "era", "outcome"]);
+        assert_eq!(labels[2].value.as_str(), "busy-caller");
+        assert_eq!(
+            request_labels("tools/call", "2026", RequestOutcome::Busy)[2]
+                .value
+                .as_str(),
+            "busy"
+        );
     }
 
     #[test]

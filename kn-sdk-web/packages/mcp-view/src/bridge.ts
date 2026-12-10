@@ -10,6 +10,8 @@ export class BridgeError extends Error {
   constructor(
     readonly code: number,
     message: string,
+    /** The error's `data`, as the host sent it (kn-dev spec p8/21 R5 reads its `code`). */
+    readonly data?: unknown,
   ) {
     super(message);
     this.name = 'BridgeError';
@@ -37,7 +39,7 @@ interface Message {
   readonly method?: unknown;
   readonly params?: unknown;
   readonly result?: unknown;
-  readonly error?: { readonly code?: unknown; readonly message?: unknown };
+  readonly error?: { readonly code?: unknown; readonly message?: unknown; readonly data?: unknown };
 }
 
 /** How long a request waits for the host's answer. */
@@ -61,7 +63,7 @@ export function windowBridge(page: BridgeWindow, timeoutMs = REQUEST_TIMEOUT_MS)
       pending.delete(message.id as number);
       if (message.error !== undefined) {
         const code = typeof message.error.code === 'number' ? message.error.code : -32603;
-        waiting.reject(new BridgeError(code, String(message.error.message ?? 'error')));
+        waiting.reject(new BridgeError(code, String(message.error.message ?? 'error'), message.error.data));
       } else {
         waiting.resolve(message.result);
       }

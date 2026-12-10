@@ -4,8 +4,9 @@
  * session of the definition inside a fixed frame whose caption no definition can change or hide.
  * An admin-written page links into the workspace through the host (R18); its record blocks read
  * through `view_request` as the caller, the core's reads and `@kn/sdk`'s alike (R17). A refresh closes and re-opens the
- * session; a host context change re-opens it with the new theme, locale, zone and size class.
- * Nothing polls, and nothing is kept in browser storage.
+ * session; a host context change re-opens it only when its theme, locale, zone or size class
+ * changed (kn-dev spec p8/21 R1), one start at a time (R2). Every read of the View passes one
+ * relay gate (R3–R5). Nothing polls, and nothing is kept in browser storage.
  */
 import { blocksMessages } from '@kn/blocks';
 import { CoreRuntimeContext, CoreView } from '@kn/blocks/view-runtime';
@@ -19,7 +20,7 @@ import { type BlocksNavigation, BlocksProvider } from '../../blocks/src/context.
 import { NO_FILES } from '../../blocks/src/files.ts';
 import type { Bridge } from './bridge.ts';
 import { coreCatalog } from './catalog.ts';
-import { createViewHost, guardBridge, relayFetch, type ViewLinks, workspaceUrl } from './host.ts';
+import { createViewHost, guardBridge, RelayGate, relayFetch, type ViewLinks, workspaceUrl } from './host.ts';
 import { permissionMaps, type ViewRoute, viewManifest, viewRoutes } from './manifest.ts';
 import { createViewRegistry } from './registry.tsx';
 
@@ -76,6 +77,8 @@ export interface ViewResult {
   readonly origin: ViewOrigin;
   readonly view: string | null;
   readonly routes: readonly ViewRoute[];
+  /** Kn-dev spec p8/21 R9: the View's relay bound, 4 when the result names none. */
+  readonly maxRelaysInFlight: number;
 }
 
 /** Whether a tool result's `structuredContent` is a Kelta view this View draws. */
@@ -106,7 +109,14 @@ export function viewResultOf(params: unknown): ViewResult | null {
     origin,
     view: second && !modelWritten && typeof result.view === 'string' ? result.view : null,
     routes: modelWritten ? [] : viewRoutes(result.routes),
+    maxRelaysInFlight: relaysOf((structured as { limits?: unknown }).limits),
   };
+}
+
+/** `limits.maxRelaysInFlight` when it is an integer 1–16, else 4 (kn-dev spec p8/21 R3, R9). */
+function relaysOf(limits: unknown): number {
+  const value = (limits as { maxRelaysInFlight?: unknown } | null | undefined)?.maxRelaysInFlight;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 16 ? value : 4;
 }
 
 /** Kn-dev spec p8/10 R19, p8/17 R21: the caption by who wrote the view; no definition changes it. */
@@ -188,6 +198,14 @@ export function sizeClassOf(width: number): 'compact' | 'regular' | 'wide' {
   return width < 600 ? 'compact' : width < 840 ? 'regular' : 'wide';
 }
 
+/**
+ * Kn-dev spec p8/21 R1: what of a context the View draws with. Two contexts with the same key
+ * draw the same; a new height or a width in the same size class changes nothing.
+ */
+export function materialKey(context: ViewContext, fallbackWidth: number): string {
+  return JSON.stringify([context.theme, context.locale, context.timeZone, sizeClassOf(context.width ?? fallbackWidth)]);
+}
+
 /** What the View needs that the page gives it. */
 export interface AppOptions {
   readonly bridge: Bridge;
@@ -264,6 +282,8 @@ export async function initialize(bridge: Bridge): Promise<Initialized> {
 
 export function App(options: AppOptions): ReactNode {
   const bridge = useMemo(() => guardBridge(options.bridge), [options.bridge]);
+  // R3: one gate for every relay of this View, across its sessions.
+  const gate = useMemo(() => new RelayGate(bridge), [bridge]);
   const [phase, setPhase] = useState<Phase>({ kind: 'waiting' });
   const [asked, setAsked] = useState<Asked | null>(null);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
@@ -279,15 +299,21 @@ export function App(options: AppOptions): ReactNode {
     result: ViewResult | null;
     context: ViewContext | null;
     runtime: CoreRuntime | null;
+    /** A start is loading the core (R2). */
+    starting: boolean;
+    /** The start to run once it is done: the latest material change wins. */
+    next: { result: ViewResult; context: ViewContext } | null;
   }>({
     host: undefined,
     openLinks: false,
     result: null,
     context: null,
     runtime: null,
+    starting: false,
+    next: null,
   });
 
-  const start = useCallback(
+  const open = useCallback(
     async (result: ViewResult, context: ViewContext) => {
       const { settings, wasm, width, applyTheme, now, loadCore = loadUiCore } = latest.current;
       applyTheme(context.theme);
@@ -336,17 +362,44 @@ export function App(options: AppOptions): ReactNode {
         setPhase({ kind: 'cannot-draw' });
         return;
       }
+      // R2: the old runtime goes (its pending relays aborted, its waiting ones dropped) before the
+      // new one can send a read.
       state.current.runtime?.dispose();
+      state.current.runtime = null;
+      if (state.current.result === null) return;
+      gate.setLimit(result.maxRelaysInFlight);
       const runtime = new CoreRuntime({
         core,
-        host: createViewHost(bridge, ui, links),
+        host: createViewHost(bridge, ui, links, gate),
         ...(now === undefined ? {} : { now }),
       });
       state.current.runtime = runtime;
       setPhase({ kind: 'ready', runtime, result, links, context: { ...context, width: context.width ?? width() } });
       setOpened((count) => count + 1);
     },
-    [bridge],
+    [bridge, gate],
+  );
+
+  // R2: one start at a time; a change meanwhile replaces the start that runs after it.
+  const start = useCallback(
+    async (result: ViewResult, context: ViewContext) => {
+      if (state.current.starting) {
+        state.current.next = { result, context };
+        return;
+      }
+      state.current.starting = true;
+      try {
+        let run: { result: ViewResult; context: ViewContext } | null = { result, context };
+        while (run !== null) {
+          state.current.next = null;
+          await open(run.result, run.context);
+          run = state.current.next;
+        }
+      } finally {
+        state.current.starting = false;
+      }
+    },
+    [open],
   );
 
   useEffect(() => {
@@ -368,8 +421,12 @@ export function App(options: AppOptions): ReactNode {
         state.current.host = { ...(state.current.host as object), ...(params as object) };
         const { result, context } = state.current;
         if (result === null || context === null) return;
-        state.current.context = viewContext(params, context);
-        void start(result, state.current.context);
+        const changed = viewContext(params, context);
+        state.current.context = changed;
+        // R1: only a change of what the View draws with opens it again.
+        const width = latest.current.width();
+        if (materialKey(changed, width) === materialKey(context, width)) return;
+        void start(result, changed);
       }),
     ];
     initialize(bridge)
@@ -386,6 +443,8 @@ export function App(options: AppOptions): ReactNode {
       for (const stop of stops) stop();
       state.current.runtime?.dispose();
       state.current.runtime = null;
+      state.current.result = null;
+      state.current.next = null;
     };
   }, [bridge, start]);
 
@@ -441,7 +500,7 @@ export function App(options: AppOptions): ReactNode {
               <h1 className="kn-view-title" data-testid="mcp-view-title">
                 {phase.result.title}
               </h1>
-              <ViewBlocks bridge={bridge} result={phase.result} links={phase.links}>
+              <ViewBlocks bridge={bridge} gate={gate} result={phase.result} links={phase.links}>
                 <CoreRuntimeContext.Provider value={phase.runtime}>
                   <CoreView
                     key={opened}
@@ -518,11 +577,13 @@ function inertLink(result: ViewResult, links: ViewLinks): string | undefined {
  */
 function ViewBlocks({
   bridge,
+  gate,
   result,
   links,
   children,
 }: {
   readonly bridge: Bridge;
+  readonly gate: RelayGate;
   readonly result: ViewResult;
   readonly links: ViewLinks;
   readonly children: ReactNode;
@@ -533,9 +594,9 @@ function ViewBlocks({
         slug: result.workspace.slug,
         origin: result.workspace.origin.startsWith('https://') ? result.workspace.origin : 'https://workspace.invalid',
         timeoutMs: () => 30_000,
-        fetch: relayFetch(bridge, result.workspace.slug),
+        fetch: relayFetch(gate, result.workspace.slug),
       }),
-    [bridge, result.workspace],
+    [gate, result.workspace],
   );
   const queries = useMemo(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }), []);
   const navigation = useMemo(
