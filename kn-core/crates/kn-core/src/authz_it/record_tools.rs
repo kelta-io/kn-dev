@@ -877,6 +877,68 @@ async fn literals_are_checked_on_save(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
+/// C12: a `CURRENCY` field's companion `<name>_currency_code` is a name of the collection, on
+/// save as in the record API (spec p2/05): literal in `groupBy`, `filter`, `sort` and `fields`,
+/// beside its field in a measure; a dynamic `groupBy.$` naming it runs. A name the collection
+/// lacks is still refused at its pointer.
+#[sqlx::test(migrations = false)]
+async fn currency_companions_are_names_on_save(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([{"name": "title", "type": "STRING"},{"name": "stage", "type": "STRING"}, {"name": "amount", "type": "CURRENCY"}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("deals", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for (stage, amount, code) in [("won", 5, "EUR"), ("won", 7, "EUR"), ("won", 3, "USD")] {
+        let deal = json!({"title": stage, "stage": stage, "amount": amount, "amount_currency_code": code});
+        let (status, body) = h.post(&h.b, h.b.admin, "deals", deal).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let definition = json!({"startAt": "Sum", "states": {
+        "Sum": {"type": "task", "tool": "record.aggregate", "parameters": {"collection": "deals",
+            "groupBy": ["stage", "amount_currency_code"], "sumOf": ["amount"],
+            "filter": {"amount_currency_code": {"in": ["EUR", "USD"]}}}, "resultPath": "$.summed", "next": "List"},
+        "List": {"type": "task", "tool": "record.query", "parameters": {"collection": "deals",
+            "sort": ["-amount_currency_code"], "fields": ["stage", "amount", "amount_currency_code"]},
+            "resultPath": "$.listed", "next": "Dynamic"},
+        "Dynamic": {"type": "task", "tool": "record.aggregate", "parameters": {"collection": "deals",
+            "groupBy.$": "$.input.groupBy", "sumOf": ["amount"]}, "resultPath": "$.dynamic", "end": true}}});
+    let flow = flow(&h, "deals-by-currency", definition).await;
+    let run = launch(&h, &flow, h.b.admin, json!({"groupBy": ["amount_currency_code"]})).await;
+    let run = ended(&h, &run).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let output = &run["output"];
+    let summed = output["summed"]["groups"].to_string();
+    assert!(summed.contains("EUR") && summed.contains("USD"), "{output}");
+    assert!(summed.contains("12"), "EUR sums to 12: {output}");
+    assert_eq!(
+        output["listed"]["records"][0]["attributes"]["amount_currency_code"], "USD",
+        "{output}"
+    );
+    assert!(output["dynamic"]["groups"].to_string().contains("EUR"), "{output}");
+
+    let unknown = json!({"name": "unknown", "displayName": "unknown",
+        "trigger": {"type": "manual", "config": {}}, "active": true,
+        "definition": task("record.aggregate",
+            json!({"collection": "deals", "groupBy": ["stage", "amount_currency"], "sumOf": ["amount"]}))});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", unknown).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let errors = body["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{body}");
+    assert_eq!(errors[0]["code"], "FLOW_PARAMETERS_INVALID", "{body}");
+    assert_eq!(
+        errors[0]["source"]["pointer"], "/data/attributes/definition/states/Task/parameters/groupBy/1",
+        "{body}"
+    );
+}
+
 /// C12: a definition with more tasks than `flows.definition.max-states` is left to the
 /// definition rules, so a save no other check bounds reads no collection per task; each
 /// collection is read once.
