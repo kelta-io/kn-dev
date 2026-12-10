@@ -1559,7 +1559,8 @@ export type RecordListDocument = JsonApiDocumentCollectionDocument & {
  * Source: `openapi/core/records.yaml#/components/schemas/list-meta`.
  */
 export type RecordListMeta = {
-  page: JsonApiDocumentPageMeta;
+  /** `pageMeta` for a number page; `keysetPageMeta` (no count) for a cursor page (`page[after]`). */
+  page: (JsonApiDocumentPageMeta | JsonApiDocumentKeysetPageMeta);
   /** Present when an `ancestorsOf` or `descendantOf` walk stopped at `query.hierarchy.max-depth` with rows beyond it (kn-dev spec p2/42 R14). */
   truncated?: true;
   [key: string]: unknown;
@@ -1568,12 +1569,13 @@ export type RecordListMeta = {
 /**
  * Path-absolute with the tenant slug (`/{slug}/api/…`, spec p2/40 D8), percent-encoded
  * (brackets included). Each repeats every other query parameter of the request (every value
- * of a repeated parameter kept) with `page[number]=N&page[size]=S`.
+ * of a repeated parameter kept) with `page[number]=N&page[size]=S`, or, on a cursor page,
+ * `page[after]=C&page[size]=S`.
  *
  *
  * Source: `openapi/core/records.yaml#/components/schemas/list-links`.
  */
-export type RecordListLinks = {
+export type RecordListLinks = ({
   self: string;
   first: string;
   /** Page 1 when the collection is empty. */
@@ -1583,7 +1585,13 @@ export type RecordListLinks = {
   /** `null` on the last page. */
   next: string | null;
   [key: string]: unknown;
-};
+} | {
+  self: string;
+  /** `page[after]=`. */
+  first: string;
+  /** Absent on the last page. */
+  next?: string;
+});
 
 /**
  * The operators of `filter[{field}][{op}]` (R13, R14).

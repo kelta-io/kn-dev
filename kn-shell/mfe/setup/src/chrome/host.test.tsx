@@ -173,8 +173,10 @@ describe('the setup host', () => {
       await screen.findByTestId('setup-frame');
       // A 500 closes at once; a 503 keeps the frame while it re-reads (kn-dev spec p2/41 D10).
       answer = () => apiError(500, 'INTERNAL_ERROR');
-      const frame = await screen.findByTestId('setup-fallback-frame');
-      expect(await within(frame).findByTestId('setup-home-page')).toBeInTheDocument();
+      // The fallback waits for the next recheck tick, then mounts the page lazily: on a loaded CI
+      // runner that can pass Testing Library's 1 s default (PR kn-dev#1012's TypeScript run).
+      const frame = await screen.findByTestId('setup-fallback-frame', undefined, { timeout: 5000 });
+      expect(await within(frame).findByTestId('setup-home-page', undefined, { timeout: 5000 })).toBeInTheDocument();
     });
   });
 

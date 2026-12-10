@@ -823,6 +823,7 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
     let (table, column) = match op {
         DdlOp::CreateSchema => (None, None),
         DdlOp::CreateTable { table }
+        | DdlOp::CreateCreationOrderIndex { table }
         | DdlOp::DropTable { table }
         | DdlOp::EnableRls { table }
         | DdlOp::CreatePolicy { table, .. }

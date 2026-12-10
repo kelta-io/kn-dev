@@ -4525,6 +4525,7 @@
         "filter[{field}]",
         "filter[{field}][{op}]",
         "include",
+        "page[after]",
         "page[number]",
         "page[size]",
         "sort"

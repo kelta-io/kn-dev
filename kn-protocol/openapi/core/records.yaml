@@ -100,11 +100,18 @@ paths:
       description: |
         The count and the page come from one read snapshot. When the offset is at or past
         `meta.page.total`, `data` is `[]`. Without `sort`, records come in `createdAt` order, then
-        `id`; an explicit `sort` gets `id` ascending as its last key. Text sorts and compares in
-        the database's pinned collation `C` (byte order).
+        `id`; an explicit `sort` gets `id` as its last key, in the direction of the last key sent
+        (kn-dev spec ops/db-query-load B3). Text sorts and compares in the database's pinned
+        collation `C` (byte order).
+
+        `page[after]` asks for a cursor page instead (kn-dev spec ops/db-query-load C1–C4): no
+        count, `meta.page` `keysetPageMeta`, `links` `self`, `first` and, while a next row may
+        exist, `next`. A client reading a whole collection pages this way: each page costs the
+        same, however deep.
       parameters:
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/pageAfter'
         - $ref: '#/components/parameters/sort'
         - $ref: '#/components/parameters/filterOperator'
         - $ref: '#/components/parameters/filterEquals'
@@ -112,7 +119,13 @@ paths:
         - $ref: '#/components/parameters/include'
       responses:
         '200': { $ref: '#/components/responses/List' }
-        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '400':
+          $ref: '../common/jsonapi.yaml#/components/responses/Error'
+          description: |
+            A malformed query; or, `INVALID_QUERY` with `source.parameter` `page[after]`: a cursor
+            that does not decode, a cursor of another collection, sort or definition version,
+            `page[after]` with `page[number]`, with a `sort` of any key but `createdAt` and `id`,
+            or with an `ancestorsOf` filter and no `sort`.
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -555,6 +568,18 @@ components:
       required: true
       description: The record's id, or, when it is not a UUID, a value of the collection's display field if that field is unique and required (R6).
       schema: { type: string }
+    pageAfter:
+      name: page[after]
+      in: query
+      required: false
+      description: |
+        A cursor page (kn-dev spec ops/db-query-load C1–C4): empty for the first page
+        (`page[after]=`), else the opaque cursor of the previous page's `links.next`. Admitted with
+        no `sort`, or a `sort` of `createdAt` and/or `id` (each `±`). The cursor names the
+        collection, its definition version and the sort: a cursor of another is `400`, so a client
+        starts again from `page[after]=` after a definition change. `page[size]` is clamped as for
+        number pages.
+      schema: { type: string }
     sort:
       name: sort
       in: query
@@ -956,7 +981,11 @@ components:
       type: object
       required: [page]
       properties:
-        page: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/pageMeta' }
+        page:
+          description: '`pageMeta` for a number page; `keysetPageMeta` (no count) for a cursor page (`page[after]`).'
+          oneOf:
+            - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/pageMeta' }
+            - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/keysetPageMeta' }
         truncated:
           type: boolean
           const: true
@@ -965,15 +994,26 @@ components:
       description: |
         Path-absolute with the tenant slug (`/{slug}/api/…`, spec p2/40 D8), percent-encoded
         (brackets included). Each repeats every other query parameter of the request (every value
-        of a repeated parameter kept) with `page[number]=N&page[size]=S`.
-      type: object
-      required: [self, first, last, prev, next]
-      properties:
-        self: { type: string }
-        first: { type: string }
-        last: { type: string, description: 'Page 1 when the collection is empty.' }
-        prev: { type: [string, 'null'], description: '`null` on page 1.' }
-        next: { type: [string, 'null'], description: '`null` on the last page.' }
+        of a repeated parameter kept) with `page[number]=N&page[size]=S`, or, on a cursor page,
+        `page[after]=C&page[size]=S`.
+      oneOf:
+        - type: object
+          description: A number page.
+          required: [self, first, last, prev, next]
+          properties:
+            self: { type: string }
+            first: { type: string }
+            last: { type: string, description: 'Page 1 when the collection is empty.' }
+            prev: { type: [string, 'null'], description: '`null` on page 1.' }
+            next: { type: [string, 'null'], description: '`null` on the last page.' }
+        - type: object
+          description: A cursor page (kn-dev spec ops/db-query-load C3). No `last` or `prev`.
+          required: [self, first]
+          additionalProperties: false
+          properties:
+            self: { type: string }
+            first: { type: string, description: '`page[after]=`.' }
+            next: { type: string, description: 'Absent on the last page.' }
     write-relationships:
       type: object
       description: |

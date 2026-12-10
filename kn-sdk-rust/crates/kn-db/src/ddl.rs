@@ -68,9 +68,9 @@ pub fn ddl_lock_key(tenant: TenantId) -> i32 {
 }
 
 /// Deterministic object names of a user table (spec p1/07, Storage contract item 9). With `<t>`
-/// the table and `<c>` a column: `pk_<t>`, `tk_<t>`, `ck_<t>_tenant` (spec p2/12), `fk_<t>_<c>`,
-/// `ix_<t>_<c>`, `uq_<t>_<c>`, and `uc_<t>_<h>` for a unique key over several columns (spec
-/// p2/05 D6). A name over 63 bytes is bounded by [`names::bounded`].
+/// the table and `<c>` a column: `pk_<t>`, `tk_<t>`, `ck_<t>_tenant` (spec p2/12), `co_<t>`
+/// (kn-dev spec ops/db-query-load B1), `fk_<t>_<c>`, `ix_<t>_<c>`, `uq_<t>_<c>`, and `uc_<t>_<h>`
+/// for a unique key over several columns (spec p2/05 D6). A name over 63 bytes is bounded by [`names::bounded`].
 pub mod names {
     use super::*;
 
@@ -102,6 +102,12 @@ pub mod names {
     /// The `(tenant_id, id)` key.
     pub fn tenant_key(table: &str) -> String {
         bounded(&format!("tk_{table}"))
+    }
+
+    /// The creation-order index `(tenant_id, created_at, id)` every user table has (kn-dev spec
+    /// ops/db-query-load B1): the default list order (spec p1/08 R11) and cursor pages read it.
+    pub fn creation_order(table: &str) -> String {
+        bounded(&format!("co_{table}"))
     }
 
     /// The `CHECK` that pins `tenant_id` to the data schema's tenant (spec p2/12).
@@ -418,9 +424,16 @@ pub enum ReferenceTarget {
 pub enum DdlOp {
     /// `CREATE SCHEMA IF NOT EXISTS <schema> AUTHORIZATION kn_platform`.
     CreateSchema,
-    /// `CREATE TABLE` with the template's system columns and keys. Row-level security and the
-    /// policy are [`DdlOp::EnableRls`] and [`DdlOp::CreatePolicy`].
+    /// `CREATE TABLE` with the template's system columns and keys, then its creation-order
+    /// index ([`names::creation_order`]). Row-level security and the policy are
+    /// [`DdlOp::EnableRls`] and [`DdlOp::CreatePolicy`].
     CreateTable {
+        /// The table.
+        table: String,
+    },
+    /// `co_<t>` ([`names::creation_order`]): `CREATE INDEX … ON <table> (tenant_id, created_at,
+    /// id)`, on a table that lacks it (kn-dev spec ops/db-query-load B2: reconcile).
+    CreateCreationOrderIndex {
         /// The table.
         table: String,
     },
@@ -609,6 +622,19 @@ fn public_table(table: &str) -> Result<String> {
     Ok(table.to_owned())
 }
 
+/// The columns of [`names::creation_order`], in index order.
+pub const CREATION_ORDER_COLUMNS: [&str; 3] = ["tenant_id", "created_at", "id"];
+
+/// `CREATE INDEX co_<t> ON <qualified> (tenant_id, created_at, id)`.
+fn creation_order_index(qualified: &str, table: &str) -> String {
+    let columns: Vec<String> = CREATION_ORDER_COLUMNS.iter().map(|c| quote_identifier(c)).collect();
+    format!(
+        "CREATE INDEX {} ON {qualified} ({})",
+        quote_identifier(&names::creation_order(table)),
+        columns.join(", ")
+    )
+}
+
 /// The statements of `op` on `scope`'s data schema. Pure: [`DdlSession::apply`] runs exactly
 /// these. The tenant id is rendered into `ck_<t>_tenant` only.
 pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
@@ -625,7 +651,14 @@ pub fn render(scope: &TenantScope, op: &DdlOp) -> Result<Vec<String>> {
             let table = table_name(table)?;
             let mut parts: Vec<String> = SystemColumn::ALL.iter().map(|c| c.definition()).collect();
             parts.extend(TableKey::ALL.iter().map(|k| k.definition(&table, tenant)));
-            vec![format!("CREATE TABLE {} ({})", qualified(&table), parts.join(", "))]
+            vec![
+                format!("CREATE TABLE {} ({})", qualified(&table), parts.join(", ")),
+                creation_order_index(&qualified(&table), &table),
+            ]
+        }
+        DdlOp::CreateCreationOrderIndex { table } => {
+            let table = table_name(table)?;
+            vec![creation_order_index(&qualified(&table), &table)]
         }
         DdlOp::AddSystemColumn { table, column } => {
             let table = table_name(table)?;
@@ -1309,7 +1342,13 @@ mod tests {
              \"created_by\" uuid, \"updated_at\" timestamp with time zone NOT NULL, \"updated_by\" uuid, \
              CONSTRAINT \"pk_work-orders\" PRIMARY KEY (\"id\"), \
              CONSTRAINT \"tk_work-orders\" UNIQUE (\"tenant_id\", \"id\"), \
-             CONSTRAINT \"ck_work-orders_tenant\" CHECK (\"tenant_id\" = '0192f1a2-b3c4-d5e6-f708-192a3b4c5d6e'::uuid))"
+             CONSTRAINT \"ck_work-orders_tenant\" CHECK (\"tenant_id\" = '0192f1a2-b3c4-d5e6-f708-192a3b4c5d6e'::uuid));\n\
+             CREATE INDEX \"co_work-orders\" ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"work-orders\" \
+             (\"tenant_id\", \"created_at\", \"id\")"
+        );
+        assert_eq!(
+            one(DdlOp::CreateCreationOrderIndex { table: "orders".into() }),
+            r#"CREATE INDEX "co_orders" ON "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ("tenant_id", "created_at", "id")"#
         );
         assert_eq!(
             one(DdlOp::AddColumn {
@@ -1443,9 +1482,7 @@ mod tests {
     #[test]
     fn create_table_has_no_tenant_foreign_key() {
         let s = schema();
-        let sql = render(&s, &DdlOp::CreateTable { table: "orders".into() })
-            .unwrap()
-            .join(";\n");
+        let sql = render(&s, &DdlOp::CreateTable { table: "orders".into() }).unwrap()[0].clone();
         assert!(!sql.contains("FOREIGN KEY"), "{sql}");
         assert!(!sql.contains("\"tenant\""), "{sql}");
         assert!(!sql.contains("fk_orders_tenant"), "{sql}");
@@ -1491,6 +1528,19 @@ mod tests {
             tenant_check_expression(s.id()),
             format!("(tenant_id = '{TENANT}'::uuid)")
         );
+    }
+
+    /// Kn-dev spec ops/db-query-load B1: `co_<t>` is bounded like every other name, so a
+    /// 63-byte collection name still gives a 63-byte index name that keeps its prefix.
+    #[test]
+    fn creation_order_name_is_bounded() {
+        assert_eq!(names::creation_order("orders"), "co_orders");
+        let long = "a".repeat(63);
+        let name = names::creation_order(&long);
+        assert_eq!(name.len(), 63);
+        assert!(name.starts_with("co_aaa"), "{name}");
+        assert_eq!(name, names::bounded(&format!("co_{long}")));
+        assert_ne!(name, names::creation_order(&"b".repeat(63)));
     }
 
     /// Spec p1/07, Storage contract item 9: a long name keeps its first bytes and a hash.

@@ -5965,7 +5965,7 @@
         }
       },
       "summary": "One page of a collection's records (spec p1/08 R8–R18).",
-      "description": "The count and the page come from one read snapshot. When the offset is at or past\n`meta.page.total`, `data` is `[]`. Without `sort`, records come in `createdAt` order, then\n`id`; an explicit `sort` gets `id` ascending as its last key. Text sorts and compares in\nthe database's pinned collation `C` (byte order).",
+      "description": "The count and the page come from one read snapshot. When the offset is at or past\n`meta.page.total`, `data` is `[]`. Without `sort`, records come in `createdAt` order, then\n`id`; an explicit `sort` gets `id` as its last key, in the direction of the last key sent\n(kn-dev spec ops/db-query-load B3). Text sorts and compares in the database's pinned\ncollation `C` (byte order).\n\n`page[after]` asks for a cursor page instead (kn-dev spec ops/db-query-load C1–C4): no\ncount, `meta.page` `keysetPageMeta`, `links` `self`, `first` and, while a next row may\nexist, `next`. A client reading a whole collection pages this way: each page costs the\nsame, however deep.",
       "parameters": [
         {
           "name": "collection",
@@ -5996,6 +5996,16 @@
           "schema": {
             "type": "string",
             "default": "20"
+          }
+        },
+        {
+          "name": "page[after]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "A cursor page (kn-dev spec ops/db-query-load C1–C4): empty for the first page\n(`page[after]=`), else the opaque cursor of the previous page's `links.next`. Admitted with\nno `sort`, or a `sort` of `createdAt` and/or `id` (each `±`). The cursor names the\ncollection, its definition version and the sort: a cursor of another is `400`, so a client\nstarts again from `page[after]=` after a definition change. `page[size]` is clamped as for\nnumber pages.\n",
+          "schema": {
+            "type": "string"
           }
         },
         {

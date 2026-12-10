@@ -60,7 +60,7 @@ pub fn collisions<T: Clone>(
 }
 
 /// `GET /api/{collection}`: the list grammar (spec p1/08) and `include` (spec p2/03).
-pub const LIST: Policy = Policy::new().include().fields().sort().page().filter();
+pub const LIST: Policy = Policy::new().include().fields().sort().page().cursor().filter();
 /// `GET /api/{collection}/{id}`: sparse fieldsets and `include` (spec p2/03).
 pub const GET: Policy = Policy::new().include().fields();
 /// `GET /api/{collection}/_aggregate` (spec p2/03): the list's filters and the aggregate's own

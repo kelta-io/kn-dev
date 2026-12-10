@@ -296,6 +296,15 @@ fn related_sort(key: &RelatedSort) -> Expr {
     Expr::SubQuery(None, Box::new(value.into()))
 }
 
+/// The direction of the tie key `id` (C9, amended by kn-dev spec ops/db-query-load B3): the
+/// last explicit key's, so `-createdAt` reads `co_<t>` backwards; ascending without `sort`.
+pub fn tie_direction(sort: &[SortKey]) -> Order {
+    match sort.last() {
+        Some(key) if key.descending => Order::Desc,
+        _ => Order::Asc,
+    }
+}
+
 /// The order: the sort keys then `id` (C9), or `createdAt` then `id` (R11).
 fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]) {
     if sort.is_empty() {
@@ -313,7 +322,7 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
         }
     }
     if !sort.iter().any(|k| k.related.is_none() && k.field.column == "id") {
-        select.order_by_expr(column_of("id"), Order::Asc);
+        select.order_by_expr(column_of("id"), tie_direction(sort));
     }
 }
 
@@ -386,6 +395,75 @@ pub fn page_ahead(source: &Source, collection: &Collection, query: &ListQuery, p
     walk_order(&mut select, source, query);
     order(&mut select, collection, &query.sort);
     select.limit(page.size.saturating_add(1)).offset(page.offset());
+    select
+}
+
+/// One cursor page (kn-dev spec ops/db-query-load C2): the rows after `after` in `cursor`'s
+/// order, `size` + 1 of them (one ahead, so the page knows whether a next row may exist). Each
+/// row is the record's JSON, then, when the order holds `createdAt`, `created_at::text` for the
+/// next cursor (exact to the microsecond, unlike the served value).
+pub fn cursor_page(
+    source: &Source,
+    collection: &Collection,
+    query: &ListQuery,
+    cursor: &crate::cursor::CursorOrder,
+    after: Option<&crate::cursor::After>,
+    size: u64,
+) -> SelectStatement {
+    use crate::cursor::Key;
+    let mut select = filtered(source, query);
+    select.expr(row_json(collection));
+    for (key, _) in &cursor.keys {
+        if let Key::CreatedAt(column) = key {
+            select.expr(Func::cast_as(column_of(column), Alias::new("text")));
+        }
+    }
+    if let Some(after) = after {
+        let value = |key: &Key| -> Expr {
+            match key {
+                Key::CreatedAt(_) => Func::cast_as(
+                    Expr::val(after.created_at.clone().unwrap_or_default()),
+                    Alias::new("timestamptz"),
+                )
+                .into(),
+                Key::Id => Expr::val(after.id),
+            }
+        };
+        let column = |key: &Key| match key {
+            Key::CreatedAt(column) => column_of(column),
+            Key::Id => column_of("id"),
+        };
+        let past = |column: Expr, descending: bool, value: Expr| {
+            if descending { column.lt(value) } else { column.gt(value) }
+        };
+        let one_direction = cursor.keys.iter().all(|(_, d)| *d == cursor.keys[0].1);
+        let condition = if one_direction {
+            // A row comparison: one index range (`co_<t>` or `tk_<t>`).
+            let columns = Expr::tuple(cursor.keys.iter().map(|(k, _)| column(k)));
+            let values = Expr::tuple(cursor.keys.iter().map(|(k, _)| value(k)));
+            past(columns, cursor.keys[0].1, values)
+        } else {
+            // Mixed directions: k1 past, or k1 equal and k2 past.
+            let mut any = Expr::val(false);
+            for (i, (key, descending)) in cursor.keys.iter().enumerate() {
+                let mut term = past(column(key), *descending, value(key));
+                for (earlier, _) in &cursor.keys[..i] {
+                    term = column(earlier).eq(value(earlier)).and(term);
+                }
+                any = any.or(term);
+            }
+            any
+        };
+        select.and_where(condition);
+    }
+    for (key, descending) in &cursor.keys {
+        let direction = if *descending { Order::Desc } else { Order::Asc };
+        match key {
+            Key::CreatedAt(column) => select.order_by_expr(column_of(column), direction),
+            Key::Id => select.order_by_expr(column_of("id"), direction),
+        };
+    }
+    select.limit(size.saturating_add(1));
     select
 }
 

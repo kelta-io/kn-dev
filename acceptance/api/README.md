@@ -411,7 +411,7 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 |---|---|---|
 | `support/records.ts` | slice gating (`RECORD_SLICES`), an HTTP client with any method, body, Content-Type, Accept and headers, reply helpers, the record fixture; the callers are `support/tenancy.ts`'s | — |
 | `tests/records.spec.ts` | Playwright `request` spec | Request contract step 2; R2, R3, R5, R6, R20, R21, R23, R33, R35, R36; C1–C4, C7, C8, C21, C31, C34; Q9, Q20 |
-| `tests/list-query.spec.ts` | Playwright `request` spec | R8–R18 (R12 with collation `C`, X10), R14a; C9, C10, C12–C14, C16, C17, C29, C33 |
+| `tests/list-query.spec.ts` | Playwright `request` spec | R8–R18 (R12 with collation `C`, X10), R14a; C9, C10, C12–C14, C16, C17, C29, C33; kn-dev spec ops/db-query-load B3, C1–C4 |
 | `tests/record-crud.spec.ts` | Playwright `request` spec | R1, R5, R19–R21, R24, R26, R29, R30; C1; spec p1/07 R14 |
 | `tests/validation.spec.ts` | Playwright `request` spec | spec p1/03 R8–R10, R12–R16; R31 |
 | `tests/include.spec.ts` | Playwright `request` spec, from Phase 2 (`forSlice('p2/03')`) | C33 (`include` served) |
@@ -437,6 +437,8 @@ is the edge (slice 10) and `API_TOKEN` a tenant admin's token (slices 06 and 09a
 | `› write answers carry the new ETag` (and `PUT` is 405: spec p2/40 A12), `› _revert answers a metadata-reverts resource with the record` | C7, C8; spec p2/40 A14, C11 |
 | `› a new collection and field are served at once` | C21 |
 | `list-query.spec.ts › ties keep a stable order across pages` | C9 |
+| `› a descending sort breaks ties descending` | C9 as kn-dev spec ops/db-query-load B3 amends it |
+| `› cursor pages read every row once`, `› a cursor page has no total`, `› a cursor with another sort is refused`, `› page[after] with page[number] is refused` | kn-dev spec ops/db-query-load C1–C4 |
 | `› text operators match % and _ literally` | C10 |
 | `› a filter value of the wrong type is 400 without database detail` | C12, C29 |
 | `› isnull takes true, false, 1 and 0 only` | C13 |

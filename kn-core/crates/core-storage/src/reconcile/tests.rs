@@ -143,6 +143,7 @@ fn mismatches_fail_and_orphans_are_reported() {
             "constraint pk_projects",
             "constraint tk_projects",
             "constraint ck_projects_tenant",
+            "index co_projects",
         ]
     );
 }
@@ -274,7 +275,15 @@ fn the_tenant_check_pins_the_schemas_tenant() {
                     name: "tenant_isolation".into(),
                     contract_form: true,
                 }],
-                ..CatalogTable::default()
+                indexes: vec![CatalogIndex {
+                    name: names::creation_order("projects"),
+                    unique: false,
+                    columns: kn_db::ddl::CREATION_ORDER_COLUMNS
+                        .iter()
+                        .map(|c| (*c).to_owned())
+                        .collect(),
+                    backs_constraint: false,
+                }],
             },
         );
         DataCatalog {

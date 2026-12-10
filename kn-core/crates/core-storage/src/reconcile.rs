@@ -199,6 +199,7 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
         DdlOp::CreateUniqueKey { table, columns } | DdlOp::DropUniqueKey { table, columns } => {
             format!("index {}", names::unique_key(table, columns))
         }
+        DdlOp::CreateCreationOrderIndex { table } => format!("index {}", names::creation_order(table)),
         DdlOp::EnableRls { table } => format!("rls {table}"),
         DdlOp::CreatePolicy { .. } => format!("policy {}", names::POLICY),
     }
@@ -350,6 +351,21 @@ pub fn diff(
                                     "differs from the template".into(),
                                 );
                             }
+                        }
+                    }
+                }
+                // Kn-dev spec ops/db-query-load B2: the creation-order index, after the system
+                // columns it covers (same phase, pushed after them).
+                let order = names::creation_order(name);
+                match table.index(&order) {
+                    None => b.create(
+                        2,
+                        Some(name),
+                        DdlOp::CreateCreationOrderIndex { table: name.to_owned() },
+                    ),
+                    Some(found) => {
+                        if found.unique || found.columns != kn_db::ddl::CREATION_ORDER_COLUMNS {
+                            b.failed(name, format!("index {order}"), "differs from the template".into());
                         }
                     }
                 }

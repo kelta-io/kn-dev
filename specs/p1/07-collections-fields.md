@@ -155,12 +155,15 @@ And in kn-sdk-rust `kn-db`: the DDL session (Q4).
    reference.
 8. **Indexes.** One index on `(tenant_id, <column>)` per reference column, and one unique index
    on `(tenant_id, <column>)` per field with `uniqueConstraint = true` (`unique` in a package or
-   a `_define` document). No other index. The field's `indexed` attribute is derived:
-   `uniqueConstraint` or reference (spec 03 R21).
+   a `_define` document). One system index on every user table, `co_<t>` on
+   `(tenant_id, created_at, id)`, created with the table and added by reconcile where it is missing
+   (kn-dev spec ops/db-query-load B1, B2: the default list order and cursor pages read it). No other
+   index. The field's `indexed` attribute is derived: `uniqueConstraint` or reference (spec 03 R21).
 9. **Object names** are deterministic, so reconcile finds them by name. With `<t>` the table
    name and `<c>` the column: `pk_<t>`, `tk_<t>` (the `(tenant_id, id)` key), `ck_<t>_tenant`
    (spec p2/12; `fk_<t>_tenant` before it),
-   `fk_<t>_<c>`, `ix_<t>_<c>`, `uq_<t>_<c>`; the policy is `tenant_isolation`. A name longer
+   `fk_<t>_<c>`, `ix_<t>_<c>`, `uq_<t>_<c>`, `co_<t>` (the creation-order index, kn-dev spec
+   ops/db-query-load B1; kn-db `names::creation_order`); the policy is `tenant_isolation`. A name longer
    than 63 bytes becomes its first bytes plus `_` plus the first 8 hex digits of the SHA-256 of
    the full name, 63 bytes in all (the job of `ST/SqlIdentifiers.java:175-189`, with a hash that
    is the same on every platform).

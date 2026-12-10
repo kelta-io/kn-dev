@@ -248,7 +248,9 @@ columns `id`, `tenant_id`, `created_at`, `created_by`, `updated_at`, `updated_by
 `tenant_isolation`, and one nullable column per field without a default (C5). A reference
 field adds `fk_<t>_<column>` (`(tenant_id, column)` → the target's `(tenant_id, id)`; `LOOKUP`
 `ON DELETE SET NULL (column)`, `MASTER_DETAIL` `CASCADE`) and `ix_<t>_<column>`; a unique field
-adds `uq_<t>_<column>`. A target is another user table or a system collection's `public` table
+adds `uq_<t>_<column>`. Every user table has the system index `co_<t>` on `(tenant_id,
+created_at, id)` (kn-dev spec ops/db-query-load B1: the default list order and cursor pages),
+created with the table and added by reconcile where it is missing. A target is another user table or a system collection's `public` table
 (Q8). Names over 63 bytes end in a hash (kn-db `names::bounded`). `0006` grants the app role
 `USAGE` on every schema `kn_platform` creates (`ALTER DEFAULT PRIVILEGES … ON SCHEMAS`); table DML
 comes from `0001`'s default privileges. `migrate`'s `reconcile-collection-tables` step brings
@@ -285,7 +287,10 @@ the PR that adds it.
 | `search_retry` | records whose indexing failed: ids, `error_class`, attempts and backoff, never a value |
 | `search_coverage` | one row per user collection: the last walk's published counts, beside the running walk's lease, cursor and `walk_*` counts |
 
-All four have the forced `tenant_isolation` policy. `search_document` has no GIN index: with
+All four have the forced `tenant_isolation` policy. `search_document` has
+`ix_search_document_field (tenant_id, field_id)` for searches and, from `0127`,
+`ix_search_document_config (tenant_id, collection_id, field_id, config)` for the coverage walk's
+configuration check (kn-dev spec ops/db-query-load A1). It has no GIN index: with
 `ts_match_vq` not `LEAKPROOF` no plan could use it under RLS, so a search reads the candidate
 rows of the admitted fields. Definition writes take the collection row `FOR NO KEY UPDATE`
 (kn-db `lock_row_within`, `metadata.ddl.lock-timeout-ms`) before DDL and purge; the indexer

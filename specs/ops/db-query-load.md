@@ -1,6 +1,6 @@
 # ops — Database query load on staging
 
-> **Status:** ⚪ Draft, for Craig's review. §5 Q1 answered: Part C is in.
+> **Status:** ✅ Built (implementer, 2026-12-10): Parts A, B and C in one PR. §5 Q1 answered: Part C is in.
 > **Repos:** kn-dev (`kn-core/`, `kn-sdk-rust/crates/kn-db`, `acceptance/`) · **Extractor
 > session:** none (a measurement, not a port) · **Implementer session:** a later session, after
 > review.
@@ -68,7 +68,7 @@ collection, which offset paging cannot do cheaply with any index.
 |---|---|---|---|
 | A1 | **Index.** Migration `0127_search_config_index.sql` adds `ix_search_document_config ON kn_data.search_document (tenant_id, collection_id, field_id, config)`. `ix_search_document_field (tenant_id, field_id)` stays: the search query walks it across collections (spec p2/32 §9.6). | no | Lets the check seek to the field's rows. |
 | A2 | **Seekable predicate.** `OTHER_CONFIG` becomes `… AND field_id = ANY($3) AND (config < $4 OR config > $4)`. With A1 the plan is two index range scans per field; when nothing differs, each is empty after one descent. | no | `<>` is not an index condition. The two ranges are. |
-| A3 | **Once per pass.** The walk runs `OTHER_CONFIG` once, in the transaction that publishes the pass (`PUBLISH_WALK`) or runs `PASS_COVERAGE`, not once per batch. | no: a pass enqueues the reindex at its end instead of its first batch. The reindex is still within one interval (§9.5). | One check per pass is all K1 needs; the per-batch call multiplies the cost by the number of batches. |
+| A3 | **Once per pass.** The walk runs `OTHER_CONFIG` once, in the transaction that publishes the pass (`PUBLISH_WALK`), not once per batch. A reindex job's own pass (`PASS_COVERAGE`) does not run it: the pass rewrote every row in the current `config`, and a check there could enqueue the job again for a record that failed alone. | no: a pass enqueues the reindex at its end instead of its first batch. The reindex is still within one interval (§9.5). | One check per pass is all K1 needs; the per-batch call multiplies the cost by the number of batches. |
 
 ### Part B — default order reads an index
 
@@ -117,7 +117,7 @@ Nothing. No behavior of today's Kelta is dropped.
 | B1 | `kn_db::tests::creation_order_name_is_bounded` (a 63-byte collection name) | kn-db unit |
 | B1, K2 | `kn_core::records_it::list::default_order_reads_the_index`: `EXPLAIN` of a default-order page on 20 000 rows uses `co_<t>` and has no `Sort` node | kn-core integration |
 | B3 | `core_query::sql::tests::tie_key_follows_the_last_direction`; `list-query.spec.ts › ties keep a stable order across pages` (existing, still green) and `› a descending sort breaks ties descending` (new) | core-query unit; `acceptance/api/` |
-| C1–C4 | `list-query.spec.ts › cursor pages read every row once` (5 pages of 2 000 rows, no repeat, no gap, `links.next` absent on the last); `› a cursor with another sort is refused`; `› page[after] with page[number] is refused`; `› a cursor page has no total` | `acceptance/api/` |
+| C1–C4 | `list-query.spec.ts › cursor pages read every row once` (1 000 rows in 5 pages of 200, for no sort, `-createdAt` and `id`: no repeat, no gap, the offset list's order, `links.next` absent on the last; kn-core's `records_it::list::cursor_pages_read_every_row_once` too); `› a cursor with another sort is refused`; `› page[after] with page[number] is refused`; `› a cursor page has no total` | `acceptance/api/` |
 
 ## 7. Contracts touched
 

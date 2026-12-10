@@ -81,7 +81,7 @@ kn-acceptance the re-cut `@contract` record tests (Q1).
 | resource | One record rendered as a JSON:API resource object: `type`, `id`, `attributes`, `relationships`. |
 | served field | An active, not server-only field of the collection (spec 03 R5, spec 07 R22). The four audit fields are served fields. |
 | reference field | A field whose storage type is `reference` (`LOOKUP`, `MASTER_DETAIL`, and the system collections' reference fields). |
-| list grammar | `page[number]`, `page[size]`, `sort`, `filter[…]`, `fields`, `fields[…]` (R8–R18). `include` is Phase 2; in Phase 1 it answers `400` (C33). |
+| list grammar | `page[number]`, `page[size]`, `sort`, `filter[…]`, `fields`, `fields[…]` (R8–R18), and the opt-in cursor page `page[after]` (kn-dev spec ops/db-query-load C1–C4: no `sort` or a sort of `createdAt` and `id` only, never with `page[number]`; `links.next` while a row may follow, no total, `last` or `prev`). `include` is Phase 2; in Phase 1 it answers `400` (C33). |
 | request id | The id of one HTTP request: `meta.requestId` in every error, `X-Request-Id` on every response, `correlationId` of the events it causes (C4). |
 | ETag | `"` + base64url, without padding, of the record's `updatedAt` as served + `"` (R29). |
 | permission hook | (review 2026-11-01, finding 9) The one generic access hook bound to every collection. It reads the collection's `readPermission` or `writePermission` from its definition (data) and refuses a caller who holds none of the listed system permissions (Q9). |
@@ -1168,3 +1168,13 @@ Not built, and why:
   `v0.8.1`, and `kn` must link one of each. `kn` moves when kn-identity's next release pins kn-core
   `v0.14.1` (kn-core #16: kn-sdk-rust `v0.11.3`).
 - **Atomic operations** (`core.query.atomic-operations`) are a later row.
+
+## 10. Amendments from later specs
+
+This spec is built, and §3 stays as the phase parity reports quote it. Later specs change these
+rules here:
+
+| From | Amendment | Built by |
+|---|---|---|
+| ops/db-query-load B3 | C9: the added `id` takes the direction of the last explicit sort key, not always ascending. `sort=-createdAt` is `created_at DESC, id DESC` and reads `co_<t>` backwards. Without `sort`, R11 is unchanged. | kn-dev#1012 |
+| ops/db-query-load C1–C4 | Paging: a list also takes the opt-in cursor page `page[after]` (above, the list grammar row). | kn-dev#1012 |

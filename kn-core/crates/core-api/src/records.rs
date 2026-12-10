@@ -1924,6 +1924,65 @@ async fn perform<G: Gate>(
                     max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
                 },
             };
+            if let Some(after) = query.page_after.as_deref() {
+                // Kn-dev spec ops/db-query-load C1–C4: a cursor page, HTTP only.
+                if !matches!(call.origin, Origin::Http) {
+                    return Err(ApiError::from(core_query::QueryError::new(
+                        core_query::cursor::AFTER,
+                        "page[after] is for HTTP lists",
+                    ))
+                    .into());
+                }
+                let target = scope.view(collection);
+                let order = core_query::cursor::order(&target, &query).map_err(ApiError::from)?;
+                let position = core_query::cursor::decode(&target, &order, after).map_err(ApiError::from)?;
+                let sized = Page::parse(None, query.page_size.as_deref(), &limits);
+                let size = sized.size;
+                let found = state
+                    .engine
+                    .list_after(tx, &target, &query, &order, position.as_ref(), size)
+                    .await?;
+                let projection = call.sealing(
+                    crate::formulas::Projection::new(collection, call.formula)?,
+                    state.engine.field_keys(),
+                    tx.tenant().as_uuid(),
+                );
+                let mut resources = found
+                    .records
+                    .iter()
+                    .zip(&found.sealed)
+                    .map(|(record, sealed)| {
+                        projection.resource_sealed(record, sealed, query.fields.as_ref(), scope, &ctx.links)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if query.fields.is_none() {
+                    computed_into(state, tx, collection, caller, &mut resources).await?;
+                }
+                state.gate.label_relationships(tx, collection, &mut resources).await?;
+                omit_listed(collection, &mut resources);
+                let next = found
+                    .next
+                    .as_ref()
+                    .map(|n| core_query::cursor::encode(&target, &order, n));
+                let path = ctx.links.path(&[collection.name()]);
+                let mut document = json!({
+                    "data": resources,
+                    "meta": {"page": match sized.requested {
+                        Some(requested) => json!({"size": size, "requestedSize": requested, "clamped": true}),
+                        None => json!({"size": size}),
+                    }},
+                    "links": kn_jsonapi::LinkBuilder::cursor_links(&path, link_params, size, next.as_deref()),
+                });
+                if state.engine.truncated(tx, collection, &query).await? {
+                    document["meta"]["truncated"] = json!(true);
+                }
+                if let Some(included) = included {
+                    included
+                        .compound(call, tx, collection, &found.records, &mut document)
+                        .await?;
+                }
+                return Ok(Done::Read(Answer::of(document)));
+            }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents = call.origin {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
