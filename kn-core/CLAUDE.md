@@ -544,6 +544,11 @@ Deep dive: [`.claude/docs/collections.md`](.claude/docs/collections.md). Spec p1
 - Pitfalls: never `ALTER` a user table by hand to fix a definition (reconcile reports it as
   `FAILED` and refuses the tenant); never add a column to a user table outside a field row; a
   reference target needs `UNIQUE (tenant_id, id)` on its table (`tk_`), or the field is refused.
+- **System index `co_<t>`** (kn-dev spec ops/db-query-load B1, B2): every user table has
+  `(tenant_id, created_at, id)`, created in `CreateTable`'s session. Reconcile's diff adds a missing
+  one with `DdlOp::CreateCreationOrderIndex` and reports one that is unique or on other columns as
+  `FAILED` ("differs from the template"). The default list order, `±createdAt` and cursor pages
+  (`core_query::cursor`, `docs/query.md` → Cursor pages) read it.
 
 ## Records (spec p1/08)
 

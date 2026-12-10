@@ -140,6 +140,41 @@ fn order_and_page() {
     assert!(sql.contains(r#"ORDER BY "t"."id" DESC LIMIT"#), "{sql}");
 }
 
+/// Kn-dev spec ops/db-query-load B3: the tie key `id` takes the last explicit key's direction,
+/// so a descending order is one direction throughout and reads an index backwards.
+#[test]
+fn tie_key_follows_the_last_direction() {
+    let collection = gadgets();
+    let limits = PageLimits {
+        default_size: 20,
+        max_size: 200,
+    };
+    let page = Page::parse(None, Some("10"), &limits);
+    let order_of = |sort: &str| {
+        let (sql, _) = build(&super::page(&source(), &collection, &list(&[("sort", sort)]), &page));
+        sql.split_once("ORDER BY ")
+            .unwrap()
+            .1
+            .split_once(" LIMIT")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert_eq!(order_of("-createdAt"), r#""t"."created_at" DESC, "t"."id" DESC"#);
+    assert_eq!(order_of("createdAt"), r#""t"."created_at" ASC, "t"."id" ASC"#);
+    assert_eq!(
+        order_of("name,-size"),
+        r#""t"."name" ASC, "t"."size" DESC, "t"."id" DESC"#
+    );
+    assert_eq!(
+        order_of("-size,name"),
+        r#""t"."size" DESC, "t"."name" ASC, "t"."id" ASC"#
+    );
+    // Without `sort`, R11 is unchanged.
+    let (sql, _) = build(&super::page(&source(), &collection, &list(&[]), &page));
+    assert!(sql.contains(r#"ORDER BY "t"."created_at" ASC, "t"."id" ASC"#), "{sql}");
+}
+
 proptest! {
     /// C19a (finding 18): no request value reaches the SQL text; each is a bound parameter.
     #[test]

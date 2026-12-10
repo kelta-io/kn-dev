@@ -1099,7 +1099,7 @@ async fn coverage_finds_a_missing_stale_and_orphan_row(pool: PgPoolOptions, conn
             "UPDATE kn_data.search_document SET updated_at = updated_at - interval '1 minute' WHERE record_id = '{stale}'; \
              INSERT INTO kn_data.search_document (id, tenant_id, collection_id, record_id, field_id, config, tsv, updated_at) \
              VALUES (gen_random_uuid(), '{t}', '{id}', '{orphan}', '{note}', 'english', to_tsvector('english', 'n'), now())",
-            t = h.scope.id(),
+            t = h.scope.id().as_uuid(),
             note = fields["note"]
         ))
         .await;
@@ -1309,6 +1309,109 @@ async fn coverage_leaves_a_capped_row(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(scalar_i64(&h, "SELECT attempts::bigint FROM search_retry").await, 3);
     assert_eq!(
         scalar_i64(&h, "SELECT count(*) FROM search_retry WHERE next_attempt_at > now()").await,
+        1
+    );
+}
+
+// --- kn-dev spec ops/db-query-load A1–A3: the configuration check -------------------------
+
+/// A1, A2: on a 20 000-document collection, `OTHER_CONFIG` seeks `ix_search_document_config`
+/// with an index condition on `config`, and filters on `config` nowhere.
+#[sqlx::test(migrations = false)]
+async fn other_config_uses_the_config_index(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (id, fields) = tickets(&h).await;
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO kn_data.search_document (id, tenant_id, collection_id, record_id, field_id, config, tsv, updated_at) \
+             SELECT gen_random_uuid(), '{t}', '{id}', gen_random_uuid(), \
+             CASE WHEN g % 2 = 0 THEN '{body}'::uuid ELSE '{subject}'::uuid END, \
+             'english', to_tsvector('english', 'word'), now() FROM generate_series(1, 20000) g; \
+             ANALYZE kn_data.search_document",
+            t = h.scope.id().as_uuid(),
+            body = fields["body"],
+            subject = fields["subject"],
+        ))
+        .await;
+    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let explain: &'static str =
+        Box::leak(format!("EXPLAIN (FORMAT JSON) {}", core_search::jobs::OTHER_CONFIG).into_boxed_str());
+    let plan: Value = sqlx::query_scalar(explain)
+        .bind(h.scope.id().as_uuid())
+        .bind(id)
+        .bind(vec![fields["body"]])
+        .bind("english")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let mut nodes = Vec::new();
+    let mut stack = vec![&plan[0]["Plan"]];
+    while let Some(node) = stack.pop() {
+        nodes.push(node);
+        stack.extend(node["Plans"].as_array().into_iter().flatten());
+    }
+    assert!(
+        nodes.iter().any(|n| n["Index Name"] == "ix_search_document_config"
+            && n["Index Cond"].as_str().is_some_and(|c| c.contains("config"))),
+        "{plan:#}"
+    );
+    assert!(
+        !nodes
+            .iter()
+            .any(|n| n["Filter"].as_str().is_some_and(|f| f.contains("config"))),
+        "{plan:#}"
+    );
+    // The check still answers: nothing differs, then one row does.
+    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let other = |config: &'static str| {
+        sqlx::query_scalar::<_, bool>(core_search::jobs::OTHER_CONFIG)
+            .bind(h.scope.id().as_uuid())
+            .bind(id)
+            .bind(vec![fields["body"]])
+            .bind(config)
+    };
+    assert!(!other("english").fetch_one(tx.conn()).await.unwrap());
+    assert!(other("simple").fetch_one(tx.conn()).await.unwrap());
+    tx.rollback().await.unwrap();
+}
+
+/// A3: a walk over three batches with one fulltext row of another configuration enqueues one
+/// reindex, once, in the transaction that publishes the walk; with none, none.
+#[sqlx::test(migrations = false)]
+async fn other_config_runs_once_per_pass(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[NO_GRACE, ("search.reindex.batch-size", "2")]).await;
+    let (id, _) = tickets(&h).await;
+    for n in 0..5 {
+        indexed_ticket(&h, json!({"subject": format!("s{n}"), "body": "words"})).await;
+    }
+    h.tdb
+        .run_as_platform("DELETE FROM search_coverage; DELETE FROM search_reindex")
+        .await;
+    cover(&h).await;
+    assert_eq!(coverage(&h, id).await.0, 5, "the walk read three batches");
+    assert_eq!(scalar_i64(&h, "SELECT count(*) FROM search_reindex").await, 0);
+
+    // One row of another configuration.
+    h.tdb
+        .run_as_platform(
+            "UPDATE kn_data.search_document SET config = 'simple' \
+             WHERE id = (SELECT id FROM kn_data.search_document WHERE config = 'english' ORDER BY id LIMIT 1)",
+        )
+        .await;
+    h.tdb.run_as_platform("UPDATE search_coverage SET due_at = now()").await;
+    cover(&h).await;
+    assert_eq!(scalar_i64(&h, "SELECT count(*) FROM search_reindex").await, 1);
+    // One enqueue (a second would raise the generation), in the publish's transaction: its
+    // `now()` is the walk's `checked_at`.
+    assert_eq!(scalar_i64(&h, "SELECT generation::bigint FROM search_reindex").await, 1);
+    assert_eq!(
+        scalar_i64(
+            &h,
+            "SELECT count(*) FROM search_reindex r JOIN search_coverage c \
+             ON c.collection_id = r.collection_id AND c.checked_at = r.updated_at"
+        )
+        .await,
         1
     );
 }

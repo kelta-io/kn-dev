@@ -391,9 +391,108 @@ test.describe('P1.08 list query (Kelta Next)', () => {
       paged.push(...idsOf(await list(request, accounts(), `sort=active&page[size]=1&page[number]=${page}`)));
     }
     expect(paged).toEqual(expected);
+  });
 
+  test('a descending sort breaks ties descending', async ({ request }) => {
+    // C9 as kn-dev spec ops/db-query-load B3 amends it: the added `id` takes the direction of the
+    // last sort key, so `sort=-active` orders equal values by `id` descending.
+    const byIdDesc = (labels: string[]) => labels.map((label) => seed[label].id).sort().reverse();
     const descending = idsOf(await list(request, accounts(), 'sort=-active'));
-    expect(descending).toEqual([...byId(['acme', 'gamma']), ...byId(['beta', 'acmelabs'])]);
+    expect(descending).toEqual([...byIdDesc(['acme', 'gamma']), ...byIdDesc(['beta', 'acmelabs'])]);
+    // A descending key before an ascending one keeps the ascending tie.
+    const mixed = idsOf(await list(request, accounts(), 'sort=-active,slug'));
+    expect(mixed).toHaveLength(4);
+  });
+
+  // Cursor pages (kn-dev spec ops/db-query-load C1–C4): `page[after]`, opt-in, keyset.
+
+  /** The `page[after]` value of a cursor page's `links.next`, or null when there is none. */
+  function nextCursor(reply: ApiResult): string | null {
+    const next = linksOf(reply).next;
+    if (next === undefined || next === null) return null;
+    expect(pathOf(next)).toBe(pathOf(linksOf(reply).self));
+    return paramsOf(next).get('page[after]');
+  }
+
+  test('cursor pages read every row once', async ({ request }) => {
+    // C1, C2, C4: 1 000 rows in five pages of 200; no repeat, no gap, no `links.next` on the last.
+    const rows = await createNamedCollection(request, tenantA, uniqueName('acc_p108k_rows'), [
+      { name: 'label', type: 'STRING' },
+    ], true, {canRead: true, canCreate: true});
+    try {
+      const created: string[] = [];
+      for (let start = 0; start < 1000; start += 25) {
+        const batch = await Promise.all(
+          Array.from({ length: 25 }, (_, i) => createRecord(request, tenantA, rows.name, { label: `r${start + i}` })),
+        );
+        created.push(...batch.map((row) => row.id));
+      }
+      for (const sort of ['', '&sort=-createdAt', '&sort=id']) {
+        const read: string[] = [];
+        let after: string | null = '';
+        let pages = 0;
+        while (after !== null) {
+          const reply = await list(request, rows.name, `page[after]=${encodeURIComponent(after)}&page[size]=200${sort}`);
+          read.push(...idsOf(reply));
+          pages += 1;
+          expect(pages, `sort${sort}`).toBeLessThanOrEqual(5);
+          after = nextCursor(reply);
+        }
+        expect(pages, `sort${sort}`).toBe(5);
+        expect(new Set(read).size, `sort${sort}`).toBe(1000);
+        expect([...read].sort(), `sort${sort}`).toEqual([...created].sort());
+        // The cursor order is the offset list's order.
+        const offset: string[] = [];
+        for (let page = 1; page <= 5; page += 1) {
+          offset.push(...idsOf(await list(request, rows.name, `page[number]=${page}&page[size]=200${sort}`)));
+        }
+        expect(read, `sort${sort}`).toEqual(offset);
+      }
+    } finally {
+      await deleteCollection(request, tenantA, rows);
+    }
+  });
+
+  test('a cursor page has no total', async ({ request }) => {
+    // C3: no `meta.page.total`, no `links.last` or `links.prev`; `links.first` starts over.
+    const first = await list(request, accounts(), 'page[after]=&page[size]=2');
+    expect(idsOf(first)).toHaveLength(2);
+    const page = pageOf(first);
+    expect(page).toMatchObject({ size: 2 });
+    for (const name of ['total', 'totalPages', 'number']) {
+      expect(page[name], `meta.page.${name}`).toBeUndefined();
+    }
+    const links = linksOf(first);
+    expect(links.last).toBeUndefined();
+    expect(links.prev).toBeUndefined();
+    expect(paramsOf(links.first).get('page[after]')).toBe('');
+    const after = nextCursor(first);
+    expect(after).not.toBeNull();
+    const second = await list(request, accounts(), `page[after]=${encodeURIComponent(after ?? '')}&page[size]=2`);
+    expect(idsOf(second)).toHaveLength(2);
+    expect(nextCursor(second)).toBeNull();
+    // The two pages are the default order, the offset list's.
+    expect([...idsOf(first), ...idsOf(second)]).toEqual(idsOf(await list(request, accounts(), '')));
+  });
+
+  test('a cursor with another sort is refused', async ({ request }) => {
+    // C1: only `createdAt` and `id` keys page by cursor.
+    const other = await call(request, tenantA, 'GET', `/api/${accounts()}?page[after]=&sort=slug`);
+    expect(expectError(other, 400, 'INVALID_QUERY').source).toEqual({ parameter: 'page[after]' });
+    // C3: a cursor made for one sort is refused under another, and a malformed one too.
+    const descending = await list(request, accounts(), 'page[after]=&page[size]=1&sort=-createdAt');
+    const cursor = nextCursor(descending);
+    expect(cursor).not.toBeNull();
+    const crossed = await call(request, tenantA, 'GET', `/api/${accounts()}?page[after]=${encodeURIComponent(cursor ?? '')}&page[size]=1`);
+    expect(expectError(crossed, 400, 'INVALID_QUERY').source).toEqual({ parameter: 'page[after]' });
+    const garbage = await call(request, tenantA, 'GET', `/api/${accounts()}?page[after]=not-a-cursor`);
+    expect(expectError(garbage, 400, 'INVALID_QUERY').source).toEqual({ parameter: 'page[after]' });
+  });
+
+  test('page[after] with page[number] is refused', async ({ request }) => {
+    // C1: one paging family per request.
+    const both = await call(request, tenantA, 'GET', `/api/${accounts()}?page[after]=&page[number]=1`);
+    expect(expectError(both, 400, 'INVALID_QUERY').source).toEqual({ parameter: 'page[after]' });
   });
 
   test('text operators match % and _ literally', async ({ request }) => {

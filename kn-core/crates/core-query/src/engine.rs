@@ -63,6 +63,17 @@ pub struct Resolved {
     pub definition: Option<Definition>,
 }
 
+/// One cursor page of a list (kn-dev spec ops/db-query-load C2).
+#[derive(Clone, Debug)]
+pub struct CursorPage {
+    /// The records of the page, served fields only.
+    pub records: Vec<Record>,
+    /// Each record's ciphertext, for the response projection (spec p2/21 Annex B).
+    pub sealed: Vec<Sealed>,
+    /// The position after the page's last row, when a next row may exist.
+    pub next: Option<crate::cursor::After>,
+}
+
 /// One page of a list.
 #[derive(Clone, Debug)]
 pub struct Listed {
@@ -830,6 +841,59 @@ impl Engine {
         records.truncate(size);
         sealed.truncate(size);
         Ok(Ahead { records, sealed, more })
+    }
+
+    /// One cursor page of `query` (kn-dev spec ops/db-query-load C1–C4): no count; the page's
+    /// records and the cursor after its last row when a next row may exist.
+    pub async fn list_after(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        query: &ListQuery,
+        cursor: &crate::cursor::CursorOrder,
+        after: Option<&crate::cursor::After>,
+        size: u64,
+    ) -> Result<CursorPage, EngineError> {
+        use sqlx::Row as _;
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let select = sql::cursor_page(&source, collection, query, cursor, after, size);
+        let (text, values) = sql::build(&select);
+        let found = QueryBuilder::<Postgres>::with_arguments(text, values)
+            .build()
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| read_error(collection, DbError::from(e)))?;
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        let more = found.len() > size;
+        let mut json = Vec::with_capacity(found.len().min(size));
+        let mut created = Vec::with_capacity(found.len().min(size));
+        for row in found.iter().take(size) {
+            let decoded = |e: sqlx::Error| read_error(collection, DbError::from(e));
+            json.push(row.try_get::<String, _>(0).map_err(decoded)?);
+            created.push(if cursor.has_created_at() {
+                Some(row.try_get::<String, _>(1).map_err(decoded)?)
+            } else {
+                None
+            });
+        }
+        let (records, sealed) = decode_sealed(collection, &json)?;
+        let next = if more {
+            let last = records
+                .last()
+                .and_then(|r| r.get("id"))
+                .and_then(Value::as_str)
+                .and_then(|id| Uuid::parse_str(id).ok());
+            match last {
+                Some(id) => Some(crate::cursor::After {
+                    created_at: created.pop().flatten(),
+                    id,
+                }),
+                None => return Err(EngineError::internal("a cursor page's last row has no id")),
+            }
+        } else {
+            None
+        };
+        Ok(CursorPage { records, sealed, next })
     }
 
     /// `GET` by id, or by display field (R5, R6), of a record `scope` admits: one outside it

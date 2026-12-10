@@ -607,7 +607,9 @@ Records written in the last `search.coverage.grace-seconds` are not counted, so 
 job's own pass counts everything, since it just indexed them. Missing and stale ids go to `search_retry`, due at once, unless the id already has a capped row,
 which stays capped; orphan rows are deleted in the walk, so repair is per record and
 costs what is wrong. A `fulltext` row of another `config` enqueues a reindex instead (§9.5); `exact`
-rows hold `simple` and never differ. `kn.search.coverage_missing` (gauge over the three kinds, no
+rows hold `simple` and never differ. That check runs once per walk, in the transaction that
+publishes it, as two ranges on `ix_search_document_config` (kn-dev spec ops/db-query-load A1–A3); a
+job's own pass does not run it, since the pass rewrote every row in the current `config`. `kn.search.coverage_missing` (gauge over the three kinds, no
 tenant label, since tenants are unbounded) and a `warn` with the collection's id alert the operator.
 So a consumer down longer than the stream's max age (`events.stream.kelta-records.max-age-ms`, 24 h
 by default), a lost update and a lost delete are repaired by the next check, and a record that still

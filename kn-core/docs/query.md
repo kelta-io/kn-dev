@@ -95,10 +95,27 @@ not refused. A second stale attempt is `503 DATABASE_BUSY`. The metrics
 | `sort` | `sort=-name,createdAt` | `-` is descending; default order `createdAt`, then `id` |
 | `fields[<collection>]` | `fields[accounts]=name,slug` | sparse fieldset; without `include` a bracket for another type is ignored |
 | `page[number]`, `page[size]` | `page[number]=2&page[size]=50` | unparsable is the default; see clamps |
+| `page[after]`, `page[size]` | `page[after]=&page[size]=200` | a cursor page (below); never with `page[number]` |
 | `include` | `include=region,contacts.notes` | relationship paths (below); also on a get; `400` on every other route |
 
 Filterable and sortable fields are the collection's served fields plus `id`; a server-only
-field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9).
+field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9), in the direction
+of the last explicit key (kn-dev spec ops/db-query-load B3): `sort=-createdAt` is `created_at DESC,
+id DESC`. The default order and `±createdAt` read every user table's `co_<t>` index
+(`(tenant_id, created_at, id)`) with no sort step.
+
+### Cursor pages (kn-dev spec ops/db-query-load C1–C4)
+
+A list opts in with `page[after]`: `page[after]=` is the first page, and each page's `links.next`
+carries the next cursor while a row may follow (the query fetches `page[size] + 1` rows). No
+`meta.page.total`, `number` or `totalPages` and no `links.last` or `prev`: counting is the cost a
+cursor avoids. `meta.page` is `{size}` with `requestedSize` and `clamped` as on number pages. The
+order is the default one, or a `sort` of `createdAt` and `id` keys only (`id` ends it; each key
+`±`). The cursor (`core_query::cursor`) is base64url JSON naming the collection, its definition
+version, the order and the last row's `created_at` and `id`; the next page is a keyset condition
+(a row comparison when every key has one direction). `400 INVALID_QUERY` at `page[after]` for any
+other sort, with `page[number]`, with an `ancestorsOf` walk and no sort, for a malformed cursor,
+or for a cursor of another collection, order or definition version, and off the HTTP routes.
 
 ### Operators
 

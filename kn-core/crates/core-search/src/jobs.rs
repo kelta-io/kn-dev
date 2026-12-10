@@ -11,7 +11,8 @@
 //!    fields are deleted and its coverage row is written. Nothing is emptied first (C14);
 //! 3. runs one coverage walk: claimed by lease, by keyset, each batch under the collection's
 //!    `FOR SHARE`. Missing and stale ids go to `search_retry`, orphan rows are deleted, and the
-//!    counts are published only when the walk ends.
+//!    counts are published only when the walk ends; the publishing transaction also checks once
+//!    for `fulltext` rows of another configuration (kn-dev spec ops/db-query-load A3).
 //!
 //! Rows hold ids, counts and error classes only, never a value.
 
@@ -191,8 +192,11 @@ const DELETE_ROWS: &str = "DELETE FROM kn_data.search_document WHERE tenant_id =
      AND record_id = $3 AND field_id = ANY($4)";
 
 /// Enqueues a reindex of a collection whose `fulltext` rows hold another configuration (§9.5).
-const OTHER_CONFIG: &str = "SELECT EXISTS (SELECT 1 FROM kn_data.search_document WHERE tenant_id = $1 \
-     AND collection_id = $2 AND field_id = ANY($3) AND config <> $4)";
+/// Run once per walk, in the transaction that publishes it (kn-dev spec ops/db-query-load A3).
+/// `config <> $4` is no index condition; the two ranges are, so with `ix_search_document_config`
+/// each field is two descents that end at once when nothing differs (A1, A2).
+pub const OTHER_CONFIG: &str = "SELECT EXISTS (SELECT 1 FROM kn_data.search_document WHERE tenant_id = $1 \
+     AND collection_id = $2 AND field_id = ANY($3) AND (config < $4 OR config > $4))";
 
 fn tenant(tx: &TenantTx<'_>) -> Uuid {
     tx.tenant_predicate(TableTenancy::Tenant).value()
@@ -791,22 +795,6 @@ impl Jobs {
                 if ended { None } else { last },
             )
             .await?;
-        // A fulltext row of another configuration: a reindex, not per-record repair (§9.5).
-        let fulltext: Vec<Uuid> = columns
-            .iter()
-            .filter(|c| c.shape.mode == core_model::search::Mode::Fulltext)
-            .map(|c| c.field)
-            .collect();
-        let other: bool = sqlx::query_scalar(OTHER_CONFIG)
-            .bind(tenant(&tx))
-            .bind(collection.id)
-            .bind(&fulltext)
-            .bind(config)
-            .fetch_one(tx.conn())
-            .await?;
-        if other {
-            core_storage::search::enqueue(&mut tx, Some(collection.id), None).await?;
-        }
         let saved: Option<i32> = sqlx::query_scalar(SAVE_WALK)
             .bind(tenant(&tx))
             .bind(collection.id)
@@ -836,6 +824,25 @@ impl Jobs {
             .bind(walk.lease)
             .fetch_optional(tx.conn())
             .await?;
+        if published.is_some() {
+            // A fulltext row of another configuration: a reindex, not per-record repair (§9.5);
+            // once per walk, with its publish (kn-dev spec ops/db-query-load A3).
+            let fulltext: Vec<Uuid> = columns
+                .iter()
+                .filter(|c| c.shape.mode == core_model::search::Mode::Fulltext)
+                .map(|c| c.field)
+                .collect();
+            let other: bool = sqlx::query_scalar(OTHER_CONFIG)
+                .bind(tenant(&tx))
+                .bind(collection.id)
+                .bind(&fulltext)
+                .bind(config)
+                .fetch_one(tx.conn())
+                .await?;
+            if other {
+                core_storage::search::enqueue(&mut tx, Some(collection.id), None).await?;
+            }
+        }
         tx.commit().await?;
         if let Some((missing, stale, orphan)) = published {
             let metrics = self.indexer.metrics();

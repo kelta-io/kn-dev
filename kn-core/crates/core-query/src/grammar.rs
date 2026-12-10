@@ -211,6 +211,8 @@ pub struct ListQuery {
     pub page_number: Option<String>,
     /// `page[size]` as sent (the last value).
     pub page_size: Option<String>,
+    /// `page[after]` as sent (the last value): a cursor page (kn-dev spec ops/db-query-load C1).
+    pub page_after: Option<String>,
 }
 
 fn split_list(value: &str) -> impl Iterator<Item = &str> {
@@ -679,6 +681,7 @@ pub fn parse_with_related_sorts(
         fields,
         page_number: last("page[number]"),
         page_size: last("page[size]"),
+        page_after: last("page[after]"),
     })
 }
 

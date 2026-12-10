@@ -8,6 +8,7 @@
 pub mod aggregate;
 pub mod cascade;
 pub mod constraint;
+pub mod cursor;
 pub mod engine;
 pub mod error;
 pub mod eval;

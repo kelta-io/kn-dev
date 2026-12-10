@@ -2043,3 +2043,52 @@ async fn enqueue_search_reindex_prints_report_items(pool: PgPoolOptions, connect
 }
 
 mod p2_05;
+
+// --- kn-dev spec ops/db-query-load B1, B2: the creation-order index ---
+
+/// The definition of `scope`'s index `name` as `pg_indexes` prints it.
+async fn index_definition(f: &Fixture, name: &str) -> Option<String> {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_scalar("SELECT indexdef::text FROM pg_indexes WHERE schemaname = $1 AND indexname = $2")
+        .bind(f.schema())
+        .bind(name)
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// B1: a new table has `co_<t>` on `(tenant_id, created_at, id)`, created with it.
+#[sqlx::test(migrations = false)]
+async fn a_new_table_has_a_creation_order_index(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let indexes = f.indexes("projects").await;
+    assert!(indexes.contains(&"co_projects".to_owned()), "{indexes:?}");
+    let definition = index_definition(&f, "co_projects").await.unwrap();
+    assert!(
+        definition.ends_with("USING btree (tenant_id, created_at, id)") && !definition.contains("UNIQUE"),
+        "{definition}"
+    );
+    // Nothing for reconcile to do.
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed && items(&lines).is_empty(), "{lines:#?}");
+}
+
+/// B2: reconcile adds a missing `co_<t>` with the same name, and a second run is current.
+#[sqlx::test(migrations = false)]
+async fn reconcile_adds_a_missing_creation_order_index(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let before = index_definition(&f, "co_projects").await.unwrap();
+    let schema = f.schema();
+    f.by_hand(&format!("DROP INDEX \"{schema}\".co_projects")).await;
+    assert!(index_definition(&f, "co_projects").await.is_none());
+
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed, "{lines:#?}");
+    assert_eq!(items(&lines), [("CREATE".to_owned(), "index co_projects".to_owned())]);
+    assert_eq!(index_definition(&f, "co_projects").await.unwrap(), before);
+
+    let (lines, failed) = f.reconcile(std::slice::from_ref(&f.scope)).await;
+    assert!(!failed && items(&lines).is_empty(), "{lines:#?}");
+}
