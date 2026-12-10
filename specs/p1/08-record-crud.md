@@ -392,7 +392,7 @@ The codes this slice answers on record routes:
 | C6 | **`updatedAt` always moves.** An update stores `updatedAt` = the later of now and the stored value plus 1 µs, so two updates never share an `ETag`. | only under concurrency | Without it, two updates in one microsecond keep the `ETag` and a stale write passes. |
 | C7 | **`ETag` on write answers.** `201` and `200` single-record answers (`POST`, `PUT`, `PATCH`, `_revert`) carry the new `ETag`. | yes (additive) | The reference UI fetches a fresh `ETag` before each inline edit and kanban move (`UI/components/record/list/useRecordListModel.ts:413`, `:485`); the shell can use the write's answer instead. |
 | C8 | **`ETag` on every `GET` by id.** (review 2026-11-01, finding 28) A system-collection `GET` by id carries its `ETag` like any other. Today the gateway's response cache drops it on a cached read (`KA/api/tests/router-golden/etag.spec.ts:45-60`); Kelta Next has no response cache. | yes (additive) | One rule for every `GET` by id. |
-| C9 | **Stable sort.** An explicit `sort` gets `id` as the last key, in the direction of the last explicit key (amended by kn-dev spec ops/db-query-load B3: it was always ascending; `sort=-createdAt` is `created_at DESC, id DESC` and reads `co_<t>` backwards). | yes: order of ties only | Without a tiebreaker, rows with equal sort values can repeat or vanish between pages (`RC/storage/PhysicalTableStorageAdapter.java:211-221` adds `id` only to the default order). |
+| C9 | **Stable sort.** An explicit `sort` gets `id` ascending as the last key. | yes: order of ties only | Without a tiebreaker, rows with equal sort values can repeat or vanish between pages (`RC/storage/PhysicalTableStorageAdapter.java:211-221` adds `id` only to the default order). |
 | C10 | **Literal text filters.** `%`, `_` and `\` in a `contains`, `starts`, `ends` (and `i…`) value match themselves. Today they are LIKE wildcards (`RC/storage/SqlQueryBuilder.java:210-246`). | yes, for values with those characters | Reference bug: `contains=50%` matched every value containing `50`. |
 | C11 | **Case folding in the database.** The case-insensitive operators lower both sides in PostgreSQL (`LOWER(col) LIKE LOWER($1)`, `LOWER(col) = LOWER($1)`). Today the value is lowered in Java and the column in PostgreSQL. (review 2026-11-01, finding 4) Under the pinned `C` ctype (X10), `LOWER` folds ASCII letters only, on both sides, as today's column side does. | rarely (non-ASCII text) | One case-folding rule for both sides. |
 | C12 | **Filter values checked before SQL.** A value that does not parse as its field's type (number, boolean, date, date-time; R17's forms) answers `400` `INVALID_QUERY` naming the field and the expected form. No `meta.sqlState`, no PostgreSQL text. Today a value the database cannot compare answers `400` with the raw PostgreSQL message and `meta.sqlState` (`RC/router/GlobalExceptionHandler.java:168-190`; `KA/api/tests/errors/query-parameters.spec.ts:43-53`). (review 2026-11-01, finding 5) `id` and reference fields keep today's result: a non-UUID value in `eq` or `in` matches no row (R17). (finding 2) An operator that does not fit the field's type answers `400` too (R14a); for an ordering or text operator on `id` or a reference this is a change from today's `200`. | yes: detail and `meta`; ordering and text operators on `id` and references | No database internals in answers; the same check for every type. |
@@ -1168,3 +1168,13 @@ Not built, and why:
   `v0.8.1`, and `kn` must link one of each. `kn` moves when kn-identity's next release pins kn-core
   `v0.14.1` (kn-core #16: kn-sdk-rust `v0.11.3`).
 - **Atomic operations** (`core.query.atomic-operations`) are a later row.
+
+## 10. Amendments from later specs
+
+This spec is built, and §3 stays as the phase parity reports quote it. Later specs change these
+rules here:
+
+| From | Amendment | Built by |
+|---|---|---|
+| ops/db-query-load B3 | C9: the added `id` takes the direction of the last explicit sort key, not always ascending. `sort=-createdAt` is `created_at DESC, id DESC` and reads `co_<t>` backwards. Without `sort`, R11 is unchanged. | kn-dev#1012 |
+| ops/db-query-load C1–C4 | Paging: a list also takes the opt-in cursor page `page[after]` (above, the list grammar row). | kn-dev#1012 |
