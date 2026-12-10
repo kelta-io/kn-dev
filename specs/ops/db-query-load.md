@@ -1,11 +1,11 @@
 # ops — Database query load on staging
 
-> **Status:** ⚪ Draft, for Craig's review.
+> **Status:** ⚪ Draft, for Craig's review. §5 Q1 answered: Part C is in.
 > **Repos:** kn-dev (`kn-core/`, `kn-sdk-rust/crates/kn-db`, `acceptance/`) · **Extractor
 > session:** none (a measurement, not a port) · **Implementer session:** a later session, after
 > review.
 > **Reference:** none. Parts A and B change no response. Part C adds an opt-in cursor page to
-> record lists (§5 Q1).
+> record lists (§5 Q1, answered: yes).
 
 ## 1. Scope
 
@@ -100,11 +100,8 @@ Nothing. No behavior of today's Kelta is dropped.
 
 ## 5. Open questions
 
-- **Q1 (product, Craig).** Part C adds `page[after]` to the record list API. Is an opt-in cursor
-  page on record lists wanted now, or should whole-collection readers use an export (bulk jobs,
-  spec p3 bulk) instead? **Recommendation:** add it. It is the standard JSON:API cursor shape kn-dev
-  already uses, it costs one predicate in the query builder, and the staging reader that pages
-  through `invoice_lines` is an ordinary list client.
+- **Q1 (product, Craig) — answered 2026-12-10: add Part C.** Record lists get the opt-in
+  `page[after]` cursor page; whole-collection readers use it instead of deep offsets.
 - **Q2 (design, recorded).** An index on a field a tenant sorts by often (a field attribute,
   `sortIndexed`, through the DDL engine) is a separate slice. This one adds only the index every
   table needs.
