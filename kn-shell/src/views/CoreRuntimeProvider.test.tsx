@@ -1,16 +1,19 @@
 // The runtime's locale (kn-dev spec p8/14 R29, C3): the core formats in the manifest principal's
-// `locale`, and in the browser's only when it is null.
+// `locale`, and in the browser's only when it is null. The catalog joins the setup contracts' lazy
+// chunk, and a core that cannot load is the route's error page, never a skeleton for good.
+import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithShell } from '../testing/shell.tsx';
+import { renderShell, renderWithShell } from '../testing/shell.tsx';
+import setupContracts from './setup-compiled.json' with { type: 'json' };
 
-const loads = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+const loads = vi.hoisted(() => ({ calls: [] as unknown[][], failure: null as Error | null }));
 
 vi.mock('@kn/ui-core', async (original) => ({
   ...(await original<typeof import('@kn/ui-core')>()),
   // The arguments the provider compiles the core with; the core itself never loads here.
   loadUiCore: (...args: unknown[]) => {
     loads.calls.push(args);
-    return new Promise(() => {});
+    return loads.failure === null ? new Promise(() => {}) : Promise.reject(loads.failure);
   },
 }));
 
@@ -29,6 +32,25 @@ const NUMBER = JSON.stringify({ kind: 'number', value: '1234.5', digits: 1 });
 describe('views/CoreRuntimeProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    loads.failure = null;
+  });
+
+  it('compiles the core with the setup contracts from their own chunk', async () => {
+    loads.calls.length = 0;
+    renderWithShell(<div />);
+    await vi.waitFor(() => expect(loads.calls).toHaveLength(1));
+    const catalog = loads.calls[0]?.[0] as readonly { key: string }[];
+    const keys = new Set(catalog.map((entry) => entry.key));
+    expect(setupContracts.length).toBeGreaterThan(0);
+    for (const contract of setupContracts) expect(keys).toContain(contract.key);
+  });
+
+  it('a core that cannot load shows the error page', async () => {
+    loads.failure = new Error('the core did not load');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderShell('/app');
+    expect(await screen.findByText('This page could not be shown')).toBeInTheDocument();
+    expect(screen.getByText('the core did not load')).toBeInTheDocument();
   });
 
   it("the principal's locale wins over the browser", async () => {
