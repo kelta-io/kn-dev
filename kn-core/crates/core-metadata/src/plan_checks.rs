@@ -380,6 +380,20 @@ fn audit_field(collection: &str, spec: &core_model::FieldSpec) -> UserField {
     }
 }
 
+/// The field row `after` with `relationshipType` as the apply derives it (spec p1/07 C17): from
+/// its type's entry, since an item never needs to carry the derived value and a new field's row
+/// has no stored one. A type the catalog does not know leaves the row as it is.
+fn derived_relationship(catalog: &FieldTypeCatalog, after: &Record) -> Record {
+    let mut row = after.clone();
+    if let Some(entry) = text(after, "fieldType").and_then(|key| catalog.resolve(key)) {
+        row.insert(
+            "relationshipType".into(),
+            json!(entry.relationship.map(core_catalogs::Relationship::as_str)),
+        );
+    }
+    row
+}
+
 /// What [`field_problems`] reads besides the end state.
 pub struct FieldInputs<'a> {
     /// The system collections.
@@ -438,7 +452,10 @@ pub fn field_problems(
         before,
         after: &after,
     })?;
-    errors.extend(crate::fields::hierarchical_error(&parent, &after));
+    errors.extend(crate::fields::hierarchical_error(
+        &parent,
+        &derived_relationship(inputs.catalog, &after),
+    ));
     // `picklists`.
     let rows: Vec<Record> = end.fields_of(collection).into_iter().map(|(_, row)| row).collect();
     let globals: BTreeMap<String, Record> = end

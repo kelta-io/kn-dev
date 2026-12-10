@@ -179,6 +179,66 @@ async fn files_form_points_at_files_and_names_the_item(pool: PgPoolOptions, conn
     );
 }
 
+/// Kn-dev spec p2/42 C4 at plan: a new collection and its hierarchical self lookup in one plan
+/// pass the plan and the apply. The plan judges the row as the apply derives it: a new field's
+/// `relationshipType` comes from its type, not from the item.
+#[sqlx::test(migrations = false)]
+async fn a_hierarchical_self_lookup_on_a_new_collection_plans_and_applies(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let body = items(vec![
+        collection(),
+        field("title", "STRING", json!({})),
+        field(
+            "parentOrder",
+            "LOOKUP",
+            json!({"referenceCollectionId": "orders", "hierarchical": true, "inverseName": "childOrders"}),
+        ),
+    ]);
+    let (status, plan) = h.plan_of(body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut apply = body;
+    apply["data"]["type"] = json!("config-applies");
+    apply["data"]["attributes"]["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    apply["data"]["attributes"]["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    let path = format!("/{}/api/admin/config/applies", h.a.slug);
+    let (status, applied) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(apply)).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+}
+
+/// Kn-dev spec p2/42 C4 at plan: `hierarchical` on a LOOKUP of another collection, or on a
+/// MASTER_DETAIL of its own, is refused in the same plan that creates them.
+#[sqlx::test(migrations = false)]
+async fn hierarchical_off_a_self_lookup_is_refused_at_plan(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let other = json!({"configType": "collections", "content": {"name": "regions", "displayName": "Regions"}});
+    for (kind, target) in [("LOOKUP", "regions"), ("MASTER_DETAIL", "orders")] {
+        let body = items(vec![
+            collection(),
+            other.clone(),
+            field(
+                "up",
+                kind,
+                json!({"referenceCollectionId": target, "hierarchical": true}),
+            ),
+        ]);
+        let (status, refused) = h.plan_of(body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{kind}: {refused}");
+        assert!(
+            refused["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|error| error["source"]["pointer"]
+                    .as_str()
+                    .is_some_and(|pointer| pointer.ends_with("/content/hierarchical"))),
+            "{kind}: {refused}"
+        );
+    }
+}
+
 /// K1, R15: the checks read in the plan's read-only snapshot and take no row lock: a plan of a
 /// changed view and field answers while another transaction holds the stored rows for update, as
 /// a concurrent apply would.
