@@ -16,7 +16,9 @@
 Inventory rows: `core.tenancy.org-tree` (this spike turns nothing green; it decides how slice 01
 builds the row).
 
-Phase 9 confines a session to the **reach** of its active node: the node and its subtree. Design
+Phase 9 confines a session to the **reach** of its active org node: that node and its subtree in
+the tenant's org tree (terms as in [`README.md`](README.md) → Terms, decided by Craig on 2026-12-11;
+"node" below always means an org node, and a session's node comes from its active assignment). Design
 calls 1 and 2 put that confinement in Postgres. Records carry only `org_node_id`, ancestry lives in
 a closure table, and every tree-scoped table gets a second RLS policy, `org_node_reach`, that
 semi-joins the row's node against the closure rows of the active node. This spike answers two
@@ -352,7 +354,8 @@ to inherit if the spike confirms them.
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+For Craig. Each with the extractor's recommendation. Phase 9's own questions (naming, the
+lockbox, adding an existing email) are decided (README → Decisions) and are not repeated here.
 
 - **Q1. How much slower may a customer's view be than the provider's?** The targets in §2.4 allow
   a non-root reach up to 1.5 × today's latency, or today's plus 5 ms, for lists and searches, and

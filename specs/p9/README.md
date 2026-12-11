@@ -6,7 +6,7 @@ no reference in today's Kelta: each spec says "Reference: none" for the tree its
 today's Kelta only for the jobs it extends (delegated admin scopes, custom domains, portal users).
 
 **Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 (→ Decisions).
-The questions for Craig are open. Slice 00's spec is a draft; no other slice spec is written yet. Legend of the Spec column:
+The questions for Craig are open. No slice spec is written yet. Legend of the Spec column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 ## Why
