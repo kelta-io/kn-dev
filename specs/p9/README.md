@@ -5,8 +5,8 @@ Scope and gate: `ROADMAP.md` → Phases → Phase 9. Every slice below gets its 
 no reference in today's Kelta: each spec says "Reference: none" for the tree itself and reads
 today's Kelta only for the jobs it extends (delegated admin scopes, custom domains, portal users).
 
-**Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 (→ Decisions).
-The questions for Craig are open. No slice spec is written yet. Legend of the Spec column:
+**Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 and decided
+Q1–Q3 as recommended the same day (→ Decisions). No slice spec is written yet. Legend of the Spec column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 ## Why
@@ -210,7 +210,7 @@ Phase 9 needs.
 | Item | Why |
 |---|---|
 | A dedicated child tenant per customer | Craig's model keeps one tenant as the boundary. Sandbox-style provisioning (spec p6/03) stays sandbox-only. A provider with a customer who needs a physical silo can still buy a second tenant. |
-| Customer lockbox (an ancestor reads a sealed node only through an approved, time-boxed, audited grant) | Q2. |
+| Customer lockbox (an ancestor reads a sealed node only through an approved, time-boxed, audited grant) | Q2: decided not in Phase 9 (→ Decisions). |
 | SCIM per node | It waits for SCIM itself (spec p6 → Q2). |
 | A database per node | Spec p8/01 is per tenant. |
 | Cross-tenant trees (a node in another tenant) | The tenant is the boundary. |
@@ -239,16 +239,18 @@ Slice 14 reuses the phase-generalized runner (specs p2/39 to p5/23):
 
 ## Questions for Craig
 
-Product calls only, each with a recommendation.
+Product calls only, each with a recommendation. All three were decided as recommended on 2026-12-11
+(→ Decisions).
 
-- **Q1. Naming.** "Tenant" stays reserved for the Kelta tenant. *Recommendation:* "org tree",
+- **Q1. Naming.** ✅ Decided as recommended. "Tenant" stays reserved for the Kelta tenant. *Recommendation:* "org tree",
   "org node" and "assignment" in the API and the docs. The provider labels its own levels through
   node types ("Reseller", "Customer").
-- **Q2. Customer lockbox in v1?** Provider staff with a root assignment can read every customer's
+- **Q2. Customer lockbox in v1?** ✅ Decided as recommended. Provider staff with a root assignment can read every customer's
   data, as a SaaS operator can today. Some of a provider's customers may contractually need the
   provider locked out unless they approve. *Recommendation:* not in Phase 9. Ancestor reads are
   audited from slice 06 on. A lockbox is a later slice on that audit, built when a provider asks.
-- **Q3. May a node admin add an email that already has a user elsewhere in the tenant?**
+- **Q3. May a node admin add an email that already has a user elsewhere in the tenant?** ✅ Decided
+  as recommended.
   *Recommendation:* yes. It creates only an assignment. The person keeps one sign-in (Craig's one
   authN boundary). The admin learns nothing about the user's other assignments, and the invite
   mail is the same either way.
@@ -261,3 +263,10 @@ Product calls only, each with a recommendation.
     its profile, and an assignment reaches its node and everything below it.
   - Many assignments per user, one active per session.
   - This is its own Phase 9 track.
+- **2026-12-11 (Craig: "accept all three recommendations"):**
+  - Q1: the API and the docs say "org tree", "org node" and "assignment". The provider names its
+    own levels through node types.
+  - Q2: no customer lockbox in Phase 9. Ancestor reads are audited from slice 06. A lockbox is a
+    later slice, built when a provider asks for it.
+  - Q3: a node admin may add an email that already has a user in the tenant. That only creates an
+    assignment, and the admin learns nothing about the user's other assignments.
