@@ -1057,7 +1057,7 @@ customer, hand their customers' admins their own users, or prove isolation to th
   for delegated-admin escalation, on both topologies, twice in a row. Each release produces
   `reports/org-tree-isolation.md`, evidence the provider can show its own customers.
 - **Slices:** [`specs/p9/README.md`](specs/p9/README.md) (draft, 2026-12-11), slices 00–14, their
-  order, design calls and open questions. Slice 00 is a blocking spike on the cost of
+  order, design calls and decisions (Q1–Q3 decided 2026-12-11). Slice 00 is a blocking spike on the cost of
   closure-table RLS.
 
 ## Risks
