@@ -1,0 +1,263 @@
+# Phase 9 — Org tree: multi-tenancy inside a tenant
+
+Scope and gate: `ROADMAP.md` → Phases → Phase 9. Every slice below gets its spec from
+[`../_template.md`](../_template.md) just before it is built (extractor ≠ implementer). Phase 9 has
+no reference in today's Kelta: each spec says "Reference: none" for the tree itself and reads
+today's Kelta only for the jobs it extends (delegated admin scopes, custom domains, portal users).
+
+**Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 (→ Decisions).
+The questions for Craig are open. No slice spec is written yet. Legend of the Spec column:
+⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
+
+## Why
+
+A customer who runs their whole business on one Kelta tenant and sells a multi-tenant product to
+*their* customers (the **provider**) needs, inside that one tenant:
+
+- data partitioned by customer;
+- a customer's admins managing their own users;
+- a reseller seeing its own customers' data and nobody else's;
+- the product branded and configured per customer, with the customer's own SSO;
+- usage metered and billed per customer;
+- evidence, for the provider's customers, that the isolation holds.
+
+Today the tenant is the only isolation boundary. Inside it there is one flat user population
+(`INTERNAL` / `PORTAL` / `SERVICE`) and one row control, owner scope (spec p2/25). Groups, record
+shares and delegated admin are `later`. Settings, branding, sign-in methods and password policy are
+tenant-wide, and the finest grain of quotas, rate limits, metering and telemetry is the tenant.
+
+## The model (Craig, 2026-12-11)
+
+- **The Kelta tenant stays the security boundary and the one authN boundary.** One issuer per
+  tenant, one user per email, as today.
+- **An arbitrary tree of nodes lives inside it.** The provider defines node types (reseller,
+  customer, department, …) and which may sit under which.
+- **A user is assigned to one or many nodes.** Each assignment carries the profile the user holds
+  at that node.
+- **An assignment reaches its node and every node below it.**
+- **A session has one active assignment.** The user picks it at sign-in and can switch.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| **provider** | The customer that owns the Kelta tenant and sells to its own customers. |
+| **org tree** | A tenant's tree of org nodes. Every tenant has exactly one **root** node, created with the tenant. |
+| **org node** | A node of the tree. Its **node type** comes from the `org-node-types` config type (name, allowed parent types). |
+| **assignment** | `(user, node, profile, status)`. A user has one or more. |
+| **active node** | The node of the session's active assignment. |
+| **reach** | The active node's subtree: the active node and every node below it. |
+| **tree-scoped collection** | A collection whose records each belong to one node (system field `orgNode`). |
+
+With one node, the root, everything behaves as it does today. The tree is invisible until a
+provider adds a second node.
+
+## Slices
+
+| # | Slice | Repos | Inventory rows | Depends on | Spec |
+|---|---|---|---|---|---|
+| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ⚪ |
+| 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`. | kn-core, kn-protocol | `core.tenancy.org-tree` | 00 | ⚪ |
+| 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ⚪ |
+| 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ⚪ |
+| 04 | **Fail-closed surface tagging** (security). `x-kn-tree` on every kn-protocol operation, the lint that refuses an untagged one, core's refusal of a non-root caller on `root-only`, and `reports/tree-parity.md`. Pattern: spec p8/04. | kn-protocol, kn-core | `core.authz.org-reach` | 03 | ⚪ |
+| 05 | **Read surfaces** (security). Search (`search_document.org_node_id`), the realtime check, `_aggregate`, metrics (p8/09), record history, list views, record exports. | kn-core | `core.authz.org-reach` | 04 | ⚪ |
+| 06 | **Async and module surfaces** (security). Flows, jobs and approvals with a node context, per-node schedule fan-out and bounded `runAs`; `orgNodeId` in the event envelope and outbox; node context in the module SDK; kn-files; kn-mcp; the audit log's node. | kn-core, kn-sdk-rust, kn-files, kn-mcp, kn-protocol | `core.authz.org-reach` | 04 | ⚪ |
+| 07 | **Delegated node administration** (security). Subtree admin operations (child nodes, users, assignments); the `assignableProfiles` ceiling; invitations to a node (extends p2/17, p5/10); the user directory limited to reach; the node-admin area in the shell. | kn-core, kn-identity, kn-shell, kn-protocol | `core.authz.delegated-node-admin` | 04 | ⚪ |
+| 08 | **Node settings and branding**. An `org-node` settings scope that inherits down the tree; themes, `ui-messages`, the home route and the mail from-name per node; the sign-in page branded by node. | kn-core, kn-identity, kn-notify, kn-shell | `core.tenancy.org-node-settings` | 02 | ⚪ |
+| 09 | **Customer-brought identity** (security). `oidc-providers` bound to a node; verified email domains; home-realm discovery; JIT into a node with a ceiling-checked profile; password and MFA policy per node, with step-up on a switch. | kn-identity, kn-core | `identity.node-sso` | 07, 08 | ⚪ |
+| 10 | **Custom domains to a node** (security). Add, verify and remove a domain; a host resolves to (tenant, default node) for branding and home-realm discovery. | kn-core, kn-edge, kn-shell | `core.tenancy.custom-domains`, `edge.custom-domain-routing` | 08 | ⚪ |
+| 11 | **Node quotas, rate shares and metering**. Per-node counters rolled up the tree (p2/06); a node's share of the tenant's budgets (p2/18); usage per node; kn-billing plans sold to nodes (`node-entitlements`, extending p4/13; its module PR is in kn-billing's repo). | kn-core, kn-edge, kn-billing | `core.tenancy.org-node-quotas`, `billing.org-node-plans` | 05, 06 | ⚪ |
+| 12 | **Node lifecycle** (security). A provisioning API and flow tools: create a node from a template, with bundle seed records placed at the node (p2/36). Suspend a subtree. Offboard: export the subtree, then purge it with a tombstone. | kn-core, kn-protocol | `core.tenancy.org-node-lifecycle` | 05, 06, 07 | ⚪ |
+| 13 | **Provider console**. A tree browser; usage and health per node; assignment management; the org switcher in kn-shell and kn-apple. | kn-shell, kn-ui-core, kn-apple | `shell.org-console` | 07, 11 | ⚪ |
+| 14 | **The gate**. `acceptance/org-tree/`, `acceptance/gate/p9.yaml`, `reports/org-tree-isolation.md` (→ The gate). | kn-dev | — | all | ⚪ |
+
+## Order and waves
+
+| Wave | Slices | Can start when |
+|---|---|---|
+| 0 | 00 | now; its numbers decide design call 1 |
+| 1 | 01 | 00 says closure table (or names the fallback) |
+| 2 | 02 + 03 | 01 is built. They are one pair: neither is useful without the other, so build them in step. They may be one PR if the extractor finds them inseparable. |
+| 3 | 04 | 03 is built |
+| 4 | 05, 06, 07 | 04 is built. Until all three are built, no non-root assignment may hold real data: org members are trusted with nothing before the surfaces they can reach are scoped. |
+| 5 | 08, 10, 11, 12 | their row in the table |
+| 6 | 09, 13 | 07 and 08 (09); 07 and 11 (13) |
+| last | 14 | every slice is built |
+
+## Definition of done (every slice)
+
+Phase 5's (→ [`../p5/README.md`](../p5/README.md#definition-of-done-every-slice)) applies. Phase 9
+adds:
+
+- **Every rule that grants reach has its negative case.** For each surface the slice touches,
+  black-box cases show that a sibling subtree sees nothing and that a descendant does not see its
+  ancestor's records (unless `treeReads: down-and-up` says so).
+- **Every new tenant table is tree-scoped or says why not.** A new table either carries the
+  `org_node_reach` policy or is listed, with its reason, in the catalog check's allow-list
+  (`kn_db::testing::check_catalog`).
+- **Every new operation carries `x-kn-tree`** from slice 04 on.
+- **Black-box cases** go in a new suite, `acceptance/org-tree/`, tagged `forSlice('p9/NN')`, so
+  the Phase 1–8 gate lists ignore them.
+- **Security paths.** Each slice's PR adds the files it makes sensitive to
+  `.github/security-paths.yaml` (CLAUDE.md rule 10). New crates and modules of the tree in kn-core
+  belong there in full.
+
+## Design calls made by this plan
+
+The slice specs inherit these. An extractor who finds one wrong changes it in its spec, with the
+reason.
+
+1. **Closure table, stable record keys.** Each record stores only `org_node_id`. Ancestry lives
+   in `org_node_closure(tenant_id, ancestor, descendant, depth)`, which is kept by the node
+   write's own transaction. A node move rewrites closure rows, never records. Slice 00 confirms
+   the cost; its fallback is an `ltree` path on records.
+2. **A second RLS layer in Postgres.**
+   - kn-db's `TenantTx` gains a required node scope. `begin_tenant` sets `app.current_org_node`
+     in the same `set_config` message as `app.current_tenant_id`, and there is no constructor
+     without a node.
+   - Every tree-scoped table gets a second policy, `org_node_reach` (USING and WITH CHECK): the
+     row's node is a descendant of the active node, by an indexed semi-join on the closure table.
+     Root takes a fast path.
+   - There is no "all nodes" bypass. Tenant-wide reach is a root assignment, held and audited like
+     any other assignment.
+   - `PlatformTx` and the per-tenant loops are unchanged (CLAUDE.md rule 4).
+3. **Defense in depth.**
+   - `read_scope` (`kn-core/crates/core-authz/src/read_scope.rs`) adds the same reach condition
+     to `ReadScope.rows`. It composes with owner scope and field security by intersection.
+   - The compiled Cedar bundle gains an `OrgNode` entity, so a profile's grant applies only within
+     reach.
+   - Repository tests run with RLS off (`predicate_only_tx`) as they do today, so the app-level
+     predicate alone must also hold.
+4. **The profile comes from the assignment.**
+   - The token's `profile_id` is the active assignment's profile.
+   - `users.profileId` becomes the root assignment's profile, and its data moves in the same PR
+     (nothing is in production, so there is no expand/contract).
+   - `userType` stays on the user and is orthogonal to the tree: a `PORTAL` user can hold
+     assignments too.
+5. **Every collection is tree-scoped unless marked shared (fail closed).**
+   - `treeScope: node` is the default. `tenant` marks shared reference data: readable by every
+     node under the profile's grants, written only from root.
+   - Existing records sit at the root, so a collection the provider forgets to mark stays visible
+     only at root. It never becomes visible to every node.
+   - `treeReads: down` is the default. `down-and-up` lets descendants read an ancestor's records
+     read-only, for example a reseller's price list for its customers.
+   - A composite unique constraint gets an optional `perNode` scope.
+6. **Placement rules in the write pipeline.**
+   - A create is stamped with the active node, unless the caller places it at a node within their
+     reach.
+   - Moving a record between nodes needs both nodes within reach.
+   - A record may reference only records visible from its own node. RLS already hides
+     out-of-reach targets, so such a lookup reads as "not found".
+   - A node move needs the old and the new parent within reach. Records keep their node.
+7. **Fail closed across the API.** Every kn-protocol operation carries `x-kn-tree`, with one of
+   three values:
+   - `reach`: scoped by the active node;
+   - `root-only`: config, modules, the vault, setup, and platform-facing admin;
+   - `subtree-admin`: slice 07's operations.
+
+   The JSON:API lint refuses an untagged operation, as spec p8/04's `x-kn-agent` guard does. Core
+   refuses a non-root caller on `root-only` before any handler runs.
+8. **One authN boundary.**
+   - One issuer per tenant. Sign-in authenticates the user once, then picks the assignment: the
+     last one used, or the picker when there is more than one.
+   - Access tokens carry `org_node` and `org_assignment`, and the edge's `Kn-Assertion` carries
+     `nid`.
+   - A switch is a token exchange (RFC 8693) on the same session.
+   - Removing or suspending an assignment, or suspending a node, revokes the affected tokens
+     through `KN_REVOCATIONS` (spec p2/01).
+   - A module's service principal holds a root assignment. A delegated call carries the user's
+     active node, so the meet (spec p5/01) never reaches beyond the user.
+9. **Delegated administration is bounded by a ceiling.**
+   - A node admin manages child nodes, users and assignments strictly inside their reach, never at
+     or above their own node.
+   - They may assign only the profiles in their own profile's `assignableProfiles` list, so no one
+     can grant more than they were trusted to grant.
+   - They see only users who hold an assignment inside their reach.
+   - This does the job of today's delegated admin scopes (`core.authz.delegated-admin`).
+10. **Settings inherit down the tree.**
+    - Resolution order: platform → tier → tenant → root … active node → profile → user (spec p1/04
+      gains the node chain).
+    - Themes, `ui-messages`, the home route, the mail from-name, sign-in methods, password and MFA
+      policy, quota limits and rate-limit shares can each be set per node, and descendants inherit
+      them.
+    - A switch to an assignment under a stricter sign-in policy steps the user up.
+11. **Everything carries the node.**
+    - Event envelopes and outbox rows: `orgNodeId`.
+    - Realtime checks each event against the socket's reach.
+    - Search documents and kn-files attachments inherit the record's node.
+    - Flows run at their trigger's node. A scheduled flow runs at root or, by its definition, "for
+      each node of type X". `runAs` cannot leave the definer's reach.
+    - The audit log, spans (`kn.org_node.id`) and usage counters carry the node.
+12. **Roll-up reporting needs no new mechanism.** An ancestor's reach is its subtree, so its
+    `_aggregate`, metrics and exports already cover its customers. Cross-node reporting is just
+    reporting from a higher node.
+13. **Generic only** (CLAUDE.md rule 0). Node types, profiles, ceilings and settings are the
+    provider's data. No provider's tree, type name or customer appears in any repo.
+
+## Rows moved in
+
+| Row | From | Why |
+|---|---|---|
+| `core.tenancy.custom-domains`, `edge.custom-domain-routing` | `later`, phase 8 | A provider's customer gets the product on its own domain. Slice 10 builds both rows for nodes, and a tenant-level domain is the root node's. |
+
+`core.authz.delegated-admin` stays `later`: slice 07 does its job through the tree (design call 9).
+`core.authz.groups` and `core.authz.record-shares` stay `later`: an assignment is the grouping
+Phase 9 needs.
+
+## Not in Phase 9
+
+| Item | Why |
+|---|---|
+| A dedicated child tenant per customer | Craig's model keeps one tenant as the boundary. Sandbox-style provisioning (spec p6/03) stays sandbox-only. A provider with a customer who needs a physical silo can still buy a second tenant. |
+| Customer lockbox (an ancestor reads a sealed node only through an approved, time-boxed, audited grant) | Q2. |
+| SCIM per node | It waits for SCIM itself (spec p6 → Q2). |
+| A database per node | Spec p8/01 is per tenant. |
+| Cross-tenant trees (a node in another tenant) | The tenant is the boundary. |
+
+## The gate
+
+Slice 14 reuses the phase-generalized runner (specs p2/39 to p5/23):
+
+- **The gate list** `acceptance/gate/p9.yaml`, with `env: { KN_PHASE: "9" }`. It holds
+  `acceptance/org-tree/` and every Phase 9 case in other suites. It does not repeat Phases 1–8.
+- **The fixture tree:** root → reseller A → {A1, A2 → A2-dept}, reseller B → {B1}, with users
+  holding assignments at several levels, one user holding assignments in both A1 and B1, and a
+  node admin at A.
+- **What the gate checks:**
+  - **Isolation, on every surface:** records, `include`, `_aggregate`, metrics, search, realtime,
+    files, flows, jobs, approvals, exports, events delivered to a module, kn-mcp tools and the
+    audit log. A sibling sees nothing, and an ancestor sees its whole subtree.
+  - **Escalation attempts:** assigning a profile above the ceiling, assigning at or above one's
+    own node, moving a node out of reach, placing a record out of reach, referencing an
+    out-of-reach record.
+  - **Sessions:** a switch, revocation after an assignment is removed, and a suspended subtree.
+- **Exit:** the list passes twice in a row on both topologies. The run writes
+  `reports/p9-gate.json` and generates `reports/org-tree-isolation.md`. That report is the
+  provider's evidence for its own customers: what is isolated, how (RLS, scope and lint), and the
+  run that proved it.
+
+## Questions for Craig
+
+Product calls only, each with a recommendation.
+
+- **Q1. Naming.** "Tenant" stays reserved for the Kelta tenant. *Recommendation:* "org tree",
+  "org node" and "assignment" in the API and the docs. The provider labels its own levels through
+  node types ("Reseller", "Customer").
+- **Q2. Customer lockbox in v1?** Provider staff with a root assignment can read every customer's
+  data, as a SaaS operator can today. Some of a provider's customers may contractually need the
+  provider locked out unless they approve. *Recommendation:* not in Phase 9. Ancestor reads are
+  audited from slice 06 on. A lockbox is a later slice on that audit, built when a provider asks.
+- **Q3. May a node admin add an email that already has a user elsewhere in the tenant?**
+  *Recommendation:* yes. It creates only an assignment. The person keeps one sign-in (Craig's one
+  authN boundary). The admin learns nothing about the user's other assignments, and the invite
+  mail is the same either way.
+
+## Decisions
+
+- **2026-12-11 (Craig):**
+  - The Kelta tenant is the security and authN boundary.
+  - Inside it is an arbitrary tree. Users are assigned to one or many nodes, each assignment with
+    its profile, and an assignment reaches its node and everything below it.
+  - Many assignments per user, one active per session.
+  - This is its own Phase 9 track.

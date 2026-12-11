@@ -1536,7 +1536,56 @@
     - "kn-acc:api/tests/endpoints/admin-delegated.spec.ts › Endpoint index: delegated administration › POST /api/admin/delegated/users/{id}/reset-password"
     - "kn-acc:authz/tests/delegated-admin.spec.ts"
   notes: |
+    Phase 9 slice p9/07 (core.authz.delegated-node-admin) does this job through the org tree (spec p9 design call 9); this row stays later.
     Security — not auto-merged. Missing: delegated UserDetailPage mode, delegated group-membership management.
+
+- id: core.authz.org-assignments
+  name: "Org assignments: a user at one or many nodes, each with its profile; one active per session"
+  area: core.authz
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): one person, one sign-in, many customers: the token carries the active assignment's node and profile, and a switch is a token exchange"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/02
+
+- id: core.authz.org-reach
+  name: "Org reach: RLS and read scope limit every surface to the active node's subtree"
+  area: core.authz
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): isolation between a provider's customers is enforced by Postgres RLS on a required node scope, the read scope and an x-kn-tree tag on every operation, failing closed"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/03
+    planned: slice p9/04 (x-kn-tree on every operation and its lint)
+    planned: slice p9/05 (read surfaces)
+    planned: slice p9/06 (async and module surfaces)
+
+- id: core.authz.delegated-node-admin
+  name: "Delegated node administration bounded by an assignable-profiles ceiling"
+  area: core.authz
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a customer's admins manage their own sub-nodes, users and assignments inside their subtree, assigning only profiles their own profile allows; does the job of core.authz.delegated-admin"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/07
 
 - id: core.authz.system-maintained-fields
   name: "System-maintained fields (flow-writable, API read-only)"
@@ -2802,10 +2851,10 @@
 - id: core.tenancy.custom-domains
   name: "Custom domains (add, verify, remove)"
   area: core.tenancy
-  decision: later
+  decision: change
   decisionSource: reviewed
-  why: "0 custom domains configured and 0 admin requests in 30 days; add it when a tenant needs its own domain."
-  target: { repo: kn-core, phase: 8 }
+  why: "Phase 9 (Craig, 2026-12-11): a provider's customer gets the product on its own domain; a host resolves to (tenant, org node), and a tenant-level domain is the root node's (spec p9 slice 10)"
+  target: { repo: kn-core, phase: 9 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/admin/domains"
@@ -2820,7 +2869,69 @@
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › POST /api/admin/domains"
     - "kn-acc:api/tests/endpoints/admin-domains.spec.ts › Endpoint index: custom domains › POST /api/admin/domains/{domainId}/verify"
   notes: |
+    planned: slice p9/10
     Resolution happens at the edge (edge.custom-domain-routing).
+
+- id: core.tenancy.org-tree
+  name: "Org tree: typed nodes inside a tenant, closure table, root node, node moves and status"
+  area: core.tenancy
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a provider that sells a multi-tenant product on one Kelta tenant needs its customers as an arbitrary tree of typed nodes (reseller, customer, department); every tenant gets a root node, so one node behaves as today"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/01
+    planned: slice p9/00 (the blocking spike that picks the closure table or its ltree fallback)
+
+- id: core.tenancy.org-node-settings
+  name: "Settings, branding and sign-in page per org node, inherited down the tree"
+  area: core.tenancy
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a provider's customers each see their own theme, copy, home and mail sender; the settings chain gains the node path between tenant and profile"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/08
+
+- id: core.tenancy.org-node-quotas
+  name: "Quotas, rate-limit shares and usage metering per org node, rolled up the tree"
+  area: core.tenancy
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a provider caps and meters each customer (users, records, API calls) and keeps one noisy customer from exhausting the tenant's budgets"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/11
+
+- id: core.tenancy.org-node-lifecycle
+  name: "Org node lifecycle: provision from a template, suspend a subtree, offboard with export and purge"
+  area: core.tenancy
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a provider signs a customer up, suspends it for non-payment and hands back and erases its data when it leaves"
+  target: { repo: kn-core, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/12
 
 - id: core.tenancy.credentials-vault
   name: "Credentials vault (typed, encrypted, OAuth-capable)"
@@ -3619,16 +3730,17 @@
 - id: edge.custom-domain-routing
   name: "Custom-domain tenant resolution"
   area: edge
-  decision: later
+  decision: change
   decisionSource: reviewed
-  why: "follows core.tenancy.custom-domains: 0 custom domains configured, so every resolve call misses; add it when a tenant needs its own domain."
-  target: { repo: kn-edge, phase: 8 }
+  why: "Phase 9 (Craig, 2026-12-11): a provider's customer gets the product on its own domain; a host resolves to (tenant, org node), and a tenant-level domain is the root node's (spec p9 slice 10)"
+  target: { repo: kn-edge, phase: 9 }
   status: complete
   owns:
     - "endpoint:worker:GET /internal/domains/resolve"
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    planned: slice p9/10
 
 - id: edge.jwt-auth
   name: "JWT authentication and public path lists"
@@ -4466,6 +4578,21 @@
     Always 202, off by default, seat-capped.
     planned: identity/ — portal self-signup and verification
     planned: slice p5/11 (specs/p5/11-headless-portal.md: POST I/portal-signups, a PENDING_ACTIVATION user activated verified at redemption)
+
+- id: identity.node-sso
+  name: "Customer-brought identity: OIDC providers, verified domains and home-realm discovery per org node"
+  area: identity
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a provider's business customers sign in with their own IdP into their own node, with JIT under the node's ceiling and password/MFA policy per node"
+  target: { repo: kn-identity, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/09
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
@@ -5701,6 +5828,21 @@
     Actions `resolve-entitlements` and `expire-passes` (hourly module schedule) and the wildcard before-create quota hook of `module:kelta-billing`.
     The JAR-era findings (uncached entitlements, `appliesTo=PORTAL` rules skipped) are fixed in the Rust module (per-tenant TTL caches; portal rules hold for portal members).
     built: slice p4/13 (kn-billing v0.2.0: passes, `user-entitlements` rows, the `kn-billing.entitlements` port and the maintenance job; kn-core v0.56.0 member quotas, `writableBy: modules` and the one-writer rule; kn-core's plan and apply took the package, no black-box case has run).
+
+- id: billing.org-node-plans
+  name: "kn-billing plans and entitlements sold to org nodes"
+  area: billing
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): a provider bills each customer node, not only individual members; node entitlements feed the node quotas (spec p4/13's member entitlements, per node)"
+  target: { repo: kn-billing, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/11
 
 - id: billing.stripe-webhook
   name: "Stripe webhook processing"
@@ -7902,6 +8044,21 @@
   tests: []
   notes: |
     finding: `/tenant-dashboard` renders against a missing backend.
+
+- id: shell.org-console
+  name: "Provider console: org tree browser, usage per node, assignments, org switcher"
+  area: shell
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (Craig, 2026-12-11): the provider and its customers' admins manage the tree, and users switch assignments, in the shell and the Apple app"
+  target: { repo: kn-shell, phase: 9 }
+  status: planned
+  owns: []
+  docs:
+    - "kn-dev:specs/p9/README.md"
+  tests: []
+  notes: |
+    planned: slice p9/13
 
 - id: cli.auth-profiles
   name: "CLI auth and profiles"

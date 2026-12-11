@@ -1025,6 +1025,41 @@ multi-currency, tenant test cases, marketplace, the permission simulator and pre
 WASM in the browser; spec p2 → Decisions, Q5). Each ships with its `metadata-contract/` row and
 UI, and with its slice tests.
 
+**Phase 9 — Org tree: multi-tenancy inside a tenant** (Craig, 2026-12-11; in parallel with
+Phases 7 and 8; no migrating tenant depends on it). Some customers will run their whole business
+on one Kelta tenant and sell a multi-tenant product to their own customers. Today the tenant is
+the only isolation boundary, so there is no way to partition such a customer's data by *their*
+customer, hand their customers' admins their own users, or prove isolation to them.
+
+- **Craig's model.**
+  - The Kelta tenant stays the security boundary and the one authN boundary: one issuer, one user
+    per email.
+  - Inside it is an arbitrary **org tree** of typed nodes (reseller → customer → department …).
+  - A user holds one or many **assignments**, each a node plus the profile the user holds there.
+  - An assignment reaches its node and every node below it. A session has one active assignment
+    and can switch to another.
+- **Isolation is enforced by Postgres.**
+  - `TenantTx` gains a required node scope.
+  - Every tree-scoped table gets a second RLS policy: the row's node must be in the active node's
+    subtree (an indexed closure table).
+  - `read_scope` adds the same condition to `ReadScope.rows`.
+  - There is no all-nodes bypass: tenant-wide reach is a root assignment.
+- **It fails closed across the API.** Every operation carries `x-kn-tree`, and the lint refuses an
+  untagged one.
+- **The rest of Phase 9:**
+  - delegated node admins, bounded by an assignable-profiles ceiling;
+  - settings, branding, sign-in methods and quotas that inherit down the tree;
+  - customer-brought SSO, with home-realm discovery and custom domains per node;
+  - node lifecycle: provision from a template, suspend, offboard with export and purge;
+  - kn-billing plans sold to nodes;
+  - a provider console.
+- **Gate.** `acceptance/org-tree/` checks every surface for leaks between sibling subtrees and
+  for delegated-admin escalation, on both topologies, twice in a row. Each release produces
+  `reports/org-tree-isolation.md`, evidence the provider can show its own customers.
+- **Slices:** [`specs/p9/README.md`](specs/p9/README.md) (draft, 2026-12-11), slices 00–14, their
+  order, design calls and open questions. Slice 00 is a blocking spike on the cost of
+  closure-table RLS.
+
 ## Risks
 
 | Risk | Mitigation |
