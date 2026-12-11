@@ -231,6 +231,9 @@ pub fn module_routes(files: &[TreeFile]) -> Result<Option<ModuleRoutesFile>, Pro
     })
 }
 
+/// The one platform file a seeded `tenant`-tier version may hold (kn-dev spec p8/21 C3).
+pub const SEEDED_PLATFORM_SETTINGS: &str = "platform/setting-definitions.json";
+
 /// Checks the package document of module `id` at `version` and `tier`, come from `source` (C8;
 /// spec p4/06 C2): the document, check 1, `package.json`'s id, no platform content in a `tenant`
 /// package, none of the edge's files outside the distribution's seed, and `module-routes.json`:
@@ -244,8 +247,12 @@ pub fn check(
     max_files: usize,
 ) -> Result<Checked, Problem> {
     let files = parse_document(bytes, max_files)?;
+    // Kn-dev spec p8/21 C3: a seeded tenant-tier version may still define its own platform
+    // settings; the distribution's seed writes them as the platform, never a tenant's fetch.
+    let seeded_settings = |file: &TreeFile| source == Source::Seed && file.path == SEEDED_PLATFORM_SETTINGS;
     let platform = |file: &&TreeFile| {
-        (tier == Tier::Tenant && (file.path.starts_with("platform/") || file.path == ROUTE_POLICIES))
+        (tier == Tier::Tenant
+            && ((file.path.starts_with("platform/") && !seeded_settings(file)) || file.path == ROUTE_POLICIES))
             || (source != Source::Seed && EDGE_FILES.contains(&file.path.as_str()))
     };
     if let Some(file) = files.iter().find(platform) {

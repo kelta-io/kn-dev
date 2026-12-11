@@ -246,3 +246,48 @@ test.describe("P8.08 kn-mcp view app in a host", forSlice("p8/08"), () => {
     }
   });
 });
+
+// Kn-dev spec p8/21 R1: a host that answers each size-changed with host-context-changed (its
+// container's width and the new height) must not make the View open again: the height is the
+// View's own doing, and the width stays in one size class.
+test.describe("P8.21 the View opens once per material change", forSlice("p8/21"), () => {
+  const SOURCES = 12;
+  let scratch: Scratch | null = null;
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view_load"), ["title"]);
+    const made = await call(request, admin, "POST", `/api/${scratch.name}`, {
+      data: { type: scratch.name, attributes: { title: "only" } },
+    });
+    expect(made.status, show(made)).toBe(201);
+  });
+
+  test.afterAll(async ({ request }) => {
+    await dropScratch(request, admin, scratch);
+  });
+
+  test("a host that answers every size change with host-context-changed opens the View once", async ({
+    page,
+    request,
+  }) => {
+    expect(scratch).not.toBeNull();
+    const name = (scratch as Scratch).name;
+    const nodes: unknown[] = [];
+    const sources: Record<string, unknown> = {};
+    for (let n = 0; n < SOURCES; n += 1) {
+      sources[`rows${n}`] = { kind: "query", collection: name, select: ["title"], sort: ["title"], pageSize: 5 + n };
+      nodes.push({ ...table(`rows${n}`), id: `table${n}` });
+    }
+    const result = await callTool(request, admin, SHOW_VIEW, { definition: view(nodes, sources), title: "Twelve" });
+    expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
+    const hosted = await openView(page, request, admin, { result, echoSizeChanges: true });
+
+    await expect(hosted.view.getByTestId("view-node-table11-table-row")).toHaveCount(1, { timeout: DRAWN_MS });
+    // Ten seconds of a host echoing each resize: no further open, so no further read.
+    await page.waitForTimeout(10_000);
+    expect(hosted.seen.some((message) => message.method === "ui/notifications/size-changed")).toBe(true);
+    expect(hosted.proxied.filter((tool) => tool === VIEW_REQUEST)).toHaveLength(SOURCES);
+    expect(hosted.failures).toEqual([]);
+  });
+});

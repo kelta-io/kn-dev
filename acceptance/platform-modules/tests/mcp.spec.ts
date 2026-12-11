@@ -38,6 +38,7 @@ import {
   rpcErrorOf,
   scratchCollection,
   send,
+  type McpAnswer,
   setEnabled,
   setSettings,
   settingsOf,
@@ -437,6 +438,34 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
   // -------------------------------------------------------------------------------------------
   // The member (C11): field security and actions follow the caller
   // -------------------------------------------------------------------------------------------
+
+  // Kn-dev spec p8/21 R6: one caller past max-in-flight-per-caller is refused before any platform
+  // read, 429 with Retry-After, as a JSON-RPC error with data.code MCP_BUSY_CALLER.
+  test.describe('load bounds', forSlice('p8/21'), () => {
+    test('one caller past max-in-flight-per-caller is 429 with Retry-After', async ({ request }) => {
+      const before = await settingsOf(request, admin, installId);
+      try {
+        await setSettings(request, admin, installId, { ...before, 'max-in-flight-per-caller': 1 });
+        const body = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} });
+        // The bound is read per call from the install's settings; keep asking until a burst meets it.
+        let busy: McpAnswer | undefined;
+        for (let attempt = 0; attempt < 5 && busy === undefined; attempt += 1) {
+          const answers = await Promise.all(Array.from({ length: 8 }, (_, n) => send(request, admin, body(n + 1))));
+          for (const answer of answers) expect([200, 429], answer.text.slice(0, 300)).toContain(answer.status);
+          busy = answers.find((answer) => answer.status === 429);
+        }
+        expect(busy, 'eight calls at once by one caller meet a bound of one').toBeDefined();
+        const refused = busy as McpAnswer;
+        expect(refused.headers['retry-after']).toBe('1');
+        const error = rpcErrorOf(refused.message) as { code: number; message: string; data?: unknown };
+        expect(error.code).toBe(-32000);
+        expect(error.message).toBe('Too many concurrent requests');
+        expect(isRecord(error.data) && error.data.code).toBe('MCP_BUSY_CALLER');
+      } finally {
+        await setSettings(request, admin, installId, before);
+      }
+    });
+  });
 
   test.describe('as a Standard User', () => {
     test.beforeAll(async ({ request }) => {

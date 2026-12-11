@@ -160,6 +160,28 @@
         "maximum": 3600000
       },
       "default": 60000
+    },
+    {
+      "key": "max-in-flight-per-caller",
+      "displayName": "Most requests at once per person",
+      "description": "The most MCP requests one person of this tenant runs at once on one kn-mcp process (kn-dev spec p8/21 R6); one more is answered 429 with data.code MCP_BUSY_CALLER and Retry-After.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 8
+    },
+    {
+      "key": "max-view-relays-in-flight",
+      "displayName": "Most view reads at once",
+      "description": "The most reads one open view sends at once (kn-dev spec p8/21 R3, R9); the view queues the rest. Never above max-in-flight-per-caller.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "default": 4
     }
   ]
 }

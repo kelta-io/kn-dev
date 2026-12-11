@@ -87,8 +87,10 @@ pub fn service(
         loaded: loaded.clone(),
         mcp: {
             let settings = settings.clone();
+            let limiter = settings.in_flight();
             transport::Mcp::new(&package::version())
                 .with_origin(move || settings.platform().public_base_url())
+                .with_in_flight(limiter)
         },
         tenants,
         refresh: Mutex::new(Some(refresh)),
@@ -246,7 +248,7 @@ mod tests {
     }
 
     /// Spec p5/14 C17, p5/15 C13, p5/16 C9, p8/05 C7: the package's `module-settings.json` passes
-    /// core's checks (module-settings.v1), with its nine settings. The keys are kebab-case: module-settings.v1's key pattern has no
+    /// core's checks (module-settings.v1), with its fourteen settings. The keys are kebab-case: module-settings.v1's key pattern has no
     /// upper case.
     #[test]
     fn module_settings_parse() {
@@ -267,7 +269,9 @@ mod tests {
                 "max-operation-tools",
                 "max-view-bytes",
                 "max-listed-views",
-                "list-ttl-ms"
+                "list-ttl-ms",
+                "max-in-flight-per-caller",
+                "max-view-relays-in-flight"
             ]
         );
         // Kn-dev spec p8/12 C7, Q3: 0–3600000 ms, a minute by default, as `Settings::of` reads it;

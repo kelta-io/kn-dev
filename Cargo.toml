@@ -112,7 +112,7 @@ kn-settings = {path = "kn-sdk-rust/crates/kn-settings"}
 kn-sns = {path = "kn-sdk-rust/crates/kn-sns"}
 kn-telemetry = {path = "kn-sdk-rust/crates/kn-telemetry"}
 kn-template = {path = "kn-sdk-rust/crates/kn-template"}
-lettre = {version = "=0.11.24", default-features = false}
+lettre = {version = "=0.11.26", default-features = false}
 mimalloc = {version = "0.1", default-features = false}
 minijinja = {version = "=2.24.0", default-features = false}
 opentelemetry = {version = "0.33"}

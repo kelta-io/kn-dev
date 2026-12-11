@@ -889,6 +889,8 @@ fn shown(
         "view": view.view,
         "routes": view.routes,
         "readOnly": true,
+        // Kn-dev spec p8/21 R9: the View's relay bound, capped by the caller's.
+        "limits": {"maxRelaysInFlight": workspace.max_relays_in_flight},
     });
     let size =
         serde_json::to_vec(&structured).map_or(usize::MAX, |bytes| bytes.len()) + view.text.len();
@@ -2057,6 +2059,7 @@ mod tests {
             workspace: Workspace {
                 origin: "https://kelta.example".to_owned(),
                 slug: "acme".to_owned(),
+                ..Workspace::default()
             },
             ..Settings::default()
         }
@@ -2076,6 +2079,55 @@ mod tests {
             Ok(json!({"data": [definition("orders", false, orders_schema())]})),
             Ok(json!({"data": {"attributes": permissions(&[("orders", true)])}})),
         ]
+    }
+
+    /// Kn-dev spec p8/21 R9: the result carries the View's relay bound, the install's
+    /// `max-view-relays-in-flight` capped by its `max-in-flight-per-caller`; 4 by default.
+    #[tokio::test]
+    async fn show_view_carries_max_relays_capped_by_the_caller_bound() {
+        let of = |values: Value| Settings::of(values.as_object().unwrap());
+        assert_eq!(of(json!({})).view_relays_in_flight(), 4);
+        assert_eq!(
+            of(json!({"max-view-relays-in-flight": 10, "max-in-flight-per-caller": 3}))
+                .view_relays_in_flight(),
+            3
+        );
+        assert_eq!(
+            of(json!({"max-view-relays-in-flight": 6})).view_relays_in_flight(),
+            6
+        );
+        // Out of range is the default.
+        assert_eq!(
+            of(json!({"max-view-relays-in-flight": 17, "max-in-flight-per-caller": 0}))
+                .view_relays_in_flight(),
+            4
+        );
+        let definition = view(
+            json!([table("open")]),
+            json!({"open": query("orders", &["name"])}),
+            json!({}),
+        );
+        for (bound, expected) in [(None, 4), (Some(3), 3)] {
+            let fake = Fake::new(platform());
+            let mut settings = settings();
+            if let Some(bound) = bound {
+                settings.workspace.max_relays_in_flight = bound;
+            }
+            let response = answer(
+                &rpc(SHOW_VIEW, json!({"definition": definition})),
+                &fake,
+                &settings,
+                "1.7.0",
+                &Metrics::global(),
+                None,
+            )
+            .await;
+            assert_eq!(
+                response["result"]["structuredContent"]["limits"],
+                json!({"maxRelaysInFlight": expected}),
+                "{response}"
+            );
+        }
     }
 
     /// R4, R5: `show_view` answers the checked definition, the workspace and the permissions,

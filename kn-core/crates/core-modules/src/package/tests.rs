@@ -117,6 +117,28 @@ fn tenant_tier_has_no_platform_content() {
     assert_eq!(checked.edge_file("route-policies.cedar"), Some(""));
 }
 
+/// Kn-dev spec p8/21 C3: a seeded tenant-tier version may define platform settings; nothing else
+/// under `platform/`, and no fetched or registered version.
+#[test]
+fn seeded_tenant_tier_may_define_platform_settings() {
+    let rows = json!({ "resource": "setting-definitions", "records": [] }).to_string();
+    let settings = document(&[
+        ("package.json", manifest("acme-example")),
+        ("platform/setting-definitions.json", rows.clone()),
+    ]);
+    check(&settings, "acme-example", "1.0.0", Tier::Tenant, Source::Seed, 10).unwrap();
+    for source in [Source::Fetched, Source::Registered] {
+        let problem = check(&settings, "acme-example", "1.0.0", Tier::Tenant, source, 10).unwrap_err();
+        assert_eq!(problem.code(), "PLATFORM_CONTENT_NOT_ALLOWED");
+    }
+    let other = document(&[
+        ("package.json", manifest("acme-example")),
+        ("platform/tiers.json", rows),
+    ]);
+    let problem = check(&other, "acme-example", "1.0.0", Tier::Tenant, Source::Seed, 10).unwrap_err();
+    assert_eq!(problem.entry(), Some("platform/tiers.json"));
+}
+
 /// C8, C19: `modules.package.max-files` caps the files (the fetch caps the document's bytes:
 /// `fetch::tests::stops_at_the_cap_without_content_length`).
 #[test]

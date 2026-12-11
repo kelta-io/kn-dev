@@ -1,4 +1,6 @@
 /** The view app's boot and frame (kn-dev spec p8/08 R8), over the committed UI core WASM. */
+
+import { loadUiCore } from '@kn/ui-core';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { COPY, viewResultOf } from './app.tsx';
@@ -235,5 +237,108 @@ describe('the view app', () => {
     host.emit('ui/notifications/tool-result', viewResult({ nodes: [node('alert', 'kn.alert', { title: 'Hi' })] }));
     await settle();
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+});
+
+/** Kn-dev spec p8/21 R1, R2: when the View opens again, and never twice at once. */
+describe('the view app opens once per material change', () => {
+  /** `loadUiCore`, counted; `hold` makes each later load wait until the test releases it. */
+  function countedLoads() {
+    const loads = { started: 0, running: 0, most: 0, release: [] as (() => void)[], hold: false };
+    const loadCore: typeof loadUiCore = async (...args) => {
+      loads.started += 1;
+      loads.running += 1;
+      loads.most = Math.max(loads.most, loads.running);
+      try {
+        if (loads.hold) await new Promise<void>((resolve) => loads.release.push(resolve));
+        return await loadUiCore(...args);
+      } finally {
+        loads.running -= 1;
+      }
+    };
+    return { loads, loadCore };
+  }
+
+  const ALERT = { nodes: [node('alert', 'kn.alert', { title: 'Hi' })] };
+  const changed = (host: FakeHost, context: Record<string, unknown>) =>
+    host.emit('ui/notifications/host-context-changed', context);
+
+  it('a size change or a same-class width change opens nothing', async () => {
+    const host = fakeHost(() => relayed(404));
+    const { loads, loadCore } = countedLoads();
+    await mountView(host, { loadCore });
+    host.emit('ui/notifications/tool-result', viewResult(ALERT));
+    await settle();
+    expect(loads.started).toBe(1);
+    changed(host, { containerDimensions: { height: 900 } });
+    changed(host, { containerDimensions: { width: 820, height: 1200 } });
+    changed(host, { containerDimensions: { width: 600 } });
+    await settle();
+    expect(loads.started).toBe(1);
+  });
+
+  it('theme, locale, zone and size class each open once', async () => {
+    const host = fakeHost(() => relayed(404));
+    const { loads, loadCore } = countedLoads();
+    await mountView(host, { loadCore });
+    host.emit('ui/notifications/tool-result', viewResult(ALERT));
+    await settle();
+    const steps: [Record<string, unknown>, number][] = [
+      [{ theme: 'dark' }, 2],
+      [{ theme: 'dark' }, 2],
+      [{ locale: 'de-DE' }, 3],
+      [{ timeZone: 'Europe/Berlin' }, 4],
+      [{ containerDimensions: { width: 500 } }, 5],
+      [{ containerDimensions: { width: 420 } }, 5],
+      [{ containerDimensions: { width: 900 } }, 6],
+    ];
+    for (const [context, expected] of steps) {
+      changed(host, context);
+      await settle();
+      expect(loads.started, JSON.stringify(context)).toBe(expected);
+    }
+  });
+
+  it('a change during a load starts one more open, never two runtimes', async () => {
+    const host = fakeHost(() => relayed(404));
+    const { loads, loadCore } = countedLoads();
+    await mountView(host, { loadCore });
+    host.emit('ui/notifications/tool-result', viewResult(ALERT));
+    await settle();
+    loads.hold = true;
+    changed(host, { theme: 'dark' });
+    await settle(2);
+    changed(host, { locale: 'de-DE' });
+    changed(host, { timeZone: 'Europe/Berlin' });
+    await settle(2);
+    expect(loads.started).toBe(2);
+    loads.hold = false;
+    for (const release of loads.release.splice(0)) release();
+    await settle();
+    // The two changes during the load make one more open, with the latest context.
+    expect(loads.started).toBe(3);
+    expect(loads.most).toBe(1);
+    expect(screen.getByTestId('view-node-alert')).not.toBeNull();
+  });
+
+  it("a disposed runtime's pending relays are aborted", async () => {
+    const base = fakeHost(() => new Promise(() => {}));
+    const signals: AbortSignal[] = [];
+    const host: FakeHost = {
+      ...base,
+      request(method, params, signal) {
+        if (method === 'tools/call' && signal !== undefined) signals.push(signal);
+        return base.request(method, params, signal);
+      },
+    };
+    await mountView(host);
+    host.emit('ui/notifications/tool-result', viewResult(TABLE));
+    await settle();
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => !signal.aborted)).toBe(true);
+    const before = signals.length;
+    changed(host, { theme: 'dark' });
+    await settle();
+    expect(signals.slice(0, before).every((signal) => signal.aborted)).toBe(true);
   });
 });

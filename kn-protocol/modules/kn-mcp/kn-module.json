@@ -1,13 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-mcp",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "name": "Kelta MCP",
   "description": "An MCP server for agents acting as the signed-in user: record, flow, approval, search, action, operation, draft and config tools. It writes at most these config types: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, metrics, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive); VIEW_SETUP: none (setting-values never). GENERATE_DOCUMENTS generates; VIEW_CREDENTIALS, VIEW_EMAIL_LOG, KN_FILES__USE, KN_OBSERVABILITY__READ read (no secret); SEND_EMAIL only drafts. Read only: MANAGE_USERS, MANAGE_CONNECTED_APPS, MANAGE_SANDBOXES. Security changes wait for kelta approve. It shows Kelta views that read your data as you, and the saved views and record pages your admins offer; describe_view_components, kn://components read blocks.",
   "tier": "tenant",
   "package": {
     "path": "kn-package.json",
-    "sha256": "1391208d69cc229989a90f714f281a7d5baa170107efaf504c10f69dc37a8a4e"
+    "sha256": "2bd25866c5d40e90cc85efce8de2495d676a6d172782a3ffa700ae4652d52f38"
   },
   "permissions": {
     "delegated": {

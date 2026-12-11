@@ -41,7 +41,20 @@
         },
         "view": { "type": ["string", "null"], "description": "The saved view's name, or the assigned record page's; null for `agent` and the default record page." },
         "routes": { "$ref": "#/$defs/routes" },
-        "readOnly": { "const": true, "description": "The View opens a read-only `kn-ui-core` session (kn-dev spec p8/10 R14)." }
+        "readOnly": { "const": true, "description": "The View opens a read-only `kn-ui-core` session (kn-dev spec p8/10 R14)." },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Kn-dev spec p8/21 R9: the View's own bounds. Optional in every contract version; a result without it (an older kn-mcp) means `maxRelaysInFlight` 4.",
+          "properties": {
+            "maxRelaysInFlight": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "description": "The most `view_request` calls the View has pending at once, across all its sessions (R3): the install's `max-view-relays-in-flight`, never above its `max-in-flight-per-caller`."
+            }
+          }
+        }
       },
       "allOf": [
         { "if": { "properties": { "contractVersion": { "enum": [2, 3] } } }, "then": { "required": ["origin", "view", "routes", "readOnly"] } },

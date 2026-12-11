@@ -172,6 +172,7 @@ pub struct RouteCall {
     body: Bytes,
     route: RouteClaim,
     headers: RouteHeaders,
+    in_flight: Option<crate::router::InFlight>,
 }
 
 impl RouteCall {
@@ -241,7 +242,37 @@ impl RouteCall {
             body: input.body.clone(),
             route: input.route.clone(),
             headers,
+            in_flight: input.in_flight.clone(),
         }
+    }
+
+    /// A slot of the module's in-flight limiter (kn-dev spec p8/21 R11) for this call's caller
+    /// (its verified tenant and `caller.sub`; a public call has no per-caller bound), bounded per
+    /// caller by `per_caller` when given, else by the limiter's own bound. Take it once the call
+    /// is known to need one, and keep it with [`crate::Slot::hold`] for as long as the answer
+    /// runs. A module without a limiter always gets [`crate::Slot::unbounded`].
+    ///
+    /// # Errors
+    /// The refusal: [`crate::Busy::status`] (`429` or `503`), `Retry-After: 1`, and the JSON body
+    /// `refuse` makes for that reason.
+    pub async fn admit(
+        &self,
+        per_caller: Option<usize>,
+        refuse: impl FnOnce(crate::Busy) -> serde_json::Value,
+    ) -> Result<crate::Slot, Box<RouteAnswer>> {
+        let Some(limiter) = &self.in_flight else {
+            return Ok(crate::Slot::unbounded());
+        };
+        let caller = match (self.context().tenant_id(), self.caller()) {
+            (Some(tenant), Some(caller)) => Some((tenant, caller.sub)),
+            _ => None,
+        };
+        limiter.acquire(caller, per_caller).await.map_err(|busy| {
+            Box::new(
+                RouteAnswer::json(busy.status(), &refuse(busy))
+                    .header(header::RETRY_AFTER, HeaderValue::from_static("1")),
+            )
+        })
     }
 
     /// The request's method.
@@ -771,6 +802,7 @@ struct RouteInput {
     public: bool,
     timeout: Option<Duration>,
     keepalive: Duration,
+    in_flight: Option<crate::router::InFlight>,
 }
 
 impl RouteInput {
@@ -789,6 +821,7 @@ impl RouteInput {
         let timeout = Some(Duration::from_millis(declared.timeout_ms));
         Some(Self {
             keepalive: incoming.state.config.sse_keepalive,
+            in_flight: incoming.state.in_flight.clone(),
             ctx: incoming.ctx,
             parts: incoming.parts,
             body: incoming.body,
@@ -983,6 +1016,7 @@ mod tests {
             public,
             timeout: Some(Duration::from_secs(10)),
             keepalive: Duration::from_secs(30),
+            in_flight: None,
         }
     }
 
@@ -1335,6 +1369,7 @@ mod tests {
                 public: false,
                 timeout: Some(Duration::from_secs(10)),
                 keepalive: Duration::from_secs(30),
+                in_flight: None,
             };
             RouteCall::new(&input, RouteKind::Http)
         };
@@ -1369,6 +1404,7 @@ mod tests {
                 public: false,
                 timeout: Some(Duration::from_secs(10)),
                 keepalive: Duration::from_secs(30),
+                in_flight: None,
             };
             RouteCall::new(&input, RouteKind::Http)
         };
@@ -1413,6 +1449,7 @@ mod tests {
                     public: false,
                     timeout: Some(Duration::from_secs(10)),
                     keepalive: Duration::from_secs(30),
+                    in_flight: None,
                 },
                 kind,
             )

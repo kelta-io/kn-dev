@@ -30,12 +30,31 @@ pub(crate) struct Harness {
     pub(crate) platform: TestPlatform,
     pub(crate) router: Router,
     pub(crate) api_requests: Arc<AtomicUsize>,
+    /// The module's in-flight limiter (kn-dev spec p8/21).
+    pub(crate) in_flight: kn_module::InFlight,
+    _limits: tokio::sync::watch::Sender<kn_module::InFlightLimits>,
     _keys: kn_module::installs::KeyRefreshSender,
 }
 
 impl Harness {
     /// kn-mcp with `KN_MODULE_SSE_KEEPALIVE_MS` `keepalive_ms`, its API answering after `delay`.
     pub(crate) async fn start(keepalive_ms: u64, delay: Duration) -> Self {
+        Self::start_limited(
+            keepalive_ms,
+            delay,
+            crate::settings::default_in_flight_limits(),
+        )
+        .await
+    }
+
+    /// [`Harness::start`] with the process bounds `limits` (kn-dev spec p8/21 R7).
+    pub(crate) async fn start_limited(
+        keepalive_ms: u64,
+        delay: Duration,
+        limits: kn_module::InFlightLimits,
+    ) -> Self {
+        let (limits, receiver) = tokio::sync::watch::channel(limits);
+        let in_flight = kn_module::InFlight::new(receiver);
         let api_requests = Arc::new(AtomicUsize::new(0));
         let counted = api_requests.clone();
         let api = Router::new().fallback(move || {
@@ -81,6 +100,7 @@ impl Harness {
         let (keys, refresh) = KeyRefresh::channel();
         platform.set_module(crate::config::MODULE_ID, crate::package::version());
         let module = crate::transport::Mcp::new(&crate::package::version())
+            .with_in_flight(in_flight.clone())
             .register(Module::builder(config, crate::package::version_files()))
             .tenant_check(Active)
             .key_refresh(refresh)
@@ -90,6 +110,8 @@ impl Harness {
             platform,
             router: module.router(),
             api_requests,
+            in_flight,
+            _limits: limits,
             _keys: keys,
         }
     }
@@ -139,6 +161,51 @@ impl Harness {
             acts_for: true,
             installed_native: true,
             route_deadline: deadline_ms,
+            ..CallOptions::default()
+        };
+        let call = self
+            .platform
+            .route_call(
+                crate::transport::ROUTE,
+                Method::POST,
+                "/",
+                Some((Bytes::from(body.to_string()), "application/json")),
+                &options,
+            )
+            .header(
+                HeaderName::from_static("accept"),
+                HeaderValue::from_static("application/json, text/event-stream"),
+            )
+            .header(
+                HeaderName::from_static("mcp-protocol-version"),
+                HeaderValue::from_static("2025-11-25"),
+            );
+        self.platform
+            .send(Target::Router(self.router.clone()), &call)
+            .await
+            .unwrap()
+    }
+
+    /// `POST /` of `body` (a 2025 request) as the user `user` (`caller.sub`), with the signed
+    /// `route.settings` `settings` and `route.deadline` `deadline_ms`.
+    pub(crate) async fn post_as(
+        &self,
+        body: &Value,
+        user: &str,
+        settings: serde_json::Map<String, Value>,
+        deadline_ms: Option<i64>,
+    ) -> Answer {
+        let options = CallOptions {
+            acts_for: true,
+            installed_native: true,
+            settings,
+            route_deadline: deadline_ms,
+            caller: Some(kn_jose::call::Caller {
+                sub: user.to_owned(),
+                user_type: "INTERNAL".to_owned(),
+                source: None,
+                via: None,
+            }),
             ..CallOptions::default()
         };
         let call = self

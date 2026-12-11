@@ -20,6 +20,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt as _};
 use http::{Method, StatusCode};
 use kn_module::routes::{RouteAnswer, RouteCall, RouteHeaders, SseEvent};
+use kn_module::{Busy, InFlight};
 use serde_json::{Map, Value, json};
 use tracing::Instrument as _;
 
@@ -152,19 +153,41 @@ pub struct Settings {
     /// `list-ttl-ms` (kn-dev spec p8/12 C7); `None` when `route.settings` has no such key: the
     /// install's version predates the 2026 era and is served the 2025 versions only (C11).
     pub list_ttl_ms: Option<u64>,
+    /// `max-in-flight-per-caller` (kn-dev spec p8/21 R6, C4).
+    pub max_in_flight_per_caller: usize,
+    /// `max-view-relays-in-flight` (kn-dev spec p8/21 R3, C4).
+    pub max_view_relays_in_flight: usize,
     /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
     pub workspace: Workspace,
 }
 
 /// Where the caller's workspace is (kn-dev spec p8/08 R4): `platform.public-base-url` without a
-/// trailing slash, and the call's tenant slug. Empty when unknown.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// trailing slash, and the call's tenant slug, empty when unknown; and the View's own bound
+/// (kn-dev spec p8/21 R9), which `show_view` and `show_record` hand the View with them.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
     /// `platform.public-base-url`.
     pub origin: String,
     /// The tenant's slug.
     pub slug: String,
+    /// `limits.maxRelaysInFlight`: [`Settings::view_relays_in_flight`].
+    pub max_relays_in_flight: usize,
 }
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self {
+            origin: String::new(),
+            slug: String::new(),
+            max_relays_in_flight: DEFAULT_VIEW_RELAYS_IN_FLIGHT,
+        }
+    }
+}
+
+/// `max-in-flight-per-caller`'s default (kn-dev spec p8/21 R6, C4).
+pub const DEFAULT_MAX_IN_FLIGHT_PER_CALLER: usize = 8;
+/// `max-view-relays-in-flight`'s default, and the View's bound when a result names none (R9).
+pub const DEFAULT_VIEW_RELAYS_IN_FLIGHT: usize = 4;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -180,6 +203,8 @@ impl Default for Settings {
             max_view_bytes: crate::view::DEFAULT_MAX_VIEW_BYTES,
             max_listed_views: crate::view::DEFAULT_MAX_LISTED_VIEWS,
             list_ttl_ms: Some(DEFAULT_LIST_TTL_MS),
+            max_in_flight_per_caller: DEFAULT_MAX_IN_FLIGHT_PER_CALLER,
+            max_view_relays_in_flight: DEFAULT_VIEW_RELAYS_IN_FLIGHT,
             workspace: Workspace::default(),
         }
     }
@@ -205,6 +230,18 @@ impl Settings {
             max_action_tools: bounded("max-action-tools", 0, 200, d.max_action_tools),
             max_view_bytes: bounded("max-view-bytes", 4_096, 262_144, d.max_view_bytes),
             max_listed_views: bounded("max-listed-views", 0, 200, d.max_listed_views),
+            max_in_flight_per_caller: bounded(
+                "max-in-flight-per-caller",
+                1,
+                64,
+                d.max_in_flight_per_caller,
+            ),
+            max_view_relays_in_flight: bounded(
+                "max-view-relays-in-flight",
+                1,
+                16,
+                d.max_view_relays_in_flight,
+            ),
             list_ttl_ms: values.get(LIST_TTL_KEY).map(|value| {
                 value
                     .as_u64()
@@ -247,6 +284,13 @@ impl Settings {
                 .filter(|text| !text.trim().is_empty() && text.chars().count() <= 4_000)
                 .map(str::to_owned),
         }
+    }
+
+    /// The View's relay bound (kn-dev spec p8/21 R9): `max-view-relays-in-flight`, never above
+    /// `max-in-flight-per-caller`, so a View never sheds itself.
+    pub fn view_relays_in_flight(&self) -> usize {
+        self.max_view_relays_in_flight
+            .min(self.max_in_flight_per_caller)
     }
 
     /// The catalog bounds.
@@ -701,6 +745,8 @@ pub struct Mcp {
     version: Arc<str>,
     metrics: Metrics,
     origin: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    in_flight: InFlight,
+    shed: Arc<ShedLog>,
 }
 
 impl Default for Mcp {
@@ -712,11 +758,24 @@ impl Default for Mcp {
 impl Mcp {
     /// The handlers of this build (`version`: the module version, `serverInfo.version`).
     pub fn new(version: &str) -> Self {
+        let (_fixed, limits) =
+            tokio::sync::watch::channel(crate::settings::default_in_flight_limits());
         Self {
             version: Arc::from(version),
             metrics: Metrics::global(),
             origin: Arc::new(|| None),
+            in_flight: InFlight::new(limits),
+            shed: Arc::new(ShedLog::default()),
         }
+    }
+
+    /// These handlers with `limiter` (kn-dev spec p8/21 R7, R11): [`crate::settings::McpSettings::in_flight`],
+    /// whose bounds follow the `ConfigChanged` handler. Without it, the process bounds are the
+    /// defaults.
+    #[must_use]
+    pub fn with_in_flight(mut self, limiter: InFlight) -> Self {
+        self.in_flight = limiter;
+        self
     }
 
     /// These handlers with `origin`, read at each call: `platform.public-base-url`, the
@@ -732,17 +791,19 @@ impl Mcp {
 
     /// Registers the route [`ROUTE`] (an `sse` route) on `builder`.
     pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
-        builder.sse(ROUTE, move |call| {
-            let mcp = self.clone();
-            async move { mcp.serve(call) }
-        })
+        builder
+            .in_flight(self.in_flight.clone())
+            .sse(ROUTE, move |call| {
+                let mcp = self.clone();
+                async move { mcp.serve(call).await }
+            })
     }
 
     /// One route call: a refusal or a `202` as a plain answer, a request as a one-event stream.
     ///
     /// # Errors
     /// The plain answer (boxed, as the SDK's `sse` handler takes it).
-    pub fn serve(
+    pub async fn serve(
         &self,
         call: RouteCall,
     ) -> Result<impl Stream<Item = SseEvent> + Send + use<>, Box<RouteAnswer>> {
@@ -788,11 +849,48 @@ impl Mcp {
             }
             Parsed::Call(rpc) => rpc,
         };
+        // Kn-dev spec p8/21 R6–R8: a parsed request takes a slot before any platform read, and
+        // keeps it until its event stream ends. A notification and a parse refusal took none.
+        let mut busy = None;
+        let slot = match call
+            .admit(Some(settings.max_in_flight_per_caller), |reason| {
+                busy = Some(reason);
+                busy_body(&rpc.id, reason)
+            })
+            .await
+        {
+            Ok(slot) => slot,
+            Err(answer) => {
+                let outcome = match busy {
+                    Some(Busy::Process) => RequestOutcome::Busy,
+                    _ => RequestOutcome::BusyCaller,
+                };
+                self.metrics
+                    .request(&rpc.method, rpc.era().label(), outcome);
+                let tenant = call.context().tenant_id();
+                let user = call.caller().map(|caller| caller.sub);
+                if self.shed.admit(tenant, user, std::time::Instant::now()) {
+                    tracing::warn!(
+                        reason = outcome.label(),
+                        tenant = tenant.map(|id| id.to_string()),
+                        in_flight = self.in_flight.in_flight(),
+                        "mcp request shed"
+                    );
+                }
+                return Err(answer);
+            }
+        };
+        self.metrics.in_flight(self.in_flight.in_flight());
+        let gauge = InFlightGauge {
+            metrics: self.metrics.clone(),
+            limiter: self.in_flight.clone(),
+        };
         settings.workspace = Workspace {
             origin: (self.origin)()
                 .map(|origin| origin.trim_end_matches('/').to_owned())
                 .unwrap_or_default(),
             slug: call.tenant_slug().unwrap_or_default().to_owned(),
+            max_relays_in_flight: settings.view_relays_in_flight(),
         };
         let deadline = call.deadline().map(|deadline| {
             tokio::time::Instant::now()
@@ -808,7 +906,7 @@ impl Mcp {
             mcp.tool = tracing::field::Empty,
             mcp.operation = tracing::field::Empty
         );
-        Ok(futures::stream::once(
+        let events = futures::stream::once(
             async move {
                 let api: Box<dyn Api + '_> = match call.platform() {
                     Some(client) => Box::new(Platform(client)),
@@ -844,7 +942,86 @@ impl Mcp {
             }
             .instrument(span),
         )
-        .flatten())
+        .flatten();
+        // The slot is released when the stream ends or is dropped (the client went away), then
+        // the gauge reads the count without it.
+        let mut gauge = Some(gauge);
+        Ok(slot.hold(events).chain(futures::stream::poll_fn(
+            move |_| -> std::task::Poll<Option<SseEvent>> {
+                drop(gauge.take());
+                std::task::Poll::Ready(None)
+            },
+        )))
+    }
+}
+
+/// Records `kn.mcp.in_flight` when dropped: after the slot it follows was released.
+struct InFlightGauge {
+    metrics: Metrics,
+    limiter: InFlight,
+}
+
+impl Drop for InFlightGauge {
+    fn drop(&mut self) {
+        self.metrics.in_flight(self.limiter.in_flight());
+    }
+}
+
+/// `MCP_BUSY_CALLER` (kn-dev spec p8/21 R6) and `MCP_BUSY` (R7): the `data.code` of a refused
+/// request's JSON-RPC error.
+pub const BUSY_CALLER: &str = "MCP_BUSY_CALLER";
+/// See [`BUSY_CALLER`].
+pub const BUSY: &str = "MCP_BUSY";
+/// The JSON-RPC code of a shed request (an implementation-defined server error).
+pub const SERVER_BUSY: i64 = -32000;
+
+/// The JSON-RPC error body of a request refused for `reason`, with its `id`.
+pub fn busy_body(id: &Value, reason: Busy) -> Value {
+    let code = match reason {
+        Busy::Caller => BUSY_CALLER,
+        Busy::Process => BUSY,
+    };
+    rpc_error(
+        id.clone(),
+        SERVER_BUSY,
+        "Too many concurrent requests",
+        Some(json!({"code": code})),
+    )
+}
+
+/// The `mcp request shed` log's rate limit (kn-dev spec p8/21 R12): at most one line per caller
+/// per second. It holds a caller only for that second, so it never grows with the callers.
+#[derive(Default)]
+pub struct ShedLog {
+    last: std::sync::Mutex<std::collections::HashMap<ShedCaller, std::time::Instant>>,
+}
+
+/// A caller of [`ShedLog`]: the tenant id and the user id, either of which may be missing.
+type ShedCaller = (Option<uuid::Uuid>, Option<String>);
+
+/// The interval of [`ShedLog`].
+pub const SHED_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
+impl ShedLog {
+    /// Whether a refusal of `tenant`'s `user` at `now` is logged.
+    pub fn admit(
+        &self,
+        tenant: Option<uuid::Uuid>,
+        user: Option<String>,
+        now: std::time::Instant,
+    ) -> bool {
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        last.retain(|_, at| now.saturating_duration_since(*at) < SHED_LOG_INTERVAL);
+        match last.entry((tenant, user)) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(now);
+                true
+            }
+        }
     }
 }
 
@@ -1859,6 +2036,247 @@ mod tests {
         assert!(!after.contains("event: message"), "{text:?}");
         assert_eq!(message_of(&answer)["id"], 1);
         assert!(harness.api_requests() >= 1);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Kn-dev spec p8/21: load bounds
+    // ---------------------------------------------------------------------------------------------
+
+    /// Milliseconds since the epoch, `ahead` from now (a `route.deadline`).
+    fn epoch_ms(ahead: i64) -> i64 {
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap()
+            + ahead
+    }
+
+    /// Waits (real time, at most 5 s) until `check` holds.
+    async fn until(mut check: impl FnMut() -> bool) {
+        let started = std::time::Instant::now();
+        while !check() {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(5),
+                "timed out"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    fn per_caller(bound: u64) -> Map<String, Value> {
+        json!({"max-in-flight-per-caller": bound})
+            .as_object()
+            .unwrap()
+            .clone()
+    }
+
+    const LIST: fn(i64) -> Value = |id| json!({"jsonrpc": "2.0", "id": id, "method": "tools/list"});
+
+    /// R6: one caller past `max-in-flight-per-caller` is `429`, `Retry-After: 1`, a JSON-RPC
+    /// error with its `id` and `MCP_BUSY_CALLER`, before any platform read; another caller and a
+    /// notification are not refused.
+    #[tokio::test]
+    async fn over_the_caller_bound_is_429_before_any_read() {
+        use crate::route_harness::{Harness, message_of};
+        let harness = std::sync::Arc::new(
+            Harness::start(60_000, std::time::Duration::from_millis(1_500)).await,
+        );
+        let first = tokio::spawn({
+            let harness = harness.clone();
+            async move {
+                harness
+                    .post_as(&LIST(1), "user-a", per_caller(1), None)
+                    .await
+            }
+        });
+        until(|| harness.api_requests() >= 1).await;
+        let reads = harness.api_requests();
+        let refused = harness
+            .post_as(&LIST(2), "user-a", per_caller(1), None)
+            .await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers[http::header::RETRY_AFTER], "1");
+        let body: Value = serde_json::from_slice(&refused.body).unwrap();
+        assert_eq!(
+            body,
+            json!({"jsonrpc": "2.0", "id": 2, "error": {
+                "code": SERVER_BUSY, "message": "Too many concurrent requests",
+                "data": {"code": BUSY_CALLER}}})
+        );
+        assert_eq!(
+            harness.api_requests(),
+            reads,
+            "no read for the refused call"
+        );
+        // A notification takes no slot.
+        let note = harness
+            .post_as(
+                &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                "user-a",
+                per_caller(1),
+                None,
+            )
+            .await;
+        assert_eq!(note.status, StatusCode::ACCEPTED);
+        // Another caller is served.
+        let other = harness
+            .post_as(&LIST(3), "user-b", per_caller(1), None)
+            .await;
+        assert_eq!(other.status, StatusCode::OK);
+        assert!(message_of(&other).get("result").is_some());
+        assert_eq!(first.await.unwrap().status, StatusCode::OK);
+        assert_eq!(harness.in_flight.in_flight(), 0);
+    }
+
+    /// R7: past `mcp.max-in-flight` a request waits for a slot, holding no catalog (no platform
+    /// read) while it waits; one freed in time serves it, else it is `503` `MCP_BUSY`.
+    #[tokio::test]
+    async fn over_the_process_bound_waits_then_503() {
+        use crate::route_harness::Harness;
+        let harness = std::sync::Arc::new(
+            Harness::start_limited(
+                60_000,
+                std::time::Duration::from_millis(1_000),
+                crate::settings::in_flight_limits(1, 300),
+            )
+            .await,
+        );
+        let first = tokio::spawn({
+            let harness = harness.clone();
+            async move {
+                harness
+                    .post_as(&LIST(1), "user-a", per_caller(8), None)
+                    .await
+            }
+        });
+        until(|| harness.api_requests() >= 1).await;
+        let reads = harness.api_requests();
+        let started = std::time::Instant::now();
+        let refused = harness
+            .post_as(&LIST(2), "user-b", per_caller(8), None)
+            .await;
+        assert!(started.elapsed() >= std::time::Duration::from_millis(300));
+        assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(refused.headers[http::header::RETRY_AFTER], "1");
+        let body: Value = serde_json::from_slice(&refused.body).unwrap();
+        assert_eq!(body["id"], 2);
+        assert_eq!(body["error"]["data"]["code"], BUSY);
+        assert_eq!(harness.api_requests(), reads);
+        assert_eq!(first.await.unwrap().status, StatusCode::OK);
+        assert_eq!(harness.in_flight.in_flight(), 0);
+    }
+
+    /// R7: a request waiting for a slot holds no catalog, and is served once one frees.
+    #[tokio::test]
+    async fn a_waiting_request_holds_no_catalog() {
+        use crate::route_harness::{Harness, message_of};
+        let harness = std::sync::Arc::new(
+            Harness::start_limited(
+                60_000,
+                std::time::Duration::from_millis(600),
+                crate::settings::in_flight_limits(1, 10_000),
+            )
+            .await,
+        );
+        let first = tokio::spawn({
+            let harness = harness.clone();
+            async move {
+                harness
+                    .post_as(&LIST(1), "user-a", per_caller(8), None)
+                    .await
+            }
+        });
+        until(|| harness.api_requests() >= 1).await;
+        let second = tokio::spawn({
+            let harness = harness.clone();
+            async move {
+                harness
+                    .post_as(&LIST(2), "user-b", per_caller(8), None)
+                    .await
+            }
+        });
+        let first = first.await.unwrap();
+        let reads = harness.api_requests();
+        let second = second.await.unwrap();
+        assert_eq!(second.status, StatusCode::OK);
+        assert!(message_of(&second).get("result").is_some());
+        // The second's reads all came after the first was answered: it read nothing while it
+        // waited.
+        assert!(harness.api_requests() > reads);
+        assert_eq!(first.status, StatusCode::OK);
+    }
+
+    /// R8: a client that goes away frees its slot at once.
+    #[tokio::test]
+    async fn a_dropped_stream_frees_its_slot() {
+        use crate::route_harness::Harness;
+        let harness =
+            std::sync::Arc::new(Harness::start(60_000, std::time::Duration::from_secs(30)).await);
+        let call = tokio::spawn({
+            let harness = harness.clone();
+            async move {
+                harness
+                    .post_as(&LIST(1), "user-a", per_caller(1), None)
+                    .await
+            }
+        });
+        until(|| harness.api_requests() >= 1).await;
+        assert_eq!(harness.in_flight.in_flight(), 1);
+        call.abort();
+        until(|| harness.in_flight.in_flight() == 0).await;
+        let again = harness
+            .post_as(
+                &json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+                "user-a",
+                per_caller(1),
+                None,
+            )
+            .await;
+        assert_eq!(again.status, StatusCode::OK);
+    }
+
+    /// R8: a call that runs into the route deadline frees its slot when its answer ends.
+    #[tokio::test]
+    async fn a_timed_out_call_frees_its_slot() {
+        use crate::route_harness::{Harness, message_of};
+        let harness = Harness::start(60_000, std::time::Duration::from_secs(30)).await;
+        let answer = harness
+            .post_as(&LIST(1), "user-a", per_caller(1), Some(epoch_ms(400)))
+            .await;
+        assert!(
+            message_of(&answer).get("error").is_some(),
+            "{:?}",
+            answer.body
+        );
+        assert_eq!(harness.in_flight.in_flight(), 0);
+        let again = harness
+            .post_as(
+                &json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+                "user-a",
+                per_caller(1),
+                None,
+            )
+            .await;
+        assert_eq!(again.status, StatusCode::OK);
+    }
+
+    /// R12: one `mcp request shed` line per caller per second; another caller is logged at once.
+    #[test]
+    fn shed_log_is_rate_limited_per_caller() {
+        let log = ShedLog::default();
+        let tenant = Some(uuid::Uuid::from_u128(7));
+        let now = std::time::Instant::now();
+        let a = || Some("user-a".to_owned());
+        assert!(log.admit(tenant, a(), now));
+        assert!(!log.admit(tenant, a(), now + std::time::Duration::from_millis(999)));
+        assert!(log.admit(tenant, Some("user-b".to_owned()), now));
+        assert!(log.admit(tenant, a(), now + SHED_LOG_INTERVAL));
+        // Entries older than the interval are dropped: the map holds only the last second.
+        assert!(log.admit(None, None, now + SHED_LOG_INTERVAL * 3));
+        assert_eq!(log.last.lock().unwrap().len(), 1);
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 # P8.21 — kn-mcp load bounds: a View opens once, and kn-mcp sheds load before memory runs out (security)
 
-> **Status:** ⚪ Draft (extractor, 2026-12-10). **Security slice**: the code PR touches kn-mcp's
+> **Status:** 🟡 Built (implementer, 2026-12-10); the two black-box cases are written and not yet
+> run on a stack (§10). **Security slice**: the code PR touches kn-mcp's
 > crates, kn-protocol's `modules/kn-mcp/`, kn-sdk-rust's `kn-module` router and
 > `@kn/mcp-view`, so it waits for Craig's review (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-mcp/` (`transport.rs`, `catalog.rs`,
@@ -73,7 +74,7 @@ mechanism to `kn-module`'s router that any module may configure. No gate suite m
 |---|---|---|---|
 | C1 | p8/08 R11's "handles `ui/notifications/host-context-changed` … by re-opening the session" becomes R1: re-open only for a member the View reads. | yes (fewer reads) | A height change is the View's own doing; re-opening for it is a loop |
 | C2 | p8/08 R16a's "a view with 12 sources costs about 36 platform requests on open, and this slice accepts that" stays true per open. R1–R4 bound how many opens and relays there are, and R6–R7 bound what kn-mcp holds. No catalog cache is added. | no | Statelessness (p5/14 C8, K2) is kept. A cache would need a rule-3 broadcast and keying by delegated token |
-| C3 | kn-mcp gains its first platform settings: `mcp.max-in-flight` (integer 1–1024, default 32) and `mcp.max-in-flight-wait-ms` (0–10000, default 2000), in `kn-protocol/modules/kn-mcp/package/platform/setting-definitions.json`, as kn-notify and kn-files define theirs. p5/14 C20's "kn-mcp defines no platform setting" is amended. kn-mcp reads them through its existing settings client and changes them only in `McpSettings::apply` (rule 3). | no | The process bound is about one process's memory, so it must not vary per install. An operator changes it without a deploy (rule 1) |
+| C3 | kn-mcp gains its first platform settings: `mcp.max-in-flight` (integer 1–1024, default 32) and `mcp.max-in-flight-wait-ms` (0–10000, default 2000), in `kn-protocol/modules/kn-mcp/package/platform/setting-definitions.json`, as kn-notify and kn-files define theirs. kn-mcp is `tenant`-tier, and p4/01 C8 refused any `platform/` file in a tenant-tier package; it is narrowed for this one file in a seeded version only (§10 → The seeded settings file). p5/14 C20's "kn-mcp defines no platform setting" is amended. kn-mcp reads them through its existing settings client and changes them only in `McpSettings::apply` (rule 3). | no | The process bound is about one process's memory, so it must not vary per install. An operator changes it without a deploy (rule 1) |
 | C4 | Two install settings in `module-settings.json`: `max-in-flight-per-caller` (integer 1–64, default 8) and `max-view-relays-in-flight` (integer 1–16, default 4). | no | Per-tenant tuning; the View's bound is capped by the caller's (R9) so a View cannot shed itself |
 | C5 | `MCP_BUSY_CALLER` and `MCP_BUSY` are `data.code` values in a JSON-RPC error, not JSON:API errors. They are listed in kn-mcp's OpenAPI (`openapi/modules/kn-mcp.yaml`) beside its other refusals. | yes | The MCP endpoint answers JSON-RPC (CLAUDE.md rule 2: another standard's shape) |
 
@@ -128,3 +129,50 @@ about 60 relays a second per pod. The implementer records the measured per-reque
 limiter), p8/08 R11, R12 and R16a and p5/14 C8 and C20 (each pointing here), `specs/p8/README.md`
 (this row), `inventory/features.yaml` (`mcp.view-app`, `mcp.transport` notes), and this status
 line.
+
+## 10. Implementation notes
+
+**The seeded settings file.** C3 assumed kn-mcp could ship `platform/setting-definitions.json`
+as kn-notify and kn-files do, but those are `platform`-tier and kn-mcp is `tenant`-tier, and
+core-modules' package check refused every `platform/` file in a tenant-tier package (p4/01 C8:
+"a tenant's fetch never writes a platform row"). Design call: `core_modules::package::check`
+admits exactly `platform/setting-definitions.json` in a tenant-tier package when the version's
+source is `Source::Seed`, the distribution's own seed, which only `migrate` applies (through
+`kn_core::module_seed::register_with`, owner `module:kn-mcp`). Every other `platform/` file, and
+that file in a fetched or registered version, stays `PLATFORM_CONTENT_NOT_ALLOWED`. A tenant's
+install plan already leaves `platform/` files out. p4/01 C8 is amended to say so. Test:
+`core_modules::package::tests::seeded_tenant_tier_may_define_platform_settings`.
+
+**R10, measured.** `read_definitions` already moved each page's array into the list (the
+`page.clone()` the extractor saw is gone on `main`), and `read_definitions_and_permissions` drops
+the raw definitions as it returns the built `Catalog`, before any tool runs. The test feeds
+`read_definitions` one decoded page of 75 collections with 12 fields each (1,076,551 bytes
+decoded, under the test build's allocator) and counts every byte the read allocates or grows
+by `realloc` beyond it: 6,233 bytes, so the peak is at most 1.006 × the decoded size (the bound is
+1.25 ×). The count is an upper bound of the peak: it treats nothing as freed. The defaults of R6–R7
+stand.
+
+**The limiter.** `kn_module::InFlight` (router.rs) holds `InFlightLimits { per_process,
+per_caller, wait }` from a `watch` the module writes in its `ConfigChanged` handler (kn-mcp:
+`McpSettings::apply` from `mcp.max-in-flight` and `mcp.max-in-flight-wait-ms`). A route handler
+calls `RouteInput::admit(per_caller, refuse)`: the caller is `(tenant id, sub)` of the
+assertion; over the per-caller bound it answers `429` at once, else it waits up to `wait` for a
+process slot and answers `503`; both carry `Retry-After: 1` and the module's body. The `Slot` it
+returns is held by `Slot::hold(stream)`, so it frees when the stream ends or is dropped. A
+module that sets no limiter gets `Slot::unbounded()`. kn-mcp takes the slot after `parse`, so a
+notification and a parse refusal take none (R6).
+
+**The View.** `RelayGate` (`host.ts`) is the one gate of a View, made once per bridge in
+`app.tsx` and passed to every session's `createViewHost` and to `relayFetch`, so the record
+blocks' own reads count too. A runtime's `dispose()` aborts its driver's effect controllers: a
+pending relay's `tools/call` is cancelled through the bridge and a waiting one is dropped (R2,
+R3). A busy refusal is the tool result's `status` `429`/`503`, or the host's JSON-RPC error whose
+`data.code` is `MCP_BUSY_CALLER` or `MCP_BUSY` (`BridgeError` now keeps `data`). The hold is the
+`Retry-After` when given, else 1 s doubling per consecutive refusal, at most 30 s; an answered
+relay resets it. `materialKey` (`app.tsx`) is the theme, locale, zone and size class; a width
+the host does not name is the View's own.
+
+**Black-box.** `mcp-view-ui.spec.ts › P8.21 … opens the View once` (the test host's
+`echoSizeChanges`) and `mcp.spec.ts › load bounds › one caller past max-in-flight-per-caller is
+429 with Retry-After` are written and type-checked, tagged `@p8-21`, and have not run against a
+stack; they join `acceptance/gate/p8.yaml` once they pass there.

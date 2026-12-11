@@ -155,6 +155,19 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
   declares `responseMode: "stream"`; a body that runs over or short of the length aborts.
 - **Health** `health(f)`: default `200 {"status": "ok"}`.
 
+### Bounding work in flight (kn-dev spec p8/21 R11)
+
+A module that must shed load before it runs out of memory gives the builder an `InFlight`
+limiter: `builder.in_flight(InFlight::new(receiver))`, where `receiver` is a
+`watch::Receiver<InFlightLimits>` your `ConfigChanged` handler writes (rule 3: the limits change
+only there). `InFlightLimits` holds a per-process bound, a per-caller bound and how long a call
+waits for a process slot. In a route handler, `call.admit(per_caller, |busy| body)` takes a slot:
+the caller is the assertion's tenant and `sub`; past the per-caller bound it answers `429` at
+once, past the process bound and its wait `503`, both with `Retry-After: 1` and the body your
+closure gives for the `Busy` reason. Hold the returned `Slot` for the work's life: for an `sse`
+route, `slot.hold(stream)` frees it when the stream ends or the client drops it. A module that
+sets no limiter gets `Slot::unbounded()`, so nothing changes. kn-mcp is the first user.
+
 ## Calling the platform (C24)
 
 `call.platform()` is a `PlatformClient` bound to the call's tenant and token: `list`, `get`,

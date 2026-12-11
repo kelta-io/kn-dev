@@ -46,3 +46,4 @@ pub use client::{Answer, ClientError, CredentialRead, PlatformClient, QuotaRefus
 pub use config::{Audience, ConfigError, Jwks, ModuleConfig};
 pub use module::{BuildError, Builder, Module};
 pub use pack::{Packed, VersionFiles};
+pub use router::{Busy, InFlight, InFlightLimits, Slot};

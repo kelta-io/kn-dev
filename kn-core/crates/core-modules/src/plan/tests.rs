@@ -1657,3 +1657,24 @@ fn read_only_system_is_consented_and_widens() {
             .is_none()
     );
 }
+
+/// Kn-dev spec p8/21 C3: a seeded version's platform settings are the seed's, never a tenant
+/// item; any other `platform/` file still blocks the plan.
+#[test]
+fn seeded_platform_settings_are_no_tenant_item() {
+    let file = |path: &str, content: &str| crate::package::TreeFile {
+        path: path.into(),
+        content: content.into(),
+    };
+    let types = core_types();
+    let rows = json!({"resource": "setting-definitions", "records": []}).to_string();
+    let seeded = items(
+        &[file(crate::package::SEEDED_PLATFORM_SETTINGS, &rows)],
+        "acc-example",
+        &types,
+    );
+    assert!(seeded.blockers.is_empty(), "{:?}", seeded.blockers);
+    assert!(seeded.items.is_empty());
+    let other = items(&[file("platform/tiers.json", "{}")], "acc-example", &types);
+    assert_eq!(other.blockers.len(), 1);
+}

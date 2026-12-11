@@ -8,7 +8,7 @@
 openapi: 3.1.0
 info:
   title: Kelta Next MCP
-  version: 1.2.0
+  version: 1.3.0
   description: |
     Supported protocol versions, newest first: `2026-07-28`, `2025-11-25`, `2025-06-18`,
     `2025-03-26` (kn-dev spec p8/12 C1). An install whose version predates kn-mcp 1.11.0 serves the
@@ -116,6 +116,8 @@ paths:
         '406': { $ref: '#/components/responses/RpcError' }
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/RpcError' }
+        '429': { $ref: '#/components/responses/BusyCaller' }
+        '503': { $ref: '#/components/responses/Busy' }
     get:
       operationId: mcpStream
       x-kn-agent: {expose: never, reason: transport}
@@ -169,6 +171,34 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/message' }
+    BusyCaller:
+      description: |
+        Kn-dev spec p8/21 R6: the caller (tenant and user) already has the install's
+        `max-in-flight-per-caller` requests running on this kn-mcp process. Answered before any
+        platform read, with the request's `id`: JSON-RPC `-32000`, message `Too many concurrent
+        requests`, `data: {code: MCP_BUSY_CALLER}`. Retry after `Retry-After`. A notification
+        (`202`) and a refusal that needs no platform read are never refused this way.
+      headers:
+        Retry-After:
+          schema: { type: integer, const: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/message' }
+    Busy:
+      description: |
+        Kn-dev spec p8/21 R7: no slot of this kn-mcp process's `mcp.max-in-flight` freed within
+        `mcp.max-in-flight-wait-ms`. From kn-mcp, with the request's `id`: JSON-RPC `-32000`,
+        message `Too many concurrent requests`, `data: {code: MCP_BUSY}`, `Retry-After: 1`. Core
+        answers its own `503` (a JSON:API error document, `MODULE_UNAVAILABLE`) when kn-mcp cannot
+        be reached.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/message' }
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   schemas:
     message:
       type: object
