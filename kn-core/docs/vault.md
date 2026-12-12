@@ -215,6 +215,10 @@ over `vault.read-audit-window-seconds` (`platform_credential_read_window`). The 
 `platform-credential.read` entry with `coalescing.phase: first`. The window closes with a second
 entry, `phase: closed`, carrying `repeats` (the reads after the first, `0` included). The read that
 finds a window past its end closes it, and the background task `vault read windows` closes the rest.
+`consumer` is a service (`kn-notify`) or, for `module.platform-credential`, `module:<module>`; the
+catalog's `detailsSchema` takes both, and `capability::read_details` builds both events' details
+(`read_window_details_pass_the_writers_schema_check`). Details the schema refuses are dead-lettered
+by `kn-core-audit-writer` and their pending rows re-published every interval, never stored.
 A tenant credential's reads (`config.git`, and the verified reads of `flows.webhook` with the
 principal `system`) use the same windows in the tenant's
 `credential_read_window`, one per credential, capability, consumer and principal, audited

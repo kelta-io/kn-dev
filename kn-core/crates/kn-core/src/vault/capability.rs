@@ -32,7 +32,7 @@ use axum::response::{IntoResponse, Response};
 use core_outbox::Emitter;
 use core_protection::vault::VaultScope;
 use core_vault::{CredentialTypes, Slot};
-use kn_audit::details::{Coalescing, PlatformCredentialRead};
+use kn_audit::details::{Coalescing, Phase, PlatformCredentialRead};
 use kn_audit::{AuditEvent, Target};
 use kn_db::{Db, PlatformTx};
 use kn_outbox::PendingReceipt;
@@ -410,18 +410,32 @@ async fn enqueue(
     Ok(kn_audit::enqueue_platform(queue, tx, event).await?)
 }
 
+/// The `details` of `window`'s `platform-credential.read` event in `phase`: the closed event
+/// always carries `repeats`, `0` included (spec p2/11). `consumer` is a service (`kn-notify`) or a
+/// distribution module (`module:<id>`, spec p5/17 C18); the catalog's schema takes both.
+fn read_details(window: &Window, phase: Phase) -> PlatformCredentialRead {
+    let (coalescing, repeats) = match phase {
+        Phase::First => (Coalescing::first(window.id, window.ends_at.clone(), false), None),
+        Phase::Closed => (
+            Coalescing::closed(window.id, window.ends_at.clone(), window.first_event, false),
+            Some(u64::try_from(window.repeats).unwrap_or(0)),
+        ),
+    };
+    PlatformCredentialRead {
+        capability: window.capability.clone(),
+        consumer: window.consumer.clone(),
+        coalescing,
+        repeats,
+    }
+}
+
 /// The first event of `window`, with the id the window recorded.
 pub(crate) async fn open_event(
     emitter: &Emitter,
     tx: &mut PlatformTx<'_>,
     window: &Window,
 ) -> Result<PendingReceipt, kn_service::BoxError> {
-    let details = PlatformCredentialRead {
-        capability: window.capability.clone(),
-        consumer: window.consumer.clone(),
-        coalescing: Coalescing::first(window.id, window.ends_at.clone(), false),
-        repeats: None,
-    };
+    let details = read_details(window, Phase::First);
     let event = AuditEvent::builder("platform-credential.read")
         .id(window.first_event)
         .actor(kn_audit::Actor::system())
@@ -436,12 +450,7 @@ pub(crate) async fn close(
     tx: &mut PlatformTx<'_>,
     window: &Window,
 ) -> Result<PendingReceipt, kn_service::BoxError> {
-    let details = PlatformCredentialRead {
-        capability: window.capability.clone(),
-        consumer: window.consumer.clone(),
-        coalescing: Coalescing::closed(window.id, window.ends_at.clone(), window.first_event, false),
-        repeats: Some(u64::try_from(window.repeats).unwrap_or(0)),
-    };
+    let details = read_details(window, Phase::Closed);
     let event = AuditEvent::builder("platform-credential.read")
         .actor(kn_audit::Actor::system())
         .target(target(window))
@@ -531,6 +540,53 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// The audit writer stores both events of a read window (spec p3/05 C19, p5/17 C18): the
+    /// first and the closed `platform-credential.read` details, built as the closer builds them,
+    /// fit the catalog's `detailsSchema` the writer checks, for a service consumer (`notify.smtp`)
+    /// and a distribution module's (`module.platform-credential`, consumer `module:<id>`). A
+    /// details shape the writer refuses is dead-lettered on every re-publication and never stored.
+    #[test]
+    fn read_window_details_pass_the_writers_schema_check() {
+        let schemas = crate::audit::DetailsSchemas::load().unwrap();
+        for (capability, consumer) in [
+            ("notify.smtp", "kn-notify"),
+            (
+                crate::vault::module_platform::MODULE_PLATFORM_CREDENTIAL,
+                "module:kn-files",
+            ),
+            (
+                crate::vault::module_platform::MODULE_PLATFORM_CREDENTIAL,
+                "module:acc-telemetry",
+            ),
+        ] {
+            let window = Window {
+                id: Uuid::now_v7(),
+                credential: Uuid::now_v7(),
+                name: "backend".to_owned(),
+                capability: capability.to_owned(),
+                consumer: consumer.to_owned(),
+                ends_at: store::instant(Some(1_700_000_000_123_456)).as_str().unwrap().to_owned(),
+                first_event: Uuid::now_v7(),
+                repeats: 41,
+            };
+            for phase in [Phase::First, Phase::Closed] {
+                let details = serde_json::to_value(read_details(&window, phase)).unwrap();
+                assert!(
+                    schemas.accepts("platform-credential.read", &details),
+                    "{consumer} {phase:?}: {details}"
+                );
+            }
+            let closed = serde_json::to_value(read_details(&window, Phase::Closed)).unwrap();
+            assert_eq!(closed["repeats"], json!(41));
+            assert_eq!(closed["coalescing"]["firstEventId"], json!(window.first_event));
+        }
+        // The pattern still refuses what is neither a service nor a module.
+        for consumer in ["notify", "module:", "module:Acc", "tenant:acme"] {
+            let details = json!({"capability": "notify.smtp", "consumer": consumer});
+            assert!(!schemas.accepts("platform-credential.read", &details), "{consumer}");
+        }
+    }
 
     /// Without an open window the closer sleeps its longest wait; it never re-polls at once.
     #[test]
