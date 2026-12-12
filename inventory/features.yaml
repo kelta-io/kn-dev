@@ -2891,7 +2891,7 @@
     - "kn-dev:acceptance/org-tree/tests/quotas.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/types.spec.ts"
   notes: |
-    planned: slice p9/01 (spec drafted 2026-12-12; black-box cases in acceptance/org-tree/, tagged @p9-01)
+    planned: slice p9/01 (spec reviewed 2026-12-12, §5 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-01)
     planned: slice p9/00 (the blocking spike that picks the closure table or its ltree fallback)
 
 - id: core.tenancy.org-node-settings
