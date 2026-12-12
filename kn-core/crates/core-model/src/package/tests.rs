@@ -1593,11 +1593,15 @@ fn agent_tiers_match_the_write_permission() {
             unreachable.push(spec.name.clone());
         }
     }
-    // Found by this test, before p9/01: `bulk-jobs` is `direct` but `BULK_RECORD_JOBS` is not
-    // delegation-grantable (spec p6/09 C4). Which one changes is p6/09's call, not this slice's.
-    assert_eq!(unreachable, ["bulk-jobs"], "direct tiers no delegation can use");
+    assert_eq!(unreachable, Vec::<String>::new(), "direct tiers no delegation can use");
     for name in ["org-nodes", "org-node-types"] {
         let spec = package.collections.iter().find(|s| s.name == name).unwrap();
         assert_eq!(spec.agent.as_ref().unwrap().write, crate::AgentWrite::Plan, "{name}");
     }
+    // Kn-dev spec p6/09 C4: `BULK_RECORD_JOBS` is not delegable, so `bulk-jobs` is `never`,
+    // `refused`, as its create and results routes are (spec p8/04).
+    let jobs = package.collections.iter().find(|s| s.name == "bulk-jobs").unwrap();
+    let agent = jobs.agent.as_ref().unwrap();
+    assert_eq!(agent.write, crate::AgentWrite::Never);
+    assert_eq!(agent.reason, Some(crate::AgentReason::Refused));
 }

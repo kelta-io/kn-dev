@@ -2994,8 +2994,9 @@
       "kind": "log",
       "readOnly": false,
       "read": true,
-      "write": "direct",
-      "detail": "Create and cancel, as the caller."
+      "write": "never",
+      "reason": "refused",
+      "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass."
     },
     {
       "name": "collections",
