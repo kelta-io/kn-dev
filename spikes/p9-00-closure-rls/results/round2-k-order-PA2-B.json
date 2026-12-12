@@ -1,0 +1,162 @@
+[
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 34.142041,
+      "p99_ms": 42.404875000000004,
+      "max_ms": 42.653957999999996
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "mid",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 13.659417,
+      "p99_ms": 15.340458,
+      "max_ms": 16.258792
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "leaf",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.911416,
+      "p99_ms": 1.221708,
+      "max_ms": 2.324583
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 35.391542,
+      "p99_ms": 43.259125000000004,
+      "max_ms": 43.699583
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-heavy",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 157,
+      "p50_ms": 126.73925,
+      "p99_ms": 136.66304100000002,
+      "max_ms": 138.877792
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-light",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 2.4816249999999997,
+      "p99_ms": 3.0286660000000003,
+      "max_ms": 3.184375
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-max",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 8.075875,
+      "p99_ms": 9.010334,
+      "max_ms": 9.041458
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-none",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.902,
+      "p99_ms": 1.139209,
+      "max_ms": 1.208833
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 42.283292,
+      "p99_ms": 45.055167,
+      "max_ms": 45.224166000000004
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 42.283292,
+      "p99_ms": 45.055167,
+      "max_ms": 45.224166000000004
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 43.029625,
+      "p99_ms": 46.432042,
+      "max_ms": 46.615667
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.029625,
+      "p99_ms": 46.432042,
+      "max_ms": 46.615667
+    },
+    "target": null,
+    "pass": null
+  }
+]

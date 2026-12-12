@@ -57,8 +57,11 @@ fi
 if [ "$what" = bench2 ] || [ "$what" = all ]; then
   up
   ./target/release/load p9_bench 1000000 200000
-  ./target/release/bench binding
-  ./target/release/bench ksweep "$P9_REACH" "$P9_FAST" 0 64 2048 10000
-  ./target/release/bench q9 "$P9_REACH" "$P9_FAST" "$P9_K"
+  # The final shape (RESULT.md → The shape the slices build): C8, C9 and C10 (F2).
+  export P9_UNPREPARED=1 P9_BYID=none
+  ./target/release/bench binding "$P9_REACH" F2
+  P9_SAMPLES=200 P9_MIN_SAMPLES=20 P9_CELL_SECS=10 \
+    ./target/release/bench ksweep "$P9_REACH" F2 0 64 2048 10000
+  ./target/release/bench q9 "$P9_REACH" F2 "$P9_K"
   down
 fi

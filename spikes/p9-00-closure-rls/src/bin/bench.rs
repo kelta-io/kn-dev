@@ -570,35 +570,83 @@ async fn matrix(
     Ok(rows)
 }
 
-async fn binding() -> Result<()> {
-    let ds = Dataset::read(DB)?;
-    let t = ds.tenant("T-bal").id;
+/// The binding's cost (§2.3): `begin_tenant`'s one message today (tenant only), with a non-root
+/// node, and with the root node, which under F2 (C10) also takes the root role. Interleaved.
+async fn binding(ds: &Dataset, form: (Reach, Fast)) -> Result<()> {
+    set_policy(ds, Some(form), false).await?;
+    let tenant = ds.tenant("T-bal");
+    let t = tenant.id;
+    let node = tenant.points.iter().find(|p| p.node != t).unwrap().node;
     let mut conn = connect().await?;
-    let mut with = Vec::new();
-    let mut without = Vec::new();
-    for i in 0..20_000 {
+    let mut times: [Vec<Duration>; 3] = Default::default();
+    for i in 0..30_000 {
+        let k = i % 3;
         let t0 = Instant::now();
-        if i % 2 == 0 {
-            db::begin(&mut conn, t, NodeBinding::Node(t), false).await?;
-            with.push(t0.elapsed());
-        } else {
-            db::begin_without_node(&mut conn, t).await?;
-            without.push(t0.elapsed());
+        match k {
+            0 => db::begin_without_node(&mut conn, t).await?,
+            1 => db::begin(&mut conn, t, NodeBinding::Node(node), false).await?,
+            _ => db::begin(&mut conn, t, NodeBinding::Node(t), false).await?,
         }
+        times[k].push(t0.elapsed());
         db::rollback(&mut conn).await?;
     }
-    let (a, b) = (summarize(&mut with), summarize(&mut without));
+    let [a, b, c] = times.map(|mut v| summarize(&mut v));
     let md = format!(
-        "# The binding's cost\n\n`begin_tenant`'s one message, 10,000 each, interleaved, through PgBouncer (p50 / p99 ms).\n\n| Binding | p50 / p99 |\n|---|---|\n| tenant only (today) | {:.3} / {:.3} |\n| tenant and node | {:.3} / {:.3} |\n",
-        b.p50_ms, b.p99_ms, a.p50_ms, a.p99_ms
+        "# The binding's cost\n\n`begin_tenant`'s one message (`BEGIN` and the `set_config` calls), \
+         10,000 each, interleaved, through PgBouncer, with {:?} {:?} in place (p50 / p99 ms; the \
+         rollback is not timed).\n\n| Binding | p50 / p99 |\n|---|---|\n\
+         | tenant only (today) | {:.3} / {:.3} |\n\
+         | tenant and a non-root node | {:.3} / {:.3} |\n\
+         | tenant and the root node{} | {:.3} / {:.3} |\n",
+        form.0,
+        form.1,
+        a.p50_ms,
+        a.p99_ms,
+        b.p50_ms,
+        b.p99_ms,
+        if form.1 == Fast::F2 {
+            ", taking the root role (C10)"
+        } else {
+            ""
+        },
+        c.p50_ms,
+        c.p99_ms
     );
     eprintln!("{md}");
     std::fs::write(out("binding.md"), md)?;
     Ok(())
 }
 
+/// `"p50 ≤ 1.2, p99 ≤ 3.4"` → the bound named `which`.
+fn bound(target: &str, which: &str) -> Option<f64> {
+    let rest = &target[target.find(&format!("{which} ≤ "))? + which.len() + " ≤ ".len()..];
+    rest.split(|c: char| c == ',' || c.is_whitespace())
+        .next()?
+        .parse()
+        .ok()
+}
+
 async fn q9(run: &Run, ds: &Dataset, form: (Reach, Fast), k: i64) -> Result<()> {
     set_policy(ds, Some(form), false).await?;
+    // Round 3's targets for the same (tree, point, query) under P+A2: Q9's readers must stay
+    // within them while the moves run.
+    let mut targets: std::collections::HashMap<(String, String, String), String> =
+        Default::default();
+    if let Ok(bytes) = std::fs::read(out("round2-r3.json")) {
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&bytes)?;
+        for r in rows {
+            if let (Some(tree), Some(point), Some(query), Some(target)) = (
+                r["tree"].as_str(),
+                r["point"].as_str(),
+                r["query"].as_str(),
+                r["target"].as_str(),
+            ) {
+                if r["cfg"].as_str() != Some("B") {
+                    targets.insert((tree.into(), point.into(), query.into()), target.into());
+                }
+            }
+        }
+    }
     let mut md = String::from(
         "# Q9: node moves\n\nEach move is one transaction (begin, the tree lock, the closure rewrite, commit), timed from the client. While the moves run, a second client runs Q1 page 1, Q7 and Q8 at other reach points under P+A2.\n\n",
     );
@@ -688,7 +736,7 @@ async fn q9(run: &Run, ds: &Dataset, form: (Reach, Fast), k: i64) -> Result<()> 
         let samples = reader.await??;
         let m = summarize(&mut times);
         md.push_str(&format!(
-            "## {label}\n\nSubtree of {size} nodes at depth {} moved 50 times between two depth-1 parents: p50 {:.1} ms, p99 {:.1} ms, max {:.1} ms (target p99 ≤ 250 ms: {}).\n\n| Point | Query | n | p50 / p99 during moves |\n|---|---|---|---|\n",
+            "## {label}\n\nSubtree of {size} nodes at depth {} moved 50 times between two depth-1 parents: p50 {:.1} ms, p99 {:.1} ms, max {:.1} ms (target p99 ≤ 250 ms: {}).\n\n| Point | Query | n | p50 / p99 during moves | Round 3's target | Pass |\n|---|---|---|---|---|---|\n",
             s_depth,
             m.p50_ms,
             m.p99_ms,
@@ -697,8 +745,22 @@ async fn q9(run: &Run, ds: &Dataset, form: (Reach, Fast), k: i64) -> Result<()> 
         ));
         for ((p, q), mut v) in samples {
             let x = summarize(&mut v);
+            let target = targets
+                .get(&(label.to_owned(), p.clone(), q.to_owned()))
+                .cloned()
+                .unwrap_or_default();
+            let pass = match (bound(&target, "p50"), bound(&target, "p99")) {
+                (None, None) => "",
+                (p50, p99) => {
+                    if p50.is_none_or(|b| x.p50_ms <= b) && p99.is_none_or(|b| x.p99_ms <= b) {
+                        "✅"
+                    } else {
+                        "❌"
+                    }
+                }
+            };
             md.push_str(&format!(
-                "| {p} | {q} | {} | {:.2} / {:.2} |\n",
+                "| {p} | {q} | {} | {:.2} / {:.2} | {target} | {pass} |\n",
                 x.n, x.p50_ms, x.p99_ms
             ));
         }
@@ -813,7 +875,10 @@ async fn main() -> Result<()> {
             run.reach = reach;
             q9(&run, &ds, (reach, fast), k).await?;
         }
-        Some("binding") => binding().await?,
+        Some("binding") => {
+            let (reach, fast, _) = parse_form(&a)?;
+            binding(&ds, (reach, fast)).await?
+        }
         Some("settings") => {
             let mut conn = connect().await?;
             let rows: Vec<(String, String)> = sqlx::query_as(
@@ -826,7 +891,7 @@ async fn main() -> Result<()> {
             let text: String = rows.iter().map(|(n, v)| format!("{n} = {v}\n")).collect();
             std::fs::write(out("postgres-settings.txt"), text)?;
         }
-        _ => bail!("bench round1 | round2 E? F? K | ksweep E? F? K… | q9 E? F? K | binding"),
+        _ => bail!("bench round1 | round2 E? F? K | ksweep E? F? K… | q9 E? F? K | binding E? F?"),
     }
     Ok(())
 }
