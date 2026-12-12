@@ -2759,8 +2759,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
-    // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH.
-    assert_eq!(entries.len(), 26);
+    // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
+    // p9/01 C9: MANAGE_ORG_TREE.
+    assert_eq!(entries.len(), 27);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2783,8 +2784,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         )
         .await,
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
-        // p8/02 R52: one row of SEND_PUSH.
-        44
+        // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE.
+        45
     );
 }
 

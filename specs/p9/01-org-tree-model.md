@@ -291,8 +291,11 @@ The implementation PR found these gaps and settled them here:
   nothing (R9 refuses a non-null `parent`).
 - **Quota check 7** (spec p2/06) accepts a quota schema of `"integer"` as well as
   `["integer", "null"]`: `quota.max-org-nodes` is never unlimited.
-- **The catalog exceptions:** `org_node_closure` has no creation time (convention 6) and
-  `org_node` names its type by name (convention 1); kn-notify's first catalog check waives its two
+- **The catalog exceptions:** `org_node_closure` has no creation time (convention 6, §9 N5) and
+  `org_node` names its type by name (convention 1). The DDL keeps both, and both of kn-core's
+  catalog checks (`schema::tests::catalog_follows_conventions` and
+  `collections::it::user_table_passes_check_catalog`) take them from one list,
+  `kn_core::testing::org_tree_exceptions`; kn-notify's first catalog check waives its two
   push tables, which stamp rows with `clock_timestamp()`.
 - **Where the tests live:** the DB tests the table names `core_org_tree::it::…` are
   `kn_core::org_tree_it::…`, because only kn-core has the migrations and the hooks wired together;

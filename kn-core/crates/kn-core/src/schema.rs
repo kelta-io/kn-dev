@@ -39,18 +39,7 @@ mod tests {
         );
         // Core's audit queue (spec p2/11) is an outbox of its own schema.
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
-        // Kn-dev spec p9/01 → The shape: a closure row has no creation time and no id of its own.
-        exceptions.push(Exception::new(
-            "org_node_closure",
-            Convention::Types,
-            "a closure row: no creation time, as measured (spec p9/01)",
-        ));
-        // A node names its type, as the API does: the foreign key is (tenant_id, node_type).
-        exceptions.push(Exception::new(
-            "org_node",
-            Convention::Ids,
-            "node_type references org_node_type by name (spec p9/01)",
-        ));
+        exceptions.extend(crate::testing::org_tree_exceptions());
         // Kn-dev spec p9/01 C6: every schema core owns a `tenant_isolation` policy in.
         if let Err(violations) = check_catalog(&mut tx, &["public", "kn_data", "audit_queue"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");

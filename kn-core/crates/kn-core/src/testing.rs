@@ -548,6 +548,26 @@ pub(crate) fn federation_exceptions() -> Vec<kn_db::testing::Exception> {
     )]
 }
 
+/// The org tree's two convention exceptions (kn-dev spec p9/01 → The shape, §9 N5, §6 → What
+/// the build settled): a closure row has no creation time and no id of its own (convention 6),
+/// and a node names its type by name, as the API does, through the foreign key
+/// `(tenant_id, node_type)` (convention 1).
+pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    vec![
+        Exception::new(
+            "org_node_closure",
+            Convention::Types,
+            "a closure row: no creation time, as measured (spec p9/01 N5)",
+        ),
+        Exception::new(
+            "org_node",
+            Convention::Ids,
+            "node_type references org_node_type by name (spec p9/01)",
+        ),
+    ]
+}
+
 /// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
 /// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
 /// by (version, ordinal) and reference their blob by digest. An install's route row (kn-dev spec
