@@ -78,7 +78,7 @@ suites:                                # in run order
   - { id: kn-conformance-p5, dir: acceptance/modules, probes: { conformance-p5.sh: 65 }, topologies: [split] }
   # Phase 5 (spec p5/23 C1–C3): identity (slices 01–11), then notify, kn-mcp, kn-observability
   # and kn-cli (slices 12–22). One worker each; budgets from C12 until a diagnostic measures them.
-  - { id: kn-auth, dir: acceptance/auth, cases: 369, timeout: 5400 }
+  - { id: kn-auth, dir: acceptance/auth, cases: 370, timeout: 5400 }
   - { id: kn-platform-modules, dir: acceptance/platform-modules, cases: 507, timeout: 5400 }
   # The OIDF plans against tenant A's issuer (C8): basic 31, RP-initiated logout 11, config 1;
   # the 4 expected skips are INFO lines.

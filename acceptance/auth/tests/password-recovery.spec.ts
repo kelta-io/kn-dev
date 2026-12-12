@@ -10,7 +10,7 @@ import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from 
 import { expectNoCode } from '../../support/no-code';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import {
-  attemptSignIn, Browser, createUser, newPassword, signIn, uniqueEmail, userWithPassword, type ApiClient, type TestUser,
+  attemptSignIn, Browser, createUser, issuerCommand, newPassword, signIn, uniqueEmail, userWithPassword, type ApiClient, type TestUser,
 } from '../support/auth';
 import { auditWith, openSignIn } from '../support/federation';
 import { invite, portalUser } from '../support/portal';
@@ -275,7 +275,8 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       expectLinkExpired(unknown);
     });
 
-    test('an open invite is not superseded by a request', async ({ playwright, request }) => {
+    test('a request supersedes an open invite', async ({ playwright, request }) => {
+      // C6 (spec p6/03 C2; Craig, 2026-12-12): a lost invite mail is recovered by "Forgot password?".
       await setting(request, 'identity.auto-invite-on-create', false);
       const user = await createUser(request, apiClient());
       undo.add(() => retire(request, user.id));
@@ -284,11 +285,26 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       const invitation = await nextLinkMail(user.email, [], 'claim');
       const before = await mailIds(user.email);
       expect(hasId((await requestReset(await browser(playwright), user.email)).answer, 'password-reset-sent')).toBe(true);
-      await refusal(request, 'link-open', user.id);
-      expect(await mailArrivedWithin(user.email, before)).toBe(false);
+      const reset = await nextLinkMail(user.email, before, 'claim');
       const first = newPassword();
       registerRunSecret(first);
-      expect((await setPassword(await browser(playwright), invitation.link, first)).status, 'the invite still works').toBe(200);
+      expectLinkExpired(await setPassword(await browser(playwright), invitation.link, first));
+      expect((await setPassword(await browser(playwright), reset.link, first)).status, 'the reset link sets the first password').toBe(200);
+      expect(await signIn(await browser(playwright), user.email, first)).not.toBe('');
+    });
+
+    test('an open admin reset is not superseded by a request', async ({ playwright, request }) => {
+      const user = await recoverable(playwright, request);
+      const reset = await issuerCommand(request, apiClient(), 'admin-password-resets', { userId: user.id });
+      expect(reset.status, show(reset)).toBe(202);
+      const adminLink = await nextLinkMail(user.email, [], 'claim');
+      const before = await mailIds(user.email);
+      expect(hasId((await requestReset(await browser(playwright), user.email)).answer, 'password-reset-sent')).toBe(true);
+      await refusal(request, 'link-open', user.id);
+      expect(await mailArrivedWithin(user.email, before)).toBe(false);
+      const next = newPassword();
+      registerRunSecret(next);
+      expect((await setPassword(await browser(playwright), adminLink.link, next)).status, 'the admin reset still works').toBe(200);
     });
 
     test('a verification link never sets a password', async ({ playwright, request }) => {

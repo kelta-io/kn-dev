@@ -627,6 +627,38 @@ async fn a_tenant_manager_may_ask_for_a_member(pool: PgPoolOptions, connect: PgC
     assert_eq!(refused.status, 403, "{}", refused.body);
 }
 
+/// C6 (p6/03 C2): a request supersedes an open invite of a user without a password, so a lost
+/// invite mail is recovered; the reset link sets the first password.
+#[sqlx::test(migrations = false)]
+async fn a_request_supersedes_an_open_invite(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let manager = super::delivery::fixture_command_manager(&s).await;
+    let user = s.user("invited@example.test").await;
+    let invited = super::delivery::command(&s, manager.user_id, user.user_id, "user-invitations").await;
+    assert_eq!(invited.status, 202, "{}", invited.body);
+    forgot(&s, &Jar::default(), user.login()).await;
+    assert_eq!(refusals(&s, crate::recovery::LINK_OPEN).await, 0);
+    assert_eq!(links(&s, user.user_id, RESET).await, 1);
+    assert_eq!(s.open_links(user.user_id).await, 1, "the reset link alone");
+    assert_eq!(link_revocations(&s, user.user_id).await, ["superseded"]);
+    let (_, token) = mailed(&s, user.user_id, RESET).await;
+    assert_eq!(s.claim(&token, NEW_PASSWORD).await.status, 200, "the first password");
+}
+
+/// C6 (review finding 7): a request never supersedes an open admin reset.
+#[sqlx::test(migrations = false)]
+async fn a_request_never_supersedes_an_admin_reset(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let manager = super::delivery::fixture_command_manager(&s).await;
+    let user = s.user_with_password("reset-open@example.test", PASSWORD).await;
+    let reset = super::delivery::command(&s, manager.user_id, user.user_id, "admin-password-resets").await;
+    assert_eq!(reset.status, 202, "{}", reset.body);
+    forgot(&s, &Jar::default(), user.login()).await;
+    assert_eq!(refusals(&s, crate::recovery::LINK_OPEN).await, 1);
+    assert_eq!(links(&s, user.user_id, RESET).await, 0);
+    assert!(link_revocations(&s, user.user_id).await.is_empty());
+}
+
 /// C6: a verification link and a reset link are of two classes; neither supersedes the other.
 #[sqlx::test(migrations = false)]
 async fn a_verification_link_never_supersedes_a_reset_link(pool: PgPoolOptions, connect: PgConnectOptions) {

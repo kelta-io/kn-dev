@@ -62,7 +62,7 @@ pub const UNKNOWN_LOGIN: &str = "unknown-login";
 pub const INACTIVE_USER: &str = "inactive-user";
 /// The lock was not taken in time, or a window is spent.
 pub const THROTTLED: &str = "throttled";
-/// An invite or an admin reset is open.
+/// An admin reset is open, or an invite while the user has a password.
 pub const LINK_OPEN: &str = "link-open";
 /// The pause between two tries of the user lock.
 const LOCK_RETRY: Duration = Duration::from_millis(10);
@@ -600,17 +600,18 @@ impl Request<'_> {
         {
             return self.refuse(tx, THROTTLED, Some(user)).await;
         }
-        let open = sql::has_open_link(
-            &mut tx,
-            user,
-            &[Purpose::FirstPassword.as_str(), Purpose::AdminReset.as_str()],
-        )
-        .await
-        .map_err(|_| Failed)?;
-        if open {
+        // An open admin reset is never superseded. An open invite is superseded only while the
+        // user has no password: the reset link goes to the same address, so someone who knows only
+        // the address gains nothing, and a lost invite mail is recovered (C6, p6/03 C2).
+        let has_password = sql::has_credential(&mut tx, user).await.map_err(|_| Failed)?;
+        let blocking: &[&str] = if has_password {
+            &[Purpose::FirstPassword.as_str(), Purpose::AdminReset.as_str()]
+        } else {
+            &[Purpose::AdminReset.as_str()]
+        };
+        if sql::has_open_link(&mut tx, user, blocking).await.map_err(|_| Failed)? {
             return self.refuse(tx, LINK_OPEN, Some(user)).await;
         }
-        let has_password = sql::has_credential(&mut tx, user).await.map_err(|_| Failed)?;
         if !has_password
             && !sql::federation::of_user(&mut tx, user)
                 .await
