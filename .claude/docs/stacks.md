@@ -500,8 +500,16 @@ issuer `http://app.localhost:8080/api/modules`; kn-mcp also calls the platform A
 `KN_MODULE_API_BASE=http://kn-edge:8080` with the caller's delegated token. Both `kn-core` replicas
 get the whole `KN_NATIVE_MODULE_URLS`: Phase 4's kn-notify and kn-identity, then
 `kn-observability=http://kn-observability:8080/modules/kn-observability` and
-`kn-mcp=http://kn-mcp:8080/modules/kn-mcp`, the modules and base paths `kn` serves on its loopback
-(`kn/tests/compose.rs › both_topologies_serve_the_same_native_modules`). The gate's fixtures
+`kn-mcp=http://kn-mcp:8080/modules/kn-mcp`, then `kn-files=http://kn-files:8080/modules/kn-files`,
+the modules and base paths `kn` serves on its loopback
+(`kn/tests/compose.rs › both_topologies_serve_the_same_native_modules`).
+- **kn-files on split from Phase 5**: `kn-files-migrate` (`migrate`, after `kn-mcp-migrate`, the
+  order of `kn migrate`) and `kn-files` (`serve`) from `KN_FILES_IMAGE`, with the same bootstrap
+  values; module calls on 8080 under `/modules/kn-files`, health on 8081. `kn serve` composes
+  kn-files at every phase, and kn-mcp's consent names its `KN_FILES__USE` and routes (spec p8/05
+  C9, C10): without it kn-mcp's install plan has the blocker `PERMISSION_UNKNOWN`, so the split
+  stack runs it from Phase 5 as all-in-one does. Its store and `files.store.*` settings join at
+  Phase 6 (below); until then its routes answer `503`. The gate's fixtures
 install kn-mcp in tenant A on both topologies (`fixtures.sh` step 9). `scripts/stack-origin.sh` with `KN_PHASE=5` (which
 `fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
 `observability.logs.query-url` = `http://lgtm:3100` and (spec p5/18 C19)
@@ -561,23 +569,15 @@ docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f comp
   -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml up --wait
 ```
 
-## Phase 6 overlays (`compose/overlays/p6.test.yaml`, `compose/overlays/split.p6.yaml`, `compose/overlays/split.p6.test.yaml`)
+## Phase 6 overlays (`compose/overlays/p6.test.yaml`, `compose/overlays/split.p6.test.yaml`)
 
 Spec p6/04 C1, C17 → kn-files and its store. Each file declares `x-kn-phase: 6`, so
 `distribution.py` reads them only for a Phase 6 distribution, and `stack-files --phase 6` layers
-them after Phase 5's (there is no shared `compose/overlays/p6.yaml`: kn-files is a split-only service, and a
-shared overlay reaches `kn` too). The gate overlays are below (Phase 6 gate overlays). The
+them after Phase 5's (there is no shared `compose/overlays/p6.yaml` or `compose/overlays/split.p6.yaml`: the
+split stack runs kn-files from `compose/overlays/split.p5.yaml`, above). The gate overlays are below (Phase 6 gate overlays). The
 kn-ui-runtime suite's signature cases (`controls-input.spec.ts`, spec p2/45) need this stack: they
 are `forSlice('p6/04')`, so they run at the Phase 6 gate, not Phase 5's.
 
-- **kn-files on split** (`compose/overlays/split.p6.yaml`): `kn-files-migrate` (`migrate`, after
-  `kn-mcp-migrate`, the order of `kn migrate`) and `kn-files` (`serve`) from `KN_FILES_IMAGE`,
-  with kn-observability's bootstrap values (`KN_CORE_INTERNAL_URL=http://kn-core:8080`, the
-  stack's module issuer); module calls on 8080 under `/modules/kn-files`, health on the probe
-  listener 8081. Both `kn-core` replicas and `kn-bootstrap` start after the migrate, and
-  `KN_NATIVE_MODULE_URLS` is Phase 5's whole value plus
-  `kn-files=http://kn-files:8080/modules/kn-files`. `kn serve` composes kn-files in the all-in-one
-  stack, so `kn` needs no variable.
 - **The store** (`compose/minio.yaml`, included by both test overlays; TEST ONLY): `minio`
   (Chainguard's MinIO build, by digest; the upstream `minio/minio` and `minio/mc` images are no
   longer published) on `http://minio:9000`, published on `127.0.0.1:${KN_DEV_MINIO_PORT:-9000}`,
@@ -637,7 +637,7 @@ eval "$(python3 scripts/distribution.py env)"
 docker compose -f compose.split.yaml -f compose/overlays/split.test.yaml -f compose/overlays/p2.yaml \
   -f compose/overlays/split.p2.yaml -f compose/overlays/split.p3.yaml -f compose/overlays/split.p3.test.yaml \
   -f compose/overlays/split.p4.yaml -f compose/overlays/split.p4.test.yaml -f compose/overlays/p5.yaml \
-  -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml -f compose/overlays/split.p6.yaml \
+  -f compose/overlays/split.p5.yaml -f compose/overlays/split.p5.test.yaml \
   -f compose/overlays/split.p6.test.yaml up --wait
 ```
 
@@ -657,7 +657,7 @@ place after `compose/overlays/split.p6.test.yaml`, so the split file carries eve
 - **kn-support** loses its `sns-fixture:host-gateway` entry (the runner container is
   `sns-fixture` on the stack's network from phase 5), and its `support-test-ca-bundle` comes by
   content from `KN_GATE_TEST_CA_BUNDLE`, which `gate.sh` sets from phase 4.
-- **MinIO** and `minio-init` publish no port. kn-files runs from `compose/overlays/split.p6.yaml`'s
+- **MinIO** and `minio-init` publish no port. kn-files runs from `compose/overlays/split.p5.yaml`'s
   pinned image already.
 - **The twins**: `kn-alerting-conformance`, `kn-support-conformance` and `kn-campaigns-conformance` from the modules' image
   variables, build reset, profile cleared so `up` starts them. `kn-files-conformance`, split only

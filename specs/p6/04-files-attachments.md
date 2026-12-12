@@ -490,7 +490,7 @@ spec's shape did not build:
   does not update) and scoped (it does neither), and the collection grant (a read-only profile).
 - **A route call that names no member is `403 FORBIDDEN`** ("The call names no member."): core
   always names one, so only a direct call without a caller reaches it. A bad id is still `404`.
-- **Stacks.** The split stack's overlay is `compose/overlays/split.p6.yaml` (by image, like p5's modules);
+- **Stacks.** The split stack runs kn-files by image from `compose/overlays/split.p5.yaml` (like p5's modules; moved from `split.p6.yaml` once kn-mcp's consent named `KN_FILES__USE`, spec p8/05 C10);
   `kn serve` composes kn-files itself, so there is no shared `compose/overlays/p6.yaml`. MinIO and its
   one-shot are `compose/minio.yaml` (Chainguard images by digest), included only by
   `compose/overlays/p6.test.yaml` and `compose/overlays/split.p6.test.yaml`. MinIO's CORS is server-wide, not per
