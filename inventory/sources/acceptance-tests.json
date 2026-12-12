@@ -1597,9 +1597,21 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/org-tree/tests/assignments.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 81,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-assignments"
+    ],
+    "tags": [
+      "@p9-02"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/org-tree/tests/isolation.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 59,
+    "line": 80,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1611,7 +1623,7 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/moves.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 56,
+    "line": 77,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1623,7 +1635,7 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/nodes.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 55,
+    "line": 76,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1635,7 +1647,7 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/permissions.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 58,
+    "line": 79,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1647,7 +1659,7 @@
   {
     "id": "kn-dev:acceptance/org-tree/tests/quotas.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 57,
+    "line": 78,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
@@ -1657,9 +1669,45 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/org-tree/tests/revocation.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 84,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-assignments"
+    ],
+    "tags": [
+      "@p9-02"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 82,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-assignments"
+    ],
+    "tags": [
+      "@p9-02"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/org-tree/tests/switch.spec.ts",
+    "file": "acceptance/org-tree/README.md",
+    "line": 83,
+    "suite": "acceptance/org-tree",
+    "rows": [
+      "core.authz.org-assignments"
+    ],
+    "tags": [
+      "@p9-02"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/org-tree/tests/types.spec.ts",
     "file": "acceptance/org-tree/README.md",
-    "line": 54,
+    "line": 75,
     "suite": "acceptance/org-tree",
     "rows": [
       "core.tenancy.org-tree"
