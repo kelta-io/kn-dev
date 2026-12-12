@@ -1,9 +1,10 @@
 # P9.00 — Spike: closure-table RLS for the org tree
 
 > **Status:** 🔵 Building (implementer, 2026-12-11; Craig decided Q1 and Q2 as recommended the same
-> day, → §5). Interim result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
-> (correctness green; 98 of 107 timing cells pass with C6–C10; the misses are mostly one shape, a
-> non-root reach holding most of the tenant). Blocking for Phase 9: its result decides design
+> day, → §5). Result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
+> (correctness green; 98 of 107 timing cells pass with C6–C10). Craig accepted the 9 misses as
+> stated costs the same day (§5 Q3): **design call 1 stands, the closure table**. Still to run:
+> Q9 and the K sweep (`run.sh bench2`). C10's root role is allowed (§5 Q4). Blocking for Phase 9: its result decides design
 > call 1 of [`README.md`](README.md) and fixes the policy text slices 01 and 03 build. Not a
 > security slice by path: the spike's code lives under `spikes/` and ships in no binary. The
 > slices that build on its result are security slices.
@@ -370,6 +371,19 @@ lockbox, adding an existing email) are decided (README → Decisions) and are no
   change the model?** ✅ Decided as recommended (Craig, 2026-12-11): cap the tree. *Recommendation:* cap it. Keep Craig's model and set the defaults of
   `quota.max-org-nodes` and `quota.max-tree-depth` (slice 01) at the largest size that passes. A
   provider that needs more asks, and that becomes a measured raise rather than a redesign.
+- **Q3. The closure table misses 9 of 107 cells (`RESULT.md` → Round 3): accept them, or measure
+  the `ltree` fallback?** ✅ Decided (Craig, 2026-12-12): accept them as stated costs. Design call 1
+  stands; the fallback (§2.7) is not measured, and Q2's cap does not apply. The accepted costs: a
+  non-root reach holding most of the tenant counts at ~3× B and its single-record statements add
+  0.5–1.6 ms; `OFFSET` page 20 at a ~1 % reach (the cursor page passes); one update p99 at an
+  11 % reach.
+- **Q4. May kn-db's binding take a root role (C10)?** ✅ Decided as recommended (Craig,
+  2026-12-12): allow it. A root binding takes a role the reach
+  policy is not `TO`, so root reads get today's plans; without it root counts and aggregates run
+  at ~1.2–2.3× B (F1). It grants nothing F1 does not, but it sets a role, which CLAUDE.md rule 4
+  forbids outside DDL. *Recommendation:* allow it, as a second closed exception beside the DDL
+  session: kn-db picks the role from the node binding in the same message, and the root role keeps
+  write-only checks (`RESULT.md` → C10). Slices 01 and 03 need the answer.
 
 ## 6. Test map
 
