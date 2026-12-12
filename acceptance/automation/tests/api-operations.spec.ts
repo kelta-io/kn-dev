@@ -212,10 +212,11 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
       const refused = await postCredential(request, admin, {
         credentialType: BEARER_TOKEN,
         properties: { baseUrl: ECHO_BASE },
-        secret: { token: 'short' },
+        // Not a word an error detail uses ("is too short"): the check is that the value is not echoed.
+        secret: { token: 'q7Xz4' },
       });
       expect(refused.status, show(refused)).toBe(400);
-      expect(rawOf(refused).includes('short')).toBe(false);
+      expect(rawOf(refused).includes('q7Xz4')).toBe(false);
     });
 
     test('a member can neither read nor write APIs', async ({ request }) => {
