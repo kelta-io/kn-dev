@@ -346,6 +346,21 @@ or retyping a field a metric uses is `409 IN_USE`. A view's literal `metric` sou
 edge (`graph::view_edges`). Members read metrics through `GET /api/metric-definitions`
 (`docs/query.md` → Metrics).
 
+## Org node types (kn-dev spec p9/01)
+
+`org-node-types` (table `org_node_type`, migration `0128`) is a config type of the core package
+keyed by `name`; every member with `API_ACCESS` reads it, `MANAGE_ORG_TREE` writes it, and an
+agent writes it only through a plan (C10). `allowedParents` is `org-node-type-parents.v1`: type
+names by key (`x-kn-ref`, restrict, so G1 answers `400 reference` at an unknown item and G2
+refuses deleting a type another type lists). The validator `org-node-type-parents`
+(`core_org_tree::types`) adds what the schema does not say: `root` lists none
+(`400 rootTypeHasNoParents`), every other type 1–50 (`400 minItems`), each once
+(`400 uniqueItems` at the second occurrence). The delete guard `org-node-type-in-use` refuses
+deleting a type a node has (`409 IN_USE`, `meta.dependants` naming the nodes at `/nodeType`).
+A narrowed list judges only later node writes: nodes already placed stay (R4). The nodes
+themselves, `org-nodes`, are data, not config: in no tree, export, plan or bundle
+(`docs/schema.md` → Org tree).
+
 ## Icon names (kn-dev spec p8/14)
 
 A member whose generated schema carries `x-kn-icon: true` holds a name of the icon set

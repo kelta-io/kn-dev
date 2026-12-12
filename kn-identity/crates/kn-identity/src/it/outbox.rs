@@ -35,12 +35,18 @@ async fn queue_tables_have_kn_outboxs_shape(pool: PgPoolOptions, connect: PgConn
 
 /// Spec 09b → Storage: schema `identity` follows spec 02's conventions; the queue tables are
 /// the exceptions kn-outbox names for that schema (`catalog_exceptions_in`), as core's are.
+/// Kn-dev spec p9/01 C6: so does the audit queue's schema, `identity_audit_queue`, whose
+/// `tenant_isolation` policies are in the init-plan form too.
 #[sqlx::test(migrations = false)]
 async fn identity_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgConnectOptions) {
     let s = stack(pool, connect).await;
     let mut tx = s.h.state.db.begin_platform("test: catalog").await.unwrap();
-    let exceptions = kn_outbox::testing::catalog_exceptions_in(outbox_schema());
-    if let Err(violations) = check_catalog(&mut tx, &[crate::store::SCHEMA], &exceptions).await {
+    let mut exceptions = kn_outbox::testing::catalog_exceptions_in(outbox_schema());
+    exceptions.extend(kn_outbox::testing::catalog_exceptions_in(
+        crate::store::audit_queue_schema(),
+    ));
+    let schemas = [crate::store::SCHEMA, crate::store::AUDIT_QUEUE_SCHEMA];
+    if let Err(violations) = check_catalog(&mut tx, &schemas, &exceptions).await {
         panic!("schema identity breaks the conventions:\n{violations}");
     }
     tx.rollback().await.unwrap();

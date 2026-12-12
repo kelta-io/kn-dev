@@ -35,6 +35,34 @@
 /acceptance/tenant-modules/support/certs/ @cklinker
 # spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
 /kn-core/crates/core-authz/ @cklinker
+# spec p9/01: the org tree's hooks, closure SQL, moves and effectively_suspended: slice 03's reach policy trusts the closure it writes
+/kn-core/crates/core-org-tree/ @cklinker
+# spec p9/01: the org tree's tables, their CHECKs and their tenant_isolation policies
+/kn-core/crates/kn-core/migrations/0128_org_tree.sql @cklinker
+# spec p9/01: the rewrite of every core tenant table's tenant_isolation policy into the init-plan form (C6)
+/kn-core/crates/kn-core/migrations/0129_tenant_isolation_init_plan.sql @cklinker
+# spec p9/01: who may read and write the org tree's nodes, and their agent tier (C9, C10)
+/kn-core/metadata/system/collections/org-nodes.json @cklinker
+# spec p9/01: who may read and write the org tree's node types, and their agent tier (C9, C10)
+/kn-core/metadata/system/collections/org-node-types.json @cklinker
+# spec p9/01: the migrate steps run in a PlatformTx, where RLS does not apply; it orders create-org-tree-roots and rewrite-tenant-isolation
+/kn-core/crates/kn-core/src/migrate.rs @cklinker
+# spec p9/01: create-org-tree-roots and rewrite-tenant-isolation write roots, closure rows and policies for every tenant in a PlatformTx (R8, C6)
+/kn-core/crates/kn-core/src/migrate/org_tree.rs @cklinker
+# spec p9/01: it binds the org-nodes hooks: an unbound hook means no tree lock and no closure maintenance
+/kn-core/crates/kn-core/src/wiring.rs @cklinker
+# spec p9/01: the per-tenant org tree lock every node write takes before any row lock (C3)
+/kn-sdk-rust/crates/kn-db/src/org_tree.rs @cklinker
+# spec p9/01: the one tenant_isolation text every tenant table carries and check_catalog compares against, and its rewrite (C6)
+/kn-sdk-rust/crates/kn-db/src/policy.rs @cklinker
+# spec p9/01: check_catalog is the oracle for C6's policy form and slice 03's policy: a weaker check would pass a wrong policy everywhere
+/kn-sdk-rust/crates/kn-db/src/testing.rs @cklinker
+# spec p9/01: the outbox tables' tenant_isolation policy text (C6)
+/kn-sdk-rust/crates/kn-outbox/sql/outbox.sql @cklinker
+# spec p9/01: the job queue tables' tenant_isolation policy text (C6)
+/kn-sdk-rust/crates/kn-jobs/sql/jobs.sql @cklinker
+# spec p9/01: the audit pending table's tenant_isolation policy text (C6)
+/kn-sdk-rust/crates/kn-audit/sql/pending.sql @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-modules/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

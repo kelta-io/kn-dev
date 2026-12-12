@@ -536,6 +536,33 @@
     },
     {
       "agent": {
+        "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "org-node-types",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/org-node-types.json"
+    },
+    {
+      "agent": {
+        "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-nodes",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-nodes.json"
+    },
+    {
+      "agent": {
         "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
         "read": true,
         "reason": "platform",

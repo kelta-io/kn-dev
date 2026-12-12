@@ -561,6 +561,33 @@ impl Drop for Stack {
 mod tests {
     use super::*;
 
+    /// Kn-dev spec p9/01 C6: schema `files` follows spec p1/02's conventions, its
+    /// `tenant_isolation` policies in the init-plan form; the queue tables are the exceptions
+    /// kn-outbox names for the schema.
+    #[sqlx::test(migrations = false)]
+    async fn files_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        kn_db::migrate::run(
+            &tdb.database(),
+            &[kn_core::schema::migrations(), crate::migrate::migrations()],
+            &[],
+            &DbOptions::default(),
+        )
+        .await
+        .unwrap();
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: catalog").await.unwrap();
+        let schema = kn_db::SchemaName::parse(crate::audit::SCHEMA).unwrap();
+        let exceptions =
+            kn_outbox::testing::catalog_exceptions_in(kn_outbox::QueueSchema::named(&schema));
+        if let Err(violations) =
+            kn_db::testing::check_catalog(&mut tx, &[crate::audit::SCHEMA], &exceptions).await
+        {
+            panic!("schema files breaks the conventions:\n{violations}");
+        }
+        tx.rollback().await.unwrap();
+    }
+
     /// Each change writes its audit event, and no event carries a name, a digest or a link.
     #[sqlx::test(migrations = false)]
     async fn each_change_writes_its_audit_event_without_secrets(

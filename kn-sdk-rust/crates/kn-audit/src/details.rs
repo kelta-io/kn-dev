@@ -329,6 +329,19 @@ details! {
     "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
     /// `egress-host.removed`: the host and port no longer approved.
     "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
+    /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and
+    /// type. Never its name or `externalKey`.
+    "org-node.created" => OrgNodeCreated { parent_id: Option<Uuid>, node_type: String }
+    /// `org-node.moved`: the old and new parents, and the moved subtree's node count.
+    "org-node.moved" => OrgNodeMoved { old_parent_id: Uuid, new_parent_id: Uuid, moved_nodes: i64 }
+    /// `org-node.retyped`: the old and new type names.
+    "org-node.retyped" => OrgNodeRetyped { old_type: String, new_type: String }
+    /// `org-node.status-changed`: the old and new status.
+    "org-node.status-changed" => OrgNodeStatusChanged { old_status: String, new_status: String }
+    /// `org-node.updated`: which of `name`, `description` and `externalKey` changed, never a value.
+    "org-node.updated" => OrgNodeUpdated { fields: Vec<String> }
+    /// `org-node.deleted`: the deleted node's parent and type.
+    "org-node.deleted" => OrgNodeDeleted { parent_id: Uuid, node_type: String }
     /// `bulk-job.created` (kn-dev spec p6/09 C16): never the file name, a cell or a match value.
     "bulk-job.created" => BulkJobCreated {
         collection: String,

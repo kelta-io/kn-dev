@@ -34,8 +34,9 @@ use tracing::Instrument as _;
 
 use crate::error::{DbError, Result};
 use crate::options::millis;
+pub(crate) use crate::policy::policy_expression;
 use crate::tenant::{PG_IDENT_MAX_LEN, SchemaName, TenantId, TenantScope, check_identifier, quote_identifier};
-use crate::tx::{BINDING, PLATFORM_ROLE, TenantTx, before_statement, bounded, lock_statement_limit, remaining};
+use crate::tx::{PLATFORM_ROLE, TenantTx, before_statement, bounded, lock_statement_limit, remaining};
 
 /// The first key of the per-tenant advisory lock every DDL session takes ("kndd" in ASCII); the
 /// second is folded from the tenant id.
@@ -47,14 +48,6 @@ pub const DDL_LOCK_CLASS: i32 = 0x6B6E_6464;
 pub const PUBLIC_DDL_LOCK_CLASS: i32 = 0x6B6E_6470;
 /// The one key of [`PUBLIC_DDL_LOCK_CLASS`]; the API takes no caller key.
 pub const PUBLIC_DDL_LOCK_KEY: i32 = 1;
-
-/// The contract's policy expression on `column` (spec p1/02, policy contract).
-pub(crate) fn policy_expression(column: &str) -> String {
-    format!(
-        "({column} = COALESCE((SELECT kn_pinned_tenant()), \
-         NULLIF(current_setting('{BINDING}', true), '')::uuid))"
-    )
-}
 
 /// The second advisory-lock key of `tenant`: its 128 bits folded into 32.
 pub fn ddl_lock_key(tenant: TenantId) -> i32 {
@@ -75,7 +68,7 @@ pub mod names {
     use super::*;
 
     /// The policy every user table has.
-    pub const POLICY: &str = "tenant_isolation";
+    pub const POLICY: &str = crate::policy::POLICY;
 
     /// `name`, or, when it is over 63 bytes, its first 54 bytes, `_` and the first 8 hex digits
     /// of the SHA-256 of the whole name: 63 bytes, the same on every platform.
@@ -1423,7 +1416,7 @@ mod tests {
         );
         assert!(one(DdlOp::CreatePolicy { table: "lines".into() }).starts_with(
             "CREATE POLICY tenant_isolation ON \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"lines\" FOR ALL USING \
-             (tenant_id = COALESCE((SELECT kn_pinned_tenant())"
+             (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),"
         ));
     }
 

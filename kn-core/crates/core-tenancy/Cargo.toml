@@ -16,6 +16,7 @@ kn-audit.workspace = true
 base64.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-org-tree.workspace = true
 core-outbox.workspace = true
 core-settings.workspace = true
 futures.workspace = true

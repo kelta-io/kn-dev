@@ -57,6 +57,7 @@ core-formula = {path = "kn-core/crates/core-formula"}
 core-identity-data = {path = "kn-core/crates/core-identity-data"}
 core-jobs = {path = "kn-core/crates/core-jobs"}
 core-metadata = {path = "kn-core/crates/core-metadata"}
+core-org-tree = {path = "kn-core/crates/core-org-tree"}
 core-model = {path = "kn-core/crates/core-model"}
 core-modules = {path = "kn-core/crates/core-modules"}
 core-outbox = {path = "kn-core/crates/core-outbox"}

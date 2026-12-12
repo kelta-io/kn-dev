@@ -40,6 +40,7 @@ core-wasm.workspace = true
 core-documents.workspace = true
 kn-jose.workspace = true
 core-model.workspace = true
+core-org-tree.workspace = true
 core-outbox.workspace = true
 core-query.workspace = true
 core-realtime.workspace = true

@@ -63,10 +63,10 @@ REVOKE ALL ON FUNCTION kn_pinned_tenant() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION kn_pinned_tenant() TO PUBLIC;
 
 CREATE POLICY tenant_isolation ON tenant FOR ALL
-    USING (id = COALESCE((SELECT kn_pinned_tenant()),
-                         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (id = COALESCE((SELECT kn_pinned_tenant()),
-                              NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (id = (SELECT COALESCE(kn_pinned_tenant(),
+                         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (id = (SELECT COALESCE(kn_pinned_tenant(),
+                              NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE item (
     id uuid PRIMARY KEY,
@@ -80,10 +80,10 @@ CREATE INDEX item_tenant_name ON item (tenant_id, name);
 ALTER TABLE item ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY item FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON item FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE item_line (
     id uuid PRIMARY KEY,
@@ -97,10 +97,10 @@ CREATE TABLE item_line (
 ALTER TABLE item_line ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY item_line FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON item_line FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE platform_note (
     id uuid PRIMARY KEY,
@@ -291,10 +291,10 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
             ALTER TABLE loose_line ENABLE ROW LEVEL SECURITY;
             ALTER TABLE ONLY loose_line FORCE ROW LEVEL SECURITY;
             CREATE POLICY tenant_isolation ON loose_line FOR ALL
-                USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                            NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-                WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                                 NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+                USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                            NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+                WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                                 NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
             CREATE TABLE queue_entry (
                 partition integer NOT NULL,
@@ -326,10 +326,10 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
             ALTER TABLE {schema}.{table} ENABLE ROW LEVEL SECURITY;
             ALTER TABLE ONLY {schema}.{table} FORCE ROW LEVEL SECURITY;
             CREATE POLICY tenant_isolation ON {schema}.{table} FOR ALL
-                USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                            NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-                WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                                 NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+                USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                            NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+                WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                                 NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
             "#
         )
     };
@@ -4069,4 +4069,175 @@ async fn bounded_statements_time_out_in_the_database(pool: PgPoolOptions, connec
         .unwrap();
     assert_eq!(limit, "30s", "the transaction's own limit is back");
     tx.commit().await.unwrap();
+}
+
+/// Kn-dev spec p9/01 C3: the tree lock is a class of its own ("knot"), keyed by the tenant: one
+/// tenant's holder makes that tenant's next writer wait, never another tenant's, and never a
+/// holder of the same tenant's DDL lock.
+#[sqlx::test(migrations = false)]
+async fn org_tree_lock_is_its_own_class(pool: PgPoolOptions, connect: PgConnectOptions) {
+    assert_eq!(crate::ORG_TREE_LOCK_CLASS, 0x6B6E_6F74);
+    assert_ne!(crate::ORG_TREE_LOCK_CLASS, crate::ddl::DDL_LOCK_CLASS);
+    assert_ne!(crate::ORG_TREE_LOCK_CLASS, crate::PUBLIC_DDL_LOCK_CLASS);
+    assert_eq!(crate::org_tree_lock_key(f_id()), crate::ddl::ddl_lock_key(f_id()));
+    let f = fixture(pool, connect).await;
+
+    let mut holder = f.db.begin_tenant(&f.a).await.unwrap();
+    holder.lock_org_tree(Duration::from_secs(1)).await.unwrap();
+    // Re-entrant in the same transaction.
+    holder.lock_org_tree(Duration::from_secs(1)).await.unwrap();
+    let (class, key): (i32, i32) = sqlx::query_as(
+        "SELECT classid::int, objid::int FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() LIMIT 1",
+    )
+    .fetch_one(holder.conn())
+    .await
+    .unwrap();
+    assert_eq!(
+        (class, key),
+        (crate::ORG_TREE_LOCK_CLASS, crate::org_tree_lock_key(f.a.id()))
+    );
+
+    // Another tenant's tree is free.
+    let mut other = f.db.begin_tenant(&f.b).await.unwrap();
+    other.lock_org_tree(Duration::from_millis(200)).await.unwrap();
+    other.rollback().await.unwrap();
+
+    // The same tenant's DDL lock is another class: a DDL session opens beside the tree lock.
+    let mut ddl = f.db.begin_tenant(&f.a).await.unwrap();
+    let session = ddl.ddl(Duration::from_millis(200)).await.unwrap();
+    session.finish().await.unwrap();
+    ddl.rollback().await.unwrap();
+
+    // The same tenant's tree waits, and a wait past the timeout is LockTimeout.
+    let mut waiter = f.db.begin_tenant(&f.a).await.unwrap();
+    let started = Instant::now();
+    let error = waiter.lock_org_tree(Duration::from_millis(200)).await.unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    assert!(started.elapsed() >= Duration::from_millis(150));
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(waiter.is_poisoned());
+    waiter.rollback().await.unwrap();
+
+    // Released at commit.
+    holder.commit().await.unwrap();
+    let mut next = f.db.begin_tenant(&f.a).await.unwrap();
+    next.lock_org_tree(Duration::from_millis(200)).await.unwrap();
+    next.rollback().await.unwrap();
+
+    // A platform writer of tenant A takes the same lock.
+    let mut tenant_holder = f.db.begin_tenant(&f.a).await.unwrap();
+    tenant_holder.lock_org_tree(Duration::from_secs(1)).await.unwrap();
+    let mut platform = f.db.begin_platform("test: tree lock").await.unwrap();
+    let error = platform
+        .lock_org_tree(f.a.id(), Duration::from_millis(200))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, DbError::LockTimeout), "{error:?}");
+    platform.rollback().await.unwrap();
+    tenant_holder.rollback().await.unwrap();
+}
+
+fn f_id() -> TenantId {
+    TenantId::from_uuid(Uuid::from_u128(0x0192_f1a2_b3c4_d5e6_f708_192a_3b4c_5d6e)).unwrap()
+}
+
+/// Kn-dev spec p9/01 C3: the tree lock sets its own `lock_timeout` for the wait and restores the
+/// one the transaction had, so a later statement of the write keeps its own.
+#[sqlx::test(migrations = false)]
+async fn org_tree_lock_restores_lock_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '7s'")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.lock_org_tree(Duration::from_millis(250)).await.unwrap();
+    let after: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(after, "7s");
+    assert!(!tx.is_poisoned());
+    tx.commit().await.unwrap();
+
+    let mut platform = f.db.begin_platform("test: tree lock").await.unwrap();
+    let before: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(platform.conn())
+        .await
+        .unwrap();
+    platform
+        .lock_org_tree(f.a.id(), Duration::from_millis(250))
+        .await
+        .unwrap();
+    let after: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
+        .fetch_one(platform.conn())
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+    platform.rollback().await.unwrap();
+}
+
+/// Kn-dev spec p9/01 C6: the rewrite of a tenant data schema changes only the policies not yet
+/// in the contract form, and a repeat changes nothing.
+#[sqlx::test(migrations = false)]
+async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    {
+        let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+        let mut ops = vec![DdlOp::CreateSchema];
+        ops.extend(user_table_ops("current"));
+        ops.extend(user_table_ops("legacy"));
+        for op in &ops {
+            ddl.apply(op).await.unwrap();
+        }
+        ddl.finish().await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let schema = f.a.data_schema().as_str().to_owned();
+    let mut admin = f.tdb.admin().await;
+    crate::testing::write_legacy_policy(&mut admin, &schema, "legacy")
+        .await
+        .unwrap();
+
+    let mut platform = f.db.begin_platform("test: rewrite isolation").await.unwrap();
+    let rewritten = platform.rewrite_tenant_isolation(f.a.data_schema()).await.unwrap();
+    platform.commit().await.unwrap();
+    assert_eq!(rewritten, ["legacy"]);
+
+    let contract = crate::testing::deparsed_policy(&mut admin, "tenant_id")
+        .await
+        .unwrap()
+        .unwrap();
+    let forms: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT tablename::text, qual, with_check FROM pg_policies \
+         WHERE schemaname = $1 AND policyname = 'tenant_isolation' ORDER BY tablename",
+    )
+    .bind(&schema)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(forms.len(), 2);
+    for (table, qual, check) in forms {
+        assert_eq!(qual, contract, "{table}");
+        assert_eq!(check, contract, "{table}");
+    }
+
+    let mut platform = f.db.begin_platform("test: rewrite isolation").await.unwrap();
+    assert!(
+        platform
+            .rewrite_tenant_isolation(f.a.data_schema())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A tenant without a data schema has nothing to rewrite.
+    assert!(
+        platform
+            .rewrite_tenant_isolation(f.b.data_schema())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    platform.rollback().await.unwrap();
 }

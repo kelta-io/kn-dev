@@ -34,6 +34,12 @@
     },
     {
       "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-org-nodes",
+      "value": 1
+    },
+    {
+      "scope": "tier",
       "tier": "PROFESSIONAL",
       "key": "quota.max-users",
       "value": 100
@@ -61,6 +67,12 @@
       "tier": "PROFESSIONAL",
       "key": "quota.max-sandboxes",
       "value": 3
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-org-nodes",
+      "value": 1000
     },
     {
       "scope": "tier",
@@ -94,6 +106,12 @@
     },
     {
       "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-org-nodes",
+      "value": 10000
+    },
+    {
+      "scope": "tier",
       "tier": "UNLIMITED",
       "key": "quota.max-users",
       "value": null
@@ -121,6 +139,12 @@
       "tier": "UNLIMITED",
       "key": "quota.max-sandboxes",
       "value": null
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-org-nodes",
+      "value": 10000
     }
   ]
 }

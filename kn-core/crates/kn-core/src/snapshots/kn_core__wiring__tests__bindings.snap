@@ -171,6 +171,16 @@ oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard
 oidc-providers effect oidc-discovery-enqueue
 oidc-providers delete-guard reference-guard
+org-node-types validator org-node-type-parents
+org-node-types validator reference-guard
+org-node-types delete-guard reference-guard
+org-node-types delete-guard org-node-type-in-use
+org-nodes pre-lock org-tree-lock
+org-nodes normalize org-node-root
+org-nodes defaults org-tree-lock
+org-nodes validator org-node-tree
+org-nodes effect org-node-closure
+org-nodes delete-guard org-node-root
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator service-profiles

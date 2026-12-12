@@ -22141,7 +22141,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -22423,7 +22424,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -22633,7 +22635,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -22855,7 +22858,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -23142,7 +23146,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -23364,7 +23369,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -23592,7 +23598,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -23820,7 +23827,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -24032,7 +24040,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -24244,7 +24253,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -25144,7 +25154,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -25362,7 +25373,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -25594,7 +25606,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -25814,7 +25827,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -26160,7 +26174,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -26468,7 +26483,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -27051,6 +27067,239 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "A node was created in the tenant's org tree, by a node write or, for the root, at provisioning (kn-dev spec p9/01 R7, R22). The target is the org-nodes row; details hold its parent (null for the root) and its type, never its name or externalKey.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "nodeType": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "parentId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "parentId",
+              "nodeType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node created",
+          "lane": "ordinary",
+          "name": "org-node.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A node moved under another parent with its whole subtree (kn-dev spec p9/01 R11, R22). The target is the moved node; details hold the old and new parents and how many nodes the subtree holds, the node included.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "movedNodes": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "newParentId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "oldParentId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "oldParentId",
+              "newParentId",
+              "movedNodes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node moved",
+          "lane": "ordinary",
+          "name": "org-node.moved",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.moved"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A node's type changed (kn-dev spec p9/01 R12, R22). The target is the node; details hold the old and new type names.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "newType": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "oldType": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "oldType",
+              "newType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node retyped",
+          "lane": "ordinary",
+          "name": "org-node.retyped",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.retyped"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A node was suspended or made active again (kn-dev spec p9/01 R14, R22). The target is the node; details hold the old and new status.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "newStatus": {
+                "enum": [
+                  "ACTIVE",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              "oldStatus": {
+                "enum": [
+                  "ACTIVE",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "oldStatus",
+              "newStatus"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node status changed",
+          "lane": "ordinary",
+          "name": "org-node.status-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.status-changed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A node's name, description or externalKey changed (kn-dev spec p9/01 R22). The target is the node; details name the fields that changed, never their values.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "fields": {
+                "items": {
+                  "enum": [
+                    "name",
+                    "description",
+                    "externalKey"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node updated",
+          "lane": "ordinary",
+          "name": "org-node.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.updated"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A leaf node was deleted with its closure rows (kn-dev spec p9/01 R13, R22). The target is the node as it was; details hold its parent and type.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "nodeType": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "parentId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "parentId",
+              "nodeType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node deleted",
+          "lane": "ordinary",
+          "name": "org-node.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node.deleted"
+        },
+        {
+          "audit": true,
           "category": "record",
           "description": "A bulk record job was created from an uploaded file and queued (kn-dev spec p6/09 C16). The target is the bulk-jobs row; the actor is the owner. Details never carry the file name, a cell or a match value.",
           "detailsSchema": {
@@ -27453,7 +27702,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -29994,7 +30244,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -30218,7 +30469,8 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
-                      "document"
+                      "document",
+                      "org-node"
                     ]
                   }
                 },
@@ -31870,6 +32122,7 @@
         "modules",
         "net",
         "operations",
+        "org-tree",
         "pat",
         "platform",
         "query",
@@ -32567,6 +32820,18 @@
           "sortOrder": 40
         },
         {
+          "category": "Application Setup",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Create, move, retype, suspend and delete the nodes of the org tree, and define its node types. Admin-grade: where a node sits decides who sees what below it.",
+          "displayName": "Manage Org Tree",
+          "name": "MANAGE_ORG_TREE",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 50
+        },
+        {
           "category": "User & Group Management",
           "dataActions": [],
           "delegationGrantable": false,
@@ -32950,6 +33215,10 @@
         },
         {
           "permissionName": "MANAGE_SANDBOXES",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_ORG_TREE",
           "profileId": "System Administrator"
         },
         {
@@ -36352,6 +36621,162 @@
       "writePermission": [
         "CUSTOMIZE_APPLICATION",
         "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
+      "displayField": "displayName",
+      "displayName": "Org node types",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "The type's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What a node of the type stands for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The types a node of this type may sit under (kn-protocol org-node-type-parents.v1): 1-50 distinct type names, `root` to sit directly under the root; `root` itself lists none. A change judges only later node writes.",
+          "name": "allowedParents",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-type-parents.v1.schema.json",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "org-node-types",
+      "naturalKey": [
+        "name"
+      ],
+      "table": "org_node_type",
+      "writePermission": [
+        "MANAGE_ORG_TREE"
+      ]
+    },
+    {
+      "collection": "org-node-types",
+      "records": [
+        {
+          "allowedParents": [],
+          "description": "The root node's type: the tenant itself. Only the root has it; list it in a type's allowedParents to let that type sit directly under the root.",
+          "displayName": "Root",
+          "name": "root"
+        }
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A tenant's org tree (kn-dev spec p9/01): the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.",
+      "displayField": "name",
+      "displayName": "Org nodes",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The node's label. Names may repeat, even among siblings (spec p9/01 Q3).",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "Free text.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The node's type, an org-node-types name. Its parent's type must be one the type allows, and every child's type must allow it. Only the root has `root`.",
+          "name": "nodeType",
+          "reference": {
+            "collection": "org-node-types",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "default": "ACTIVE",
+          "description": "ACTIVE or SUSPENDED. A node is effectively suspended when it or an ancestor is SUSPENDED; the root is always ACTIVE.",
+          "enum": [
+            "ACTIVE",
+            "SUSPENDED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it.",
+          "name": "externalKey",
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        {
+          "column": "parent_id",
+          "description": "The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE).",
+          "hierarchical": true,
+          "name": "parent",
+          "reference": {
+            "collection": "org-nodes"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "data",
+      "name": "org-nodes",
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "table": "org_node",
+      "writePermission": [
+        "MANAGE_ORG_TREE"
       ]
     },
     {
@@ -62510,6 +62935,48 @@
           ],
           "category": "quota",
           "default": 1000,
+          "description": "Nodes of the tenant's org tree, the root included (kn-dev spec p9/01 R15). At most 10,000: the size the closure-table design was measured at (spec p9/00); a raise past it is a release that measures it. Lowering it removes nothing.",
+          "exposure": "admin",
+          "key": "quota.max-org-nodes",
+          "label": "Org nodes",
+          "protected": true,
+          "quota": {
+            "collection": "org-nodes",
+            "counter": "count"
+          },
+          "schema": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 8,
+          "description": "How deep a node of the org tree may sit; the root is depth 0 (kn-dev spec p9/01 R16, C8). A create or a move that would put a node deeper is refused; a move is judged by the deepest node it moves. At most 12, the depth the closure stayed exact at under stress (spec p9/00). Lowering it moves nothing.",
+          "exposure": "admin",
+          "key": "quota.max-tree-depth",
+          "label": "Org tree depth",
+          "protected": true,
+          "schema": {
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 1000,
           "description": "Slot assignments the tenant keeps (spec p2/34 R24). Empty (null) is no limit.",
           "exposure": "admin",
           "key": "quota.ui-slot-assignments",
@@ -67144,6 +67611,22 @@
           "allowedScopes": [
             "platform"
           ],
+          "category": "org-tree",
+          "default": 2000,
+          "description": "How long a write of an org node waits for its tenant's tree lock before it answers 503 DATABASE_BUSY (kn-dev spec p9/01 C3, R17). Node writes of one tenant take the lock one at a time.",
+          "exposure": "platform",
+          "key": "org-tree.lock-timeout-ms",
+          "label": "Org tree lock wait",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
           "category": "bulk",
           "default": 2,
           "description": "The most bulk record job creates one process parses at once; more answers 503 BULK_BUSY (Kn-dev spec p6/09 C13, C5).",
@@ -67326,6 +67809,12 @@
           "value": 0
         },
         {
+          "key": "quota.max-org-nodes",
+          "scope": "tier",
+          "tier": "FREE",
+          "value": 1
+        },
+        {
           "key": "quota.max-users",
           "scope": "tier",
           "tier": "PROFESSIONAL",
@@ -67354,6 +67843,12 @@
           "scope": "tier",
           "tier": "PROFESSIONAL",
           "value": 3
+        },
+        {
+          "key": "quota.max-org-nodes",
+          "scope": "tier",
+          "tier": "PROFESSIONAL",
+          "value": 1000
         },
         {
           "key": "quota.max-users",
@@ -67386,6 +67881,12 @@
           "value": 10
         },
         {
+          "key": "quota.max-org-nodes",
+          "scope": "tier",
+          "tier": "ENTERPRISE",
+          "value": 10000
+        },
+        {
           "key": "quota.max-users",
           "scope": "tier",
           "tier": "UNLIMITED",
@@ -67414,6 +67915,12 @@
           "scope": "tier",
           "tier": "UNLIMITED",
           "value": null
+        },
+        {
+          "key": "quota.max-org-nodes",
+          "scope": "tier",
+          "tier": "UNLIMITED",
+          "value": 10000
         }
       ],
       "resource": "setting-platform-values"

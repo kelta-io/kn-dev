@@ -3241,6 +3241,22 @@
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
     },
     {
+      "name": "org-node-types",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10)."
+    },
+    {
+      "name": "org-nodes",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10)."
+    },
+    {
       "name": "permissions",
       "kind": "config",
       "readOnly": true,

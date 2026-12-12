@@ -33,6 +33,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`list-views`](#list-views) | `list_view` | core package | `config` |
 | [`ui-themes`](#ui-themes) | `ui_theme` | core package | `config` |
 | [`ui-hierarchies`](#ui-hierarchies) | `ui_hierarchy` | core package | `config` |
+| [`org-node-types`](#org-node-types) | `org_node_type` | core package | `config` |
+| [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -684,6 +686,44 @@ Immutable: `name`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The tree's title. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the tree shows. |
 | `levels` | `JSON` | `levels` | required | The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key. |
+
+## `org-node-types`
+
+The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.
+
+Org node types · table `org_node_type` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The type's label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What a node of the type stands for. |
+| `allowedParents` | `JSON` | `allowed_parents` | required | The types a node of this type may sit under (kn-protocol org-node-type-parents.v1): 1-50 distinct type names, `root` to sit directly under the root; `root` itself lists none. A change judges only later node writes. |
+
+## `org-nodes`
+
+A tenant's org tree (kn-dev spec p9/01): the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.
+
+Org nodes · table `org_node` · core package · kind `data` · tenancy `tenant` · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 200 chars | The node's label. Names may repeat, even among siblings (spec p9/01 Q3). |
+| `description` | `STRING` | `description` | ≤ 500 chars | Free text. |
+| `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The node's type, an org-node-types name. Its parent's type must be one the type allows, and every child's type must allow it. Only the root has `root`. |
+| `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. A node is effectively suspended when it or an ancestor is SUSPENDED; the root is always ACTIVE. |
+| `externalKey` | `STRING` | `external_key` | unique, ≤ 200 chars | The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it. |
+| `parent` | `LOOKUP` → `org-nodes` | `parent_id` |  | The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE). |
 
 ## `ui-messages`
 

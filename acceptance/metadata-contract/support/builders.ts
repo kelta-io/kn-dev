@@ -206,6 +206,25 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Kn-dev spec p9/01: a node type that sits directly under the root. Its natural key is a
+  // lower-case name of letters, digits and hyphens.
+  'org-node-types': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p901-type').toLowerCase().replaceAll('_', '-');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance node type', allowedParents: ['root'] }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/org-node-types?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          expect(made.status, show(made)).toBe(200);
+          for (const row of resourcesOf(made)) {
+            const dropped = await call(request, 'DELETE', `/api/org-node-types/${row.id}`);
+            expect(dropped.status, show(dropped)).toBe(204);
+          }
+        },
+      };
+    },
+  },
   'ui-menus': {
     async prepare(request) {
       const prefix = uniqueName('acc-p222').toLowerCase().replaceAll('_', '-');

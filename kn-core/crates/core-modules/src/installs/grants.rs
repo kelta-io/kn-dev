@@ -1109,6 +1109,7 @@ mod tests {
                 "MANAGE_DELEGATED_ADMINS",
                 "MANAGE_EGRESS",
                 "MANAGE_MODULES",
+                "MANAGE_ORG_TREE",
                 "MANAGE_SANDBOXES",
                 "MANAGE_TENANTS",
                 "MANAGE_USERS",

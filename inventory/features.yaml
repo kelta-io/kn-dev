@@ -2883,7 +2883,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (Craig, 2026-12-11): a provider that sells a multi-tenant product on one Kelta tenant needs its customers as an arbitrary tree of typed nodes (reseller, customer, department); every tenant gets a root node, so one node behaves as today"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
@@ -2896,8 +2896,8 @@
     - "kn-dev:acceptance/org-tree/tests/quotas.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/types.spec.ts"
   notes: |
-    planned: slice p9/01 (spec reviewed 2026-12-12, §5 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-01)
-    planned: slice p9/00 (the blocking spike that picks the closure table or its ltree fallback)
+    planned: slice p9/01 (built 2026-12-12: core-org-tree, migrations 0128 and 0129; black-box cases in acceptance/org-tree/, tagged @p9-01; kn-core tests org_tree_it::*)
+    deferred: what a node reaches (`org_node_id` on records, the `org_node_reach` policy, the node binding, the root role) — slice p9/03 (spec p9/01 §4)
 
 - id: core.tenancy.org-node-settings
   name: "Settings, branding and sign-in page per org node, inherited down the tree"

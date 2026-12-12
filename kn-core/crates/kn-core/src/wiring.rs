@@ -257,6 +257,11 @@ fn bind_authorization(
     let builder = core_metadata::theme::Rules::bind(builder);
     // Kn-dev spec p2/42 C1: the shape and level order of `ui-hierarchies`.
     let builder = core_metadata::hierarchies::Rules::bind(builder);
+    // Kn-dev spec p9/01: the org tree's lock, root, checks, closure and audit, and its types.
+    let builder = core_org_tree::bind(
+        builder,
+        &core_org_tree::OrgTree::new(settings.clone(), crate::settings::org_tree_lock_timeout(settings)),
+    );
     // Kn-dev spec p5/02: the shape, served values, provider and duplicate rules of `auth-methods`.
     let builder = core_metadata::auth_methods::Rules::bind(builder);
     // Kn-dev spec p5/06: the rules of `oidc-providers`, then the discovery a create or an issuer

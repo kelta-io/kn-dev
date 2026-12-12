@@ -29,10 +29,10 @@ CREATE TABLE outbox (
 ALTER TABLE outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY outbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON outbox FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE outbox_dead (
     partition smallint NOT NULL,
@@ -49,10 +49,10 @@ CREATE TABLE outbox_dead (
 ALTER TABLE outbox_dead ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY outbox_dead FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON outbox_dead FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE platform_outbox (
     partition smallint NOT NULL,

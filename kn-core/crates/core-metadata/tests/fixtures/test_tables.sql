@@ -31,10 +31,10 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE ONLY %I FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('CREATE POLICY tenant_isolation ON %I FOR ALL '
-            'USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()), '
-            'NULLIF(current_setting(''app.current_tenant_id'', true), '''')::uuid)) '
-            'WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()), '
-            'NULLIF(current_setting(''app.current_tenant_id'', true), '''')::uuid))', t);
+            'USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), '
+            'NULLIF(current_setting(''app.current_tenant_id'', true), '''')::uuid))) '
+            'WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), '
+            'NULLIF(current_setting(''app.current_tenant_id'', true), '''')::uuid)))', t);
     END LOOP;
 END $$;
 -- A platform table for the platform-resource tests: RLS forced, no policy.

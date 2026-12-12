@@ -54,6 +54,48 @@ paths:
   - path: /kn-core/crates/core-authz/
     spec: rule 10
     reason: "Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10)."
+  - path: /kn-core/crates/core-org-tree/
+    spec: p9/01
+    reason: "the org tree's hooks, closure SQL, moves and effectively_suspended: slice 03's reach policy trusts the closure it writes"
+  - path: /kn-core/crates/kn-core/migrations/0128_org_tree.sql
+    spec: p9/01
+    reason: "the org tree's tables, their CHECKs and their tenant_isolation policies"
+  - path: /kn-core/crates/kn-core/migrations/0129_tenant_isolation_init_plan.sql
+    spec: p9/01
+    reason: "the rewrite of every core tenant table's tenant_isolation policy into the init-plan form (C6)"
+  - path: /kn-core/metadata/system/collections/org-nodes.json
+    spec: p9/01
+    reason: "who may read and write the org tree's nodes, and their agent tier (C9, C10)"
+  - path: /kn-core/metadata/system/collections/org-node-types.json
+    spec: p9/01
+    reason: "who may read and write the org tree's node types, and their agent tier (C9, C10)"
+  - path: /kn-core/crates/kn-core/src/migrate.rs
+    spec: p9/01
+    reason: "the migrate steps run in a PlatformTx, where RLS does not apply; it orders create-org-tree-roots and rewrite-tenant-isolation"
+  - path: /kn-core/crates/kn-core/src/migrate/org_tree.rs
+    spec: p9/01
+    reason: "create-org-tree-roots and rewrite-tenant-isolation write roots, closure rows and policies for every tenant in a PlatformTx (R8, C6)"
+  - path: /kn-core/crates/kn-core/src/wiring.rs
+    spec: p9/01
+    reason: "it binds the org-nodes hooks: an unbound hook means no tree lock and no closure maintenance"
+  - path: /kn-sdk-rust/crates/kn-db/src/org_tree.rs
+    spec: p9/01
+    reason: "the per-tenant org tree lock every node write takes before any row lock (C3)"
+  - path: /kn-sdk-rust/crates/kn-db/src/policy.rs
+    spec: p9/01
+    reason: "the one tenant_isolation text every tenant table carries and check_catalog compares against, and its rewrite (C6)"
+  - path: /kn-sdk-rust/crates/kn-db/src/testing.rs
+    spec: p9/01
+    reason: "check_catalog is the oracle for C6's policy form and slice 03's policy: a weaker check would pass a wrong policy everywhere"
+  - path: /kn-sdk-rust/crates/kn-outbox/sql/outbox.sql
+    spec: p9/01
+    reason: "the outbox tables' tenant_isolation policy text (C6)"
+  - path: /kn-sdk-rust/crates/kn-jobs/sql/jobs.sql
+    spec: p9/01
+    reason: "the job queue tables' tenant_isolation policy text (C6)"
+  - path: /kn-sdk-rust/crates/kn-audit/sql/pending.sql
+    spec: p9/01
+    reason: "the audit pending table's tenant_isolation policy text (C6)"
   - path: /kn-core/crates/core-modules/
     spec: rule 10
     reason: "kn-core security path (rule 10)"

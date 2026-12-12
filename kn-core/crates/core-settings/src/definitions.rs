@@ -484,11 +484,21 @@ mod tests {
             }),
             Vec::<String>::new()
         );
+        // Kn-dev spec p9/01 R23: a quota that is never unlimited is a plain integer.
+        assert_eq!(
+            quota(|r| {
+                r.insert(
+                    "schema".into(),
+                    json!({"type": "integer", "minimum": 0, "maximum": 10000}),
+                );
+            }),
+            Vec::<String>::new()
+        );
         for (needle, edit) in [
             (
                 "a quota's schema",
                 Box::new(|r: &mut Map<String, Value>| {
-                    r.insert("schema".into(), json!({"type": "integer", "minimum": 0}));
+                    r.insert("schema".into(), json!({"type": "integer", "minimum": 1}));
                 }) as Box<dyn FnOnce(&mut Map<String, Value>)>,
             ),
             (

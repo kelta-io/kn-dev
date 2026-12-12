@@ -156,8 +156,10 @@ pub fn check_definition(quota: &Value, definition: &Definition, collections: &[C
         Ok(spec) => spec,
         Err(error) => return vec![format!("quota: {error}")],
     };
+    // `null` is "no limit"; a quota with a measured ceiling (kn-dev spec p9/01 R23:
+    // `quota.max-org-nodes`) is a plain integer, never unlimited.
     let schema_ok = definition.schema.as_object().is_some_and(|schema| {
-        schema.get("type") == Some(&json!(["integer", "null"]))
+        (schema.get("type") == Some(&json!(["integer", "null"])) || schema.get("type") == Some(&json!("integer")))
             && schema.get("minimum") == Some(&json!(0))
             && schema
                 .keys()
@@ -165,7 +167,7 @@ pub fn check_definition(quota: &Value, definition: &Definition, collections: &[C
     });
     if !schema_ok {
         problems.push(
-            "a quota's schema is {\"type\": [\"integer\", \"null\"], \"minimum\": 0} (maximum, title and description allowed)"
+            "a quota's schema is {\"type\": [\"integer\", \"null\"] or \"integer\", \"minimum\": 0} (maximum, title and description allowed)"
                 .to_owned(),
         );
     }
@@ -821,6 +823,7 @@ mod tests {
                 "quota.egress-hosts",
                 "quota.max-collections",
                 "quota.max-fields-per-collection",
+                "quota.max-org-nodes",
                 "quota.max-portal-users",
                 "quota.max-sandboxes",
                 "quota.max-users",

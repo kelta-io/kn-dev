@@ -1,10 +1,11 @@
 # P9.01 — Org tree model
 
-> **Status:** 🟡 Spec reviewed. Craig approved the draft ([#1022](https://github.com/kelta-io/kn-dev/pull/1022),
-> extractor, 2026-12-12) and decided §5 Q1–Q3 as recommended the same day. The reviewer bot
-> reviewed it at `ad455290` (3 blockers, 9 should fix, 10 nits); every finding is answered within
-> those decisions (§9). No code, no contract and no passing test exists. **Security slice:** Craig
-> reviews the implementation PR (CLAUDE.md rule 10; §8 lists the new security paths).
+> **Status:** ✅ Built (PR_LINK, implementer, 2026-12-12; Craig reviews it, CLAUDE.md rule 10).
+> Every rule of the test map has a passing test, `acceptance/org-tree` passes 24 of 24 twice on a
+> local all-in-one test stack, and the gaps the build found are settled in §6 → What the build
+> settled. Spec: Craig approved the draft ([#1022](https://github.com/kelta-io/kn-dev/pull/1022),
+> extractor, 2026-12-12) and decided §5 Q1–Q3 as recommended; the reviewer bot's findings are
+> answered in §9. **Security slice** (§8 lists the new security paths).
 > **Repos:** kn-core, kn-sdk-rust (kn-db), kn-protocol; one migration each in kn-identity,
 > kn-notify and kn-files and one DB test in kn-dev's `kn/` (C6 only, §3); tests in kn-dev
 > `acceptance/org-tree/` · **Extractor
@@ -148,7 +149,7 @@ CREATE TABLE org_node (
 );
 CREATE INDEX org_node_created ON org_node (tenant_id, created_at DESC, id DESC);
 CREATE INDEX ix_org_node_parent ON org_node (tenant_id, parent_id);
-CREATE UNIQUE INDEX uq_org_node_external_key ON org_node (tenant_id, external_key)
+CREATE UNIQUE INDEX org_node_tenant_id_external_key_key ON org_node (tenant_id, external_key)
     WHERE external_key IS NOT NULL;
 
 CREATE TABLE org_node_closure (
@@ -250,31 +251,56 @@ and the PR may rename them by updating this table.
 | R1, C1 | `types.spec.ts › the root type is packaged and only the root has it` | Kelta Next suite (black-box) |
 | R2 | `types.spec.ts › allowed parents are checked` | Kelta Next suite (black-box) |
 | R3 | `types.spec.ts › a type a node has cannot be deleted`; `kn_core::schema::tests::org_node_checks_hold` (the foreign key refuses a node of an unknown type) | black-box; kn-core DB test |
-| R4 | `core_org_tree::it::a_narrowed_type_keeps_placed_nodes` | kn-core DB test |
+| R4 | `kn_core::org_tree_it::a_narrowed_type_keeps_placed_nodes` | kn-core DB test |
 | R5, R20 | `permissions.spec.ts › a member neither writes nodes nor types`, `permissions.spec.ts › a member does not read nodes but reads types` | Kelta Next suite (black-box) |
 | R6, C2 | `nodes.spec.ts › every tenant has one root whose id is the tenant id`; `kn_core::schema::tests::org_node_checks_hold` (the two `CHECK`s refuse a second root and a parentless node) | black-box; kn-core DB test |
-| R7 | `core_tenancy::provision::it::provisioning_creates_the_root`, `…::a_sandbox_gets_its_own_root`; `core_org_tree::it::no_actor_creates_a_root_through_the_pipeline` (a user and `Actor::Platform`, both refused); `core_org_tree::scans::only_create_root_inserts_a_root` (no other Rust names `org_node` in an `INSERT`) | kn-core DB tests; kn-core scan test |
-| R8 | `migrate::it::create_org_tree_roots_is_idempotent` (a `DECOMMISSIONED` tenant is skipped) | kn-core DB test |
-| R9 | `nodes.spec.ts › the root cannot be moved, retyped, suspended or deleted`; `core_org_tree::it::root_errors_come_first` | black-box; kn-core DB test |
-| R10 | `nodes.spec.ts › a node is created under an allowed parent`, `nodes.spec.ts › a create is refused under a parent its type does not allow`, `nodes.spec.ts › no node but the root takes the root type`; `core_org_tree::it::create_writes_its_closure_rows` | black-box; kn-core DB test |
-| R11 | `moves.spec.ts › a node moves with its subtree`, `moves.spec.ts › a move into its own subtree is a cycle`, `moves.spec.ts › a move is refused under a parent its type does not allow`, `nodes.spec.ts › a node's parent cannot be removed`; `core_org_tree::it::move_rewrites_only_closure_rows` (no record and no descendant `org_node` row changes) | black-box; kn-core DB test |
+| R7 | `kn_core::org_tree_it::provisioning_creates_the_root`, `kn_core::authz_it::sandboxes::a_sandbox_gets_its_own_root`; `kn_core::org_tree_it::no_actor_creates_a_root_through_the_pipeline` (a user and `Actor::Platform`, both refused); `core_org_tree::scans::only_create_root_inserts_a_root` (no other Rust names `org_node` in an `INSERT`) | kn-core DB tests; kn-core scan test |
+| R8 | `kn_core::org_tree_it::create_org_tree_roots_is_idempotent` (a `DECOMMISSIONED` tenant is skipped) | kn-core DB test |
+| R9 | `nodes.spec.ts › the root cannot be moved, retyped, suspended or deleted`; `kn_core::org_tree_it::root_errors_come_first` | black-box; kn-core DB test |
+| R10 | `nodes.spec.ts › a node is created under an allowed parent`, `nodes.spec.ts › a create is refused under a parent its type does not allow`, `nodes.spec.ts › no node but the root takes the root type`; `kn_core::org_tree_it::create_writes_its_closure_rows` | black-box; kn-core DB test |
+| R11 | `moves.spec.ts › a node moves with its subtree`, `moves.spec.ts › a move into its own subtree is a cycle`, `moves.spec.ts › a move is refused under a parent its type does not allow`, `nodes.spec.ts › a node's parent cannot be removed`; `kn_core::org_tree_it::move_rewrites_only_closure_rows` (no record and no descendant `org_node` row changes), `…::a_move_into_its_subtree_is_a_cycle` | black-box; kn-core DB test |
 | R12 | `moves.spec.ts › a retype is checked against the parent and the children` | Kelta Next suite (black-box) |
-| R13 | `nodes.spec.ts › only a leaf is deleted`; `core_org_tree::it::delete_removes_the_closure_rows` | black-box; kn-core DB test |
-| R14 | `nodes.spec.ts › status round-trips and a suspended node takes children`; `core_org_tree::it::effectively_suspended_follows_ancestors` | black-box; kn-core DB test |
+| R13 | `nodes.spec.ts › only a leaf is deleted`; `kn_core::org_tree_it::delete_removes_the_closure_rows` | black-box; kn-core DB test |
+| R14 | `nodes.spec.ts › status round-trips and a suspended node takes children`; `kn_core::org_tree_it::effectively_suspended_follows_ancestors` | black-box; kn-core DB test |
 | R15 | `quotas.spec.ts › quota.max-org-nodes refuses a create at the limit` (needs `PLATFORM_TOKEN`, `ALLOW_MUTATION=1`) | Kelta Next suite (black-box) |
-| R16 | `quotas.spec.ts › quota.max-tree-depth refuses a create or a move that goes deeper` (needs `PLATFORM_TOKEN`, `ALLOW_MUTATION=1`; the refused move moves a node with a child); `core_org_tree::it::move_checks_the_deepest_descendant` | black-box; kn-core DB test |
-| R17 | `core_org_tree::it::node_writes_serialize_on_the_tree_lock`, `…::record_writes_never_wait_on_the_tree_lock`, `…::renaming_an_ancestor_while_a_child_is_created_does_not_deadlock`, `…::a_lock_timeout_is_database_busy` (against `org-tree.lock-timeout-ms`); `kn_core::wiring::tests::every_bound_hook_declares_its_reads` (its snapshot shows `org-nodes pre-lock` and the `org-nodes` defaults hook) | kn-core DB tests; kn-core unit test |
-| R18 | `core_org_tree::it::stress_keeps_the_closure_exact` (`#[ignore]`, nightly; every write through `Pipeline` with the bound hooks: 4 movers, 4 creators and retypers, 2 renamers, 2 deleters, 8 readers checking R19, 10 minutes and at least 2,000 moves, `quota.max-tree-depth` 12 as the spike's movers capped; then closure = transitive closure of `parent`, depths included) and `…::concurrent_moves_never_make_a_cycle` (two sessions, explicit interleaving: `A` under `B` and `B` under `A`, one refused) | kn-core DB tests |
-| R19 | `core_org_tree::it::a_move_is_atomic_to_readers` (spec 00 R7's check: a reader's snapshot sees one closure) | kn-core DB test |
-| R21 | `isolation.spec.ts › another tenant's node is not found`, `isolation.spec.ts › another tenant's node is not a parent`, `isolation.spec.ts › another tenant's node is not a new parent`, `isolation.spec.ts › another tenant's node cannot be changed or deleted`; every `core_org_tree` repository test runs twice, normally and under `kn_db::testing::predicate_only_tx` | black-box; kn-core DB tests |
-| R22 | `core_org_tree::it::each_write_audits_once_without_provider_text` (also a rename, an `externalKey` change and a `PATCH` that moves and retypes); kn-protocol `schemas/events/examples/audit.org-node.*.json` validate | kn-core DB test; kn-protocol check |
+| R16 | `quotas.spec.ts › quota.max-tree-depth refuses a create or a move that goes deeper` (needs `PLATFORM_TOKEN`, `ALLOW_MUTATION=1`; the refused move moves a node with a child); `kn_core::org_tree_it::move_checks_the_deepest_descendant` | black-box; kn-core DB test |
+| R17 | `kn_core::org_tree_it::node_writes_serialize_on_the_tree_lock`, `…::record_writes_never_wait_on_the_tree_lock`, `…::renaming_an_ancestor_while_a_child_is_created_does_not_deadlock`, `…::a_lock_timeout_is_database_busy` (against `org-tree.lock-timeout-ms`); `kn_core::wiring::tests::every_bound_hook_declares_its_reads` (its snapshot shows `org-nodes pre-lock` and the `org-nodes` defaults hook) | kn-core DB tests; kn-core unit test |
+| R18 | `kn_core::org_tree_it::stress_keeps_the_closure_exact` (`#[ignore]`, nightly; every write through `Pipeline` with the bound hooks: 4 movers, 4 creators and retypers, 2 renamers, 2 deleters, 8 readers checking R19, 10 minutes and at least 2,000 moves, `quota.max-tree-depth` 12 as the spike's movers capped; then closure = transitive closure of `parent`, depths included) and `…::concurrent_moves_never_make_a_cycle` (two sessions, explicit interleaving: `A` under `B` and `B` under `A`, one refused) | kn-core DB tests |
+| R19 | `kn_core::org_tree_it::a_move_is_atomic_to_readers` (spec 00 R7's check: a reader's snapshot sees one closure) | kn-core DB test |
+| R21 | `isolation.spec.ts › another tenant's node is not found`, `isolation.spec.ts › another tenant's node is not a parent`, `isolation.spec.ts › another tenant's node is not a new parent`, `isolation.spec.ts › another tenant's node cannot be changed or deleted`; every `kn_core::org_tree_it` repository test runs twice (tenant `a` under RLS, tenant `b`, under `kn_db::testing::predicate_only_tx`, each beside the other's tree) | black-box; kn-core DB tests |
+| R22 | `kn_core::org_tree_it::each_write_audits_once_without_provider_text` (also a rename, an `externalKey` change and a `PATCH` that moves and retypes); kn-protocol `schemas/events/examples/audit.org-node.*.json` validate (`scripts/org-tree-contract.test.mjs`, which also checks the type schema and the codes) | kn-core DB test; kn-protocol check |
 | R23 | `quotas.spec.ts › both quotas are protected core settings` | Kelta Next suite (black-box) |
 | C3 | `kn_db::tests::org_tree_lock_is_its_own_class`, `kn_db::tests::org_tree_lock_restores_lock_timeout`, and R17's tests | kn-sdk-rust unit and DB tests |
-| C6 | `kn_db::tests::policy_is_one_init_plan` (the rendered text); `kn::it::every_tenant_isolation_policy_is_the_init_plan_form` (kn-dev `kn/tests/`: runs `kn migrate` with every service's migrations and steps, provisions a tenant with a user table, then asserts every `pg_policies` row named `tenant_isolation`, in every schema, has `qual` and `with_check` equal to `policy_expression(<column>)`, is `PERMISSIVE`, `FOR ALL`, `TO public`); `check_catalog` in every service: kn-core's `catalog_follows_conventions` widened to `kn_data` and `audit_queue`, kn-identity's widened to `identity_audit_queue`, new `kn_notify::it::notify_schema_follows_the_conventions` and `kn_files::it::files_schema_follows_the_conventions`; `migrate::it::rewrite_tenant_isolation_is_idempotent` | kn-sdk-rust unit test; kn-dev, kn-core, kn-identity, kn-notify and kn-files DB tests |
+| C6 | `kn_db::tests::policy_is_one_init_plan` (the rendered text); `kn` `tenant_isolation::every_tenant_isolation_policy_is_the_init_plan_form` (kn-dev `kn/tests/tenant_isolation.rs`: runs `kn migrate` with every service's migrations and steps, provisions a tenant with a user table, then asserts every `pg_policies` row named `tenant_isolation`, in every schema, has `qual` and `with_check` equal to `policy_expression(<column>)`, is `PERMISSIVE`, `FOR ALL`, `TO public`); `check_catalog` in every service: kn-core's `catalog_follows_conventions` widened to `kn_data` and `audit_queue`, kn-identity's widened to `identity_audit_queue`, new `kn_notify::it::notify_schema_follows_the_conventions` and `kn_files::it::files_schema_follows_the_conventions`; `kn_core::org_tree_it::rewrite_tenant_isolation_is_idempotent`, `kn_db::tests::rewrite_tenant_isolation_is_idempotent` | kn-sdk-rust unit test; kn-dev, kn-core, kn-identity, kn-notify and kn-files DB tests |
 | C7 | R11's and R18's tests | kn-core DB tests |
-| C10 | `kn_core::wiring::tests::agent_tiers_match_the_write_permission` (no `direct` tier on a collection whose `writePermission` holds only permissions that are not `delegationGrantable`) | kn-core unit test |
+| C10 | `core_model::package::tests::agent_tiers_match_the_write_permission` (no `direct` tier on a collection whose `writePermission` holds only permissions that are not `delegationGrantable`) | kn-core unit test |
 | C12 | `nodes.spec.ts › a node is created under an allowed parent` (a second node with the same `externalKey` is `409`) | Kelta Next suite (black-box) |
 | C4, C5, C8, C9, C11, C13 | `kn_core::wiring::tests::core_registry_builds` (the collections, the permission, the agent tiers), `core_settings::definitions` check tests (C8's definition, `quota.max-org-nodes`'s maximum, `org-tree.lock-timeout-ms`), `kn_core::tests::published_config_schemas_are_generated` (`org-node-types.v1`) | kn-core unit tests |
+
+### What the build settled
+
+The implementation PR found these gaps and settled them here:
+
+- **The `externalKey` index** is `org_node_tenant_id_external_key_key`, not
+  `uq_org_node_external_key`: the query engine maps a unique violation back to its field by the
+  name `<table>_tenant_id_<column>_key`, so C12's `409` names `externalKey`.
+- **`parent` is not `required` in the collection's metadata.** The pipeline answers a missing
+  required field with the constraint `nullable`, and the root has no parent. The `org-nodes`
+  validator answers R10's and R11's `400 required` at `/data/relationships/parent` instead.
+- **A root `PATCH` with `parent: null`** and no other structural change is not refused: it changes
+  nothing (R9 refuses a non-null `parent`).
+- **Quota check 7** (spec p2/06) accepts a quota schema of `"integer"` as well as
+  `["integer", "null"]`: `quota.max-org-nodes` is never unlimited.
+- **The catalog exceptions:** `org_node_closure` has no creation time (convention 6) and
+  `org_node` names its type by name (convention 1); kn-notify's first catalog check waives its two
+  push tables, which stamp rows with `clock_timestamp()`.
+- **Where the tests live:** the DB tests the table names `core_org_tree::it::…` are
+  `kn_core::org_tree_it::…`, because only kn-core has the migrations and the hooks wired together;
+  the migrate and provisioning tests sit there too. A test that writes the policy form before C6
+  uses `kn_db::testing::write_legacy_policy`, so no Rust outside kn-db names the binding.
+- **C10's test found one collection outside this slice**: `bulk-jobs` is `write: direct` but
+  `BULK_RECORD_JOBS` is not delegation-grantable (spec p6/09 C4), so no delegated agent write can
+  pass. The test names it as the one known exception; spec p6/09 decides which side changes.
 
 ## 7. Contracts touched
 

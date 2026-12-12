@@ -86,6 +86,9 @@ module_wasm_binding
 oidc_provider
 oidc_provider_state
 operation_plan
+org_node
+org_node_closure
+org_node_type
 outbox
 outbox_dead
 outbox_partition

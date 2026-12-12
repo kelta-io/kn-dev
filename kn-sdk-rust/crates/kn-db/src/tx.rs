@@ -873,7 +873,7 @@ async fn before_bounded(
     Ok(())
 }
 
-fn deadline_error() -> sqlx::Error {
+pub(crate) fn deadline_error() -> sqlx::Error {
     sqlx::Error::InvalidArgument("security transaction deadline elapsed".into())
 }
 

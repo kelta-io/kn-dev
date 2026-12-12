@@ -37,7 +37,22 @@ mod tests {
             [Convention::Ids, Convention::Types, Convention::Names]
                 .map(|c| Exception::new("kn_export_catalog_guard", c, "a lock target")),
         );
-        if let Err(violations) = check_catalog(&mut tx, &["public"], &exceptions).await {
+        // Core's audit queue (spec p2/11) is an outbox of its own schema.
+        exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
+        // Kn-dev spec p9/01 → The shape: a closure row has no creation time and no id of its own.
+        exceptions.push(Exception::new(
+            "org_node_closure",
+            Convention::Types,
+            "a closure row: no creation time, as measured (spec p9/01)",
+        ));
+        // A node names its type, as the API does: the foreign key is (tenant_id, node_type).
+        exceptions.push(Exception::new(
+            "org_node",
+            Convention::Ids,
+            "node_type references org_node_type by name (spec p9/01)",
+        ));
+        // Kn-dev spec p9/01 C6: every schema core owns a `tenant_isolation` policy in.
+        if let Err(violations) = check_catalog(&mut tx, &["public", "kn_data", "audit_queue"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
         }
         tx.rollback().await.unwrap();
@@ -96,6 +111,76 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(comment, "kept as written: ${tenant} ${flyway:user}");
+    }
+
+    /// Kn-dev spec p9/01 R3, R6, C2: the database refuses what the hooks refuse first: a node of
+    /// an unknown type (the foreign key), a second root and a parentless node (the two `CHECK`s).
+    #[sqlx::test(migrations = false)]
+    async fn org_node_checks_hold(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let tenant = uuid::Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, 'tree-checks', 'Tree checks', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for name in ["root", "region"] {
+            sqlx::query(
+                "INSERT INTO org_node_type (id, tenant_id, name, display_name, allowed_parents) \
+                 VALUES ($1, $2, $3, $3, '[]')",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(tenant)
+            .bind(name)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        let insert = "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type) VALUES ($1, $2, $3, 'n', $4)";
+        sqlx::query(insert)
+            .bind(tenant)
+            .bind(tenant)
+            .bind(None::<uuid::Uuid>)
+            .bind("root")
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let refused = |parent: Option<uuid::Uuid>, node_type: &'static str| {
+            sqlx::query(insert)
+                .bind(uuid::Uuid::now_v7())
+                .bind(tenant)
+                .bind(parent)
+                .bind(node_type)
+        };
+        let constraint = |e: sqlx::Error| {
+            let db = e.as_database_error().map(|d| {
+                (
+                    d.code().unwrap_or_default().into_owned(),
+                    d.constraint().map(str::to_owned),
+                )
+            });
+            db.unwrap_or_default()
+        };
+        // R3: an unknown type.
+        let e = refused(Some(tenant), "nowhere").execute(&mut admin).await.unwrap_err();
+        assert_eq!(sqlstate(&e), "23503");
+        // R6: a second root, under the root or without a parent.
+        let e = refused(Some(tenant), "root").execute(&mut admin).await.unwrap_err();
+        assert_eq!(
+            constraint(e),
+            ("23514".into(), Some("org_node_only_root_is_root".into()))
+        );
+        // C2: a node without a parent that is not the root.
+        let e = refused(None, "region").execute(&mut admin).await.unwrap_err();
+        assert_eq!(
+            constraint(e),
+            ("23514".into(), Some("org_node_root_has_no_parent".into()))
+        );
+        refused(Some(tenant), "region").execute(&mut admin).await.unwrap();
     }
 
     #[sqlx::test(migrations = false)]
@@ -184,6 +269,9 @@ mod tests {
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
+            "org_node",
+            "org_node_closure",
+            "org_node_type",
             "outbox",
             "outbox_dead",
             "package_install",
@@ -376,6 +464,9 @@ mod tests {
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
+            "org_node",
+            "org_node_closure",
+            "org_node_type",
             "outbox",
             "outbox_dead",
             "outbox_partition",

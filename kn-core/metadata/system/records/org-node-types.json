@@ -1,0 +1,11 @@
+{
+  "collection": "org-node-types",
+  "records": [
+    {
+      "name": "root",
+      "displayName": "Root",
+      "description": "The root node's type: the tenant itself. Only the root has it; list it in a type's allowedParents to let that type sit directly under the root.",
+      "allowedParents": []
+    }
+  ]
+}

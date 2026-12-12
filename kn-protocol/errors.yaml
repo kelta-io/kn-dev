@@ -603,7 +603,7 @@ codes:
     title: Conflict
     detail: "Quota '<label>' allows <limit>; <used> in use"
     since: p2/06
-    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key). (kn-dev spec p4/03 C20) An install apply past `quota.module-installs`; its plan holds the blocker `QUOTA_EXCEEDED` (`findings`). (kn-dev spec p4/13 C6) A create, update or restore past a **member quota** (`member-quotas`, counted per owner, the limit read from the owner's `user-entitlements` row): `meta.kind` is `member`, `meta.quota` the member quota's `name`, `meta.entitlement` its entitlement key, `meta.limit` and `meta.used` integers and `meta.owner` the owner's user id; `detail` is the quota's `message`, else `Quota '<label>' allows <limit>; <used> in use`. Every other `QUOTA_EXCEEDED` carries `meta.kind: tenant`, so the kind is a closed discriminator."
+    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key). (kn-dev spec p4/03 C20) An install apply past `quota.module-installs`; its plan holds the blocker `QUOTA_EXCEEDED` (`findings`). (kn-dev spec p4/13 C6) A create, update or restore past a **member quota** (`member-quotas`, counted per owner, the limit read from the owner's `user-entitlements` row): `meta.kind` is `member`, `meta.quota` the member quota's `name`, `meta.entitlement` its entitlement key, `meta.limit` and `meta.used` integers and `meta.owner` the owner's user id; `detail` is the quota's `message`, else `Quota '<label>' allows <limit>; <used> in use`. Every other `QUOTA_EXCEEDED` carries `meta.kind: tenant`, so the kind is a closed discriminator. (kn-dev spec p9/01 R16) An `org-nodes` create or move that would put a node deeper than `quota.max-tree-depth`: `meta.quota` `quota.max-tree-depth`, `meta.limit` the depth allowed and `meta.used` the depth the write would make (a move: its subtree's deepest node), checked under the tenant's tree lock."
   - code: MEMBER_QUOTA_COLLECTION_INVALID
     status: 422
     title: Unprocessable Content
@@ -916,7 +916,19 @@ codes:
     title: Unprocessable Content
     detail: "'<field>' cannot be the record itself or one of its descendants: that would make a cycle"
     since: p2/42
-    description: "A write sets a hierarchical self lookup (`hierarchical: true`) to the record itself or to one of its descendants (kn-dev spec p2/42 R15). `source.pointer` names the lookup; the check runs in the write's transaction and nothing is stored."
+    description: "A write sets a hierarchical self lookup (`hierarchical: true`) to the record itself or to one of its descendants (kn-dev spec p2/42 R15). `source.pointer` names the lookup; the check runs in the write's transaction and nothing is stored. (kn-dev spec p9/01 R11, C11) An `org-nodes` move under the node itself or one of its descendants, at `/data/relationships/parent`: checked under the tenant's tree lock, also against the org tree's closure table."
+  - code: ORG_NODE_ROOT
+    status: 409
+    title: Conflict
+    detail: "The root of the org tree cannot be deleted, moved, retyped or suspended"
+    since: p9/01
+    description: "A write of a tenant's root org node (the node whose id is the tenant's id) that deletes it, gives it a parent, changes its `nodeType` or sets `status` to `SUSPENDED` (kn-dev spec p9/01 R9). Checked before every other check of the write; a rename, a description and an `externalKey` are allowed. Nothing is written."
+  - code: ORG_NODE_HAS_CHILDREN
+    status: 409
+    title: Conflict
+    detail: "The node has <n> children: only a leaf is deleted"
+    since: p9/01
+    description: "A delete of an org node that still has children (kn-dev spec p9/01 R13): move or delete them first. `meta.children` is the number of children. Nothing is deleted, and `?confirmDestructive=true` does not override it."
   - code: FORMULA_RETURN_TYPE_IMMUTABLE
     status: 400
     title: Validation Error
@@ -2295,7 +2307,28 @@ constraints:
   - code: columnUnknown
     since: p8/14
     description: "A list view's `columnDisplay` names a key that is not one of its `columns` (kn-dev spec p8/14 R24). Pointer `/data/attributes/columnDisplay/<key>`."
+  - code: rootTypeReserved
+    since: p9/01
+    description: "An `org-nodes` create or retype to the type `root`, which only the root node has (kn-dev spec p9/01 R1, R10, R12). Pointer `/data/attributes/nodeType`."
+  - code: rootTypeHasNoParents
+    since: p9/01
+    description: "An `org-node-types` write that gives the type `root` a non-empty `allowedParents` (kn-dev spec p9/01 R2). Pointer `/data/attributes/allowedParents`."
+  - code: parentTypeNotAllowed
+    since: p9/01
+    description: "An `org-nodes` create, move or retype where the parent's type is not in the node type's `allowedParents` (kn-dev spec p9/01 R10-R12). Pointer `/data/relationships/parent`, or `/data/attributes/nodeType` on a retype that does not move; `meta.parentType` is the parent's type."
+  - code: childTypeNotAllowed
+    since: p9/01
+    description: "An `org-nodes` retype to a type that a child's type does not list in its `allowedParents` (kn-dev spec p9/01 R12). Pointer `/data/attributes/nodeType`; `meta.child` is the first such child's id in id order."
 meta:
+  - key: children
+    since: p9/01
+    description: "The number of children of an org node a delete was refused for (`ORG_NODE_HAS_CHILDREN`, kn-dev spec p9/01 R13)."
+  - key: parentType
+    since: p9/01
+    description: "The parent's type an org node's type does not allow (`parentTypeNotAllowed`, kn-dev spec p9/01 R10-R12)."
+  - key: child
+    since: p9/01
+    description: "The id of the first child, in id order, whose type does not allow a retyped org node's new type (`childTypeNotAllowed`, kn-dev spec p9/01 R12)."
   - key: scope
     since: p6/09
     description: "Which active-job count a bulk job create reached: `tenant` or `user` (`BULK_JOB_LIMIT`, kn-dev spec p6/09 C6)."

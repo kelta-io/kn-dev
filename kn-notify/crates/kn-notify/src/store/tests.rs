@@ -456,3 +456,29 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
     tx.commit().await.unwrap();
     stack.db.close().await;
 }
+
+/// Kn-dev spec p9/01 C6: schema `notify` follows spec p1/02's conventions, its
+/// `tenant_isolation` policies in the init-plan form; the queue tables are the exceptions
+/// kn-outbox names for the schema.
+#[sqlx::test(migrations = false)]
+async fn notify_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = setup(pool, connect).await;
+    let mut tx = s.db.begin_platform("test: catalog").await.unwrap();
+    let mut exceptions = kn_outbox::testing::catalog_exceptions_in(QueueSchema::named(
+        &SchemaName::parse("notify").unwrap(),
+    ));
+    // The push tables stamp rows with `clock_timestamp()`, not the transaction's `now()`
+    // (migration 0009): a device registered and a message queued in one transaction keep their order.
+    for table in ["notify.push_device", "notify.push_message"] {
+        exceptions.push(kn_db::testing::Exception::new(
+            table,
+            kn_db::testing::Convention::Types,
+            "created_at defaults to clock_timestamp() (migration 0009)",
+        ));
+    }
+    if let Err(violations) = kn_db::testing::check_catalog(&mut tx, &["notify"], &exceptions).await
+    {
+        panic!("schema notify breaks the conventions:\n{violations}");
+    }
+    tx.rollback().await.unwrap();
+}

@@ -457,6 +457,8 @@ mod tests {
         ("quota.api-calls-per-day", r#"null"#, "P T N", "admin", true),
         // Kn-dev spec p6/03 C8, C10.
         ("quota.max-sandboxes", r#"3"#, "P T N", "admin", true),
+        ("quota.max-org-nodes", r#"1000"#, "P T N", "admin", true),
+        ("quota.max-tree-depth", r#"8"#, "P T N", "admin", true),
         ("sandboxes.excluded-types", r#"["auth-methods"]"#, "P N", "admin", false),
         (
             "sandboxes.excluded-settings",
@@ -499,6 +501,7 @@ mod tests {
         ("bulk.batch-retry.max-attempts", r#"5"#, "P", "platform", false),
         ("bulk.batch-retry.backoff-seconds", r#"5"#, "P", "platform", false),
         ("bulk.cancel-lock-timeout-ms", r#"15000"#, "P", "platform", false),
+        ("org-tree.lock-timeout-ms", r#"2000"#, "P", "platform", false),
         ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
         (
             "bulk.xlsx.max-uncompressed-bytes",
@@ -1067,6 +1070,39 @@ mod tests {
         // The shell's file field reads the effective limit before it reads a file (C18).
         assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
+    /// Kn-dev spec p9/01 R23, C3, C8, §5 Q1: the org tree's two quotas and its lock wait. The
+    /// node count never goes past the 10,000 the design was measured at (and is never unlimited);
+    /// the depth is 1-12 and has no counter; the lock wait is a platform value.
+    #[test]
+    fn org_tree_settings_definitions() {
+        let defs = embedded();
+        let nodes = find(&defs, "quota.max-org-nodes").unwrap();
+        assert_eq!(nodes.schema, json!({"type": "integer", "minimum": 0, "maximum": 10000}));
+        assert_eq!((nodes.default.clone(), nodes.category.as_str()), (json!(1000), "quota"));
+        assert!(nodes.protected);
+        assert!(!violations(nodes, json!(10_001)).is_empty());
+        assert!(!violations(nodes, Value::Null).is_empty(), "never unlimited");
+        let depth = find(&defs, "quota.max-tree-depth").unwrap();
+        assert_eq!(depth.schema, json!({"type": "integer", "minimum": 1, "maximum": 12}));
+        assert_eq!((depth.default.clone(), depth.category.as_str()), (json!(8), "quota"));
+        assert!(!violations(depth, json!(0)).is_empty());
+        assert!(!violations(depth, json!(13)).is_empty());
+        assert!(!violations(depth, Value::Null).is_empty());
+        for d in [nodes, depth] {
+            let mut scopes = vec![Scope::Platform, Scope::Tier, Scope::Tenant];
+            scopes.sort();
+            assert_eq!(sorted(d), scopes, "{}", d.key);
+            assert_eq!(d.exposure, Exposure::Admin, "{}", d.key);
+        }
+        let lock = find(&defs, "org-tree.lock-timeout-ms").unwrap();
+        assert_eq!(
+            lock.schema,
+            json!({"type": "integer", "minimum": 100, "maximum": 30000})
+        );
+        assert_eq!(lock.default, json!(2000));
+        assert_eq!(sorted(lock), [Scope::Platform]);
     }
 
     /// Kn-dev spec ops/ui-ledger C3: Ledger's frame is the one look, so `ui.theme.appearance`
