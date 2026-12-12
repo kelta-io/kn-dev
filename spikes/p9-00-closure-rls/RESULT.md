@@ -1,11 +1,12 @@
 # Spike p9/00: closure-table RLS: result
 
-> **Status: interim, 2026-12-12.** The correctness cases (R1–R16) are green, with the final shape
-> too. The timing criterion (spec §2.6) **is not met yet**, but it is close: with the fixes C6–C10
-> below, **98 of 107** P+A2 cells meet §2.4 (round 3; round 2 had 71, then 79). Of the 9 misses,
-> 6 are one shape, a non-root reach that holds most of the tenant; 2 are `OFFSET` paging at a 1 %
-> reach and 1 is an update p99 at an 11 % reach. C10 needs Craig's decision (it sets a role,
-> CLAUDE.md rule 4). Design call 1 waits on that and on the `ltree` measurement (→ Next).
+> **Status: result, 2026-12-12. Design call 1 stands: the closure table.** The correctness cases
+> (R1–R16) are green, with the final shape too. With the fixes C6–C10 below, **98 of 107** P+A2
+> cells meet §2.4 (round 3; round 2 had 71, then 79). Of the 9 misses, 6 are one shape, a non-root
+> reach that holds most of the tenant; 2 are `OFFSET` paging at a 1 % reach and 1 is an update p99
+> at an 11 % reach. **Craig accepted the 9 as stated costs** (spec §5 Q3, 2026-12-12), so the
+> `ltree` fallback is not measured and Q2's cap does not apply. Open: C10 sets a role, against
+> CLAUDE.md rule 4 (spec §5 Q4). Not run yet: Q9 and the K sweep (→ Next).
 > Spec: [`specs/p9/00-closure-rls-spike.md`](../../specs/p9/00-closure-rls-spike.md).
 
 ## Reproduce
@@ -149,7 +150,7 @@ misses:
 Mid-heavy's lists, cursor, filters, page 20 and searches pass; so does every cell at the other
 seven reach points but the three above.
 
-## The shape the slices build (if design call 1 stays the closure table)
+## The shape the slices build
 
 - `tenant_isolation`: `tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))` (C6).
 - `org_node_reach`, restrictive, on every tree-scoped table:
@@ -177,16 +178,9 @@ seven reach points but the three above.
 
 ## Next
 
-1. **Craig: C10** (a root role, against rule 4 as written), or keep F1 and accept root counts and
-   aggregates at ~1.2–2.3× B.
-2. **The large-reach shape is the closure table's limit.** A count over 70 % of a tenant filtered
-   by node reads `org_node_id` from every row; a single-record statement builds the reach hash. The
-   `ltree` fallback (§2.7) puts a subtree in one contiguous key range (an index range scan for the
-   count, a per-row prefix test instead of a hash), at the price of rewriting every record of a
-   moved subtree. Per Q2's decision: measure §2.7 on this shape; if it misses too, cap the tree.
-   The cap is not found yet: it needs the K sweep and a reach between T-bal mid (1,111 nodes, 11 %
-   of rows, passes) and mid-heavy (6,000, 70 %, misses).
-3. **`OFFSET` paging at a ~1 % reach**: the creation-order index scan against the bound array's
-   estimate. A cursor page passes; kn-core could steer deep offsets to the cursor, or the slice
-   accepts it.
-4. Q9 (node moves under load), the binding's cost and the K sweep (`run.sh bench2`) are not run.
+1. **Craig: C10** (spec §5 Q4): a root role, against rule 4 as written, or keep F1 and accept root
+   counts and aggregates at ~1.2–2.3× B.
+2. **Q9 and the K sweep** (`run.sh bench2`): node moves under load, the binding's cost, and K for
+   slice 03 (K = 2048 is measured; 0, 64 and 10,000 are not).
+3. For slices 01 and 03: the shape above; the accepted costs (the large reach, `OFFSET` at a 1 %
+   reach: kn-core could steer deep offsets to the cursor); the depth cap on moves.
