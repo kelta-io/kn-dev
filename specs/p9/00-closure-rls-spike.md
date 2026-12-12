@@ -1,6 +1,8 @@
 # P9.00 — Spike: closure-table RLS for the org tree
 
-> **Status:** ⚪ Draft (extractor, 2026-12-11). Blocking for Phase 9: its result decides design
+> **Status:** 🔵 Building (implementer, 2026-12-11; Craig decided Q1 and Q2 as recommended the same
+> day, → §5). Interim result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
+> (correctness green; timing not met yet, four groups of misses). Blocking for Phase 9: its result decides design
 > call 1 of [`README.md`](README.md) and fixes the policy text slices 01 and 03 build. Not a
 > security slice by path: the spike's code lives under `spikes/` and ships in no binary. The
 > slices that build on its result are security slices.
@@ -357,13 +359,14 @@ to inherit if the spike confirms them.
 For Craig. Each with the extractor's recommendation. Phase 9's own questions (naming, the
 lockbox, adding an existing email) are decided (README → Decisions) and are not repeated here.
 
-- **Q1. How much slower may a customer's view be than the provider's?** The targets in §2.4 allow
+- **Q1. How much slower may a customer's view be than the provider's?** ✅ Decided as recommended
+  (Craig, 2026-12-11): §2.4's targets are the bar. The targets in §2.4 allow
   a non-root reach up to 1.5 × today's latency, or today's plus 5 ms, for lists and searches, and
   1.25 × today's for counts and aggregates. *Recommendation:* accept these. A
   narrower reach reads fewer rows, so a larger premium would mean the design is wrong, not that
   the bar is too high.
 - **Q2. If neither the closure table nor `ltree` passes at 10k nodes and depth 8, cap the tree or
-  change the model?** *Recommendation:* cap it. Keep Craig's model and set the defaults of
+  change the model?** ✅ Decided as recommended (Craig, 2026-12-11): cap the tree. *Recommendation:* cap it. Keep Craig's model and set the defaults of
   `quota.max-org-nodes` and `quota.max-tree-depth` (slice 01) at the largest size that passes. A
   provider that needs more asks, and that becomes a measured raise rather than a redesign.
 

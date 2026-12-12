@@ -1,0 +1,23 @@
+Limit  (cost=21424.26..21424.36 rows=40 width=56) (actual time=31.399..31.406 rows=50 loops=1)
+  Buffers: shared hit=14321 read=3017
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.040..0.040 rows=1 loops=1)
+          Buffers: shared read=2
+  ->  Sort  (cost=21424.00..21424.10 rows=40 width=56) (actual time=31.398..31.403 rows=50 loops=1)
+        Sort Key: t.created_at, t.id
+        Sort Method: top-N heapsort  Memory: 67kB
+        Buffers: shared hit=14321 read=3017
+        ->  Result  (cost=1665.78..21422.94 rows=40 width=56) (actual time=3.821..31.335 rows=330 loops=1)
+              One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+              Buffers: shared hit=14321 read=3017
+              ->  Bitmap Heap Scan on orders t  (cost=1665.78..21422.44 rows=40 width=97) (actual time=3.772..30.567 rows=330 loops=1)
+                    Recheck Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'closed'::text))
+                    Filter: (lower(name) ~~ '%fejugi%'::text)
+                    Rows Removed by Filter: 124398
+                    Heap Blocks: exact=17235
+                    Buffers: shared hit=14321 read=3015
+                    ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1665.75 rows=125733 width=0) (actual time=2.251..2.251 rows=124728 loops=1)
+                          Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'closed'::text))
+                          Buffers: shared read=101
+Planning Time: 0.061 ms
+Execution Time: 31.421 ms

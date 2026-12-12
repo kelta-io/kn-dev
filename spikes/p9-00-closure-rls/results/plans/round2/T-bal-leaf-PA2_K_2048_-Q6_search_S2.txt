@@ -1,0 +1,49 @@
+Limit  (cost=605907.71..605907.72 rows=1 width=40) (actual time=158.779..158.782 rows=4 loops=1)
+  Buffers: shared hit=8 read=25191
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.03 rows=1 width=1) (actual time=0.006..0.007 rows=1 loops=1)
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.094..0.095 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=605907.41..605907.42 rows=1 width=40) (actual time=88.268..88.270 rows=4 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''puzade'' | ''ripetu'':* | ''puzaderipetu'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''puzade'' | ''ripetu'':* | ''puzaderipetu'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=8 read=25191
+        ->  GroupAggregate  (cost=605906.86..605907.40 rows=1 width=40) (actual time=88.248..88.260 rows=4 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=8 read=25191
+              ->  Sort  (cost=605906.86..605906.86 rows=1 width=78) (actual time=88.217..88.219 rows=4 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=8 read=25191
+                    ->  Result  (cost=10870.65..605906.85 rows=1 width=78) (actual time=21.741..88.211 rows=4 loops=1)
+                          One-Time Filter: ($3 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                          Buffers: shared hit=8 read=25191
+                          ->  Bitmap Heap Scan on search_document_node d  (cost=10870.65..605906.85 rows=1 width=78) (actual time=21.633..88.100 rows=4 loops=1)
+                                Recheck Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (org_node_id = ANY ('{ca7f9699-1a5b-4bf7-bed8-dafd5e506da1}'::uuid[])) AND ($0 OR (hashed SubPlan 3)) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''puzade'' | ''ripetu'':* | ''puzaderipetu'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''puzade'' | ''ripetu'':* | ''puzaderipetu'''::text))))
+                                Rows Removed by Filter: 999996
+                                Heap Blocks: exact=24391
+                                Buffers: shared hit=6 read=25191
+                                ->  Bitmap Index Scan on ix_search_document_node_field  (cost=0.00..10861.83 rows=1011920 width=0) (actual time=8.626..8.626 rows=1000000 loops=1)
+                                      Index Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                      Buffers: shared read=800
+                                SubPlan 3
+                                  ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.079..0.080 rows=1 loops=1)
+                                        One-Time Filter: (COALESCE($1, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                                        Buffers: shared hit=6
+                                        InitPlan 2 (returns $1)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.066..0.066 rows=1 loops=1)
+                                                Buffers: shared hit=2
+                                        ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.008..0.009 rows=1 loops=1)
+                                              Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                                              Heap Fetches: 0
+                                              Buffers: shared hit=4
+Planning:
+  Buffers: shared read=2
+Planning Time: 0.144 ms
+JIT:
+  Functions: 30
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.791 ms, Inlining 10.852 ms, Optimization 34.844 ms, Emission 28.217 ms, Total 74.705 ms
+Execution Time: 159.599 ms

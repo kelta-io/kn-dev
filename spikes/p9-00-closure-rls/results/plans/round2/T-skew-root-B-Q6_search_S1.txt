@@ -1,0 +1,36 @@
+Limit  (cost=599578.66..599578.91 rows=100 width=40) (actual time=2262.109..2262.117 rows=100 loops=1)
+  Buffers: shared hit=2 read=23023
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.092..0.092 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=599578.40..599614.24 rows=14333 width=40) (actual time=2213.088..2213.091 rows=100 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''bakole'' | ''ditube'':* | ''bakoleditube'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''bakole'' | ''ditube'':* | ''bakoleditube'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=2 read=23023
+        ->  GroupAggregate  (cost=591254.95..599030.61 rows=14333 width=40) (actual time=2197.009..2212.720 rows=5924 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=2 read=23023
+              ->  Sort  (cost=591254.95..591290.79 rows=14333 width=78) (actual time=2196.969..2197.430 rows=5924 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 887kB
+                    Buffers: shared hit=2 read=23023
+                    ->  Result  (cost=10723.60..590265.47 rows=14333 width=78) (actual time=10.902..2196.103 rows=5924 loops=1)
+                          One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                          Buffers: shared hit=2 read=23023
+                          ->  Bitmap Heap Scan on search_document d  (cost=10723.60..590265.47 rows=14333 width=78) (actual time=10.801..2195.580 rows=5924 loops=1)
+                                Recheck Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                                Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''bakole'' | ''ditube'':* | ''bakoleditube'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''bakole'' | ''ditube'':* | ''bakoleditube'''::text))))
+                                Rows Removed by Filter: 994076
+                                Heap Blocks: exact=22223
+                                Buffers: shared read=23023
+                                ->  Bitmap Index Scan on ix_search_document_field  (cost=0.00..10720.00 rows=998876 width=0) (actual time=8.437..8.437 rows=1000000 loops=1)
+                                      Index Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                                      Buffers: shared read=800
+Planning:
+  Buffers: shared read=2
+Planning Time: 0.108 ms
+JIT:
+  Functions: 14
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.362 ms, Inlining 9.581 ms, Optimization 22.654 ms, Emission 16.811 ms, Total 49.408 ms
+Execution Time: 2262.538 ms

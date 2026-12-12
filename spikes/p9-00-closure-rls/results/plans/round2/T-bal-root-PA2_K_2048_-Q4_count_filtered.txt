@@ -1,0 +1,29 @@
+Aggregate  (cost=22220.03..22220.04 rows=1 width=8) (actual time=37.606..37.608 rows=1 loops=1)
+  Buffers: shared hit=143 read=17214
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.03 rows=1 width=1) (actual time=0.001..0.001 rows=1 loops=1)
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=2148.77..22219.65 rows=30 width=0) (actual time=2.837..37.588 rows=348 loops=1)
+        One-Time Filter: ($3 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+        Buffers: shared hit=143 read=17214
+        ->  Bitmap Heap Scan on orders t  (cost=2148.77..22219.65 rows=30 width=0) (actual time=2.826..37.543 rows=348 loops=1)
+              Recheck Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'shipped'::text))
+              Filter: (($0 OR (hashed SubPlan 3)) AND (lower(name) ~~ '%guzapo%'::text))
+              Rows Removed by Filter: 124306
+              Heap Blocks: exact=17254
+              Buffers: shared hit=141 read=17214
+              ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1645.70 rows=124528 width=0) (actual time=1.678..1.678 rows=124754 loops=1)
+                    Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'shipped'::text))
+                    Buffers: shared read=101
+              SubPlan 3
+                ->  Result  (cost=0.70..490.86 rows=4879 width=16) (never executed)
+                      One-Time Filter: (COALESCE($1, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                      InitPlan 2 (returns $1)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=16) (never executed)
+                      ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..490.86 rows=4879 width=16) (never executed)
+                            Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                            Heap Fetches: 0
+Planning Time: 0.066 ms
+Execution Time: 37.621 ms

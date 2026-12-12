@@ -1,0 +1,36 @@
+Limit  (cost=610995.66..610995.91 rows=100 width=40) (actual time=1833.628..1833.635 rows=100 loops=1)
+  Buffers: shared hit=2 read=25191
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.095..0.095 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=610995.40..611029.62 rows=13687 width=40) (actual time=1785.474..1785.477 rows=100 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''tefimi'' | ''havuto'':* | ''tefimihavuto'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''tefimi'' | ''havuto'':* | ''tefimihavuto'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=2 read=25191
+        ->  GroupAggregate  (cost=603047.10..610472.29 rows=13687 width=40) (actual time=1772.191..1785.122 rows=6054 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=2 read=25191
+              ->  Sort  (cost=603047.10..603081.31 rows=13687 width=78) (actual time=1772.153..1772.590 rows=6054 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 902kB
+                    Buffers: shared hit=2 read=25191
+                    ->  Result  (cost=10865.26..602106.76 rows=13687 width=78) (actual time=11.035..1771.300 rows=6054 loops=1)
+                          One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                          Buffers: shared hit=2 read=25191
+                          ->  Bitmap Heap Scan on search_document_node d  (cost=10865.26..602106.76 rows=13687 width=78) (actual time=10.931..1770.842 rows=6054 loops=1)
+                                Recheck Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''tefimi'' | ''havuto'':* | ''tefimihavuto'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''tefimi'' | ''havuto'':* | ''tefimihavuto'''::text))))
+                                Rows Removed by Filter: 993946
+                                Heap Blocks: exact=24391
+                                Buffers: shared read=25191
+                                ->  Bitmap Index Scan on ix_search_document_node_field  (cost=0.00..10861.83 rows=1011920 width=0) (actual time=8.749..8.749 rows=1000000 loops=1)
+                                      Index Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                      Buffers: shared read=800
+Planning:
+  Buffers: shared read=2
+Planning Time: 0.115 ms
+JIT:
+  Functions: 14
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.396 ms, Inlining 8.013 ms, Optimization 23.177 ms, Emission 16.988 ms, Total 48.574 ms
+Execution Time: 1834.087 ms

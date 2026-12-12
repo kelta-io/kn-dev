@@ -1,0 +1,23 @@
+Limit  (cost=21399.26..21399.36 rows=40 width=56) (actual time=28.878..28.885 rows=50 loops=1)
+  Buffers: shared hit=14279 read=3060
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.032..0.032 rows=1 loops=1)
+          Buffers: shared read=2
+  ->  Sort  (cost=21399.00..21399.10 rows=40 width=56) (actual time=28.877..28.881 rows=50 loops=1)
+        Sort Key: t.created_at, t.id
+        Sort Method: top-N heapsort  Memory: 65kB
+        Buffers: shared hit=14279 read=3060
+        ->  Result  (cost=1654.78..21397.94 rows=40 width=56) (actual time=3.041..28.816 rows=349 loops=1)
+              One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+              Buffers: shared hit=14279 read=3060
+              ->  Bitmap Heap Scan on orders t  (cost=1654.78..21397.44 rows=40 width=97) (actual time=3.001..27.990 rows=349 loops=1)
+                    Recheck Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'open'::text))
+                    Filter: (lower(name) ~~ '%sihobi%'::text)
+                    Rows Removed by Filter: 124909
+                    Heap Blocks: exact=17235
+                    Buffers: shared hit=14279 read=3058
+                    ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1654.75 rows=125033 width=0) (actual time=1.669..1.669 rows=125258 loops=1)
+                          Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'open'::text))
+                          Buffers: shared read=102
+Planning Time: 0.063 ms
+Execution Time: 28.904 ms

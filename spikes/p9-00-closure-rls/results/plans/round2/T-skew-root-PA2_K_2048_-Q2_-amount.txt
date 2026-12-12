@@ -1,0 +1,29 @@
+Limit  (cost=487.05..495.17 rows=50 width=54) (actual time=0.101..0.149 rows=50 loops=1)
+  Buffers: shared hit=57
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.03 rows=1 width=1) (actual time=0.001..0.001 rows=1 loops=1)
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.011..0.011 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Incremental Sort  (cost=486.75..122562.61 rows=751174 width=54) (actual time=0.101..0.146 rows=50 loops=1)
+        Sort Key: t.amount DESC, t.id DESC
+        Presorted Key: t.amount
+        Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 41kB  Peak Memory: 41kB
+        Buffers: shared hit=57
+        ->  Result  (cost=486.53..95707.78 rows=751174 width=54) (actual time=0.017..0.135 rows=52 loops=1)
+              One-Time Filter: ($3 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+              Buffers: shared hit=57
+              ->  Index Scan Backward using ix_orders_amount on orders t  (cost=486.53..86318.10 rows=751174 width=97) (actual time=0.003..0.016 rows=52 loops=1)
+                    Index Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                    Filter: ($0 OR (hashed SubPlan 3))
+                    Buffers: shared hit=55
+                    SubPlan 3
+                      ->  Result  (cost=0.70..474.46 rows=4659 width=16) (never executed)
+                            One-Time Filter: (COALESCE($1, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                            InitPlan 2 (returns $1)
+                              ->  Result  (cost=0.00..0.26 rows=1 width=16) (never executed)
+                            ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..474.46 rows=4659 width=16) (never executed)
+                                  Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                                  Heap Fetches: 0
+Planning Time: 0.046 ms
+Execution Time: 0.159 ms

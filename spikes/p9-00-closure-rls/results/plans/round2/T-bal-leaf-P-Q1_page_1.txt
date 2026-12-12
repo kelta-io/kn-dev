@@ -1,0 +1,28 @@
+Limit  (cost=9.54..16.62 rows=50 width=56) (actual time=0.638..182.868 rows=50 loops=1)
+  Buffers: shared hit=336380 read=30735
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.03 rows=1 width=1) (actual time=0.000..0.001 rows=1 loops=1)
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.011..0.012 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=9.24..106402.48 rows=751174 width=56) (actual time=0.637..182.858 rows=50 loops=1)
+        One-Time Filter: ($3 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+        Buffers: shared hit=336380 read=30735
+        ->  Index Scan using co_orders on orders t  (cost=9.24..97012.81 rows=751174 width=97) (actual time=0.623..182.603 rows=50 loops=1)
+              Index Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+              Filter: ($0 OR (hashed SubPlan 3))
+              Rows Removed by Filter: 363697
+              Buffers: shared hit=336378 read=30735
+              SubPlan 3
+                ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.014..0.015 rows=1 loops=1)
+                      One-Time Filter: (COALESCE($1, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                      Buffers: shared hit=5 read=1
+                      InitPlan 2 (returns $1)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.008..0.008 rows=1 loops=1)
+                              Buffers: shared hit=2
+                      ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.006..0.006 rows=1 loops=1)
+                            Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                            Heap Fetches: 0
+                            Buffers: shared hit=3 read=1
+Planning Time: 0.041 ms
+Execution Time: 182.891 ms

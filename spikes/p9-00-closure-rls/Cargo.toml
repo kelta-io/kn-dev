@@ -1,0 +1,23 @@
+# Spike p9/00 (kn-dev spec specs/p9/00-closure-rls-spike.md): closure-table RLS for the org tree.
+# A workspace of its own, not a member of kn-dev's: it ships in no binary and is deleted in slice
+# 03's PR. It reads kn-db by path (the DDL it renders today) and changes nothing there.
+[workspace]
+
+[package]
+name = "p9-closure-rls"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+kn-db = { path = "../../kn-sdk-rust/crates/kn-db" }
+rand = "0.9"
+rand_chacha = "0.9"
+rust_decimal = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "uuid", "rust_decimal", "macros"] }
+tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "time", "sync"] }
+uuid = { version = "1.18", features = ["v4", "v7", "serde"] }
