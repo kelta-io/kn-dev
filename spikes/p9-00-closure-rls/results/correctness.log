@@ -1,0 +1,82 @@
+load p9_correct T-bal: 10000 nodes, 100000 records
+load p9_correct T-skew: 10000 nodes, 100000 records
+load p9_correct T-noise: 1000 nodes, 20000 records
+p9_correct T-bal: 10000 nodes, depth 8, 100000 records
+  root       depth 0 subtree 10000 nodes, 100000 records
+  mid        depth 2 subtree 1111 nodes, 11915 records
+  leaf       depth 8 subtree 1 nodes, 14 records
+p9_correct T-skew: 10000 nodes, depth 8, 100000 records
+  root       depth 0 subtree 10000 nodes, 100000 records
+  mid-heavy  depth 1 subtree 6000 nodes, 64584 records
+  mid-light  depth 3 subtree 113 nodes, 942 records
+  leaf-max   depth 5 subtree 1 nodes, 15158 records
+  leaf-none  depth 8 subtree 1 nodes, 0 records
+p9_correct T-noise: 1000 nodes, depth 4, 20000 records
+loaded in 6s
+   Compiling p9-closure-rls v0.0.0 (./spikes/p9-00-closure-rls)
+    Finished `release` profile [optimized] target(s) in 6.68s
+     Running tests/correctness.rs (target/release/deps/correctness-3140e8b99163fd7c)
+
+running 11 tests
+test ancestor_not_visible_from_below ... ok
+test app_predicate_isolates_alone ... ok
+test fast_path_equals_closure ... ok
+test no_node_no_rows ... ok
+test other_tenant_node_refused ... ok
+test out_of_reach_write_refused ... ok
+test permissive_policy_leaks ... ok
+test policy_isolates_alone ... ok
+test root_sees_the_tenant ... ok
+test sibling_never_visible ... ok
+test with_check_has_no_fast_path ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 341.16s
+
+     Running tests/pgbouncer.rs (target/release/deps/pgbouncer-8b5552662176db93)
+
+running 1 test
+test binding_ends_with_the_transaction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.12s
+
+   Compiling p9-closure-rls v0.0.0 (./spikes/p9-00-closure-rls)
+    Finished `release` profile [optimized] target(s) in 15.12s
+     Running tests/correctness.rs (target/release/deps/correctness-3140e8b99163fd7c)
+
+running 11 tests
+test ancestor_not_visible_from_below ... ok
+test app_predicate_isolates_alone ... ok
+test fast_path_equals_closure ... ok
+test no_node_no_rows ... ok
+test other_tenant_node_refused ... ok
+test out_of_reach_write_refused ... ok
+test permissive_policy_leaks ... ok
+test policy_isolates_alone ... ok
+test root_sees_the_tenant ... ok
+test sibling_never_visible ... ok
+test with_check_has_no_fast_path ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 339.41s
+
+   Compiling p9-closure-rls v0.0.0 (./spikes/p9-00-closure-rls)
+    Finished `release` profile [optimized] target(s) in 3.92s
+     Running tests/moves.rs (target/release/deps/moves-541dae43da54e4b4)
+
+running 4 tests
+test concurrent_update_rechecks_reach ... ok
+test move_against_write_both_orders ... ok
+test move_is_atomic_to_readers ... R7: 200 moves, 866 snapshot checks
+ok
+test stress_keeps_closure_exact ... R8: 601s, 7832 moves, 25 cycles refused, 18715 snapshot checks, 1114562 inserts, 9 inserts refused by a move
+Error: only 7832 moves
+FAILED
+
+failures:
+
+failures:
+    stress_keeps_closure_exact
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 609.34s
+
+error: test failed, to rerun pass `--test moves`
+EXIT=101

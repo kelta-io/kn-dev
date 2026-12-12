@@ -1,0 +1,11 @@
+Result  (cost=0.69..8.72 rows=1 width=32) (actual time=0.029..0.029 rows=1 loops=1)
+  One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+  Buffers: shared hit=6
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.020..0.020 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Index Scan using tk_orders on orders t  (cost=0.42..8.45 rows=1 width=97) (actual time=0.005..0.005 rows=1 loops=1)
+        Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (id = 'af804a68-8e15-4586-80eb-036ba981e5f6'::uuid))
+        Buffers: shared hit=4
+Planning Time: 0.041 ms
+Execution Time: 0.035 ms

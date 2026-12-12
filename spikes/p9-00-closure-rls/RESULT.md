@@ -1,0 +1,120 @@
+# Spike p9/00: closure-table RLS: result
+
+> **Status: interim, 2026-12-12.** The correctness cases (R1–R16) are green. The timing criterion (spec
+> §2.6) **is not met yet**: 79 of 107 P+A2 cells meet §2.4 (71 before C7, below). The 28 misses
+> fall into four groups, all open (→ Open). Not a verdict on design call 1 yet.
+> Spec: [`specs/p9/00-closure-rls-spike.md`](../../specs/p9/00-closure-rls-spike.md).
+
+## Reproduce
+
+```bash
+spikes/p9-00-closure-rls/run.sh            # correctness, then the timing runs, ~3 h
+spikes/p9-00-closure-rls/run.sh correctness
+```
+
+`run.sh` uses `scripts/test-db.sh` clusters (PostgreSQL 15.19, `postgres:15@sha256:baa22e62…`,
+PgBouncer in transaction mode; settings in `results/postgres-settings.txt`), one for the correctness
+cases and fresh ones for the timing runs (each cluster ends itself after 2 h). Seed 900. Machine:
+Apple silicon laptop, 18 cores, Docker Desktop VM with 15.4 GiB. Times are client round trips
+through PgBouncer, one client.
+
+## The data set (§2.2)
+
+| Tenant | Nodes | Max depth | Records | Reach points (subtree nodes / records) |
+|---|---|---|---|---|
+| T-bal | 10,000 | 8 | 1,000,000 | root; mid, depth 2 (1,111 / 111,637); leaf, depth 8 (1 / 141) |
+| T-skew | 10,000 | 8 | 1,000,000 | root; mid-heavy, depth 1 (6,000 / 698,593); mid-light, depth 3 (248 / 9,611); leaf-max (1 / 71,081); leaf-none (1 / 0) |
+| T-noise | 1,000 | 4 | 200,000 | — |
+
+Deviation: Zipf s = 1.1 over 8,000 holder nodes puts ~15 % of T-skew's records on its top node, not
+~10 %; kept as the spec's s.
+
+## Correctness (§2.5)
+
+**R1–R16 pass** on `p9_correct` (the same tree shapes, 100,000 records per tree), directly and
+through PgBouncer (R13 only through it), with the chosen form (E2 F1, C6, C7):
+`results/correctness-c7.log` and `results/moves-bouncer-c7.log` (`results/correctness.log` is the
+first run, whose direct stage predates C7).
+
+- **R8** ran 602 s with 4 movers, 8 readers and 4 writers: 38,221 moves, 54 cycles and 13,889
+  moves deeper than 12 refused, 18,457 snapshot checks, 1,253,956 inserts. Afterwards the closure
+  equalled the transitive closure of the parent pointers, depths included.
+- **The depth cap is part of the test.** The first 10-minute run had no cap and kept the closure
+  exact, but made only 7,832 moves: random moves drifted T-bal to depth 129, and its closure grew
+  from ~70,000 rows to 639,000, so each move cost more. The movers now refuse a move that puts a
+  node deeper than 12, as slice 01's `quota.max-tree-depth` will (`move_subtree_capped`).
+- **The negative controls behave:** a permissive `org_node_reach` leaks (R16), and RLS off with
+  no app predicate leaks (R14).
+
+## Round 1: the policy forms (§2.3)
+
+Under P (policy only) on T-bal: `results/round1-e1-e3.md` (E1–E3 × F0/F1 with today's
+`tenant_isolation`) and `results/round1.md` (E2 F1 and E4 F1 with C6).
+
+- **No form isolates cheaply on its own at a leaf.** The policy's settings are read at execution, so
+  every form keeps root's plan (the creation-order index) at a leaf: Q1 page 1 at a 141-record leaf
+  costs 160–180 ms in every form. A2 (the reach as a bound array in the app predicate) is required,
+  as C5 expected: it brings the leaf to ~1 ms.
+- **F0 is out.** Without the fast path, root reads a 10,000-element reach per statement; E3 F0 at
+  root costs 3 s for Q1.
+- **E3 and E4 (an array init plan) are out.** `= ANY(<array param>)` is a linear search per row:
+  T-bal mid (1,111 nodes) counts in 1.3 s.
+- **E2 F1 is chosen**: the hashed `IN` subplan, with the root fast path.
+- **C6 (new): a second policy unfolds `tenant_isolation`.** Alone, `tenant_isolation`'s
+  `tenant_id = COALESCE((SELECT kn_pinned_tenant()), current_setting(…)::uuid)` meets the query's
+  own `tenant_id = $1` in an equivalence class and becomes a one-time filter. With any restrictive
+  second policy (even `org_node_id IS NOT NULL`) it stays a per-row filter, so `current_setting()`
+  runs once per row: a root count went from 26 ms to 210–250 ms in every form. Rewriting it as one
+  init plan, `tenant_id = (SELECT COALESCE(kn_pinned_tenant(), current_setting(…)::uuid))`, makes
+  every row compare with a parameter: root count 54 ms, root aggregate 101 ms (B 26 and 101).
+- **C7 (new): `WITH CHECK` is the point probe (E1).** In the `IN` form it hashes the whole reach for
+  every statement: an insert at root took 1.8 ms; with `EXISTS (… c.descendant_id = org_node_id)`
+  it takes 0.1 ms (EXPLAIN ANALYZE, T-bal root). Re-timed (`results/round2-c7.md`, Q7 and Q8
+  only): an insert at root p99 0.37 ms (B 0.54), and 17 of the 29 single-record cells pass (9
+  before).
+
+## Round 2: the matrix under B and P+A2 (§2.4)
+
+E2 F1, C6, K = 2048: `results/round2.md`, `results/round2.json`, plans under
+`results/plans/round2/`; Q7 and Q8 re-timed with C7 in `results/round2-c7.md` (its own baseline,
+taken in the same run). P and P+A1 were not run in round 2 (round 1 shows P; time, below).
+
+**79 of 107 cells meet their target.** The 28 misses:
+
+| Group | Cells | Worst (p99, ms) | Cause | Status |
+|---|---|---|---|---|
+| Single-record reads and writes (Q7, Q8) below the root | 12 | Q8 update at T-skew mid-heavy: 4.5, B 1.6 | A2 reads the reach in its own statement (one more round trip, ~0.25 ms at a leaf), then binds up to K ids for a one-row statement (T-bal mid: 1,111); above K (mid-heavy) the policy and A1 each hash the reach | open (→ Open 1) |
+| Lists, counts, aggregate and search over a reach above K that holds most of the tenant (T-skew mid-heavy: 6,000 nodes, 70 % of rows) | 5 | Q4 filtered: 448, B 38 | A2 falls back to A1, so the policy and the predicate each probe a 6,000-entry hash per row, without the indexes or plans the baseline uses | open (→ Open 2) |
+| At root: counts, the aggregate, search, page 20 and Q3 | 7 | Q4 at T-bal root: 64, B 28 | the baseline counts from an index-only scan of `ix_orders_status`; the policy needs `org_node_id` from the heap; search and page 20 pay the same per row | partly fixed by C6 (counts from 9× to 2.3×); open (→ Open 3) |
+| Page 20, and one filtered count, at a mid-size reach | 4 | T-skew mid-light page 20: 66, B 2.6 | plan choice for `OFFSET 950` with the bound array | open (→ Open 4) |
+
+Everything else meets its target, and most narrow reaches are far below the baseline: T-bal leaf Q1
+~1 ms (P alone: 175 ms), T-bal mid count 16 ms (B 28), T-skew mid-light aggregate 9 ms (B 124).
+
+## Deviations from §2.3
+
+- **Samples.** Each (configuration, query, reach point) takes 500 samples or stops after 15 s once
+  it has 20 (`P9_CELL_SECS`, `P9_MIN_SAMPLES`); warm-ups are 20 or 10 s once 6 have run. Searches
+  cost ~2 s at root (no GIN index, as kn-core's 0043), so their p99 rests on ~20 samples. The test
+  cluster ends itself after 2 h, which a full 500-sample matrix of four configurations exceeds.
+- **Round 2 ran B and P+A2 only**, the configuration §2.6 judges. P is characterised by round 1.
+- **Q1's order is core's actual default**, `createdAt ASC, id ASC` (core-query `sql.rs`), not
+  descending as §2.4 says.
+- Q6 times the search statement and the labels re-check together; Q8 times the row lock and the
+  update together; history and outbox writes (the same in every configuration) are left out.
+
+## Open
+
+1. **Single-record operations.** Time Q7/Q8 with no app predicate on a by-id statement (the
+   policy alone isolates, R15, and the primary key picks the plan), and with a per-request reach
+   (read once per request, or cached with the session's assignment and dropped on `ConfigChanged`
+   of the tree) instead of a lookup per statement.
+2. **A large non-root reach.** Read the T-skew mid-heavy plans; try A1 without the duplicate policy
+   probe, a node-order scan, and the complement (`NOT IN` the excluded subtrees) when the reach
+   holds most of the nodes. If none closes it, find the largest reach share that passes, for the
+   tree caps (Q2).
+3. **Root count.** An index that serves both a count and the policy (`org_node_id` in an index the
+   count can scan index-only), or accept root counts at ~2× as a stated cost.
+4. **Page 20 at narrow reaches.** Read the plans; likely `plan_cache_mode` or the array's estimate.
+5. **The `ltree` fallback (§2.7)** if 2 stays open: it faces the same large-reach scan.
+6. Q9 (node moves under load), the binding's cost and the K sweep (`run.sh bench2`) are not run yet.
