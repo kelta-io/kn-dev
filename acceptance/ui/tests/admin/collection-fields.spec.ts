@@ -87,7 +87,7 @@ test.describe('Collection Fields', () => {
 
     const form = dialog(page);
     await expect(form.getByLabel('Name', { exact: true })).toBeDisabled();
-    await expect(form.getByLabel('Type')).toBeDisabled();
+    await expect(form.getByLabel('Type', { exact: true })).toBeDisabled();
     await expect(form.getByText('Cannot change after creation').first()).toBeVisible();
     await form.getByLabel('Display name').fill('Renamed Field');
     await form.getByRole('button', { name: 'Save' }).click();

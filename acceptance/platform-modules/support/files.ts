@@ -145,7 +145,9 @@ export function createAttachment(
 }
 
 export function uploadOf(result: ApiResult): Upload {
-  const meta = result.body.meta;
+  // The resource's own meta (kn-protocol openapi/modules/kn-files.yaml `createdDocument`).
+  const data = result.body.data;
+  const meta = isRecord(data) ? data.meta : undefined;
   if (!isRecord(meta) || !isRecord(meta.upload)) throw new Error(`no meta.upload: ${show(result)}`);
   const upload = meta.upload;
   const headers = isRecord(upload.headers) ? (upload.headers as Record<string, string>) : {};
