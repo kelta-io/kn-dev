@@ -18,7 +18,7 @@
  */
 import type { APIRequestContext } from '@playwright/test';
 
-import { admin, call, errorsOf, expectError, need, platformAdmin, resourceOf, show, tenantB, type Client, type Resource } from '../support/api';
+import { admin, call, errorsOf, expectError, isRecord, need, platformAdmin, resourceOf, show, tenantB, type Client, type Resource } from '../support/api';
 import {
   ALERTS,
   COLLECTIONS,
@@ -119,7 +119,10 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   // C1: the install
   // -------------------------------------------------------------------------------------------
 
-  test('the install plan creates the five collections, and its consent asks for no route, job, credential or object grant', async ({ request }) => {
+  test("the install plan creates the five collections, and its consent asks for exactly p6/02's grants, job and route", async ({ request }) => {
+    // Spec p6/01 C1 as widened by p6/02 C1 (the version under test is p6/02's): object grants on
+    // the five collections and `users`, `users` cut to `email`, `status` and `locale`, the
+    // `fan-out` job, the `observation-batches` route behind KN_ALERTING__INGEST, no credential.
     need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN: tenant A already has kn-alerting installed');
     const client = tenantB as Client;
     const plan = await planOf(request, client, { operation: 'install', versionId: versionId as string });
@@ -127,11 +130,34 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     expect(blockersOf(plan), show(plan)).toEqual([]);
     const text = JSON.stringify(attributes.package);
     for (const name of COLLECTIONS) expect(text, `the plan creates ${name}`).toContain(name);
-    const consent = JSON.stringify(attributes.consent ?? {});
-    for (const absent of ['"route"', '"job"', '"credential"']) expect(consent, `no ${absent} in the consent`).not.toContain(absent);
-    const grants = (attributes.consent as Record<string, unknown> | undefined)?.grants;
-    const objects = (grants as Record<string, unknown> | undefined)?.objects;
-    expect(Array.isArray(objects) ? objects : [], show(plan)).toEqual([]);
+    const consent = isRecord(attributes.consent) ? attributes.consent : {};
+    const grants = isRecord(consent.grants) ? consent.grants : {};
+    const objects = Array.isArray(grants.objects) ? grants.objects.filter(isRecord) : [];
+    expect(
+      objects.map((o) => ({ collection: o.collection, actions: o.actions })),
+      show(plan),
+    ).toEqual([
+      { collection: 'kn_alerting_targets', actions: ['read'] },
+      { collection: 'kn_alerting_watches', actions: ['read'] },
+      { collection: 'kn_alerting_slots', actions: ['read', 'create', 'edit'] },
+      { collection: 'kn_alerting_alerts', actions: ['read', 'create', 'edit'] },
+      { collection: 'kn_alerting_deliveries', actions: ['read', 'create', 'edit'] },
+      { collection: 'users', actions: ['read'] },
+    ]);
+    const fields = Array.isArray(grants.fields) ? grants.fields.filter(isRecord) : [];
+    const shown = fields.filter((f) => f.collection === 'users' && f.visibility !== 'HIDDEN').map((f) => f.field);
+    expect(shown, 'no users field is granted beyond the default').toEqual([]);
+    const hidden = new Set(fields.filter((f) => f.collection === 'users' && f.visibility === 'HIDDEN').map((f) => f.field));
+    for (const kept of ['email', 'status', 'locale']) expect(hidden.has(kept), `users.${kept} stays visible`).toBe(false);
+    const capabilities = Array.isArray(consent.capabilities) ? consent.capabilities.filter(isRecord) : [];
+    expect(
+      capabilities.map((c) => ({ kind: c.kind, key: c.key, permission: c.permission })),
+      show(plan),
+    ).toEqual([
+      { kind: 'job', key: 'fan-out', permission: undefined },
+      { kind: 'route', key: 'observation-batches', permission: 'KN_ALERTING__INGEST' },
+    ]);
+    expect(consent.credentials ?? [], show(plan)).toEqual([]);
   });
 
   test('the first install needs allowDestructive and then applies', async ({ request }) => {

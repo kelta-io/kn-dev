@@ -7,9 +7,9 @@
  * `quota.max-sandboxes` (default 3), but its name and slug stay taken, so names are unique per run.
  */
 import { expect, test } from '@playwright/test';
-import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, patClient, platformAdmin, show, type ApiResult } from '../support/api';
+import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, patClient, show, type ApiResult } from '../support/api';
 import { createCollection, dropCollection, type Built } from '../support/fixtures';
-import { tenantSlug } from '../support/platform';
+import { platformAdmin, tenantSlug } from '../support/platform';
 import {
   SANDBOXES,
   activeSandbox,

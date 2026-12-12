@@ -215,7 +215,7 @@ admin holding `MODIFY_ALL_DATA`.
 
 | Rule | Test |
 |---|---|
-| C1 | `the install plan creates the five collections, and its consent asks for no route, job, credential or object grant` |
+| C1 | `the install plan creates the five collections, and its consent asks for exactly p6/02's grants, job and route` (the version under test is p6/02's, whose C1 widens this consent) |
 | C1 | `the first install needs allowDestructive and then applies` |
 | R1, C2 | `a second target with the same source and externalId is refused; another source is allowed` |
 | R1, C2 | `a target's source and externalId cannot be changed` |

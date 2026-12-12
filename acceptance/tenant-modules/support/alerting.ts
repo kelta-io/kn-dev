@@ -553,6 +553,35 @@ export interface Poller {
 }
 
 /**
+ * Grants `owner`'s own profile each of `system` it does not hold yet. An admin may give a
+ * connected app only what they hold themselves (spec p5/08 C4, `CONSENT_EXCEEDS_CALLER`), and a
+ * module's permission is held by no profile until an admin grants it (spec p6/02 C4: the admin
+ * holds `KN_ALERTING__INGEST` before creating the poller's app).
+ */
+async function holdSystem(request: APIRequestContext, owner: Client, system: readonly string[]): Promise<void> {
+  if (system.length === 0) return;
+  const me = await call(request, owner, 'GET', '/api/me');
+  expect(me.status, show(me)).toBe(200);
+  const linkage = resourceOf(me).relationships?.profile?.data;
+  const profile = isRecord(linkage) && typeof linkage.id === 'string' ? linkage.id : null;
+  expect(profile, `${owner.label} has a profile: ${show(me)}`).not.toBeNull();
+  const permissions = await call(request, owner, 'GET', '/api/me/permissions');
+  expect(permissions.status, show(permissions)).toBe(200);
+  const held = resourceOf(permissions).attributes.systemPermissions;
+  const holds = (name: string): boolean => isRecord(held) && held[name] === true;
+  for (const permission of system.filter((name) => !holds(name))) {
+    const granted = await call(
+      request,
+      owner,
+      'POST',
+      '/api/profile-system-permissions',
+      doc('profile-system-permissions', { permissionName: permission }, { profileId: to('profiles', profile) }),
+    );
+    expect(granted.status, `${owner.label} holds ${permission}: ${show(granted)}`).toBe(201);
+  }
+}
+
+/**
  * Creates a machine app in `owner`'s tenant (`client_credentials`, `scopes: [api]`, `system` as its
  * `permissions.system`), mints its secret on `issuer` and gets a machine token at the issuer's
  * token endpoint with `client_secret_basic`. The token lives `ttlSeconds`: by default an hour,
@@ -566,6 +595,7 @@ export async function createPoller(
   label = 'poller',
   ttlSeconds = 3600,
 ): Promise<Poller> {
+  await holdSystem(request, owner, system);
   const created = await create(request, owner, '/api/connected-apps', 'connected-apps', {
     name: uniqueName('acc-p602').replace(/_/g, '-').toLowerCase(),
     clientType: 'confidential',
