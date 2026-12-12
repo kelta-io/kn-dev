@@ -12,7 +12,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { gateOnSettingsSlices, admin, adminRead, call, member } from '../support/settings';
-import { CORE_QUOTAS, GUEST_BUDGETS, QUOTA_KEYS, quotaReadOf, quotaReadsOf, utcDay } from '../support/quotas';
+import { CORE_QUOTAS, COUNTERLESS_QUOTAS, QUOTA_KEYS, quotaReadOf, quotaReadsOf, utcDay } from '../support/quotas';
 import { forSlice } from '../support/slices';
 
 gateOnSettingsSlices();
@@ -48,8 +48,8 @@ test.describe('P2.06 quotas', forSlice('p2/06'), () => {
       expect(keys, 'the category lists every core quota').toContain(key);
     }
     for (const quota of quotas) {
-      if ((GUEST_BUDGETS as readonly string[]).includes(quota.key)) {
-        expect(quota.usage, `${quota.key} is a budget with no counter`).toBeUndefined();
+      if ((COUNTERLESS_QUOTAS as readonly string[]).includes(quota.key)) {
+        expect(quota.usage, `${quota.key} has no counter`).toBeUndefined();
         continue;
       }
       expect(quota.usage, `${quota.key} has meta.usage`).toBeDefined();
