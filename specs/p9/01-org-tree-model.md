@@ -1,6 +1,6 @@
 # P9.01 — Org tree model
 
-> **Status:** ✅ Built (PR_LINK, implementer, 2026-12-12; Craig reviews it, CLAUDE.md rule 10).
+> **Status:** ✅ Built ([#1026](https://github.com/kelta-io/kn-dev/pull/1026), implementer, 2026-12-12; Craig reviews it, CLAUDE.md rule 10).
 > Every rule of the test map has a passing test, `acceptance/org-tree` passes 24 of 24 twice on a
 > local all-in-one test stack, and the gaps the build found are settled in §6 → What the build
 > settled. Spec: Craig approved the draft ([#1022](https://github.com/kelta-io/kn-dev/pull/1022),
