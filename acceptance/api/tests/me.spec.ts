@@ -208,7 +208,7 @@ test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
     const me = resourceOf(plain);
     expect(me.type).toBe('principals');
     expect(Object.keys(me.attributes).sort(), JSON.stringify(me.attributes)).toEqual(
-      ['displayName', 'email', 'emailVerifiedAt', 'platformAdmin', 'status', 'timeZone', 'userType'],
+      ['displayName', 'email', 'emailVerifiedAt', 'locale', 'platformAdmin', 'status', 'timeZone', 'userType'],
     );
     expect(me.attributes.platformAdmin, 'a tenant admin is not a platform admin').toBe(false);
     for (const name of ['user', 'profile', 'tenant', 'permissions']) {
