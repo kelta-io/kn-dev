@@ -2,7 +2,8 @@
 
 > **Status:** 🔵 Building (implementer, 2026-12-11; Craig decided Q1 and Q2 as recommended the same
 > day, → §5). Interim result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
-> (correctness green; timing not met yet, four groups of misses). Blocking for Phase 9: its result decides design
+> (correctness green; 98 of 107 timing cells pass with C6–C10; the misses are mostly one shape, a
+> non-root reach holding most of the tenant). Blocking for Phase 9: its result decides design
 > call 1 of [`README.md`](README.md) and fixes the policy text slices 01 and 03 build. Not a
 > security slice by path: the spike's code lives under `spikes/` and ships in no binary. The
 > slices that build on its result are security slices.

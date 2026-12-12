@@ -1,0 +1,36 @@
+Limit  (cost=615758.17..615758.42 rows=100 width=40) (actual time=2273.688..2273.696 rows=100 loops=1)
+  Buffers: shared hit=2 read=25191
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.064..0.064 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=615757.91..615793.90 rows=14399 width=40) (actual time=2225.893..2225.897 rows=100 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''beniji'' | ''jisuro'':* | ''benijijisuro'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''beniji'' | ''jisuro'':* | ''benijijisuro'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=2 read=25191
+        ->  GroupAggregate  (cost=607396.13..615207.59 rows=14399 width=40) (actual time=2210.110..2225.546 rows=5884 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=2 read=25191
+              ->  Sort  (cost=607396.13..607432.13 rows=14399 width=78) (actual time=2210.070..2210.398 rows=5884 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 882kB
+                    Buffers: shared hit=2 read=25191
+                    ->  Result  (cost=10948.89..606401.61 rows=14399 width=78) (actual time=10.245..2209.185 rows=5884 loops=1)
+                          One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                          Buffers: shared hit=2 read=25191
+                          ->  Bitmap Heap Scan on search_document_node d  (cost=10948.89..606401.61 rows=14399 width=78) (actual time=10.174..2208.724 rows=5884 loops=1)
+                                Recheck Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''beniji'' | ''jisuro'':* | ''benijijisuro'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''beniji'' | ''jisuro'':* | ''benijijisuro'''::text))))
+                                Rows Removed by Filter: 994116
+                                Heap Blocks: exact=24391
+                                Buffers: shared read=25191
+                                ->  Bitmap Index Scan on ix_search_document_node_field  (cost=0.00..10945.28 rows=1019847 width=0) (actual time=8.335..8.335 rows=1000000 loops=1)
+                                      Index Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                      Buffers: shared read=800
+Planning:
+  Buffers: shared read=2
+Planning Time: 0.094 ms
+JIT:
+  Functions: 14
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.512 ms, Inlining 9.935 ms, Optimization 22.084 ms, Emission 15.799 ms, Total 48.332 ms
+Execution Time: 2274.262 ms

@@ -1,0 +1,23 @@
+Limit  (cost=21721.89..21721.99 rows=40 width=56) (actual time=34.623..34.628 rows=50 loops=1)
+  Buffers: shared read=17441
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.021..0.021 rows=1 loops=1)
+          Buffers: shared read=2
+  ->  Sort  (cost=21721.63..21721.73 rows=40 width=56) (actual time=34.623..34.626 rows=50 loops=1)
+        Sort Key: t.created_at, t.id
+        Sort Method: top-N heapsort  Memory: 67kB
+        Buffers: shared read=17441
+        ->  Result  (cost=1668.99..21720.57 rows=40 width=56) (actual time=3.117..34.571 rows=364 loops=1)
+              One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+              Buffers: shared read=17441
+              ->  Bitmap Heap Scan on orders t  (cost=1668.99..21720.07 rows=40 width=97) (actual time=3.091..33.838 rows=364 loops=1)
+                    Recheck Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'billed'::text))
+                    Filter: (lower(name) ~~ '%gurara%'::text)
+                    Rows Removed by Filter: 125123
+                    Heap Blocks: exact=17337
+                    Buffers: shared read=17439
+                    ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1668.96 rows=126454 width=0) (actual time=1.653..1.653 rows=126127 loops=1)
+                          Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'billed'::text))
+                          Buffers: shared read=102
+Planning Time: 0.039 ms
+Execution Time: 34.642 ms

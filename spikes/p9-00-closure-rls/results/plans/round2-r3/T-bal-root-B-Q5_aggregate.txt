@@ -1,0 +1,21 @@
+Limit  (cost=37453.11..37453.13 rows=8 width=78) (actual time=190.936..190.937 rows=8 loops=1)
+  Buffers: shared hit=16352 read=1103
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.031..0.031 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=37452.85..37452.87 rows=8 width=78) (actual time=190.935..190.936 rows=8 loops=1)
+        Sort Key: (count(*)) DESC, (convert_to(t.status, 'UTF8'::name COLLATE "default"))
+        Sort Method: quicksort  Memory: 26kB
+        Buffers: shared hit=16352 read=1103
+        ->  HashAggregate  (cost=37452.51..37452.73 rows=8 width=78) (actual time=190.924..190.931 rows=8 loops=1)
+              Group Key: t.status
+              Batches: 1  Memory Usage: 24kB
+              Buffers: shared hit=16352 read=1103
+              ->  Result  (cost=0.01..29952.70 rows=999975 width=12) (actual time=0.109..101.524 rows=1000000 loops=1)
+                    One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                    Buffers: shared hit=16352 read=1103
+                    ->  Seq Scan on orders t  (cost=0.01..29952.70 rows=999975 width=12) (actual time=0.076..49.515 rows=1000000 loops=1)
+                          Filter: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                          Buffers: shared hit=16350 read=1103
+Planning Time: 0.050 ms
+Execution Time: 190.954 ms

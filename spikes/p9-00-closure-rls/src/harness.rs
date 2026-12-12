@@ -29,6 +29,7 @@ pub fn form() -> (Reach, Fast) {
     };
     let fast = match std::env::var("P9_FAST").as_deref() {
         Ok("F0") => Fast::F0,
+        Ok("F2") => Fast::F2,
         _ => Fast::F1,
     };
     (reach, fast)
@@ -56,9 +57,36 @@ pub fn tree_scoped(ds: &Dataset) -> Vec<String> {
     v
 }
 
+/// F2's root role, made once per database: the app role's table grants, and the app role may
+/// `SET ROLE` to it.
+async fn root_role(admin: &mut PgConnection, ds: &Dataset) -> Result<()> {
+    let (root, app) = (schema::ROOT_ROLE, db::APP_ROLE);
+    let mut schemas: Vec<String> = ds
+        .tenants
+        .iter()
+        .map(|t| format!("\"t_{}\"", t.id.simple()))
+        .collect();
+    schemas.extend(["public".to_owned(), "kn_data".to_owned()]);
+    let schemas = schemas.join(", ");
+    let sql = format!(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{root}') THEN \
+           CREATE ROLE {root} NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$; \
+         GRANT {root} TO {app}; \
+         GRANT USAGE ON SCHEMA {schemas} TO {root}; \
+         GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schemas} TO {root}"
+    );
+    admin.execute(sqlx::raw_sql(AssertSqlSafe(sql))).await?;
+    Ok(())
+}
+
 /// Replaces `org_node_reach` on every tree-scoped table (`None`: drops it, the baseline).
 pub async fn set_policy(ds: &Dataset, form: Option<(Reach, Fast)>, permissive: bool) -> Result<()> {
     let mut admin = db::admin(&ds.db).await?;
+    root_role(&mut admin, ds).await?;
+    db::ROOT_ROLE_BINDING.store(
+        matches!(form, Some((_, Fast::F2))),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     admin.execute(sqlx::raw_sql("SET ROLE kn_platform")).await?;
     for t in tree_scoped(ds) {
         admin

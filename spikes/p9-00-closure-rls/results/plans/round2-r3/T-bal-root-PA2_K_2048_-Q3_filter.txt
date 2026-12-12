@@ -1,0 +1,23 @@
+Limit  (cost=21549.72..21549.81 rows=39 width=56) (actual time=37.026..37.031 rows=50 loops=1)
+  Buffers: shared hit=143 read=17249
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.011..0.011 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=21549.45..21549.54 rows=39 width=56) (actual time=37.026..37.029 rows=50 loops=1)
+        Sort Key: t.created_at, t.id
+        Sort Method: top-N heapsort  Memory: 69kB
+        Buffers: shared hit=143 read=17249
+        ->  Result  (cost=1623.27..21548.41 rows=39 width=56) (actual time=2.870..36.964 rows=384 loops=1)
+              One-Time Filter: ($0 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+              Buffers: shared hit=143 read=17249
+              ->  Bitmap Heap Scan on orders t  (cost=1623.27..21547.93 rows=39 width=97) (actual time=2.854..36.106 rows=384 loops=1)
+                    Recheck Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'billed'::text))
+                    Filter: (lower(name) ~~ '%kokipa%'::text)
+                    Rows Removed by Filter: 124922
+                    Heap Blocks: exact=17288
+                    Buffers: shared hit=141 read=17249
+                    ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1623.25 rows=122283 width=0) (actual time=1.597..1.597 rows=125597 loops=1)
+                          Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'billed'::text))
+                          Buffers: shared read=102
+Planning Time: 0.023 ms
+Execution Time: 37.045 ms

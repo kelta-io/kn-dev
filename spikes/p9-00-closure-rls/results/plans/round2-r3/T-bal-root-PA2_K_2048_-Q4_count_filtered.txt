@@ -1,0 +1,19 @@
+Aggregate  (cost=21503.76..21503.77 rows=1 width=8) (actual time=36.310..36.311 rows=1 loops=1)
+  Buffers: shared hit=143 read=17211
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=1605.76..21503.40 rows=39 width=0) (actual time=2.724..36.289 rows=392 loops=1)
+        One-Time Filter: ($0 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+        Buffers: shared hit=143 read=17211
+        ->  Bitmap Heap Scan on orders t  (cost=1605.76..21503.40 rows=39 width=0) (actual time=2.713..36.255 rows=392 loops=1)
+              Recheck Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'draft'::text))
+              Filter: (lower(name) ~~ '%remuza%'::text)
+              Rows Removed by Filter: 124134
+              Heap Blocks: exact=17251
+              Buffers: shared hit=141 read=17211
+              ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1605.74 rows=120932 width=0) (actual time=1.556..1.556 rows=124629 loops=1)
+                    Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'draft'::text))
+                    Buffers: shared read=101
+Planning Time: 0.016 ms
+Execution Time: 36.319 ms

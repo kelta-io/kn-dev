@@ -1,0 +1,202 @@
+[
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 39.937332999999995,
+      "p99_ms": 44.801417,
+      "max_ms": 50.679708
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.937332999999995,
+      "p99_ms": 44.801417,
+      "max_ms": 50.679708
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 41.144042,
+      "p99_ms": 47.302334,
+      "max_ms": 62.254291
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.937332999999995,
+      "p99_ms": 44.801417,
+      "max_ms": 50.679708
+    },
+    "target": "p50 ≤ 44.13, p99 ≤ 54.26",
+    "pass": true
+  },
+  {
+    "tree": "T-bal",
+    "point": "mid",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 42.12025,
+      "p99_ms": 59.591208,
+      "max_ms": 69.808667
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.937332999999995,
+      "p99_ms": 44.801417,
+      "max_ms": 50.679708
+    },
+    "target": "p99 ≤ 56.00",
+    "pass": false
+  },
+  {
+    "tree": "T-bal",
+    "point": "leaf",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.8514170000000001,
+      "p99_ms": 1.393583,
+      "max_ms": 2.053042
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.937332999999995,
+      "p99_ms": 44.801417,
+      "max_ms": 50.679708
+    },
+    "target": "p99 ≤ 56.00",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 33.288917,
+      "p99_ms": 39.032833000000004,
+      "max_ms": 46.417416
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "target": "p50 ≤ 43.32, p99 ≤ 51.12",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-heavy",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 40.100916,
+      "p99_ms": 47.191458,
+      "max_ms": 48.726916
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "target": "p99 ≤ 52.73",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-light",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 7.331875,
+      "p99_ms": 10.599666000000001,
+      "max_ms": 14.25375
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "target": "p99 ≤ 52.73",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-max",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 28.962875,
+      "p99_ms": 34.018874999999994,
+      "max_ms": 38.114416999999996
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "target": "p99 ≤ 52.73",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-none",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count filtered",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.691125,
+      "p99_ms": 0.95875,
+      "max_ms": 1.093833
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 39.199375,
+      "p99_ms": 42.181625,
+      "max_ms": 51.520833
+    },
+    "target": "p99 ≤ 52.73",
+    "pass": true
+  }
+]

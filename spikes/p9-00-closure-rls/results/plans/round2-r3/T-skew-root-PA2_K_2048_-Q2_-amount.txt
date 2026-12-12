@@ -1,0 +1,18 @@
+Limit  (cost=0.91..7.59 rows=50 width=54) (actual time=0.093..0.140 rows=50 loops=1)
+  Buffers: shared hit=57
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Incremental Sort  (cost=0.64..131567.87 rows=984900 width=54) (actual time=0.093..0.140 rows=50 loops=1)
+        Sort Key: t.amount DESC, t.id DESC
+        Presorted Key: t.amount
+        Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 41kB  Peak Memory: 41kB
+        Buffers: shared hit=57
+        ->  Result  (cost=0.42..96476.86 rows=984900 width=54) (actual time=0.015..0.129 rows=52 loops=1)
+              One-Time Filter: ($0 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+              Buffers: shared hit=57
+              ->  Index Scan Backward using ix_orders_amount on orders t  (cost=0.42..84165.61 rows=984900 width=97) (actual time=0.003..0.014 rows=52 loops=1)
+                    Index Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                    Buffers: shared hit=55
+Planning Time: 0.018 ms
+Execution Time: 0.147 ms

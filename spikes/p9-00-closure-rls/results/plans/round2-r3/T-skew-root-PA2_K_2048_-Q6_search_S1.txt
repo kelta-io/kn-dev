@@ -1,0 +1,36 @@
+Limit  (cost=595271.79..595272.04 rows=100 width=40) (actual time=2294.990..2294.998 rows=100 loops=1)
+  Buffers: shared hit=3965 read=19060
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.043..0.044 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=595271.53..595307.00 rows=14189 width=40) (actual time=2228.467..2228.471 rows=100 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''mizeti'' | ''ramisu'':* | ''mizetiramisu'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''mizeti'' | ''ramisu'':* | ''mizetiramisu'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=3965 read=19060
+        ->  GroupAggregate  (cost=587031.70..594729.23 rows=14189 width=40) (actual time=2212.222..2228.096 rows=5851 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=3965 read=19060
+              ->  Sort  (cost=587031.70..587067.17 rows=14189 width=78) (actual time=2212.181..2212.485 rows=5851 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 878kB
+                    Buffers: shared hit=3965 read=19060
+                    ->  Result  (cost=10641.25..586053.19 rows=14189 width=78) (actual time=10.182..2211.319 rows=5851 loops=1)
+                          One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                          Buffers: shared hit=3965 read=19060
+                          ->  Bitmap Heap Scan on search_document d  (cost=10641.25..586053.19 rows=14189 width=78) (actual time=10.132..2210.901 rows=5851 loops=1)
+                                Recheck Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                                Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''mizeti'' | ''ramisu'':* | ''mizetiramisu'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''mizeti'' | ''ramisu'':* | ''mizetiramisu'''::text))))
+                                Rows Removed by Filter: 994149
+                                Heap Blocks: exact=22223
+                                Buffers: shared hit=3963 read=19060
+                                ->  Bitmap Index Scan on ix_search_document_field  (cost=0.00..10637.69 rows=991102 width=0) (actual time=8.477..8.477 rows=1000000 loops=1)
+                                      Index Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                                      Buffers: shared read=800
+Planning:
+  Buffers: shared hit=2
+Planning Time: 0.054 ms
+JIT:
+  Functions: 14
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.289 ms, Inlining 28.572 ms, Optimization 21.858 ms, Emission 16.123 ms, Total 66.842 ms
+Execution Time: 2295.341 ms

@@ -1,0 +1,14 @@
+Aggregate  (cost=23545.99..23546.00 rows=1 width=8) (actual time=113.184..113.185 rows=1 loops=1)
+  Buffers: shared hit=982
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.013..0.013 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=0.42..21074.35 rows=988546 width=0) (actual time=0.018..83.322 rows=1000000 loops=1)
+        One-Time Filter: ($0 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+        Buffers: shared hit=982
+        ->  Index Only Scan using ix_orders_status on orders t  (cost=0.42..21074.35 rows=988546 width=0) (actual time=0.005..39.264 rows=1000000 loops=1)
+              Index Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+              Heap Fetches: 1237
+              Buffers: shared hit=980
+Planning Time: 0.024 ms
+Execution Time: 113.195 ms

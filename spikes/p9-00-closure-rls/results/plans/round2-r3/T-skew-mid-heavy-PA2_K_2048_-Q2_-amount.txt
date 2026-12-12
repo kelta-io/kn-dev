@@ -1,0 +1,40 @@
+Limit  (cost=354.77..591.15 rows=50 width=54) (actual time=1.130..1.194 rows=50 loops=1)
+  Buffers: shared hit=305
+  InitPlan 3 (returns $2)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.008..0.008 rows=1 loops=1)
+          Buffers: shared hit=2
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Incremental Sort  (cost=354.24..321499.00 rows=67930 width=54) (actual time=1.129..1.192 rows=50 loops=1)
+        Sort Key: t.amount DESC, t.id DESC
+        Presorted Key: t.amount
+        Full-sort Groups: 2  Sort Method: quicksort  Average Memory: 41kB  Peak Memory: 41kB
+        Buffers: shared hit=305
+        ->  Result  (cost=349.54..318442.15 rows=67930 width=54) (actual time=1.023..1.182 rows=51 loops=1)
+              One-Time Filter: ((COALESCE($3, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND ($2 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid))
+              Buffers: shared hit=305
+              ->  Nested Loop  (cost=349.54..317593.03 rows=67930 width=97) (actual time=1.001..1.054 rows=51 loops=1)
+                    Buffers: shared hit=301
+                    ->  Index Scan Backward using ix_orders_amount on orders t  (cost=349.11..86976.55 rows=492450 width=113) (actual time=0.999..1.019 rows=51 loops=1)
+                          Index Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+                          Filter: (hashed SubPlan 2)
+                          Rows Removed by Filter: 17
+                          Buffers: shared hit=147
+                          SubPlan 2
+                            ->  Result  (cost=0.70..341.49 rows=2877 width=16) (actual time=0.010..0.558 rows=6000 loops=1)
+                                  One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                                  Buffers: shared hit=76
+                                  InitPlan 1 (returns $0)
+                                    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.007..0.007 rows=1 loops=1)
+                                          Buffers: shared hit=2
+                                  ->  Index Only Scan using org_node_closure_pkey on org_node_closure c_1  (cost=0.70..341.49 rows=2877 width=16) (actual time=0.003..0.292 rows=6000 loops=1)
+                                        Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                                        Heap Fetches: 0
+                                        Buffers: shared hit=74
+                    ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.42..0.46 rows=1 width=16) (actual time=0.001..0.001 rows=1 loops=51)
+                          Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (ancestor_id = '167ef5b9-459b-4002-8b0a-f21655f3fff5'::uuid) AND (descendant_id = t.org_node_id))
+                          Heap Fetches: 0
+                          Buffers: shared hit=154
+Planning Time: 0.072 ms
+Execution Time: 1.206 ms

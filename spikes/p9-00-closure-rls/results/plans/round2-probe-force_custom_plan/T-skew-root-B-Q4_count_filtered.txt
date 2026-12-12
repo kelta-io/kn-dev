@@ -1,0 +1,19 @@
+Aggregate  (cost=21277.79..21277.80 rows=1 width=8) (actual time=39.722..39.723 rows=1 loops=1)
+  Buffers: shared read=17332
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.044..0.044 rows=1 loops=1)
+          Buffers: shared read=2
+  ->  Result  (cost=1606.78..21277.44 rows=39 width=0) (actual time=3.022..39.700 rows=374 loops=1)
+        One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+        Buffers: shared read=17332
+        ->  Bitmap Heap Scan on orders t  (cost=1606.78..21277.44 rows=39 width=0) (actual time=2.975..39.629 rows=374 loops=1)
+              Recheck Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'void'::text))
+              Filter: (lower(name) ~~ '%ledivu%'::text)
+              Rows Removed by Filter: 124526
+              Heap Blocks: exact=17229
+              Buffers: shared read=17330
+              ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1606.75 rows=121433 width=0) (actual time=1.640..1.641 rows=124900 loops=1)
+                    Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'void'::text))
+                    Buffers: shared read=101
+Planning Time: 0.052 ms
+Execution Time: 39.739 ms

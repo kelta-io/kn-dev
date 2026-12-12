@@ -1,0 +1,19 @@
+Aggregate  (cost=21576.72..21576.73 rows=1 width=8) (actual time=34.413..34.414 rows=1 loops=1)
+  Buffers: shared read=17346
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.023..0.023 rows=1 loops=1)
+          Buffers: shared read=2
+  ->  Result  (cost=1641.42..21576.36 rows=40 width=0) (actual time=2.902..34.393 rows=391 loops=1)
+        One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+        Buffers: shared read=17346
+        ->  Bitmap Heap Scan on orders t  (cost=1641.42..21576.36 rows=40 width=0) (actual time=2.877..34.345 rows=391 loops=1)
+              Recheck Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'pending'::text))
+              Filter: (lower(name) ~~ '%duribo%'::text)
+              Rows Removed by Filter: 124620
+              Heap Blocks: exact=17242
+              Buffers: shared read=17344
+              ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1641.39 rows=124097 width=0) (actual time=1.537..1.537 rows=125070 loops=1)
+                    Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'pending'::text))
+                    Buffers: shared read=102
+Planning Time: 0.035 ms
+Execution Time: 34.424 ms

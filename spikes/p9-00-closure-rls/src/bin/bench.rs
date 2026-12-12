@@ -28,7 +28,7 @@ use rand::seq::{IndexedRandom, SliceRandom};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
-use sqlx::{PgConnection, Row};
+use sqlx::{AssertSqlSafe, Executor, PgConnection, Row};
 use uuid::Uuid;
 
 const DB: &str = "p9_bench";
@@ -140,6 +140,10 @@ struct Run {
     samples: usize,
     cap: Duration,
     min: usize,
+    /// `P9_BYID=none`.
+    byid_none: bool,
+    /// `P9_UNPREPARED=1`.
+    unprepared: bool,
 }
 
 impl Run {
@@ -205,15 +209,30 @@ impl Run {
         let pre = if explain { EXPLAIN } else { "" };
         db::begin(conn, t, NodeBinding::Node(p.node), false).await?;
         let start = Instant::now();
-        let pred = self.pred(conn, cfg, t, p.node).await?;
+        // Round 3 (RESULT.md): P9_BYID=none sends a by-id statement (Q7, Q8) with no app
+        // predicate, so the policy alone isolates it (R15) and there is no reach lookup.
+        let by_id = matches!(q, Q::Q7in | Q::Q7out | Q::Q8ins | Q::Q8amt | Q::Q8node);
+        let pred = if by_id && self.byid_none {
+            Pred::None
+        } else {
+            self.pred(conn, cfg, t, p.node).await?
+        };
+        // P9_UNPREPARED=1 sends the collection statements (Q1–Q6) unnamed, so Postgres plans
+        // each with its values and never settles on a generic plan.
+        let persistent = !self.unprepared;
         let mut plan = None;
         macro_rules! run {
             ($qb:expr) => {{
                 let mut qb = $qb;
                 if explain {
                     plan = Some(queries::explain(conn, qb).await?);
-                } else {
+                } else if by_id {
                     qb.build().fetch_all(&mut *conn).await?;
+                } else {
+                    qb.build()
+                        .persistent(persistent)
+                        .fetch_all(&mut *conn)
+                        .await?;
                 }
             }};
         }
@@ -248,6 +267,7 @@ impl Run {
                 } else {
                     let rows = queries::search("", t, &tsq, &scope)
                         .build()
+                        .persistent(persistent)
                         .fetch_all(&mut *conn)
                         .await?;
                     let ids: Vec<Uuid> = rows
@@ -258,6 +278,7 @@ impl Run {
                     if !ids.is_empty() {
                         queries::labels("", t, &ids, &pred)
                             .build()
+                            .persistent(persistent)
                             .fetch_all(&mut *conn)
                             .await?;
                     }
@@ -373,7 +394,8 @@ fn parse_form(a: &[String]) -> Result<(Reach, Fast, i64)> {
     let fast = match a.get(3).map(String::as_str) {
         Some("F0") => Fast::F0,
         Some("F1") => Fast::F1,
-        _ => bail!("fast path F0|F1"),
+        Some("F2") => Fast::F2,
+        _ => bail!("fast path F0|F1|F2"),
     };
     let k = a.get(4).map(|s| s.parse()).transpose()?.unwrap_or(2048);
     Ok((reach, fast, k))
@@ -439,6 +461,16 @@ fn markdown(title: &str, rows: &[Row_]) -> String {
 }
 
 /// Runs `cfgs` × `queries` over the points of `trees`; `B` at root only.
+async fn vacuum(ds: &Dataset) -> Result<()> {
+    let mut admin = db::admin(&ds.db).await?;
+    for t in harness::tree_scoped(ds) {
+        admin
+            .execute(sqlx::raw_sql(AssertSqlSafe(format!("VACUUM {t}"))))
+            .await?;
+    }
+    Ok(())
+}
+
 async fn matrix(
     run: &Run,
     ds: &Dataset,
@@ -454,6 +486,9 @@ async fn matrix(
     let mut rows = Vec::new();
     for &cfg in cfgs {
         set_policy(ds, if cfg == Cfg::B { None } else { form }, false).await?;
+        // Every configuration starts from the same visibility map: the rolled-back writes of Q8
+        // leave dead tuples, which turn index-only scans into heap fetches for the next one.
+        vacuum(ds).await?;
         for &label in trees {
             let tenant = ds.tenant(label);
             let points: Vec<&Point> = if cfg == Cfg::B {
@@ -612,6 +647,8 @@ async fn q9(run: &Run, ds: &Dataset, form: (Reach, Fast), k: i64) -> Result<()> 
             samples: run.samples,
             cap: run.cap,
             min: run.min,
+            byid_none: run.byid_none,
+            unprepared: run.unprepared,
         };
         let stop2 = stop.clone();
         let tenant2 = tenant.clone();
@@ -682,6 +719,8 @@ async fn main() -> Result<()> {
         samples: env_num("P9_SAMPLES", 500) as usize,
         cap: Duration::from_secs(env_num("P9_CELL_SECS", 20)),
         min: env_num("P9_MIN_SAMPLES", 50) as usize,
+        byid_none: std::env::var("P9_BYID").as_deref() == Ok("none"),
+        unprepared: std::env::var("P9_UNPREPARED").as_deref() == Ok("1"),
     };
     match a.get(1).map(String::as_str) {
         Some("round1") => {

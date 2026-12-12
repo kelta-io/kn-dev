@@ -1,0 +1,25 @@
+Result  (cost=9.54..17.57 rows=1 width=32) (actual time=0.043..0.043 rows=1 loops=1)
+  One-Time Filter: ($3 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+  Buffers: shared hit=12
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.03 rows=1 width=1) (actual time=0.001..0.001 rows=1 loops=1)
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.017..0.017 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Index Scan using tk_orders on orders t  (cost=9.24..17.26 rows=1 width=97) (actual time=0.021..0.022 rows=1 loops=1)
+        Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (id = 'd879e323-af56-4972-b8ad-719963892901'::uuid))
+        Filter: ($0 OR (hashed SubPlan 3))
+        Buffers: shared hit=10
+        SubPlan 3
+          ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.014..0.015 rows=1 loops=1)
+                One-Time Filter: (COALESCE($1, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                Buffers: shared hit=6
+                InitPlan 2 (returns $1)
+                  ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+                        Buffers: shared hit=2
+                ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                      Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                      Heap Fetches: 0
+                      Buffers: shared hit=4
+Planning Time: 0.057 ms
+Execution Time: 0.052 ms
