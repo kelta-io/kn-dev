@@ -1,0 +1,48 @@
+# acceptance/org-tree/ — Kelta Next's org tree, black-box
+
+Playwright `request` specs for Phase 9, the org tree inside a tenant
+([`specs/p9/README.md`](../../specs/p9/README.md)). Kelta Next only. Every case is tagged with its
+slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips until the stack
+under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
+Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
+
+**Status (2026-12-12): none has run.** Slice p9/01's cases are written with its spec, before the
+slice is built ([`specs/p9/01-org-tree-model.md`](../../specs/p9/01-org-tree-model.md) §6).
+
+## Environment
+
+[`support/org-tree.ts`](support/org-tree.ts) lists every variable. In short: `API_BASE_URL` and
+`ADMIN_TOKEN` (tenant A's System Administrator) are required; `MEMBER_TOKEN` (a Standard User),
+`TENANT_B_BASE_URL` with `TENANT_B_TOKEN`, and `PLATFORM_TOKEN` with `ALLOW_MUTATION=1` each open
+more cases. `KN_PHASE` and `KN_SLICES` say what the stack has built (`KN_PHASE=9
+KN_SLICES=p9/01`).
+
+```bash
+cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01 npx playwright test
+```
+
+One worker: the cases share tenant A's tree. Each builds its own subtree under tenant A's root,
+with node type names that carry a per-run suffix, and deletes what it built, leaves first.
+
+## Files
+
+| File | Kind | Spec rules |
+|---|---|---|
+| `support/org-tree.ts` | shared environment, callers, HTTP and tree helpers | — |
+| `tests/types.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R1–R3, C1 |
+| `tests/nodes.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R6, R9, R10, R13, R14, C2, C11, C12 |
+| `tests/moves.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R11, R12, C7, C11 |
+| `tests/quotas.spec.ts` | Playwright `request` spec, slice p9/01; the limit cases need `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` | p9/01 R15, R16, R23, C8 |
+| `tests/permissions.spec.ts` | Playwright `request` spec, slice p9/01; needs `MEMBER_TOKEN` | p9/01 R5, R20, C9 |
+| `tests/isolation.spec.ts` | Playwright `request` spec, slice p9/01; needs tenant B | p9/01 R6, R21 |
+
+## Inventory rows
+
+| Test | Inventory rows | Tags |
+|---|---|---|
+| `tests/types.spec.ts` | `core.tenancy.org-tree` | `@p9-01` |
+| `tests/nodes.spec.ts` | `core.tenancy.org-tree` | `@p9-01` |
+| `tests/moves.spec.ts` | `core.tenancy.org-tree` | `@p9-01` |
+| `tests/quotas.spec.ts` | `core.tenancy.org-tree` | `@p9-01` |
+| `tests/permissions.spec.ts` | `core.tenancy.org-tree` | `@p9-01` |
+| `tests/isolation.spec.ts` | `core.tenancy.org-tree` | `@p9-01` |

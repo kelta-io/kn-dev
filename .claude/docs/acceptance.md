@@ -6,8 +6,8 @@ trust the code and fix this file in the same PR.
 ## Acceptance suites (`acceptance/`)
 
 The black-box tests of Kelta Next (spec `specs/ops/acceptance-in-kn-dev.md`): one folder per
-suite (`api`, `auth`, `authz`, `automation`, `config`, `edge`, `identity`, `metadata-contract`, `modules`, `platform`, `platform-modules`,
-`tenant-modules`, `ui`, `ui-runtime`), each its own
+suite (`api`, `auth`, `authz`, `automation`, `config`, `edge`, `identity`, `metadata-contract`, `modules`, `org-tree`, `platform`,
+`platform-modules`, `tenant-modules`, `ui`, `ui-runtime`), each its own
 Playwright package (`package.json`, lockfile, `playwright.config.ts`, `README.md` with the env it
 reads and its `## Inventory rows` table), plus `gate/` (the gate list, fixtures, verdict and
 runner image; its `README.md` is the gate's manual). Every case runs on Kelta Next only; there is
