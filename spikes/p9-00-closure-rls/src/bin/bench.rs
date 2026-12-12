@@ -604,7 +604,11 @@ async fn binding(ds: &Dataset, form: (Reach, Fast)) -> Result<()> {
         a.p99_ms,
         b.p50_ms,
         b.p99_ms,
-        if form.1 == Fast::F2 { ", taking the root role (C10)" } else { "" },
+        if form.1 == Fast::F2 {
+            ", taking the root role (C10)"
+        } else {
+            ""
+        },
         c.p50_ms,
         c.p99_ms
     );
