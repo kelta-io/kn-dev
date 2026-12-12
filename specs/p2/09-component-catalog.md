@@ -1,8 +1,11 @@
 # P2.09 — Component catalog v1: descriptors, the `components` catalog, the catalog page
 
-> **Delivery update (2026-11-02):** Partially implemented. kn-sdk-web#12, kn-shell#20/#21 and kn-dev#174 are merged. The protocol snapshot/config schemas (kn-protocol#49/#50) are merged. Backend catalog metadata/validation is merged in kn-core#63 after all required CI passed (623 tests, one existing skip). Align protocol/core snapshots with the latest shell catalog, then complete candidate integration and full acceptance; tags/releases are held until Phase 2 completion.
->
-> **Status:** Partially implemented; SDK/shell/core backend merged; catalog snapshot convergence, candidate integration and acceptance remain.
+> **Status:** ✅ Built. Every case of §6's black-box map ran and passed in the Phase 2 gate
+> (`reports/p2-gate.json`, 2026-11-11, both topologies twice, tag `phase-2`; `acceptance/gate/p2.yaml`
+> runs with `KN_PHASE=2`, excludes no `@p2-09` case, and a skip fails the gate). Every internal
+> check of §6 has its test on `main` (audit of 2026-12-11, §10). Where the build moved on from the text
+> (the skew check, the copied catalog, the detail page), §10 says how. Was: partially implemented
+> (2026-11-02; kn-sdk-web#12, kn-shell#20/#21, kn-dev#174, kn-protocol#49/#50, kn-core#63).
 > **Repos:** kn-sdk-web (descriptors for `@kn/ui` and `@kn/blocks`, their generated catalog files,
 > the checks, the Ladle reference); kn-shell (descriptors for its own pages and the `setup`
 > bundle's, the merged `catalog/components.json`, the catalog page); kn-protocol (`component.v1`,
@@ -264,6 +267,10 @@ components): `kn.record-list` takes `collection` (bindable, `x-kn-ref` → `coll
 
 ### Releases and skew
 
+> **Superseded (§10 N1).** In the monorepo there is one catalog file, kn-shell's, and every other
+> copy is a symlink to it, so the copies cannot skew and `distribution.py check` has no catalog
+> check. The text below records the multi-repo design.
+
 During Phase 2, snapshots use exact source commits and tags/releases are held until phase
 completion (user instruction, 2026-11-02). The generated catalog source is kn-shell
 `d01982299e23de997bd005e179336066ac8827dd`; kn-protocol#49 contains the validated snapshot.
@@ -471,13 +478,13 @@ every case is `forSlice('p2/09')`.
 | S2, R2 | `… › catalog/components.json is fresh and valid` | kn-shell |
 | S3, C7 | `scripts/check-bundles.test.mjs › no chunk holds a descriptor` | kn-shell |
 | S4 | `… › every seeded component route names a route entry` | kn-shell |
-| C6 | `mfe/setup/src/components/ComponentDetail.test.tsx`: sections, nested prop rows, "None", code only, used-by empty and listed, unknown id | kn-shell |
+| C6 | `mfe/setup/src/blocks/pages/components/ComponentSpec.test.tsx` (`kn.component-spec` and `kn.dependants-list`, §10 N3): sections, nested prop rows, code only, used-by listed, unknown id | kn-shell |
 | P1 | `core_model::packages::components_validate_against_component_v1` | kn-core |
 | P2, R5 | `core_model::packages::component_targets_name_route_components` (a target naming an unknown key, and one naming a code-only key, are refused) | kn-core |
 | P3 | `core_model::packages::record_actions_name_record_action_components` | kn-core |
 | C1 | `core_model::packages::components_is_a_readonly_config_collection` (kind, natural key, no read permission); the core package collection snapshot | kn-core |
 | C4, D5 | `core_config::graph::route_targets_are_edges_to_components` (spec p2/08's graph; a dropped component with a route dependant is refused) | kn-core |
-| R2 | `distribution_test.py › catalog skew fails check` (kn-shell's and kn-core's files differ: the differing keys are named) | kn-dev |
+| R2 | ~~`distribution_test.py › catalog skew fails check`~~: retired, no copy can skew (§10 N1) | kn-dev |
 | C2 | `npm run check`: `component.v1` compiles, its examples validate; `packages/system-modules/kn-shell/components.json` entries validate, are sorted and canonical | kn-protocol |
 
 ## 7. Contracts touched
@@ -506,3 +513,27 @@ every case is `forSlice('p2/09')`.
   skew), `acceptance/api/README.md`, `acceptance/ui/README.md`, this status line, the Phase 2
   README row; the inventory rows `core.ui-meta.page-builder`, `core.modules.ui-bundles` and
   `sdk.components` get a note naming this slice.
+
+## 10. Implementation notes
+
+Audit of `main` at `e2450d22c` (2026-12-11): every rule of §6 has its test. Departures from the
+text above:
+
+- **N1. No catalog skew check.** Spec ops/monorepo D6 made kn-shell's `catalog/components.json`
+  the one file. kn-core's `metadata/system/records/components.json` and kn-protocol's
+  `packages/core/records/components.json` are symlinks to it (`monorepo/symlinks.txt`), and a
+  platform version is one kn-dev commit. `distribution.py check` dropped its catalog skew check, and
+  the `distribution_test.py` case went with it. The black-box guard, "the setup bundle exposes only
+  catalogued keys", stays.
+- **N2. kn-protocol's copy** is `packages/core/records/components.json` (a symlink, above), not
+  `packages/system-modules/kn-shell/components.json` (§7): core's package installs the catalog (D3).
+- **N3. The detail page is a view.** Slice p2/41 (admin as views, kelta-io/kn-shell#71) turned the
+  setup pages into view blocks. Route `core.components.detail` now targets the view
+  `core.components.detail` (`kn-core/metadata/system/records/ui-views.json`). That view draws the
+  blocks `kn.component-spec` and `kn.dependants-list`, tested in kn-shell
+  `mfe/setup/src/blocks/pages/components/ComponentSpec.test.tsx`. The `component-*` test ids and
+  the acceptance cases are unchanged.
+- **N4. Later slices widened the catalog** as §1 foresaw: the `view` and `slot` placements and
+  `bundle: setup` (p2/29, p2/41), renderers and surfaces (ops/ui-portability R5), compat vectors
+  (`kn-sdk-web/scripts/catalog-versions.test.ts`), and no module UI code (p4/16). §6's C5 row
+  already states the widened rule.

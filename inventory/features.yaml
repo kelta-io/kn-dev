@@ -3357,6 +3357,7 @@
     - "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts"
   notes: |
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
+    Slice p2/09 built: the 33-widget registry's job is the `components` catalog (`GET /api/components`, descriptors with JSON Schema props), checked at package build and browsed on setup's component catalog page.
     planned: slice p2/35
     Phase 2 delivery (2026-11-02): slice p2/09 supplies the descriptor/catalog foundation; protocol kn-protocol#49/#50 and SDK/shell descriptors are merged. Core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. The view/page builder and integrated acceptance remain; this does not complete p2/35.
     p2/35 (2026-11-07): the view builder is in kn-shell's setup bundle (kn-shell#53, #59), with JsonSchemaForm and preview mode in kn-sdk-web#51 and seeded views core.views, core.views.new and core.views.edit in kn-core#122. 11 of 14 builder.spec.ts cases pass on a local all-in-one stack. R16, R24 and Add a route stay open (slices 34, 41, 33), so the row stays partial.
@@ -8430,7 +8431,7 @@
   notes: |
     untestable: library surface; covered per component by Ladle visual tests in kn-sdk-web.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): catalog v0: `@kn/ui` (tokens, i18n, icons, Radix primitives, layout), `@kn/sdk` (HTTP client, JSON:API hooks), `@kn/blocks`; CSP, Trusted Types, axe and visual checks over every story. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
-    Phase 2 delivery (2026-11-02): p2/09 descriptor/catalog checks and p2 UI refresh are merged (kn-sdk-web#12/#14; kn-shell#20/#21/#22). Core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment, candidate integration and full p2/09 acceptance remain.
+    Slice p2/09 built: every exported `@kn/ui` and `@kn/blocks` component has a `component.v1` descriptor (checks K1–K8 in kn-sdk-web), served as the `components` catalog; its acceptance cases passed in the Phase 2 gate (2026-11-11).
 
 
 - id: sdk.plugin-sdk
