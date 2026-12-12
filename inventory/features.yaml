@@ -196,7 +196,6 @@
     - "kn-dev:acceptance/api/tests/picklists.spec.ts"
     - "kn-dev:acceptance/api/tests/formulas.spec.ts"
     - "kn-dev:acceptance/api/tests/auto-number.spec.ts"
-    - "kn-dev:acceptance/api/tests/rollups.spec.ts"
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
@@ -1174,7 +1173,6 @@
   tests:
     - "e2e:journeys/rollup-summary-journey.spec.ts › *"
     - "kn-acc:ui/tests/journeys/rollup-summary-journey.spec.ts"
-    - "kn-dev:acceptance/api/tests/rollups.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
     Slice p2/27 delivers rollups: stored, exact when the child's write commits. A FORMULA field still does not roll up (no column); slice p8/16's derived field stores a formula's value, so a rollup sums that instead (`ROLLUP_INVALID` names it).
@@ -2883,9 +2881,16 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/01-org-tree-model.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/isolation.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/moves.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/nodes.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/permissions.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/quotas.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/types.spec.ts"
   notes: |
-    planned: slice p9/01
+    planned: slice p9/01 (spec drafted 2026-12-12; black-box cases in acceptance/org-tree/, tagged @p9-01)
     planned: slice p9/00 (the blocking spike that picks the closure table or its ltree fallback)
 
 - id: core.tenancy.org-node-settings
