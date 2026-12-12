@@ -1549,9 +1549,14 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/02-assignments-and-tokens.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/assignments.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/revocation.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/switch.spec.ts"
   notes: |
-    planned: slice p9/02
+    planned: slice p9/02 (spec drafted 2026-12-12, waiting on Craig's review and the reviewer bot; black-box cases in acceptance/org-tree/, tagged @p9-02)
 
 - id: core.authz.org-reach
   name: "Org reach: RLS and read scope limit every surface to the active node's subtree"
