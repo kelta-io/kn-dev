@@ -8,7 +8,7 @@ today's Kelta only for the jobs it extends (delegated admin scopes, custom domai
 **Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 and decided
 Q1–Q3 as recommended the same day (→ Decisions). Slice 00 (the spike) confirmed design call 1 on
 2026-12-12 (Craig accepted its 9 residual misses); its round 4 (Q9, K = 2048, the binding) ran
-the same day; one question remains (Q9's update tails). No other slice spec is written yet. Legend of the Spec column:
+the same day, and the spike is done. Slice 01 can start. No other slice spec is written yet. Legend of the Spec column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 ## Why
@@ -58,7 +58,7 @@ provider adds a second node.
 
 | # | Slice | Repos | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | 🔵 Building: [`00-closure-rls-spike.md`](00-closure-rls-spike.md); [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md): correctness green, 98 of 107 timing cells pass with C6–C10, the 9 misses accepted (spec Q3): design call 1 stands. C10's root role allowed (spec Q4). Round 4: moves 35–90 ms (Q9), K = 2048, the binding's node free; Q8's update p99 during moves +0.2 ms over target, for Craig |
+| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ✅ #1018–#1021: [`00-closure-rls-spike.md`](00-closure-rls-spike.md), [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md). The closure table stands: correctness green, 98 of 107 timing cells with C6–C10, moves 35–90 ms, K = 2048; the residual misses accepted (spec Q3, Q5); C10's root role allowed (spec Q4) |
 | 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`. | kn-core, kn-protocol | `core.tenancy.org-tree` | 00 | ⚪ |
 | 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ⚪ |
 | 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ⚪ |

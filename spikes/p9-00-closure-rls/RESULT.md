@@ -9,7 +9,8 @@
 > (spec §5 Q4, Craig, 2026-12-12), a second closed exception to CLAUDE.md rule 4 that slice 03
 > writes into the rule. Round 4 ran the rest: the node adds nothing measurable to the binding,
 > K = 2048 is the best K, and node moves take 35–90 ms (Q9's 250 ms bar); during moves, Q8's
-> update p99 rises 0.2–0.3 ms past its target at three reach points (→ Round 4).
+> update p99 rises 0.2–0.3 ms past its target at three reach points (→ Round 4), which Craig
+> accepted as stated costs too (spec §5 Q5). **The spike is done.**
 > Spec: [`specs/p9/00-closure-rls-spike.md`](../../specs/p9/00-closure-rls-spike.md).
 
 ## Reproduce
@@ -210,10 +211,8 @@ The final shape (E2, F2, C6–C10), `run.sh bench2`: `results/binding.md`, `resu
 - Q6 times the search statement and the labels re-check together; Q8 times the row lock and the
   update together; history and outbox writes (the same in every configuration) are left out.
 
-## Next
+## For slices 01 and 03
 
-1. **Craig: Q9's update tails** (Round 4): accept Q8's p99 at +0.17–0.26 ms over target while
-   moves run, as with the other residuals, or keep them open for slice 01 to re-measure.
-2. For slices 01 and 03: the shape above, with K = 2048; the accepted costs (the large reach,
-   `OFFSET` at a 1 % reach: kn-core could steer deep offsets to the cursor); the depth cap on
-   moves; moves of a few thousand nodes take under 100 ms.
+The shape above, with K = 2048; the accepted costs (a non-root reach holding most of the tenant;
+`OFFSET` at a 1 % reach, where kn-core could steer deep offsets to the cursor; Q8's update p99
++0.2 ms while moves run); the depth cap on moves; moves of a few thousand nodes take under 100 ms.

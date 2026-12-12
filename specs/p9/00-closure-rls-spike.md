@@ -1,11 +1,9 @@
 # P9.00 — Spike: closure-table RLS for the org tree
 
-> **Status:** 🔵 Building (implementer, 2026-12-11; Craig decided Q1 and Q2 as recommended the same
-> day, → §5). Result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
-> (correctness green; 98 of 107 timing cells pass with C6–C10). Craig accepted the 9 misses as
-> stated costs the same day (§5 Q3): **design call 1 stands, the closure table**. Round 4 ran Q9 (moves 35–90 ms), the K sweep (K = 2048)
-> and the binding (the node is free); Q8's update p99 rises past its target by ~0.2 ms while moves
-> run (`RESULT.md` → Round 4, for Craig). C10's root role is allowed (§5 Q4). Blocking for Phase 9: its result decides design
+> **Status:** ✅ Done (2026-12-12; #1018, #1019, #1020, #1021). [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md):
+> correctness green; 98 of 107 timing cells pass with C6–C10; Q9's moves take 35–90 ms; K = 2048.
+> Craig decided Q1 and Q2 (2026-12-11) and Q3–Q5 (2026-12-12) (→ §5): **design call 1 stands, the
+> closure table**, with its residual misses accepted as stated costs and C10's root role allowed. Blocking for Phase 9: its result decides design
 > call 1 of [`README.md`](README.md) and fixes the policy text slices 01 and 03 build. Not a
 > security slice by path: the spike's code lives under `spikes/` and ships in no binary. The
 > slices that build on its result are security slices.
@@ -385,6 +383,9 @@ lockbox, adding an existing email) are decided (README → Decisions) and are no
   forbids outside DDL. *Recommendation:* allow it, as a second closed exception beside the DDL
   session: kn-db picks the role from the node binding in the same message, and the root role keeps
   write-only checks (`RESULT.md` → C10). Slices 01 and 03 need the answer.
+- **Q5. While node moves run, Q8's update p99 goes 0.17–0.26 ms over its target at three reach
+  points (`RESULT.md` → Round 4): accept, or leave for slice 01?** ✅ Decided (Craig, 2026-12-12):
+  accept them as stated costs, as Q3's.
 
 ## 6. Test map
 
