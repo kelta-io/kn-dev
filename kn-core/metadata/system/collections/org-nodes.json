@@ -1,0 +1,85 @@
+{
+  "name": "org-nodes",
+  "displayName": "Org nodes",
+  "description": "A tenant's org tree (kn-dev spec p9/01): the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.",
+  "table": "org_node",
+  "kind": "data",
+  "fieldGrants": false,
+  "displayField": "name",
+  "readPermission": [
+    "MANAGE_ORG_TREE",
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "MANAGE_ORG_TREE"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": "The node's label. Names may repeat, even among siblings (spec p9/01 Q3)."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "Free text."
+    },
+    {
+      "name": "nodeType",
+      "type": "STRING",
+      "required": true,
+      "reference": {
+        "collection": "org-node-types",
+        "onDelete": "restrict"
+      },
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The node's type, an org-node-types name. Its parent's type must be one the type allows, and every child's type must allow it. Only the root has `root`."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "ACTIVE",
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED"
+      ],
+      "description": "ACTIVE or SUSPENDED. A node is effectively suspended when it or an ancestor is SUSPENDED; the root is always ACTIVE."
+    },
+    {
+      "name": "externalKey",
+      "type": "STRING",
+      "unique": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": "The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it."
+    },
+    {
+      "name": "parent",
+      "type": "LOOKUP",
+      "column": "parent_id",
+      "hierarchical": true,
+      "reference": {
+        "collection": "org-nodes"
+      },
+      "description": "The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE)."
+    }
+  ]
+}

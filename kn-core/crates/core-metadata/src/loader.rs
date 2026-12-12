@@ -356,6 +356,9 @@ fn field_row(collection_id: Uuid, order: usize, field: &Field, ids: &BTreeMap<St
     row.insert("immutable".into(), json!(spec.immutable));
     row.insert("trackHistory".into(), json!(false));
     row.insert("systemMaintained".into(), json!(spec.system_maintained));
+    // Kn-dev spec p9/01 C11: a system collection's hierarchical self lookup (`org-nodes.parent`)
+    // is served as one, with spec p2/42's tree operators.
+    row.insert("hierarchical".into(), json!(spec.hierarchical));
     row
 }
 

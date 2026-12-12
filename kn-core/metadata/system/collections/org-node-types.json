@@ -1,0 +1,60 @@
+{
+  "name": "org-node-types",
+  "displayName": "Org node types",
+  "description": "The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
+  "table": "org_node_type",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "writePermission": [
+    "MANAGE_ORG_TREE"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The type's label."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What a node of the type stands for."
+    },
+    {
+      "name": "allowedParents",
+      "type": "JSON",
+      "required": true,
+      "description": "The types a node of this type may sit under (kn-protocol org-node-type-parents.v1): 1-50 distinct type names, `root` to sit directly under the root; `root` itself lists none. A change judges only later node writes.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-type-parents.v1.schema.json"
+    }
+  ]
+}

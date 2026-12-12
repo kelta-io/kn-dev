@@ -32,7 +32,11 @@ pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 46] = [
+const FILES: [(&str, &str); 47] = [
+    (
+        "config/org-node-type-parents.v1.schema.json",
+        include_str!("../../../schemas/config/org-node-type-parents.v1.schema.json"),
+    ),
     (
         "metadata/derive.v1.schema.json",
         include_str!("../../../schemas/metadata/derive.v1.schema.json"),

@@ -546,6 +546,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p4/03 C27: whether a delete step's collection holds records or history;
             // a yes or no, never a row.
             "core-modules/src/uninstall.rs",
+            // Kn-dev spec p9/01 C3, C4: the closure table's rows (written beside a node write,
+            // read for a cycle, the depth cap and `effectively_suspended`) and the root's insert;
+            // `/api` serves nodes only as `org-nodes` records, and `org_node_closure` is no
+            // collection.
+            "core-org-tree/src/closure.rs",
+            "core-org-tree/src/root.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",
             "core-search/src/backend.rs",

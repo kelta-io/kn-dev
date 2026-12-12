@@ -6,10 +6,14 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-12): none has run.** Slice p9/01's cases are written with its spec, before the
-slice is built ([`specs/p9/01-org-tree-model.md`](../../specs/p9/01-org-tree-model.md) §6). Slice
-p9/02's are written with its draft spec
-([`specs/p9/02-assignments-and-tokens.md`](../../specs/p9/02-assignments-and-tokens.md) §6).
+**Status (2026-12-12, slice p9/01 built): its 24 cases pass**, twice in a row, with `KN_PHASE=9
+KN_SLICES=p9/01` against a local all-in-one test stack (`compose.yaml`,
+`compose/overlays/test.yaml`) on tenants above FREE (the default tier, PROFESSIONAL). The first
+run found one fault in the suite, not the server: `moves.spec.ts` named its types with the tag
+`moveType`, which the type name's pattern (`^[a-z][a-z0-9-]{0,62}$`, spec R1) refuses; it is
+`move-type` now. Slice p9/02's cases are written with its spec
+([`specs/p9/02-assignments-and-tokens.md`](../../specs/p9/02-assignments-and-tokens.md) §6) and
+skip until it is built.
 
 ## Environment
 

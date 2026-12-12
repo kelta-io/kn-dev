@@ -125,6 +125,16 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   Platform writers skip the stage unless `PlatformWriter::runs_quota` says otherwise
   (`PORTAL_SIGNUP`, kn-dev spec p5/11; `FEDERATION`, JIT provisioning, spec p5/07 C12; the
   sandboxes').
+- **The org tree's quotas** (kn-dev spec p9/01 R15, R16, R23): `quota.max-org-nodes` is a `count`
+  quota on `org-nodes`, the root included (FREE 1, the root alone; PROFESSIONAL 1,000; ENTERPRISE
+  and UNLIMITED 10,000; platform default 1,000; maximum 10,000). Its schema is `"integer"`, never
+  `null`: check 7 accepts a quota without `null`, since an unlimited tree would make the closure
+  unbounded. `quota.max-tree-depth` (1–12, default 8, no tier values) is a protected setting but no
+  counter: the `org-nodes` validator reads it in the write's transaction and refuses a create or a
+  move whose deepest node would sit below it (`409 QUOTA_EXCEEDED`, `meta.quota` the key,
+  `meta.used` the depth the write would make). `org-tree.lock-timeout-ms` (100–30,000, default
+  2,000) bounds the wait for a tenant's tree lock; past it a node write is `503 DATABASE_BUSY`
+  (`kn_core::settings::org_tree_lock_timeout`).
 - **`expires`** (kn-dev spec p5/11): a `count` quota may name a `DATETIME` field of its
   collection; a row whose value is set and not in the future does not count, in the stage 8b
   count (`store::count_unexpired`), the in-memory match and the usage. Check 7 refuses another

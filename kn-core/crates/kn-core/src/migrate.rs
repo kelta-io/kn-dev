@@ -22,6 +22,7 @@ use kn_service::BuildInfo;
 use crate::tenancy::CoreSegments;
 use crate::{BUILD, schema};
 
+pub(crate) mod org_tree;
 mod retired_module_ui;
 mod unknown_icons;
 
@@ -74,6 +75,9 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         // Kn-dev spec p8/09 R1a: before the package load, so it never installs over a collision.
         crate::collections::system_names_step(Arc::new(print_line)),
         load_core_metadata_package(),
+        // Kn-dev spec p9/01 R8, C6: after the package load, which brings the `root` type.
+        org_tree::create_roots_step(Arc::new(print_line)),
+        org_tree::rewrite_isolation_step(Arc::new(print_line)),
         crate::quota::remove_api_call_tier_seeds_step(),
         crate::settings::remove_module_ui_settings_step(),
         crate::settings::remove_theme_appearance_step(),
@@ -557,6 +561,8 @@ mod tests {
                 PROVISION_STREAMS,
                 crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
+                org_tree::CREATE_ROOTS,
+                org_tree::REWRITE_ISOLATION,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
                 crate::settings::REMOVE_THEME_APPEARANCE,
@@ -924,6 +930,8 @@ mod tests {
                 PROVISION_STREAMS,
                 crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
+                org_tree::CREATE_ROOTS,
+                org_tree::REWRITE_ISOLATION,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
                 crate::settings::REMOVE_THEME_APPEARANCE,

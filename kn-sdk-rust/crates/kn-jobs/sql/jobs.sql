@@ -38,10 +38,10 @@ CREATE INDEX job_queue_leased ON job_queue (leased_until, tenant_id) WHERE lease
 ALTER TABLE job_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY job_queue FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON job_queue FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE job_queue_dead (
     id uuid PRIMARY KEY,
@@ -61,7 +61,7 @@ CREATE TABLE job_queue_dead (
 ALTER TABLE job_queue_dead ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY job_queue_dead FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON job_queue_dead FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));

@@ -207,13 +207,16 @@ Every tenant table:
 ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY <t> FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON <t> FOR ALL
-  USING      (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                   NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-  WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                   NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+  USING      (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                           NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+  WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                           NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 ```
 
-`tenant` uses the same form on `id`. Platform tables: `ENABLE` + `FORCE`, no policy. No table
+`tenant` uses the same form on `id`. (Kn-dev spec p9/01 C6 moved the whole `COALESCE` into one
+scalar subquery, an init plan read once per statement; the form before it,
+`COALESCE((SELECT kn_pinned_tenant()), current_setting(…))`, became a per-row call beside a
+second policy. `kn_db::policy::policy_expression` is the one place the text is written.) Platform tables: `ENABLE` + `FORCE`, no policy. No table
 has an `admin_bypass` policy; `kn_platform` bypasses RLS because it is BYPASSRLS. An empty or
 unset binding is `NULL`, which matches no row. A binding that is not a UUID makes the cast fail,
 so the statement errors instead of reading anything.

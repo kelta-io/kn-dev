@@ -484,6 +484,62 @@ pub async fn predicate_only_tx<'db>(db: &'db Db, scope: &TenantScope) -> Result<
     db.begin_tenant_as_platform(scope).await
 }
 
+/// The `tenant_isolation` expression on `column` as it was before kn-dev spec p9/01 C6: the pin
+/// alone in a subquery, so the binding was read per row beside a second policy. Only for tests of
+/// the rewrite (`rewrite_tenant_isolation`, kn-core's step `rewrite-tenant-isolation`).
+pub fn legacy_policy_expression(column: &str) -> String {
+    format!(
+        "({column} = COALESCE((SELECT kn_pinned_tenant()), \
+         NULLIF(current_setting('{}', true), '')::uuid))",
+        crate::tx::BINDING
+    )
+}
+
+/// Puts `schema.table`'s `tenant_isolation` policy back in the form before C6
+/// ([`legacy_policy_expression`] on `tenant_id`), as a tenant provisioned before it has. `conn`
+/// must own the table or be a superuser ([`TestDatabase::admin`]).
+pub async fn write_legacy_policy(
+    conn: &mut PgConnection,
+    schema: &str,
+    table: &str,
+) -> std::result::Result<(), sqlx::Error> {
+    let old = legacy_policy_expression("tenant_id");
+    let statement = format!(
+        "ALTER POLICY tenant_isolation ON {}.{} USING {old} WITH CHECK {old}",
+        quote_identifier(schema),
+        quote_identifier(table)
+    );
+    conn.execute(AssertSqlSafe(statement)).await.map(|_| ())
+}
+
+/// [`crate::policy_expression`] on `column` as this server deparses it (`pg_policies.qual`), from
+/// a policy on a scratch temp table in a transaction that is rolled back. `None` when
+/// `kn_pinned_tenant()` is missing.
+pub async fn deparsed_policy(
+    conn: &mut PgConnection,
+    column: &str,
+) -> std::result::Result<Option<String>, sqlx::Error> {
+    check_identifier("column", column, &[]).map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+    let mut tx = conn.begin().await?;
+    let expression = policy_expression(column);
+    let probe = format!(
+        "CREATE TEMP TABLE kn_deparse_probe ({column} uuid) ON COMMIT DROP; \
+         CREATE POLICY probe ON pg_temp.kn_deparse_probe USING {expression} WITH CHECK {expression}"
+    );
+    let found = if (&mut *tx).execute(AssertSqlSafe(probe)).await.is_ok() {
+        sqlx::query_scalar(
+            "SELECT pg_get_expr(polqual, polrelid) FROM pg_policy \
+             WHERE polrelid = 'pg_temp.kn_deparse_probe'::regclass",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        None
+    };
+    tx.rollback().await?;
+    Ok(found)
+}
+
 /// A schema convention [`check_catalog`] checks, numbered as in spec p1/02 → Schema
 /// conventions (5 and 8 are not catalog checks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

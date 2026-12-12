@@ -682,6 +682,20 @@ ui-hierarchies on AnyUpdate: fields.name
 ui-hierarchies on AnyUpdate: fields.referenceTarget
 ui-hierarchies on AnyUpdate: ui-hierarchies.levels
 ui-hierarchies on Delete: ui-hierarchies.name
+org-node-types on write allowedParents: org-node-types.allowedParents
+org-node-types on write allowedParents: org-node-types.name
+org-node-types on write name: org-node-types.allowedParents
+org-node-types on write name: org-node-types.name
+org-node-types on AnyUpdate: org-node-types.allowedParents
+org-node-types on AnyUpdate: org-node-types.name
+org-node-types on Delete: org-node-types.allowedParents
+org-node-types on Delete: org-node-types.name
+org-nodes on AnyCreate: org-node-types.allowedParents
+org-nodes on AnyCreate: org-nodes.nodeType
+org-nodes on AnyUpdate: org-node-types.allowedParents
+org-nodes on AnyUpdate: org-nodes.nodeType
+org-nodes on AnyUpdate: org-nodes.parent
+org-nodes on Delete: org-nodes.parent
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write locale: ui-messages.key

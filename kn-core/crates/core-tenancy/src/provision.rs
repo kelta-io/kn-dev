@@ -320,6 +320,20 @@ impl Provisioner {
                 .map_err(|e| WriteError::Internal(format!("the sandbox's parent: {e}")))?;
         }
         let mut pending = written.pending;
+        // Kn-dev spec p9/01 R7: the tenant's root org node, once the package brought the `root`
+        // type. A sandbox gets its own root; nodes are data, so no copy brings the parent's.
+        let queue = self
+            .pipeline
+            .emitter()
+            .audit()
+            .ok_or_else(|| WriteError::Internal("provisioning needs the audit queue".into()))?;
+        let root_audit = core_org_tree::RootAudit {
+            queue,
+            actor,
+            correlation_id,
+            client,
+        };
+        pending.push(core_org_tree::create_root(tx, id, &new.name, root_audit).await?);
         // 4. (C8, C9)
         let profile_name: String = self
             .settings

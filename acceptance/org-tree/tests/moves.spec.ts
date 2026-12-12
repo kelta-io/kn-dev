@@ -86,7 +86,7 @@ test.describe('P9.01 node moves', forSlice('p9/01'), () => {
 
   test('a move is refused under a parent its type does not allow', async ({ request }) => {
     // R11: a customer cannot move directly under the root (its type lists only the reseller type)
-    const types = shapeTypes('moveType');
+    const types = shapeTypes('move-type');
     const nodes: string[] = [];
     const tenant = await ownTenantId(request, admin);
     try {

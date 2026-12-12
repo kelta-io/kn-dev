@@ -322,6 +322,8 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'MANAGE_EGRESS',
     'GENERATE_DOCUMENTS',
     'DELETE_DOCUMENTS',
+    // Spec p9/01 C9: MANAGE_ORG_TREE, seeded whatever KN_PHASE says.
+    'MANAGE_ORG_TREE',
   ],
   // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
   // internal built-in profile but Minimum Access, whatever KN_PHASE says.

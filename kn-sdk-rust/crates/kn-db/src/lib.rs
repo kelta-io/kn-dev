@@ -10,6 +10,9 @@
 //! [`TenantTx::ddl`] opens the one scoped elevation: a [`DdlSession`] that changes the tenant's
 //! data schema through a closed [`DdlOp`] set (spec p1/07 Q4).
 //!
+//! [`TenantTx::lock_org_tree`] takes the tenant's org tree lock (kn-dev spec p9/01 C3), and
+//! [`policy`] holds the one `tenant_isolation` text (spec p9/01 C6).
+//!
 //! [`migrate`] is the migrate job every kn binary with a schema runs (`kn-core migrate`), and
 //! the schema check its `serve` runs at startup. `testing` (feature `testing`) holds the test
 //! databases, the schema conventions check and the RLS-off test double.
@@ -21,6 +24,8 @@ pub mod ddl;
 mod error;
 pub mod migrate;
 mod options;
+mod org_tree;
+pub mod policy;
 mod predicate;
 mod tenant;
 mod tx;
@@ -37,6 +42,8 @@ pub use ddl::{
 };
 pub use error::{DbError, Result};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
+pub use org_tree::{ORG_TREE_LOCK_CLASS, org_tree_lock_key};
+pub use policy::policy_expression;
 pub use predicate::{Predicate, TableTenancy, UserTable};
 pub use tenant::{SchemaName, TenantId, TenantScope};
 pub use tx::{

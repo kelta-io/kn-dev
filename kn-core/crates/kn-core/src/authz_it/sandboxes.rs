@@ -834,3 +834,28 @@ async fn a_delegated_refresh_plan_stays_refused(pool: PgPoolOptions, connect: Pg
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_ne!(code(&body), core_authz::agent_tier::OPERATION_NEEDS_APPROVAL, "{body}");
 }
+
+/// Kn-dev spec p9/01 R7: a sandbox, a tenant of its own, gets its own root at provisioning: its
+/// id is the sandbox's tenant id, and the parent tenant's root is not shared.
+#[sqlx::test(migrations = false)]
+async fn a_sandbox_gets_its_own_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (_, sandbox) = active(&h, &h.a, "dev", false).await;
+    let mut admin = h.tdb.admin().await;
+    let roots: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT tenant_id, id, node_type FROM org_node WHERE parent_id IS NULL AND tenant_id IN ($1, $2) \
+         ORDER BY tenant_id = $1 DESC",
+    )
+    .bind(h.a.id.as_uuid())
+    .bind(sandbox.id.as_uuid())
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        roots,
+        [
+            (h.a.id.as_uuid(), h.a.id.as_uuid(), "root".to_owned()),
+            (sandbox.id.as_uuid(), sandbox.id.as_uuid(), "root".to_owned()),
+        ]
+    );
+}

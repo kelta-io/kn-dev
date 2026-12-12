@@ -109,13 +109,20 @@ from `kn_db::testing::history_exceptions`.
 ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY <t> FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON <t> FOR ALL
-  USING      (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                   NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-  WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                   NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+  USING      (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                           NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+  WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                                           NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 ```
 
-`tenant` uses the same form on `id`. Platform tables: `ENABLE` + `FORCE`, no policy. There is no
+`tenant` uses the same form on `id`. The whole `COALESCE` is one scalar subquery, so Postgres plans
+it once per statement (an init plan) and compares the column with a constant, also beside a second
+policy (kn-dev spec p9/01 C6; the older `COALESCE((SELECT kn_pinned_tenant()), current_setting(…))`
+turned into a per-row call there). The text is `kn_db::policy::policy_expression`, the one place it
+is written; `check_catalog` compares every table against it. Migration `0129` rewrote core's
+tables, kn-identity's `0018`, kn-notify's `0010` and kn-files' `0002` theirs, and the post-migrate
+step `rewrite-tenant-isolation` every tenant data schema's, one tenant per `PlatformTx`;
+`kn/tests/tenant_isolation.rs` checks every `tenant_isolation` policy of a migrated stack. Platform tables: `ENABLE` + `FORCE`, no policy. There is no
 `admin_bypass` policy. An empty or unset binding matches no row; a non-UUID binding makes the
 statement fail.
 
@@ -412,6 +419,23 @@ partition rows: `kn-core`'s audit relay reads it, the ordinary relay never does.
 audit partition count, changed only with both queues empty and every writer stopped. A pinned role
 has no privilege on any table above. The audit relay needs its own pool connection, so size a pool
 for it as for the ordinary relay.
+
+### Org tree (migration 0128, kn-dev spec p9/01)
+
+| Table | Holds |
+|---|---|
+| `org_node_type` | the `org-node-types` config rows: `name` (unique per tenant), `display_name`, `description`, `allowed_parents` (`jsonb`, the type names a node of the type may sit under). Core's package seeds `root`, which lists none. |
+| `org_node` | the `org-nodes` data rows: `parent_id` (`(tenant_id, parent_id)` → `org_node`), `name`, `description`, `node_type` (`(tenant_id, node_type)` → `org_node_type (tenant_id, name)`, restrict), `status` (`ACTIVE`/`SUSPENDED`), `external_key` (unique per tenant when set, `org_node_tenant_id_external_key_key`). `CHECK org_node_root_has_no_parent`: a node has no parent exactly when its id is the tenant's id; `CHECK org_node_only_root_is_root`: exactly that node has the type `root`. |
+| `org_node_closure` | one row per (ancestor, descendant) pair, the node itself at depth 0: `(tenant_id, ancestor_id, descendant_id)` the key, `depth` (`smallint`), both ids → `org_node`; `ix_org_node_closure_descendant (tenant_id, descendant_id, depth)`. No creation time and no id of its own (a `check_catalog` exception). |
+
+All three have the forced `tenant_isolation` policy. `org_node` names its type by name, as the API
+does (a `check_catalog` exception on convention 1). Only `core_org_tree::create_root` inserts a root
+(`core_org_tree::scans::only_create_root_inserts_a_root`): at provisioning, in the provisioning
+transaction, and in the post-migrate step `create-org-tree-roots` for a tenant from before. Every
+other node write goes through the pipeline and its `org-nodes` hooks, which take the tenant's tree
+lock (`TenantTx::lock_org_tree`, advisory class `0x6B6E_6F74`) before any row lock and keep the
+closure exact: a create inserts the node's rows, a move deletes the subtree's rows to its old
+ancestors and inserts them to its new ones, a delete (of a leaf) removes the leaf's rows.
 
 ## Export guards (spec p2/20)
 

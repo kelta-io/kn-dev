@@ -311,6 +311,17 @@ pub fn ddl_lock_timeout(settings: &Settings) -> Live<Duration> {
     })
 }
 
+/// `org-tree.lock-timeout-ms`: how long an org node write waits for its tenant's tree lock (kn-dev
+/// spec p9/01 C3).
+pub fn org_tree_lock_timeout(settings: &Settings) -> Live<Duration> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        settings
+            .platform()
+            .millis_or(core_org_tree::LOCK_TIMEOUT_KEY, core_org_tree::LOCK_TIMEOUT_DEFAULT)
+    })
+}
+
 /// `metadata.validation.regex-backtrack-limit`.
 pub fn regex_backtrack_limit(settings: &Settings) -> Live<usize> {
     let settings = settings.clone();

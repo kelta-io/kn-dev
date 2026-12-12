@@ -548,6 +548,26 @@ pub(crate) fn federation_exceptions() -> Vec<kn_db::testing::Exception> {
     )]
 }
 
+/// The org tree's two convention exceptions (kn-dev spec p9/01 → The shape, §9 N5, §6 → What
+/// the build settled): a closure row has no creation time and no id of its own (convention 6),
+/// and a node names its type by name, as the API does, through the foreign key
+/// `(tenant_id, node_type)` (convention 1).
+pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    vec![
+        Exception::new(
+            "org_node_closure",
+            Convention::Types,
+            "a closure row: no creation time, as measured (spec p9/01 N5)",
+        ),
+        Exception::new(
+            "org_node",
+            Convention::Ids,
+            "node_type references org_node_type by name (spec p9/01)",
+        ),
+    ]
+}
+
 /// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
 /// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
 /// by (version, ordinal) and reference their blob by digest. An install's route row (kn-dev spec
@@ -989,4 +1009,32 @@ pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
         memory_mib: 256,
         ..core_wasm::Bootstrap::default()
     }
+}
+
+/// Deletes the `org-node.created` audit events provisioning left (kn-dev spec p9/01 R7: every
+/// tenant's root is audited) from the audit queues and the pending tables, which hold their
+/// charge, for fixtures that count their own audit events from an empty queue. Returns how many
+/// events it deleted.
+pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
+    let mut admin = tdb.admin().await;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT (p ->> 'eventId')::uuid FROM \
+         (SELECT convert_from(payload, 'UTF8')::jsonb AS p FROM audit_queue.outbox \
+          UNION ALL SELECT convert_from(payload, 'UTF8')::jsonb FROM audit_queue.platform_outbox) q \
+         WHERE p ->> 'eventType' = 'org-node.created'",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    for statement in [
+        "DELETE FROM audit_queue.outbox \
+         WHERE (convert_from(payload, 'UTF8')::jsonb ->> 'eventId')::uuid = ANY($1)",
+        "DELETE FROM audit_queue.platform_outbox \
+         WHERE (convert_from(payload, 'UTF8')::jsonb ->> 'eventId')::uuid = ANY($1)",
+        "DELETE FROM audit_pending WHERE event_id = ANY($1)",
+        "DELETE FROM platform_audit_pending WHERE event_id = ANY($1)",
+    ] {
+        sqlx::query(statement).bind(&ids).execute(&mut admin).await.unwrap();
+    }
+    ids.len()
 }

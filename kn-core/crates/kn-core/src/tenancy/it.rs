@@ -315,11 +315,12 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     // `MANAGE_MODULES`, kn-dev spec p6/03 System Administrator's `MANAGE_SANDBOXES`, kn-dev spec p6/10 System
     // Administrator's `MANAGE_EGRESS`, kn-dev spec p6/09 System Administrator's `BULK_RECORD_JOBS`;
     // 40: kn-dev spec p6/12 C34 gives `GENERATE_DOCUMENTS` to the six `INTERNAL` profiles and
-    // `DELETE_DOCUMENTS` to System Administrator. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG` come with its registered
+    // `DELETE_DOCUMENTS` to System Administrator; 41: kn-dev spec p9/01 C9 gives System
+    // Administrator `MANAGE_ORG_TREE`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG` come with its registered
     // version (kn-dev spec p4/07 C27), which this stack does not have.
-    assert_eq!(grants.len(), 40, "the row is the grant (spec p2/04 R3): only held rows");
+    assert_eq!(grants.len(), 41, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 21);
+    assert_eq!(admin_grants, 22);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"

@@ -116,9 +116,10 @@
     },
     {
       "agent": {
-        "detail": "Create and cancel, as the caller.",
+        "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass.",
         "read": true,
-        "write": "direct"
+        "reason": "refused",
+        "write": "never"
       },
       "kind": "log",
       "name": "bulk-jobs",
@@ -533,6 +534,33 @@
         "MANAGE_CREDENTIALS"
       ],
       "source": "collections/oidc-providers.json"
+    },
+    {
+      "agent": {
+        "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "org-node-types",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/org-node-types.json"
+    },
+    {
+      "agent": {
+        "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-nodes",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_ORG_TREE",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/org-nodes.json"
     },
     {
       "agent": {

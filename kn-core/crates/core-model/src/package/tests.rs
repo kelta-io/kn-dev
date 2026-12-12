@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        22,
-        "core's catalog: 21 grantable entries and MANAGE_TENANTS"
+        23,
+        "core's catalog: 22 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE) and MANAGE_TENANTS"
     );
 }
 
@@ -1569,4 +1569,39 @@ mod system_collections {
             ]
         );
     }
+}
+
+/// Kn-dev spec p9/01 C10: no collection is `write: direct` for agents when its `writePermission`
+/// holds only permissions no delegation grants: a delegated write is the meet of the caller and
+/// the delegation profile, so it could never pass (the tier is `plan`, run in the approver's own
+/// session).
+#[test]
+fn agent_tiers_match_the_write_permission() {
+    let package = core().unwrap();
+    let refused = crate::registry::not_delegation_grantable(&package);
+    let kernel = crate::kernel::collections();
+    let mut unreachable = Vec::new();
+    for spec in kernel.iter().chain(&package.collections) {
+        let Some(permissions) = spec.write_permission.as_ref().filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        let direct = spec
+            .agent
+            .as_ref()
+            .is_some_and(|a| a.write == crate::AgentWrite::Direct);
+        if direct && permissions.iter().all(|p| refused.contains(p)) {
+            unreachable.push(spec.name.clone());
+        }
+    }
+    assert_eq!(unreachable, Vec::<String>::new(), "direct tiers no delegation can use");
+    for name in ["org-nodes", "org-node-types"] {
+        let spec = package.collections.iter().find(|s| s.name == name).unwrap();
+        assert_eq!(spec.agent.as_ref().unwrap().write, crate::AgentWrite::Plan, "{name}");
+    }
+    // Kn-dev spec p6/09 C4: `BULK_RECORD_JOBS` is not delegable, so `bulk-jobs` is `never`,
+    // `refused`, as its create and results routes are (spec p8/04).
+    let jobs = package.collections.iter().find(|s| s.name == "bulk-jobs").unwrap();
+    let agent = jobs.agent.as_ref().unwrap();
+    assert_eq!(agent.write, crate::AgentWrite::Never);
+    assert_eq!(agent.reason, Some(crate::AgentReason::Refused));
 }

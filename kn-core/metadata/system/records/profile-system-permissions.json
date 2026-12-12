@@ -15,6 +15,7 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_LISTVIEWS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_MODULES"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_SANDBOXES"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_ORG_TREE"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_SHARING"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_USERS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_WORKFLOWS"},
