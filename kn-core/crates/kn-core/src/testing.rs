@@ -990,3 +990,31 @@ pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
         ..core_wasm::Bootstrap::default()
     }
 }
+
+/// Deletes the `org-node.created` audit events provisioning left (kn-dev spec p9/01 R7: every
+/// tenant's root is audited) from the audit queues and the pending tables, which hold their
+/// charge, for fixtures that count their own audit events from an empty queue. Returns how many
+/// events it deleted.
+pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
+    let mut admin = tdb.admin().await;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT (p ->> 'eventId')::uuid FROM \
+         (SELECT convert_from(payload, 'UTF8')::jsonb AS p FROM audit_queue.outbox \
+          UNION ALL SELECT convert_from(payload, 'UTF8')::jsonb FROM audit_queue.platform_outbox) q \
+         WHERE p ->> 'eventType' = 'org-node.created'",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    for statement in [
+        "DELETE FROM audit_queue.outbox \
+         WHERE (convert_from(payload, 'UTF8')::jsonb ->> 'eventId')::uuid = ANY($1)",
+        "DELETE FROM audit_queue.platform_outbox \
+         WHERE (convert_from(payload, 'UTF8')::jsonb ->> 'eventId')::uuid = ANY($1)",
+        "DELETE FROM audit_pending WHERE event_id = ANY($1)",
+        "DELETE FROM platform_audit_pending WHERE event_id = ANY($1)",
+    ] {
+        sqlx::query(statement).bind(&ids).execute(&mut admin).await.unwrap();
+    }
+    ids.len()
+}

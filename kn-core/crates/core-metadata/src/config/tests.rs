@@ -43,6 +43,7 @@ fn phase1_types() {
             "message-templates",
             "metrics",
             "oidc-providers",
+            "org-node-types",
             "permissions",
             "profile-field-permissions",
             "profile-object-permissions",

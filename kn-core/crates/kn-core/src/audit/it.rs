@@ -141,6 +141,8 @@ impl Fixture {
         );
         let a = provision(&setup, &provisioner, &first.emitter, "tenant-a").await;
         let b = provision(&setup, &provisioner, &first.emitter, "tenant-b").await;
+        // Each root's `org-node.created` (spec p9/01 R7): the cases count their own events.
+        assert_eq!(crate::testing::drop_root_audits(&tdb).await, 2);
         let Stack {
             tenants,
             settings,

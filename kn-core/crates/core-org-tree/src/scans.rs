@@ -18,8 +18,8 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// No Rust source but `root.rs` names `org_node` in an `INSERT`: the pipeline's generic store
-/// writes every other node, and refuses a root (R7, R10).
+/// No Rust source but `root.rs` (and one schema test) names `org_node` in an `INSERT`: the
+/// pipeline's generic store writes every other node, and refuses a root (R7, R10).
 #[test]
 fn only_create_root_inserts_a_root() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -28,14 +28,25 @@ fn only_create_root_inserts_a_root() {
     assert!(files.len() > 100, "the scan found the crates");
     // Built, so this file does not name it.
     let needle = ["INSERT INTO ", "org_node", " ("].concat();
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("root.rs");
+    // `root.rs` is `create_root`; kn-core's `schema::tests::org_node_checks_hold` inserts as the
+    // database superuser to show the table's own checks refuse a second root (R6, C2).
+    let allowed: Vec<PathBuf> = [["core-org-tree", "src", "root.rs"], ["kn-core", "src", "schema.rs"]]
+        .iter()
+        .filter_map(|parts| {
+            parts
+                .iter()
+                .fold(crates.clone(), |path, part| path.join(part))
+                .canonicalize()
+                .ok()
+        })
+        .collect();
     let found: Vec<String> = files
         .iter()
         .filter(|path| {
             std::fs::read_to_string(path)
                 .is_ok_and(|text| text.split_whitespace().collect::<Vec<_>>().join(" ").contains(&needle))
         })
-        .filter(|path| path.canonicalize().ok() != own.canonicalize().ok())
+        .filter(|path| path.canonicalize().map_or(true, |path| !allowed.contains(&path)))
         .map(|path| path.display().to_string())
         .collect();
     assert!(found.is_empty(), "only create_root inserts an org node: {found:?}");
