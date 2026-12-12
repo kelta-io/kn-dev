@@ -1450,7 +1450,7 @@ eventTypes:
     examples: [examples/audit.platform-credential.tested.json]
   - eventType: platform-credential.read
     displayName: "Platform credential read"
-    description: "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`."
+    description: "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`. A distribution module's read (`module.platform-credential`, kn-dev spec p5/17 C18) has `consumer` `module:<id>`."
     category: vault
     payload: audit-event.v1.schema.json
     subject: kn.audit.platform.platform-credential.read
@@ -1459,9 +1459,9 @@ eventTypes:
     producers: ["kn-core"]
     audit: true
     severity: info
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^kn-[a-z0-9-]+$", "maxLength": 50}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^(kn-[a-z0-9-]+|module:[a-z][a-z0-9-]{1,62})$", "maxLength": 70}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p3/05
-    examples: [examples/audit.platform-credential.read.json]
+    examples: [examples/audit.platform-credential.read.json, examples/audit.platform-credential.read.module.json]
   - eventType: platform-module-version.registered
     displayName: "Module version registered"
     description: "The platform admin registered a module version in the platform registry (kn-dev spec p4/01 C16, C20). The target is the version."

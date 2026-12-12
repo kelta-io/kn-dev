@@ -28599,7 +28599,7 @@
         {
           "audit": true,
           "category": "vault",
-          "description": "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`.",
+          "description": "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`. A distribution module's read (`module.platform-credential`, kn-dev spec p5/17 C18) has `consumer` `module:<id>`.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -28648,8 +28648,8 @@
                 "type": "object"
               },
               "consumer": {
-                "maxLength": 50,
-                "pattern": "^kn-[a-z0-9-]+$",
+                "maxLength": 70,
+                "pattern": "^(kn-[a-z0-9-]+|module:[a-z][a-z0-9-]{1,62})$",
                 "type": "string"
               },
               "repeats": {
