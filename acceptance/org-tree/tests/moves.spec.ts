@@ -27,10 +27,15 @@ import {
   resourcesOf,
   shapeTypeNames,
   shapeTypes,
+  checkHeadroom,
 } from '../support/org-tree';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.01 node moves', forSlice('p9/01'), () => {
+  test.beforeAll(async ({ request }) => {
+    await checkHeadroom(request);
+  });
+
   test('a node moves with its subtree', async ({ request }) => {
     // R11: a customer with a department moves from reseller A to reseller B; the department
     // keeps its parent and now lies under B

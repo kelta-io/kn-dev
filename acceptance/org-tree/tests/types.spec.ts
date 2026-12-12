@@ -21,10 +21,15 @@ import {
   shapeTypeNames,
   shapeTypes,
   typeDocument,
+  checkHeadroom,
 } from '../support/org-tree';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.01 org node types', forSlice('p9/01'), () => {
+  test.beforeAll(async ({ request }) => {
+    await checkHeadroom(request);
+  });
+
   test('the root type is packaged and only the root has it', async ({ request }) => {
     // R1, C1: core's package seeds `root` with no parents; a node of the type exists (the root)
     const root = await findType(request, admin, ROOT_TYPE);

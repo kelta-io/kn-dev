@@ -21,6 +21,17 @@ KN_SLICES=p9/01`).
 cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01 npx playwright test
 ```
 
+Tenant A must give the suite room, and every file checks this in `beforeAll`
+(`checkHeadroom`, spec §9 S9), failing at once with the reason:
+
+- a tier above FREE: on FREE, `quota.max-org-nodes` is 1, the root alone (spec §5 Q1), so every
+  case that builds a node would answer `QUOTA_EXCEEDED`;
+- room for at least 20 more nodes under its effective `quota.max-org-nodes`;
+- `quota.max-tree-depth` of at least 3 (the cases build reseller, customer and department levels);
+- a `MEMBER_TOKEN` user who holds neither `VIEW_SETUP` nor `MANAGE_ORG_TREE` (Standard User
+  does not): R20 lets `VIEW_SETUP` read nodes, so the permission cases would pass wrongly or
+  fail. The check does not see this one; the case's assertions do.
+
 One worker: the cases share tenant A's tree. Each builds its own subtree under tenant A's root,
 with node type names that carry a per-run suffix, and deletes what it built, leaves first.
 
@@ -30,11 +41,11 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 |---|---|---|
 | `support/org-tree.ts` | shared environment, callers, HTTP and tree helpers | — |
 | `tests/types.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R1–R3, C1 |
-| `tests/nodes.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R6, R9, R10, R13, R14, C2, C11, C12 |
+| `tests/nodes.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R6, R9, R10, R11, R13, R14, C2, C11, C12 |
 | `tests/moves.spec.ts` | Playwright `request` spec, slice p9/01 | p9/01 R11, R12, C7, C11 |
 | `tests/quotas.spec.ts` | Playwright `request` spec, slice p9/01; the limit cases need `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` | p9/01 R15, R16, R23, C8 |
 | `tests/permissions.spec.ts` | Playwright `request` spec, slice p9/01; needs `MEMBER_TOKEN` | p9/01 R5, R20, C9 |
-| `tests/isolation.spec.ts` | Playwright `request` spec, slice p9/01; needs tenant B | p9/01 R6, R21 |
+| `tests/isolation.spec.ts` | Playwright `request` spec, slice p9/01; needs tenant B | p9/01 R6, R10, R11, R21 |
 
 ## Inventory rows
 
