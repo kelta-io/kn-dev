@@ -19,20 +19,28 @@ import {
   createNode,
   createShapeTypes,
   expectError,
+  getNode,
   moveNode,
   ownTenantId,
+  parentOf,
   platform,
   postNode,
+  resourceOf,
   resourcesOf,
   restoreTenantValue,
   setTenantValue,
   shapeTypeNames,
   shapeTypes,
   tenantValue,
+  checkHeadroom,
 } from '../support/org-tree';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.01 tree quotas', forSlice('p9/01'), () => {
+  test.beforeAll(async ({ request }) => {
+    await checkHeadroom(request);
+  });
+
   test('both quotas are protected core settings', async ({ request }) => {
     // R23, C8: category quota, protected, admin exposure, scopes P T N; the node count has a
     // counter and meta.usage (the root counts), the depth has neither
@@ -86,8 +94,9 @@ test.describe('P9.01 tree quotas', forSlice('p9/01'), () => {
   });
 
   test('quota.max-tree-depth refuses a create or a move that goes deeper', async ({ request }) => {
-    // R16: the root is depth 0; with a limit of 2, a node at depth 3 is refused on create, and a
-    // move that would put a subtree's deepest node at depth 3 is refused too
+    // R16, C7: the root is depth 0. At a limit of 4, a create at depth 5 is refused, and so is a
+    // move whose moved node fits (depth 4) but whose child would end at depth 5: the deepest
+    // node of the subtree decides, so a check of the moved node alone fails this case
     test.skip(platform === null || !ALLOW_MUTATION, 'needs PLATFORM_TOKEN and ALLOW_MUTATION=1');
     const operator = platform!;
     const tenant = await ownTenantId(request, admin);
@@ -96,22 +105,23 @@ test.describe('P9.01 tree quotas', forSlice('p9/01'), () => {
     const nodes: string[] = [];
     try {
       await createShapeTypes(request, admin, types);
+      await setTenantValue(request, operator, tenant, MAX_DEPTH, 4);
       const a = await createNode(request, admin, `reseller A ${RUN}`, types.reseller, tenant); // depth 1
       const b = await createNode(request, admin, `reseller B ${RUN}`, types.reseller, tenant); // depth 1
-      const customer = await createNode(request, admin, `customer ${RUN}`, types.customer, a); // depth 2
+      const customer = await createNode(request, admin, `customer A ${RUN}`, types.customer, a); // depth 2
       const lone = await createNode(request, admin, `customer B ${RUN}`, types.customer, b); // depth 2
-      const department = await createNode(request, admin, `department ${RUN}`, types.department, lone); // depth 3
-      nodes.push(department, customer, lone, a, b);
-      await setTenantValue(request, operator, tenant, MAX_DEPTH, 2);
-      const create = expectError(await postNode(request, admin, `too deep ${RUN}`, types.department, customer), 409, 'QUOTA_EXCEEDED');
-      expect(create.meta).toMatchObject({ quota: MAX_DEPTH, limit: 2, used: 3 });
-      // department (depth 3) already exists: a lowered limit moves nothing, but a move that would
-      // put it at depth 3 again under another depth-2 node is refused
-      const move = expectError(await moveNode(request, admin, department, customer), 409, 'QUOTA_EXCEEDED');
-      expect(move.meta).toMatchObject({ quota: MAX_DEPTH, limit: 2, used: 3 });
-      // a move that keeps every node of its subtree within the limit passes (customer stays at
-      // depth 2 under b)
-      const ok = await moveNode(request, admin, customer, b);
+      const target = await createNode(request, admin, `department X ${RUN}`, types.department, customer); // depth 3
+      const moved = await createNode(request, admin, `department Y ${RUN}`, types.department, lone); // depth 3
+      const child = await createNode(request, admin, `department Z ${RUN}`, types.department, moved); // depth 4
+      nodes.push(child, moved, target, customer, lone, a, b);
+      const create = expectError(await postNode(request, admin, `too deep ${RUN}`, types.department, child), 409, 'QUOTA_EXCEEDED');
+      expect(create.meta).toMatchObject({ quota: MAX_DEPTH, limit: 4, used: 5 });
+      // Y under X: Y would be at depth 4 (within the limit), Z at depth 5
+      const move = expectError(await moveNode(request, admin, moved, target), 409, 'QUOTA_EXCEEDED');
+      expect(move.meta).toMatchObject({ quota: MAX_DEPTH, limit: 4, used: 5 });
+      expect(parentOf(resourceOf(await getNode(request, admin, moved))), 'nothing moved').toBe(lone);
+      // Y with its child under customer A: Y at depth 3, Z at depth 4, within the limit
+      const ok = await moveNode(request, admin, moved, customer);
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     } finally {
       await restoreTenantValue(request, operator, tenant, MAX_DEPTH, saved);

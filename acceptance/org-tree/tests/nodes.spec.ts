@@ -1,6 +1,6 @@
 /**
  * P9.01 — the `org-nodes` collection: the root, creates, deletes and status (spec:
- * kn-dev/specs/p9/01-org-tree-model.md → The nodes; R6, R9, R10, R13, R14, C2, C11, C12).
+ * kn-dev/specs/p9/01-org-tree-model.md → The nodes; R6, R9, R10, R11, R13, R14, C2, C11, C12).
  * Kelta Next suite, black-box, HTTP only. Environment: support/org-tree.ts.
  */
 import { test, expect } from '@playwright/test';
@@ -25,10 +25,15 @@ import {
   resourcesOf,
   shapeTypeNames,
   shapeTypes,
+  checkHeadroom,
 } from '../support/org-tree';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
+  test.beforeAll(async ({ request }) => {
+    await checkHeadroom(request);
+  });
+
   test('every tenant has one root whose id is the tenant id', async ({ request }) => {
     // R6, C2: the root's id is the tenant's, no parent, type root, ACTIVE
     const tenant = await ownTenantId(request, admin);
@@ -125,6 +130,23 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
     // R10, C1: rootTypeReserved on a create
     const tenant = await ownTenantId(request, admin);
     expectError(await postNode(request, admin, `second root ${RUN}`, ROOT_TYPE, tenant), 400, 'rootTypeReserved', '/data/attributes/nodeType');
+  });
+
+  test("a node's parent cannot be removed", async ({ request }) => {
+    // R11: a PATCH that sets parent to null on a node that is not the root is 400 required at
+    // the relationship, and the node stays where it was
+    const types = shapeTypes('orphan');
+    const nodes: string[] = [];
+    const tenant = await ownTenantId(request, admin);
+    try {
+      await createShapeTypes(request, admin, types);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      nodes.push(reseller);
+      expectError(await patchNode(request, admin, reseller, {}, null), 400, 'required', '/data/relationships/parent');
+      expect(parentOf(resourceOf(await getNode(request, admin, reseller)))).toBe(tenant);
+    } finally {
+      await cleanUp(request, admin, nodes, shapeTypeNames(types));
+    }
   });
 
   test('only a leaf is deleted', async ({ request }) => {

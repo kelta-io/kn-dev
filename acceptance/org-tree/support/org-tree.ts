@@ -392,6 +392,30 @@ export async function restoreTenantValue(
   }
 }
 
+/**
+ * The suite's fixtures (spec §9 S9): tenant A needs room for the nodes a case builds (at most 6
+ * at once; HEADROOM leaves margin) and a depth of at least 3 (reseller, customer, department).
+ * A FREE tenant holds only its root (spec §5 Q1), so every case that builds a node would fail on
+ * QUOTA_EXCEEDED: fail once, up front, with the reason instead.
+ */
+export const HEADROOM = 20;
+
+export async function checkHeadroom(request: APIRequestContext): Promise<void> {
+  const nodes = await adminSetting(request, admin, MAX_NODES);
+  const limit = nodes.resource.attributes.value;
+  const used = (nodes.meta.usage as { used?: number } | undefined)?.used ?? 0;
+  if (typeof limit === 'number' && limit - used < HEADROOM) {
+    throw new Error(
+      `tenant A has room for ${limit - used} more org nodes (${MAX_NODES} ${limit}, ${used} used); the suite needs ${HEADROOM}: ` +
+        'run it against a tenant on a tier above FREE, or raise its value',
+    );
+  }
+  const depth = (await adminSetting(request, admin, MAX_DEPTH)).resource.attributes.value;
+  if (typeof depth === 'number' && depth < 3) {
+    throw new Error(`tenant A's ${MAX_DEPTH} is ${depth}; the suite builds three levels below the root: raise it to 3 or more`);
+  }
+}
+
 /** One quota's effective-settings resource for the caller's own tenant, with `meta.usage`. */
 export async function adminSetting(request: APIRequestContext, client: Client, key: string): Promise<{ resource: Resource; meta: Record<string, unknown> }> {
   const result = await call(request, client, 'GET', `/api/admin/settings/${encodeURIComponent(key)}`);

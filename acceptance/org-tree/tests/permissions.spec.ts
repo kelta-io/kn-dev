@@ -19,10 +19,15 @@ import {
   postNode,
   resourcesOf,
   typeDocument,
+  checkHeadroom,
 } from '../support/org-tree';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.01 tree permissions', forSlice('p9/01'), () => {
+  test.beforeAll(async ({ request }) => {
+    await checkHeadroom(request);
+  });
+
   test.skip(member === null, 'needs MEMBER_TOKEN');
 
   test('a member neither writes nodes nor types', async ({ request }) => {
