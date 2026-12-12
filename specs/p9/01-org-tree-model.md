@@ -1,8 +1,9 @@
 # P9.01 — Org tree model
 
-> **Status:** ⚪ Draft (extractor, 2026-12-12). §5 holds three questions for Craig, each with a
-> recommendation. **Security slice:** the reviewer bot reviews this spec (§9), and Craig reviews the
-> implementation PR (CLAUDE.md rule 10; §8 lists the new security paths).
+> **Status:** 🟡 Spec reviewed. Craig approved the draft ([#1022](https://github.com/kelta-io/kn-dev/pull/1022),
+> extractor, 2026-12-12) and decided §5 Q1–Q3 as recommended the same day. The reviewer bot has not
+> reviewed it yet (§9). No code, no contract and no passing test exists. **Security slice:** Craig
+> reviews the implementation PR (CLAUDE.md rule 10; §8 lists the new security paths).
 > **Repos:** kn-core, kn-sdk-rust (kn-db), kn-protocol; one migration each in kn-identity,
 > kn-notify and kn-files (C6 only, §3); tests in kn-dev `acceptance/org-tree/` · **Extractor
 > session:** the session that adds this file, not the one that built slice 00 · **Implementer
@@ -186,9 +187,10 @@ No reference: these are the extractor's design calls on top of the README's and 
 
 ## 5. Open questions
 
-For Craig: product calls only, each with a recommendation.
+For Craig: product calls only, each with a recommendation. All three ✅ decided as recommended
+(Craig, 2026-12-12: "accept all three recommendations").
 
-- **Q1. Quota defaults.** The result passed at 10,000 nodes and depth 8 (spec 00 §2.2; moves and
+- **Q1. Quota defaults.** ✅ Decided as recommended (Craig, 2026-12-12). The result passed at 10,000 nodes and depth 8 (spec 00 §2.2; moves and
   the stress ran deeper, to 12). *Recommendation:*
 
   | Key | Default | FREE | PROFESSIONAL | ENTERPRISE | UNLIMITED |
@@ -201,11 +203,12 @@ For Craig: product calls only, each with a recommendation.
   other core quotas: above 10,000 nothing is measured, so a provider who needs more asks, and the
   raise is a measured one (spec 00 Q2's reasoning). `quota.max-tree-depth` has no tier values:
   8 everywhere, which a platform admin can raise per tenant up to the schema's 12.
-- **Q2. May a suspended subtree still be reorganized?** R14 lets a `MANAGE_ORG_TREE` holder
+- **Q2. May a suspended subtree still be reorganized?** ✅ Decided as recommended (Craig,
+  2026-12-12): yes. R14 lets a `MANAGE_ORG_TREE` holder
   create, move and retype under a suspended node. *Recommendation:* yes. Suspension is about the
   customer's access (slice 02), not about the provider's own bookkeeping, and the provider often
   restructures exactly while a customer is suspended.
-- **Q3. May two nodes share a name?** R10 makes `name` a label with no uniqueness, even among
+- **Q3. May two nodes share a name?** ✅ Decided as recommended (Craig, 2026-12-12): yes. R10 makes `name` a label with no uniqueness, even among
   siblings, and `externalKey` the unique handle. *Recommendation:* yes, names repeat. Two
   customers each have a "Sales" department, and a provider renaming a customer should never
   collide with a sibling it cannot see once slice 07 limits a node admin's view. An integration
@@ -291,5 +294,8 @@ In the implementation PR:
 ## 9. Reviewer bot
 
 Security slice (README → Slices): the reviewer bot reviews this spec and its cases on the spec's
-PR, before Craig. Its findings, and where each is answered, go here; the spec stays ⚪ until they
-are answered and Craig has decided §5.
+PR, before Craig. Its findings, and where each is answered, go here.
+
+No bot review ran on the spec's PR, [#1022](https://github.com/kelta-io/kn-dev/pull/1022): Craig
+approved and merged it, then decided §5. The bot's review is still owed. Run it before the
+implementation starts, and record its findings here.
