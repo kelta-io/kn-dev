@@ -1,0 +1,47 @@
+Limit  (cost=610236.42..610236.42 rows=1 width=40) (actual time=149.692..149.694 rows=0 loops=1)
+  Buffers: shared hit=8 read=25191
+  InitPlan 3 (returns $2)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.060..0.060 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=610236.15..610236.15 rows=1 width=40) (actual time=85.677..85.679 rows=0 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''fifesa'' | ''gapelo'':* | ''fifesagapelo'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''fifesa'' | ''gapelo'':* | ''fifesagapelo'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=8 read=25191
+        ->  GroupAggregate  (cost=610235.59..610236.14 rows=1 width=40) (actual time=85.671..85.672 rows=0 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=8 read=25191
+              ->  Sort  (cost=610235.59..610235.60 rows=1 width=78) (actual time=85.670..85.671 rows=0 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=8 read=25191
+                    ->  Result  (cost=10954.16..610235.58 rows=1 width=78) (actual time=85.668..85.669 rows=0 loops=1)
+                          One-Time Filter: ($2 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                          Buffers: shared hit=8 read=25191
+                          ->  Bitmap Heap Scan on search_document_node d  (cost=10954.16..610235.58 rows=1 width=78) (actual time=85.605..85.606 rows=0 loops=1)
+                                Recheck Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (org_node_id = ANY ('{ca7f9699-1a5b-4bf7-bed8-dafd5e506da1}'::uuid[])) AND (hashed SubPlan 2) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''fifesa'' | ''gapelo'':* | ''fifesagapelo'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''fifesa'' | ''gapelo'':* | ''fifesagapelo'''::text))))
+                                Rows Removed by Filter: 1000000
+                                Heap Blocks: exact=24391
+                                Buffers: shared hit=6 read=25191
+                                ->  Bitmap Index Scan on ix_search_document_node_field  (cost=0.00..10945.34 rows=1019855 width=0) (actual time=8.267..8.267 rows=1000000 loops=1)
+                                      Index Cond: (tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+                                      Buffers: shared read=800
+                                SubPlan 2
+                                  ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.074..0.076 rows=1 loops=1)
+                                        One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                                        Buffers: shared hit=6
+                                        InitPlan 1 (returns $0)
+                                          ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.061..0.061 rows=1 loops=1)
+                                                Buffers: shared hit=2
+                                        ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.008..0.008 rows=1 loops=1)
+                                              Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                                              Heap Fetches: 0
+                                              Buffers: shared hit=4
+Planning:
+  Buffers: shared read=2
+Planning Time: 0.125 ms
+JIT:
+  Functions: 29
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 0.769 ms, Inlining 10.523 ms, Optimization 31.905 ms, Emission 24.976 ms, Total 68.173 ms
+Execution Time: 150.463 ms

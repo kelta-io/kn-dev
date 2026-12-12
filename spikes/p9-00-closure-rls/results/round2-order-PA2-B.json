@@ -1,0 +1,322 @@
+[
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 43.109167,
+      "p99_ms": 46.512541999999996,
+      "max_ms": 47.080375000000004
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "mid",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 13.807666999999999,
+      "p99_ms": 15.768999999999998,
+      "max_ms": 17.482708
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "leaf",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 1.156042,
+      "p99_ms": 1.3752499999999999,
+      "max_ms": 1.7617500000000001
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 170,
+      "p50_ms": 116.579417,
+      "p99_ms": 133.548375,
+      "max_ms": 134.248875
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "mid",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 49.826292,
+      "p99_ms": 55.146625,
+      "max_ms": 57.834167
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "leaf",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 1.3454160000000002,
+      "p99_ms": 1.706417,
+      "max_ms": 2.407083
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 44.092708,
+      "p99_ms": 47.60825,
+      "max_ms": 48.571959
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-heavy",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 156,
+      "p50_ms": 127.618708,
+      "p99_ms": 131.91929199999998,
+      "max_ms": 137.023
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-light",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 2.468542,
+      "p99_ms": 2.950583,
+      "max_ms": 3.2259580000000003
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-max",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 8.150125,
+      "p99_ms": 8.976708,
+      "max_ms": 9.207417000000001
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-none",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.868333,
+      "p99_ms": 1.158375,
+      "max_ms": 1.422916
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 165,
+      "p50_ms": 119.287,
+      "p99_ms": 140.593625,
+      "max_ms": 147.916333
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-heavy",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 115,
+      "p50_ms": 173.917667,
+      "p99_ms": 178.646708,
+      "max_ms": 179.08308300000002
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-light",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 7.0416669999999995,
+      "p99_ms": 11.568416999999998,
+      "max_ms": 11.971582999999999
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-max",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 32.548916999999996,
+      "p99_ms": 37.914209,
+      "max_ms": 39.285791
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-none",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.963792,
+      "p99_ms": 1.20475,
+      "max_ms": 2.106625
+    },
+    "baseline": null,
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 42.456666999999996,
+      "p99_ms": 45.827125,
+      "max_ms": 46.192083000000004
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 42.456666999999996,
+      "p99_ms": 45.827125,
+      "max_ms": 46.192083000000004
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 160,
+      "p50_ms": 124.229958,
+      "p99_ms": 135.341459,
+      "max_ms": 144.088583
+    },
+    "baseline": {
+      "n": 160,
+      "p50_ms": 124.229958,
+      "p99_ms": 135.341459,
+      "max_ms": 144.088583
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 43.52575,
+      "p99_ms": 45.996959,
+      "max_ms": 46.310042
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.52575,
+      "p99_ms": 45.996959,
+      "max_ms": 46.310042
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 164,
+      "p50_ms": 121.470917,
+      "p99_ms": 135.236625,
+      "max_ms": 138.44925
+    },
+    "baseline": {
+      "n": 164,
+      "p50_ms": 121.470917,
+      "p99_ms": 135.236625,
+      "max_ms": 138.44925
+    },
+    "target": null,
+    "pass": null
+  }
+]

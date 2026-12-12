@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Spike p9/00: reproduces RESULT.md from a clean checkout (spec §2.8).
 #
-#   spikes/p9-00-closure-rls/run.sh [correctness|bench|bench2|all]   (default all)
+#   spikes/p9-00-closure-rls/run.sh [correctness|bench|bench3|bench2|all]   (default all)
 #
 # Two test clusters in turn (scripts/test-db.sh's cluster ends itself after 2 h): one for the
 # correctness cases, direct and through PgBouncer, then a fresh one for the timing runs. Cargo
@@ -31,6 +31,8 @@ if [ "$what" = correctness ] || [ "$what" = all ]; then
   # R7, R11, R12, then the 10-minute stress (R8), direct then R7/R11/R12 through PgBouncer.
   cargo test --release -j 2 --test moves -- --test-threads=1 --include-ignored --nocapture
   P9_BOUNCER=1 cargo test --release -j 2 --test moves -- --test-threads=1
+  # The same cases with C10's root role (F2), direct.
+  P9_FAST=F2 cargo test --release -j 2 --test correctness --test moves -- --test-threads=1
   down
 fi
 
@@ -40,7 +42,16 @@ if [ "$what" = bench ] || [ "$what" = all ]; then
   ./target/release/load p9_bench 1000000 200000
   ./target/release/bench settings
   ./target/release/bench round1 E2F1 E4F1
-  ./target/release/bench round2 "$P9_REACH" "$P9_FAST" "$P9_K"
+  P9_CFGS=B,PA2 P9_MIN_SAMPLES=20 P9_CELL_SECS=15 \
+    ./target/release/bench round2 "$P9_REACH" F1 "$P9_K"
+  down
+fi
+# Round 3 (RESULT.md): C8 (P9_UNPREPARED), C9 (P9_BYID=none) and C10 (P9_FAST=F2), ~25 min.
+if [ "$what" = bench3 ] || [ "$what" = all ]; then
+  up
+  ./target/release/load p9_bench 1000000 200000
+  P9_FAST=F2 P9_UNPREPARED=1 P9_BYID=none P9_TAG=r3 P9_CFGS=B,PA2 P9_MIN_SAMPLES=20 \
+    P9_CELL_SECS=15 ./target/release/bench round2 "$P9_REACH" F2 "$P9_K"
   down
 fi
 if [ "$what" = bench2 ] || [ "$what" = all ]; then

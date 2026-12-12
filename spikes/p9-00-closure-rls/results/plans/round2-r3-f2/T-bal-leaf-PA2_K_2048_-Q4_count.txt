@@ -1,0 +1,26 @@
+Aggregate  (cost=26.16..26.17 rows=1 width=8) (actual time=0.368..0.368 rows=1 loops=1)
+  Buffers: shared hit=1392
+  InitPlan 3 (returns $2)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.011..0.011 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=9.24..25.73 rows=61 width=0) (actual time=0.026..0.364 rows=141 loops=1)
+        One-Time Filter: ($2 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+        Buffers: shared hit=1392
+        ->  Index Only Scan using no_orders on orders t  (cost=9.24..25.73 rows=61 width=0) (actual time=0.015..0.345 rows=141 loops=1)
+              Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (org_node_id = ANY ('{ca7f9699-1a5b-4bf7-bed8-dafd5e506da1}'::uuid[])))
+              Filter: (hashed SubPlan 2)
+              Heap Fetches: 1450
+              Buffers: shared hit=1390
+              SubPlan 2
+                ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+                      One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                      Buffers: shared hit=6
+                      InitPlan 1 (returns $0)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.008..0.008 rows=1 loops=1)
+                              Buffers: shared hit=2
+                      ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.001..0.002 rows=1 loops=1)
+                            Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                            Heap Fetches: 0
+                            Buffers: shared hit=4
+Planning Time: 0.046 ms
+Execution Time: 0.377 ms

@@ -1,0 +1,23 @@
+Limit  (cost=21630.19..21630.29 rows=40 width=56) (actual time=41.852..41.860 rows=50 loops=1)
+  Buffers: shared read=17370
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.034..0.034 rows=1 loops=1)
+          Buffers: shared read=2
+  ->  Sort  (cost=21629.93..21630.03 rows=40 width=56) (actual time=41.851..41.856 rows=50 loops=1)
+        Sort Key: t.created_at, t.id
+        Sort Method: top-N heapsort  Memory: 65kB
+        Buffers: shared read=17370
+        ->  Result  (cost=1664.09..21628.87 rows=40 width=56) (actual time=2.960..41.779 rows=356 loops=1)
+              One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+              Buffers: shared read=17370
+              ->  Bitmap Heap Scan on orders t  (cost=1664.09..21628.37 rows=40 width=97) (actual time=2.916..40.788 rows=356 loops=1)
+                    Recheck Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'shipped'::text))
+                    Filter: (lower(name) ~~ '%baruhe%'::text)
+                    Rows Removed by Filter: 124298
+                    Heap Blocks: exact=17267
+                    Buffers: shared read=17368
+                    ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1664.07 rows=125564 width=0) (actual time=1.664..1.664 rows=124850 loops=1)
+                          Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (status = 'shipped'::text))
+                          Buffers: shared read=101
+Planning Time: 0.061 ms
+Execution Time: 41.880 ms

@@ -57,7 +57,7 @@ provider adds a second node.
 
 | # | Slice | Repos | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | 🔵 Building: [`00-closure-rls-spike.md`](00-closure-rls-spike.md); interim [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md): correctness green, 71 of 107 timing cells meet §2.4, design call 1 still open |
+| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | 🔵 Building: [`00-closure-rls-spike.md`](00-closure-rls-spike.md); interim [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md): correctness green, 98 of 107 timing cells meet §2.4 with C6–C10; design call 1 waits on C10 (a root role, rule 4) and the `ltree` measurement |
 | 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`. | kn-core, kn-protocol | `core.tenancy.org-tree` | 00 | ⚪ |
 | 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ⚪ |
 | 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ⚪ |
@@ -113,8 +113,10 @@ reason.
    in `org_node_closure(tenant_id, ancestor, descendant, depth)`, which is kept by the node
    write's own transaction. A node move rewrites closure rows, never records. Slice 00 confirms
    the cost; its fallback is an `ltree` path on records. Slice 00's interim result (2026-12-12):
-   correct under moves and PgBouncer; `tenant_isolation` must become one init plan (C6) and
-   `WITH CHECK` a point probe (C7); large non-root reaches and root counts still miss §2.4.
+   correct under moves and PgBouncer; 98 of 107 timing cells pass with `tenant_isolation` as one
+   init plan (C6), `WITH CHECK` a point probe (C7), unnamed collection statements (C8), no app
+   predicate on by-id statements (C9) and a root role the reach policy is not `TO` (C10, needs a
+   rule 4 decision). A non-root reach holding most of a tenant still misses.
 2. **A second RLS layer in Postgres.**
    - kn-db's `TenantTx` gains a required node scope. `begin_tenant` sets `app.current_org_node`
      in the same `set_config` message as `app.current_tenant_id`, and there is no constructor

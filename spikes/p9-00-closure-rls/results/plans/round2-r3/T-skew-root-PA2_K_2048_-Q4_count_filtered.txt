@@ -1,0 +1,19 @@
+Aggregate  (cost=21718.19..21718.20 rows=1 width=8) (actual time=25.921..25.922 rows=1 loops=1)
+  Buffers: shared hit=12453 read=4906
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.018..0.018 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=1664.90..21717.82 rows=40 width=0) (actual time=2.969..25.904 rows=363 loops=1)
+        One-Time Filter: ($0 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+        Buffers: shared hit=12453 read=4906
+        ->  Bitmap Heap Scan on orders t  (cost=1664.90..21717.82 rows=40 width=0) (actual time=2.950..25.864 rows=363 loops=1)
+              Recheck Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'pending'::text))
+              Filter: (lower(name) ~~ '%pokojo%'::text)
+              Rows Removed by Filter: 124102
+              Heap Blocks: exact=17256
+              Buffers: shared hit=12451 read=4906
+              ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1664.88 rows=125246 width=0) (actual time=1.594..1.594 rows=124628 loops=1)
+                    Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'pending'::text))
+                    Buffers: shared hit=1 read=100
+Planning Time: 0.034 ms
+Execution Time: 25.932 ms

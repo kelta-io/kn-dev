@@ -1,0 +1,53 @@
+Limit  (cost=245498.04..245498.29 rows=100 width=40) (actual time=359.661..359.671 rows=100 loops=1)
+  Buffers: shared hit=280204 read=79574
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.014..0.014 rows=1 loops=1)
+          Buffers: shared hit=2
+  InitPlan 4 (returns $3)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.032..0.033 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=245497.51..245498.08 rows=231 width=40) (actual time=353.882..353.887 rows=100 loops=1)
+        Sort Key: ((round((sum(ts_rank(d.tsv, (to_tsquery(('simple'::cstring)::regconfig, '''lakime'' | ''zalama'':* | ''lakimezalama'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''lakime'' | ''zalama'':* | ''lakimezalama'''::text)), 0)))::numeric, 6))::double precision) DESC, d.record_id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=280204 read=79574
+        ->  GroupAggregate  (cost=245363.36..245488.68 rows=231 width=40) (actual time=352.696..353.843 rows=425 loops=1)
+              Group Key: d.collection_id, d.record_id
+              Buffers: shared hit=280204 read=79574
+              ->  Sort  (cost=245363.36..245363.94 rows=231 width=78) (actual time=352.661..352.688 rows=425 loops=1)
+                    Sort Key: d.record_id
+                    Sort Method: quicksort  Memory: 74kB
+                    Buffers: shared hit=280204 read=79574
+                    ->  Result  (cost=9.81..245354.29 rows=231 width=78) (actual time=1.404..352.549 rows=425 loops=1)
+                          One-Time Filter: (($3 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid))
+                          Buffers: shared hit=280204 read=79574
+                          ->  Nested Loop  (cost=9.81..245354.29 rows=231 width=78) (actual time=1.352..352.442 rows=425 loops=1)
+                                Buffers: shared hit=280200 read=79574
+                                ->  Index Only Scan using no_orders on orders t  (cost=9.24..5763.28 rows=36906 width=16) (actual time=0.111..13.631 rows=71081 loops=1)
+                                      Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (org_node_id = ANY ('{1a66847c-3eac-4d96-9090-42be1274e03c}'::uuid[])))
+                                      Filter: (hashed SubPlan 3)
+                                      Heap Fetches: 3484
+                                      Buffers: shared hit=1632 read=2737
+                                      SubPlan 3
+                                        ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.019..0.020 rows=1 loops=1)
+                                              One-Time Filter: (COALESCE($1, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                                              Buffers: shared hit=6
+                                              InitPlan 2 (returns $1)
+                                                ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.012..0.012 rows=1 loops=1)
+                                                      Buffers: shared hit=2
+                                              ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.003..0.003 rows=1 loops=1)
+                                                    Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                                                    Heap Fetches: 0
+                                                    Buffers: shared hit=4
+                                ->  Index Scan using search_document_tenant_id_collection_id_record_id_field_id_key on search_document d  (cost=0.56..6.48 rows=1 width=78) (actual time=0.005..0.005 rows=0 loops=71081)
+                                      Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (collection_id = '01930000-0000-7000-8000-000000000001'::uuid) AND (record_id = t.id))
+                                      Filter: ((field_id = ANY ('{01930000-0000-7000-8000-000000000002}'::uuid[])) AND (tsv @@ (to_tsquery(('simple'::cstring)::regconfig, '''lakime'' | ''zalama'':* | ''lakimezalama'''::text) || to_tsquery(('simple'::cstring)::regconfig, '''lakime'' | ''zalama'':* | ''lakimezalama'''::text))))
+                                      Rows Removed by Filter: 1
+                                      Buffers: shared hit=278568 read=76837
+Planning:
+  Buffers: shared hit=4 read=6
+Planning Time: 0.204 ms
+JIT:
+  Functions: 32
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 0.606 ms, Inlining 0.000 ms, Optimization 0.248 ms, Emission 5.599 ms, Total 6.453 ms
+Execution Time: 360.333 ms

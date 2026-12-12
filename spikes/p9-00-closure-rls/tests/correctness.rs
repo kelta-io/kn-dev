@@ -97,7 +97,7 @@ async fn ancestor_not_visible_from_below() -> Result<()> {
 async fn root_sees_the_tenant() -> Result<()> {
     let (ds, mut conn) = setup().await?;
     let (reach, _) = form();
-    for fast in [Fast::F0, Fast::F1] {
+    for fast in [Fast::F0, Fast::F1, Fast::F2] {
         set_policy(&ds, Some((reach, fast)), false).await?;
         for label in ["T-bal", "T-skew"] {
             let t = ds.tenant(label).id;
@@ -110,6 +110,31 @@ async fn root_sees_the_tenant() -> Result<()> {
     Ok(())
 }
 
+/// R3 for F2: the root role is taken at the root binding and only there, and a node binding runs
+/// as the app role, under the reach policy.
+#[tokio::test]
+async fn root_role_only_at_root() -> Result<()> {
+    let (ds, mut conn) = setup().await?;
+    let (reach, _) = form();
+    set_policy(&ds, Some((reach, Fast::F2)), false).await?;
+    let t = ds.tenant("T-bal").id;
+    let tree = p9_closure_rls::data::read_tree(&mut db::admin(DB).await?, t).await?;
+    for (node, role) in [
+        (t, p9_closure_rls::schema::ROOT_ROLE),
+        (tree.ids[1], db::APP_ROLE),
+        (*tree.ids.last().unwrap(), db::APP_ROLE),
+    ] {
+        db::begin(&mut conn, t, NodeBinding::Node(node), false).await?;
+        let user: String = sqlx::query_scalar("SELECT current_user::text")
+            .fetch_one(&mut *conn)
+            .await?;
+        db::rollback(&mut conn).await?;
+        ensure!(user == role, "node {node}: {user}, not {role}");
+    }
+    set_policy(&ds, Some(form()), false).await?;
+    Ok(())
+}
+
 /// R10: the fast path returns what the closure returns at root. Both are checked equal to the
 /// oracle by `root_sees_the_tenant`; this compares the two directly, statement by statement.
 #[tokio::test]
@@ -119,7 +144,7 @@ async fn fast_path_equals_closure() -> Result<()> {
     for label in ["T-bal", "T-skew"] {
         let t = ds.tenant(label).id;
         let mut outs: Vec<Vec<Vec<String>>> = Vec::new();
-        for fast in [Fast::F0, Fast::F1] {
+        for fast in [Fast::F0, Fast::F1, Fast::F2] {
             set_policy(&ds, Some((reach, fast)), false).await?;
             db::begin(&mut conn, t, NodeBinding::Node(t), true).await?;
             let mut out = Vec::new();

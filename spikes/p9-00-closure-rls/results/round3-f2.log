@@ -1,0 +1,82 @@
+T-bal   root       B            Q1 page 20                  2.51 / 3.68  
+T-bal   root       B            Q3 filter                 39.35 / 49.19  
+T-bal   root       B            Q4 count                  29.50 / 32.26  
+T-bal   root       B            Q4 count filtered         38.20 / 45.09  
+T-bal   root       B            Q5 aggregate             96.41 / 100.84  
+T-bal   root       B            Q6 search S1           1850.06 / 1876.65  
+T-bal   root       B            Q6 search S2           1838.68 / 1858.39  
+T-bal   root       B            Q7 get in reach             0.25 / 0.31  
+T-skew  root       B            Q1 page 20                  2.54 / 2.92  
+T-skew  root       B            Q3 filter                 35.34 / 39.90  
+T-skew  root       B            Q4 count                  29.27 / 34.33  
+T-skew  root       B            Q4 count filtered         34.37 / 39.47  
+T-skew  root       B            Q5 aggregate             94.32 / 100.37  
+T-skew  root       B            Q6 search S1           1848.92 / 1873.86  
+T-skew  root       B            Q6 search S2           2274.60 / 2309.10  
+T-skew  root       B            Q7 get in reach             0.25 / 0.37  
+T-bal   root       P+A2(K=2048) Q1 page 20                  2.82 / 3.26  pass
+T-bal   mid        P+A2(K=2048) Q1 page 20                  6.37 / 7.81  pass
+T-bal   leaf       P+A2(K=2048) Q1 page 20                  1.38 / 1.63  pass
+T-bal   root       P+A2(K=2048) Q3 filter                 32.17 / 36.30  pass
+T-bal   mid        P+A2(K=2048) Q3 filter                 32.83 / 36.24  pass
+T-bal   leaf       P+A2(K=2048) Q3 filter                   1.26 / 1.70  pass
+T-bal   root       P+A2(K=2048) Q4 count                  42.94 / 47.50  FAIL
+T-bal   mid        P+A2(K=2048) Q4 count                  13.55 / 15.35  pass
+T-bal   leaf       P+A2(K=2048) Q4 count                    1.12 / 2.11  pass
+T-bal   root       P+A2(K=2048) Q4 count filtered         35.10 / 39.55  pass
+T-bal   mid        P+A2(K=2048) Q4 count filtered         36.39 / 41.52  pass
+T-bal   leaf       P+A2(K=2048) Q4 count filtered           1.20 / 1.59  pass
+T-bal   root       P+A2(K=2048) Q5 aggregate            116.81 / 133.67  FAIL
+T-bal   mid        P+A2(K=2048) Q5 aggregate              49.97 / 54.52  pass
+T-bal   leaf       P+A2(K=2048) Q5 aggregate                1.14 / 1.62  pass
+T-bal   root       P+A2(K=2048) Q6 search S1           2276.69 / 2311.69  FAIL
+T-bal   mid        P+A2(K=2048) Q6 search S1            551.02 / 573.49  pass
+T-bal   leaf       P+A2(K=2048) Q6 search S1                2.06 / 3.48  pass
+T-bal   root       P+A2(K=2048) Q6 search S2           2276.44 / 2306.49  FAIL
+T-bal   mid        P+A2(K=2048) Q6 search S2            431.22 / 450.16  pass
+T-bal   leaf       P+A2(K=2048) Q6 search S2            150.80 / 174.90  pass
+T-bal   root       P+A2(K=2048) Q7 get in reach             0.27 / 0.36  pass
+T-bal   mid        P+A2(K=2048) Q7 get in reach             0.39 / 0.49  pass
+T-bal   leaf       P+A2(K=2048) Q7 get in reach             0.30 / 0.36  pass
+T-skew  root       P+A2(K=2048) Q1 page 20                  2.92 / 3.46  pass
+T-skew  mid-heavy  P+A2(K=2048) Q1 page 20                  5.43 / 6.82  pass
+T-skew  mid-light  P+A2(K=2048) Q1 page 20                47.97 / 57.99  FAIL
+T-skew  leaf-max   P+A2(K=2048) Q1 page 20                 7.14 / 10.47  FAIL
+T-skew  leaf-none  P+A2(K=2048) Q1 page 20                  0.86 / 1.39  pass
+T-skew  root       P+A2(K=2048) Q3 filter                 30.58 / 36.60  pass
+T-skew  mid-heavy  P+A2(K=2048) Q3 filter                 37.22 / 43.21  pass
+T-skew  mid-light  P+A2(K=2048) Q3 filter                  6.89 / 10.34  pass
+T-skew  leaf-max   P+A2(K=2048) Q3 filter                 25.86 / 30.70  pass
+T-skew  leaf-none  P+A2(K=2048) Q3 filter                   0.94 / 1.16  pass
+T-skew  root       P+A2(K=2048) Q4 count                  44.19 / 49.33  FAIL
+T-skew  mid-heavy  P+A2(K=2048) Q4 count                118.95 / 123.20  FAIL
+T-skew  mid-light  P+A2(K=2048) Q4 count                    2.22 / 3.06  pass
+T-skew  leaf-max   P+A2(K=2048) Q4 count                    7.07 / 8.12  pass
+T-skew  leaf-none  P+A2(K=2048) Q4 count                    0.82 / 1.03  pass
+T-skew  root       P+A2(K=2048) Q4 count filtered         29.48 / 34.47  pass
+T-skew  mid-heavy  P+A2(K=2048) Q4 count filtered         36.07 / 41.51  pass
+T-skew  mid-light  P+A2(K=2048) Q4 count filtered          6.77 / 10.08  pass
+T-skew  leaf-max   P+A2(K=2048) Q4 count filtered         26.20 / 30.53  pass
+T-skew  leaf-none  P+A2(K=2048) Q4 count filtered           0.91 / 1.18  pass
+T-skew  root       P+A2(K=2048) Q5 aggregate            119.19 / 136.32  FAIL
+T-skew  mid-heavy  P+A2(K=2048) Q5 aggregate            173.86 / 178.90  FAIL
+T-skew  mid-light  P+A2(K=2048) Q5 aggregate               6.29 / 10.20  pass
+T-skew  leaf-max   P+A2(K=2048) Q5 aggregate              32.16 / 37.77  pass
+T-skew  leaf-none  P+A2(K=2048) Q5 aggregate                0.90 / 1.16  pass
+T-skew  root       P+A2(K=2048) Q6 search S1           2274.62 / 2301.47  FAIL
+T-skew  mid-heavy  P+A2(K=2048) Q6 search S1           3347.55 / 3410.06  FAIL
+T-skew  mid-light  P+A2(K=2048) Q6 search S1              38.21 / 56.24  pass
+T-skew  leaf-max   P+A2(K=2048) Q6 search S1            352.78 / 371.55  pass
+T-skew  leaf-none  P+A2(K=2048) Q6 search S1                0.97 / 1.28  pass
+T-skew  root       P+A2(K=2048) Q6 search S2           2275.93 / 2299.83  pass
+T-skew  mid-heavy  P+A2(K=2048) Q6 search S2           1718.45 / 1739.12  pass
+T-skew  mid-light  P+A2(K=2048) Q6 search S2            198.48 / 230.22  pass
+T-skew  leaf-max   P+A2(K=2048) Q6 search S2            310.86 / 334.51  pass
+T-skew  leaf-none  P+A2(K=2048) Q6 search S2            146.24 / 154.65  pass
+T-skew  root       P+A2(K=2048) Q7 get in reach             0.27 / 0.46  pass
+T-skew  mid-heavy  P+A2(K=2048) Q7 get in reach             0.80 / 1.02  FAIL
+T-skew  mid-light  P+A2(K=2048) Q7 get in reach             0.32 / 0.40  pass
+T-skew  leaf-max   P+A2(K=2048) Q7 get in reach             0.30 / 0.42  pass
+T-skew  leaf-none  P+A2(K=2048) Q7 get in reach                     n/a  
+env P9_FAST=F2 P9_UNPREPARED=1 P9_BYID=none P9_TAG=r3-f2  P9_CFGS=B,PA2     E  4.47s user 4.48s system 0% cpu 19:10.78 total
+EXIT=0

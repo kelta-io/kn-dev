@@ -1,0 +1,30 @@
+Aggregate  (cost=22212.48..22212.49 rows=1 width=8) (actual time=25.241..25.243 rows=1 loops=1)
+  Buffers: shared hit=8961 read=8417
+  InitPlan 3 (returns $2)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.014..0.014 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=1680.49..22212.21 rows=1 width=0) (actual time=3.511..25.238 rows=25 loops=1)
+        One-Time Filter: ($2 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+        Buffers: shared hit=8961 read=8417
+        ->  Bitmap Heap Scan on orders t  (cost=1680.49..22212.21 rows=1 width=0) (actual time=3.497..25.221 rows=25 loops=1)
+              Recheck Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'shipped'::text))
+              Filter: ((org_node_id = ANY ('{1a66847c-3eac-4d96-9090-42be1274e03c}'::uuid[])) AND (hashed SubPlan 2) AND (lower(name) ~~ '%vizebi%'::text))
+              Rows Removed by Filter: 125051
+              Heap Blocks: exact=17268
+              Buffers: shared hit=8959 read=8417
+              ->  Bitmap Index Scan on ix_orders_status  (cost=0.00..1671.67 rows=126725 width=0) (actual time=1.376..1.376 rows=125235 loops=1)
+                    Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (status = 'shipped'::text))
+                    Buffers: shared hit=102
+              SubPlan 2
+                ->  Result  (cost=0.70..8.80 rows=5 width=16) (actual time=0.015..0.016 rows=1 loops=1)
+                      One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                      Buffers: shared hit=6
+                      InitPlan 1 (returns $0)
+                        ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.012..0.012 rows=1 loops=1)
+                              Buffers: shared hit=2
+                      ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (actual time=0.002..0.002 rows=1 loops=1)
+                            Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                            Heap Fetches: 0
+                            Buffers: shared hit=4
+Planning Time: 0.064 ms
+Execution Time: 25.259 ms

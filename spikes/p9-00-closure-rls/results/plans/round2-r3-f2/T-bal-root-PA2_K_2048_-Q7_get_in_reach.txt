@@ -1,0 +1,11 @@
+Result  (cost=0.70..8.73 rows=1 width=32) (actual time=0.015..0.015 rows=1 loops=1)
+  One-Time Filter: ($0 = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid)
+  Buffers: shared hit=6
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Index Scan using tk_orders on orders t  (cost=0.42..8.45 rows=1 width=97) (actual time=0.002..0.002 rows=1 loops=1)
+        Index Cond: ((tenant_id = 'a0dc1e03-77cd-4e53-a469-9d920afb025c'::uuid) AND (id = 'df47a95c-cf23-4b71-ab80-0e933e2f02fd'::uuid))
+        Buffers: shared hit=4
+Planning Time: 0.015 ms
+Execution Time: 0.019 ms

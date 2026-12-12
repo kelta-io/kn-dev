@@ -2,6 +2,8 @@
 //! role without `BYPASSRLS` (NOINHERIT member of `kn_platform`, as kn-db's test databases have
 //! it), and the one-message `BEGIN` with the node setting.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -78,6 +80,10 @@ pub enum NodeBinding {
 
 /// `begin_tenant` plus the node, in one message (design call 2). `snapshot`:
 /// `begin_tenant_read`'s `REPEATABLE READ READ ONLY`.
+/// On while the reach policy in place is F2's (`harness::set_policy` sets it): a root binding then
+/// takes `schema::ROOT_ROLE`. kn-db would decide this from the node alone, in the same function.
+pub static ROOT_ROLE_BINDING: AtomicBool = AtomicBool::new(false);
+
 pub async fn begin(
     conn: &mut PgConnection,
     tenant: Uuid,
@@ -89,15 +95,29 @@ pub async fn begin(
     } else {
         "BEGIN"
     };
+    // F2 (RESULT.md → Round 3): a root binding takes the root role in the same message.
+    let begin = match node {
+        NodeBinding::Node(n) if n == tenant && ROOT_ROLE_BINDING.load(Ordering::Relaxed) => {
+            format!("{begin}; SET LOCAL ROLE {}", crate::schema::ROOT_ROLE)
+        }
+        _ => begin.to_owned(),
+    };
     let node = match node {
         NodeBinding::Node(n) => format!("set_config('app.current_org_node', '{n}', true), "),
         NodeBinding::Empty => "set_config('app.current_org_node', '', true), ".to_owned(),
         NodeBinding::Unset => String::new(),
     };
+    // P9_PLAN_CACHE (auto, force_custom_plan, force_generic_plan): the open question of
+    // RESULT.md → Round 3, whether the bench's slow cells are generic plans of its prepared
+    // statements.
+    let plans = match std::env::var("P9_PLAN_CACHE") {
+        Ok(m) if !m.is_empty() => format!(", set_config('plan_cache_mode', '{m}', true)"),
+        _ => String::new(),
+    };
     let sql = format!(
         "{begin}; SELECT set_config('app.current_tenant_id', '{tenant}', true), {node}\
          set_config('statement_timeout', '{STATEMENT_TIMEOUT_MS}', true), \
-         set_config('idle_in_transaction_session_timeout', '300000', true)"
+         set_config('idle_in_transaction_session_timeout', '300000', true){plans}"
     );
     conn.execute(sqlx::raw_sql(AssertSqlSafe(sql))).await?;
     Ok(())

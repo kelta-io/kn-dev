@@ -1,0 +1,14 @@
+Aggregate  (cost=23886.10..23886.11 rows=1 width=8) (actual time=104.871..104.872 rows=1 loops=1)
+  Buffers: shared hit=1021
+  InitPlan 1 (returns $0)
+    ->  Result  (cost=0.00..0.26 rows=1 width=16) (actual time=0.011..0.011 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Result  (cost=0.42..21385.89 rows=999980 width=0) (actual time=0.014..77.038 rows=1000000 loops=1)
+        One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+        Buffers: shared hit=1021
+        ->  Index Only Scan using ix_orders_status on orders t  (cost=0.42..21385.89 rows=999980 width=0) (actual time=0.003..35.321 rows=1000000 loops=1)
+              Index Cond: (tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+              Heap Fetches: 1407
+              Buffers: shared hit=1019
+Planning Time: 0.015 ms
+Execution Time: 104.877 ms

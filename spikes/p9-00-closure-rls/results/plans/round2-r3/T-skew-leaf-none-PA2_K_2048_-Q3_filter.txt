@@ -1,0 +1,26 @@
+Limit  (cost=166.30..166.31 rows=1 width=56) (actual time=0.030..0.031 rows=0 loops=1)
+  Buffers: shared hit=3 read=9
+  InitPlan 3 (returns $2)
+    ->  Result  (cost=0.00..0.27 rows=1 width=16) (actual time=0.010..0.010 rows=1 loops=1)
+          Buffers: shared hit=2
+  ->  Sort  (cost=166.03..166.04 rows=1 width=56) (actual time=0.030..0.030 rows=0 loops=1)
+        Sort Key: t.created_at, t.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=3 read=9
+        ->  Result  (cost=9.24..166.02 rows=1 width=56) (actual time=0.029..0.030 rows=0 loops=1)
+              One-Time Filter: ($2 = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid)
+              Buffers: shared hit=3 read=9
+              ->  Index Scan using no_orders on orders t  (cost=9.24..166.01 rows=1 width=97) (actual time=0.019..0.019 rows=0 loops=1)
+                    Index Cond: ((tenant_id = '13060683-6928-4e4a-b023-0d9e1e7f2448'::uuid) AND (org_node_id = ANY ('{6782a4c4-e9db-4b56-a7e7-810351edfb46}'::uuid[])))
+                    Filter: ((hashed SubPlan 2) AND (status = 'billed'::text) AND (lower(name) ~~ '%norobe%'::text))
+                    Buffers: shared hit=1 read=9
+                    SubPlan 2
+                      ->  Result  (cost=0.70..8.80 rows=5 width=16) (never executed)
+                            One-Time Filter: (COALESCE($0, (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                            InitPlan 1 (returns $0)
+                              ->  Result  (cost=0.00..0.26 rows=1 width=16) (never executed)
+                            ->  Index Only Scan using org_node_closure_pkey on org_node_closure c  (cost=0.70..8.80 rows=5 width=16) (never executed)
+                                  Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND (ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid))
+                                  Heap Fetches: 0
+Planning Time: 0.056 ms
+Execution Time: 0.039 ms

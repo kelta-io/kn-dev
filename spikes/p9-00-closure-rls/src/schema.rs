@@ -100,7 +100,15 @@ pub enum Reach {
 pub enum Fast {
     F0,
     F1,
+    /// No fast path in the text: the policy is `TO` the app role only, and a root transaction
+    /// takes [`ROOT_ROLE`] in the binding message, so at root the planner sees no reach policy at
+    /// all (RESULT.md → Round 3).
+    F2,
 }
+
+/// F2's root role: the app role's grants, no `BYPASSRLS`, not a member of the app role, so the
+/// reach policy (`TO` the app role) never applies to it; `tenant_isolation` (`TO PUBLIC`) does.
+pub const ROOT_ROLE: &str = "p9_root";
 
 impl Reach {
     pub const ALL: [Reach; 4] = [Reach::E1, Reach::E2, Reach::E3, Reach::E4];
@@ -137,16 +145,33 @@ pub fn policy(table: &str, reach: Reach, fast: Fast, permissive: bool) -> String
     let r = reach.sql("org_node_id", TENANT, NODE);
     let check = Reach::E1.sql("org_node_id", TENANT, NODE);
     let using = match fast {
-        Fast::F0 => format!("({r})"),
+        Fast::F0 | Fast::F2 => format!("({r})"),
         Fast::F1 => format!("((SELECT {NODE} = {TENANT}) OR {r})"),
+    };
+    let to = if fast == Fast::F2 {
+        format!(" TO {}", crate::db::APP_ROLE)
+    } else {
+        String::new()
     };
     let kind = if permissive {
         "PERMISSIVE"
     } else {
         "RESTRICTIVE"
     };
+    let reach = format!(
+        "CREATE POLICY org_node_reach ON {table} AS {kind} FOR ALL{to} USING {using} WITH CHECK ({check})"
+    );
+    if fast != Fast::F2 {
+        return reach;
+    }
+    // F2: the root role reads under `tenant_isolation` alone, but its writes keep C7's probe
+    // (R5, R9). Write-only policies never reach a SELECT's plan.
     format!(
-        "CREATE POLICY org_node_reach ON {table} AS {kind} FOR ALL USING {using} WITH CHECK ({check})"
+        "{reach}; \
+         CREATE POLICY org_node_root_insert ON {table} AS RESTRICTIVE FOR INSERT TO {ROOT_ROLE} \
+           WITH CHECK ({check}); \
+         CREATE POLICY org_node_root_update ON {table} AS RESTRICTIVE FOR UPDATE TO {ROOT_ROLE} \
+           USING (true) WITH CHECK ({check})"
     )
 }
 
@@ -166,7 +191,11 @@ pub fn tenant_policy(table: &str, initplan: bool) -> Vec<String> {
 }
 
 pub fn drop_policy(table: &str) -> String {
-    format!("DROP POLICY IF EXISTS org_node_reach ON {table}")
+    format!(
+        "DROP POLICY IF EXISTS org_node_reach ON {table}; \
+         DROP POLICY IF EXISTS org_node_root_insert ON {table}; \
+         DROP POLICY IF EXISTS org_node_root_update ON {table}"
+    )
 }
 
 pub const SEARCH_NODE: &str = "kn_data.search_document_node";

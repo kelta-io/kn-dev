@@ -1,0 +1,402 @@
+[
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 41.783083,
+      "p99_ms": 45.402583,
+      "max_ms": 45.951834
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 41.783083,
+      "p99_ms": 45.402583,
+      "max_ms": 45.951834
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 162,
+      "p50_ms": 122.670417,
+      "p99_ms": 128.903666,
+      "max_ms": 129.532792
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.670417,
+      "p99_ms": 128.903666,
+      "max_ms": 129.532792
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "B",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "target": null,
+    "pass": null
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 42.614875000000005,
+      "p99_ms": 46.203875,
+      "max_ms": 46.34737500000001
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 41.783083,
+      "p99_ms": 45.402583,
+      "max_ms": 45.951834
+    },
+    "target": "p50 ≤ 46.16, p99 ≤ 54.98",
+    "pass": true
+  },
+  {
+    "tree": "T-bal",
+    "point": "mid",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 13.878625,
+      "p99_ms": 15.822541,
+      "max_ms": 16.322125
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 41.783083,
+      "p99_ms": 45.402583,
+      "max_ms": 45.951834
+    },
+    "target": "p99 ≤ 56.75",
+    "pass": true
+  },
+  {
+    "tree": "T-bal",
+    "point": "leaf",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 1.131,
+      "p99_ms": 1.334708,
+      "max_ms": 1.363667
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 41.783083,
+      "p99_ms": 45.402583,
+      "max_ms": 45.951834
+    },
+    "target": "p99 ≤ 56.75",
+    "pass": true
+  },
+  {
+    "tree": "T-bal",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 170,
+      "p50_ms": 116.27633399999999,
+      "p99_ms": 134.68825,
+      "max_ms": 136.85541600000002
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.670417,
+      "p99_ms": 128.903666,
+      "max_ms": 129.532792
+    },
+    "target": "p50 ≤ 135.14, p99 ≤ 155.18",
+    "pass": true
+  },
+  {
+    "tree": "T-bal",
+    "point": "mid",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 49.520334,
+      "p99_ms": 54.039125,
+      "max_ms": 56.214082999999995
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.670417,
+      "p99_ms": 128.903666,
+      "max_ms": 129.532792
+    },
+    "target": "p99 ≤ 161.13",
+    "pass": true
+  },
+  {
+    "tree": "T-bal",
+    "point": "leaf",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 1.3498329999999998,
+      "p99_ms": 2.006042,
+      "max_ms": 2.869084
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.670417,
+      "p99_ms": 128.903666,
+      "max_ms": 129.532792
+    },
+    "target": "p99 ≤ 161.13",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 43.901959,
+      "p99_ms": 47.70975,
+      "max_ms": 50.855709
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "target": "p50 ≤ 47.86, p99 ≤ 57.26",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-heavy",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 156,
+      "p50_ms": 127.76491700000001,
+      "p99_ms": 133.230042,
+      "max_ms": 134.398166
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "target": "p99 ≤ 59.13",
+    "pass": false
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-light",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 2.498667,
+      "p99_ms": 3.123208,
+      "max_ms": 4.864333
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "target": "p99 ≤ 59.13",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-max",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 8.173833,
+      "p99_ms": 9.167584,
+      "max_ms": 9.656666
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "target": "p99 ≤ 59.13",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-none",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q4 count",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.865166,
+      "p99_ms": 1.1182919999999998,
+      "max_ms": 1.2861660000000001
+    },
+    "baseline": {
+      "n": 200,
+      "p50_ms": 43.323625,
+      "p99_ms": 47.302584,
+      "max_ms": 48.7665
+    },
+    "target": "p99 ≤ 59.13",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "root",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 166,
+      "p50_ms": 118.969833,
+      "p99_ms": 139.993291,
+      "max_ms": 140.767458
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "target": "p50 ≤ 135.14, p99 ≤ 153.34",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-heavy",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 115,
+      "p50_ms": 174.339417,
+      "p99_ms": 180.569208,
+      "max_ms": 180.629666
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "target": "p99 ≤ 159.21",
+    "pass": false
+  },
+  {
+    "tree": "T-skew",
+    "point": "mid-light",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 6.846875,
+      "p99_ms": 10.747625000000001,
+      "max_ms": 11.309583
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "target": "p99 ≤ 159.21",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-max",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 32.696417,
+      "p99_ms": 38.07625,
+      "max_ms": 39.520875
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "target": "p99 ≤ 159.21",
+    "pass": true
+  },
+  {
+    "tree": "T-skew",
+    "point": "leaf-none",
+    "cfg": "P+A2(K=2048)",
+    "query": "Q5 aggregate",
+    "summary": {
+      "n": 200,
+      "p50_ms": 0.9732500000000001,
+      "p99_ms": 1.225875,
+      "max_ms": 1.36075
+    },
+    "baseline": {
+      "n": 162,
+      "p50_ms": 122.67183299999999,
+      "p99_ms": 127.36920900000001,
+      "max_ms": 127.95124999999999
+    },
+    "target": "p99 ≤ 159.21",
+    "pass": true
+  }
+]
