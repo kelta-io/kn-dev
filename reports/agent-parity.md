@@ -569,7 +569,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | audit-events (read-only) | log | yes | never | platform | The audit writer records it; no caller writes it. |
 | auth-methods | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | bulk-job-results (read-only) | log | yes | never | platform | The bulk job records each row's result. |
-| bulk-jobs | log | yes | direct |  | Create and cancel, as the caller. |
+| bulk-jobs | log | yes | never | refused | A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass. |
 | collections | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | components (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | config-applies (read-only) | log | yes | never | platform | The config apply records it; applies are plans a person approves. |
