@@ -7,7 +7,9 @@
 > at an 11 % reach. **Craig accepted the 9 as stated costs** (spec §5 Q3, 2026-12-12), so the
 > `ltree` fallback is not measured and Q2's cap does not apply. **C10's root role is allowed**
 > (spec §5 Q4, Craig, 2026-12-12), a second closed exception to CLAUDE.md rule 4 that slice 03
-> writes into the rule. Not run yet: Q9 and the K sweep (→ Next).
+> writes into the rule. Round 4 ran the rest: the node adds nothing measurable to the binding,
+> K = 2048 is the best K, and node moves take 35–90 ms (Q9's 250 ms bar); during moves, Q8's
+> update p99 rises 0.2–0.3 ms past its target at three reach points (→ Round 4).
 > Spec: [`specs/p9/00-closure-rls-spike.md`](../../specs/p9/00-closure-rls-spike.md).
 
 ## Reproduce
@@ -152,6 +154,36 @@ misses:
 Mid-heavy's lists, cursor, filters, page 20 and searches pass; so does every cell at the other
 seven reach points but the three above.
 
+## Round 4: the binding, the K sweep and Q9 (§2.3, §2.4)
+
+The final shape (E2, F2, C6–C10), `run.sh bench2`: `results/binding.md`, `results/ksweep.md`,
+`results/q9.md`, log `results/bench2.log`.
+
+- **The binding.** `begin_tenant`'s one message, 10,000 each, interleaved, through PgBouncer:
+  tenant only (today) p50/p99 0.206/0.311 ms; with a non-root node 0.208/0.327; with the root node,
+  taking the root role (C10), 0.211/0.325. The node and the role cost nothing measurable.
+- **K = 2048 stands.** Below the reach sizes it serves, A2 falls back to the subquery and the plans
+  go: K = 0 puts T-skew leaf-max's page 1 at 196 ms (B 0.8); K = 0 and 64 put T-bal mid's count
+  (1,111 nodes) at 77–80 ms, against 15 ms at 2048. Above it, K = 10,000 binds mid-heavy's 6,000
+  ids, and its lists miss (page 1 p99 7.0 ms, target 5.7; page 20 10.4, target 8.1) while its
+  count and aggregate miss under every K (the accepted shape). Between 2048 and 10,000 nothing
+  was measured; no reach point falls there.
+- **Q9: node moves pass.** A 1,111-node subtree of T-bal moved 50 times between two depth-1
+  parents: p50/p99 24/35 ms; T-skew's heaviest depth-2 subtree, 4,268 nodes: 74/90 ms (target
+  p99 ≤ 250). No read or write waited for a move: a waiting statement would take the move's
+  24–90 ms, and every reader's p99 outside mid-heavy is under 3.5 ms (record statements never take
+  the tree lock, C3).
+- **Q9's readers during moves.** Q1 and Q7 stay within round 3's targets at every point but
+  mid-heavy. Q8's update misses by 0.17–0.26 ms at p99 at three points: T-bal leaf 1.40 (target
+  1.14), T-bal mid 1.31 (1.14), T-skew root 1.34 (1.08); p50 0.65–1.00. Each move rewrites
+  thousands of closure rows on the same small VM, and the update's write check probes that
+  table. Mid-heavy misses as in round 3, more (Q7 1.81, Q8 4.47): the accepted shape.
+- **Root cells vary between runs here.** In the K sweep, T-skew's root count missed at every K
+  (p50 35.6 ms, B 29.0), a cell K cannot touch. The plan is the baseline's (index-only scan, the
+  tenant check as a one-time filter), and the order test re-run straight after put F2 below B
+  (`round2-k-order-*.md`: 34.7 vs 42.3 and 35.4 vs 43.0). On this laptop B's root count has
+  ranged from 26 to 43 ms with one plan; root cells are judged by the order tests.
+
 ## The shape the slices build
 
 - `tenant_isolation`: `tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))` (C6).
@@ -180,7 +212,8 @@ seven reach points but the three above.
 
 ## Next
 
-1. **Q9 and the K sweep** (`run.sh bench2`): node moves under load, the binding's cost, and K for
-   slice 03 (K = 2048 is measured; 0, 64 and 10,000 are not).
-2. For slices 01 and 03: the shape above; the accepted costs (the large reach, `OFFSET` at a 1 %
-   reach: kn-core could steer deep offsets to the cursor); the depth cap on moves.
+1. **Craig: Q9's update tails** (Round 4): accept Q8's p99 at +0.17–0.26 ms over target while
+   moves run, as with the other residuals, or keep them open for slice 01 to re-measure.
+2. For slices 01 and 03: the shape above, with K = 2048; the accepted costs (the large reach,
+   `OFFSET` at a 1 % reach: kn-core could steer deep offsets to the cursor); the depth cap on
+   moves; moves of a few thousand nodes take under 100 ms.

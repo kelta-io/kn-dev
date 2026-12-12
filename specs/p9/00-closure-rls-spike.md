@@ -3,8 +3,9 @@
 > **Status:** 🔵 Building (implementer, 2026-12-11; Craig decided Q1 and Q2 as recommended the same
 > day, → §5). Result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
 > (correctness green; 98 of 107 timing cells pass with C6–C10). Craig accepted the 9 misses as
-> stated costs the same day (§5 Q3): **design call 1 stands, the closure table**. Still to run:
-> Q9 and the K sweep (`run.sh bench2`). C10's root role is allowed (§5 Q4). Blocking for Phase 9: its result decides design
+> stated costs the same day (§5 Q3): **design call 1 stands, the closure table**. Round 4 ran Q9 (moves 35–90 ms), the K sweep (K = 2048)
+> and the binding (the node is free); Q8's update p99 rises past its target by ~0.2 ms while moves
+> run (`RESULT.md` → Round 4, for Craig). C10's root role is allowed (§5 Q4). Blocking for Phase 9: its result decides design
 > call 1 of [`README.md`](README.md) and fixes the policy text slices 01 and 03 build. Not a
 > security slice by path: the spike's code lives under `spikes/` and ships in no binary. The
 > slices that build on its result are security slices.
