@@ -19,15 +19,19 @@ p9/02's are written with its draft spec
 more cases. `KN_PHASE` and `KN_SLICES` say what the stack has built (`KN_PHASE=9
 KN_SLICES=p9/01`).
 
-Slice p9/02's sign-in, switch and revocation cases also need tenant A's issuer and a public PKCE
-client ([`support/sign-in.ts`](support/sign-in.ts)): `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
-`OIDC_REDIRECT_URI` (optional `AUTH_BASE_URL`, as in `acceptance/identity/`).
-`OIDC_REFRESH_CLIENT_ID` with `OIDC_REFRESH_REDIRECT_URI`, a second client that answers refresh
-tokens in the body (`acceptance/platform/identity-refresh-client.sh` adds one), opens the refresh
-and foreign-client cases. `ADMIN_TOKEN` must hold `MANAGE_USERS` (System Administrator does): the
-cases create users, set their passwords through claim links, and leave them `INACTIVE`. The
-suite drives kn-identity's pages with its own small driver; it never imports another suite's
-Playwright runtime.
+Slice p9/02's sign-in and revocation cases also need tenant A's issuer and a public PKCE client
+([`support/sign-in.ts`](support/sign-in.ts)): `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
+`OIDC_REDIRECT_URI` (optional `AUTH_BASE_URL`, as in `acceptance/identity/`). The switch is a
+refresh (spec R19), so the switch cases need a first-party public client that answers refresh
+tokens in the body: `OIDC_SWITCH_CLIENT_ID` and `OIDC_SWITCH_REDIRECT_URI`, the seeded CLI client
+(`kelta-cli`) and its loopback callback. `OIDC_REFRESH_CLIENT_ID` with `OIDC_REFRESH_REDIRECT_URI`,
+a client with refresh tokens that is not first-party (`acceptance/platform/identity-refresh-client.sh`
+adds one), opens the third-party switch case. For p9/02, `ADMIN_TOKEN` must be an OIDC access
+token, not a PAT: the cases mint claim links (`POST <issuer>/claim-links`), which admit `amr`
+`oidc` only. It must hold `MANAGE_USERS` (System Administrator does) and outlive the run (900 s by
+default). The cases create users, set their passwords through claim links, and leave them
+`INACTIVE`. The suite drives kn-identity's pages with its own small driver; it never imports
+another suite's Playwright runtime.
 
 ```bash
 cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01 npx playwright test
@@ -59,10 +63,10 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/permissions.spec.ts` | Playwright `request` spec, slice p9/01; needs `MEMBER_TOKEN` | p9/01 R5, R20, C9 |
 | `tests/isolation.spec.ts` | Playwright `request` spec, slice p9/01; needs tenant B | p9/01 R6, R10, R11, R21 |
 | `support/sign-in.ts` | the OIDC driver, claim links, users and assignments helpers (slice p9/02) | — |
-| `tests/assignments.spec.ts` | Playwright `request` spec, slice p9/02; the member and tenant B cases need those tokens | p9/02 R1–R7, R10, C2, C3, C5 |
-| `tests/sign-in.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_*` | p9/02 R11–R14, R16, R18, R27, C6, C11, C15 |
-| `tests/switch.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_*`; two cases need `OIDC_REFRESH_*` | p9/02 R19–R21, R23, R27, R28, C9, C10, C12 |
-| `tests/revocation.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_*` | p9/02 R29–R31, C1, C7 |
+| `tests/assignments.spec.ts` | Playwright `request` spec, slice p9/02; the member and tenant B cases need those tokens | p9/02 R1–R3, R5–R7, R10, C2, C3, C5 |
+| `tests/sign-in.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_*` | p9/02 R11–R14, R16, R18, R27, C6, C11 |
+| `tests/switch.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_ISSUER` and `OIDC_SWITCH_*`; one case needs `OIDC_REFRESH_*` | p9/02 R19–R21, R23, R27, R28, C9, C10, C12 |
+| `tests/revocation.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_*` | p9/02 R29–R31, R34, C1, C7 |
 
 ## Inventory rows
 

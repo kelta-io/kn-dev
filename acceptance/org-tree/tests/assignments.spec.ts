@@ -52,7 +52,7 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
   });
 
   test('users.profileId is the root assignment', async ({ request }) => {
-    // R3, R4, C2, C3: a user created with a profile has exactly one assignment, at the root, with
+    // R3, C2, C3: a user created with a profile has exactly one assignment, at the root, with
     // that profile; a users write changes it; an assignment write changes what profileId reads;
     // null removes it.
     const root = await ownTenantId(request, admin);
@@ -105,7 +105,7 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
     try {
       await assign(request, user.id, reseller, standard);
       const second = await postAssignment(request, admin, user.id, reseller, standard);
-      const error = expectError(second, 409, 'UNIQUE_VIOLATION');
+      const error = expectError(second, 409, 'UNIQUE_VIOLATION', '/data/relationships/user');
       expect(error.meta?.fields).toEqual(['user', 'orgNode']);
       expect((await assignmentsOf(request, user.id)).length, 'nothing more was written').toBe(1);
     } finally {
@@ -143,7 +143,8 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
   });
 
   test('references are checked', async ({ request }) => {
-    // R2: unknown user, node and profile; a delegation profile is never assignable
+    // R2: unknown user, node and profile. The delegation- and service-profile refusals are kn-core
+    // DB tests (spec §6): a tenant seeds no delegation profile, so a black-box case would skip.
     const root = await ownTenantId(request, admin);
     const standard = await profileIdOf(request, 'Standard User');
     const user = await createUser(request, null);
@@ -152,13 +153,6 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
       expectError(await postAssignment(request, admin, unknown, root, standard), 400, 'reference', '/data/relationships/user');
       expectError(await postAssignment(request, admin, user.id, unknown, standard), 400, 'reference', '/data/relationships/orgNode');
       expectError(await postAssignment(request, admin, user.id, root, unknown), 400, 'reference', '/data/relationships/profile');
-      const delegation = await call(request, admin, 'GET', '/api/profiles?filter[delegation][eq]=true&page[size]=1');
-      expectStatus(delegation, 200);
-      const rows = Array.isArray(delegation.body.data) ? delegation.body.data : [];
-      if (rows.length > 0) {
-        const id = String((rows[0] as { id: string }).id);
-        expectError(await postAssignment(request, admin, user.id, root, id), 400, 'delegationProfileNotAssignable', '/data/relationships/profile');
-      }
       expect(await assignmentsOf(request, user.id), 'nothing was written').toEqual([]);
     } finally {
       await retire(request, [user.id]);

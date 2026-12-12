@@ -14,10 +14,15 @@
  *                      differs from the issuer's own (a local stack).
  *   OIDC_CLIENT_ID     a public PKCE client of the stack, and a redirect URI it accepts for
  *   OIDC_REDIRECT_URI  tenant A. Required with OIDC_ISSUER.
+ *   OIDC_SWITCH_CLIENT_ID, OIDC_SWITCH_REDIRECT_URI
+ *                      optional. A first-party public client that answers refresh tokens in the
+ *                      token answer's body, and a callback it accepts for tenant A: the seeded
+ *                      CLI client (`kelta-cli`, spec p5/19 C11) and its loopback callback. The
+ *                      switch is a refresh (spec R19), so the switch cases skip without them.
  *   OIDC_REFRESH_CLIENT_ID, OIDC_REFRESH_REDIRECT_URI
- *                      optional. A public client that answers refresh tokens in the token
- *                      answer's body (acceptance/platform/identity-refresh-client.sh adds one).
- *                      The refresh-after-switch case skips without them.
+ *                      optional. A public client that answers refresh tokens in the body and is
+ *                      not first-party (acceptance/platform/identity-refresh-client.sh adds one).
+ *                      The third-party switch case skips without them.
  *   REVOCATION_BOUND_MS
  *                      optional, default 1500. How long a revoked access token may still pass the
  *                      edge (spec p1/09b: 1 s p99, plus a poll and a request's latency).
@@ -60,6 +65,13 @@ export const refreshClient: OidcClient | null =
   optional('OIDC_REFRESH_CLIENT_ID') === null || optional('OIDC_REFRESH_REDIRECT_URI') === null
     ? null
     : { clientId: optional('OIDC_REFRESH_CLIENT_ID') as string, redirectUri: optional('OIDC_REFRESH_REDIRECT_URI') as string };
+
+export const switchClient: OidcClient | null =
+  optional('OIDC_SWITCH_CLIENT_ID') === null || optional('OIDC_SWITCH_REDIRECT_URI') === null
+    ? null
+    : { clientId: optional('OIDC_SWITCH_CLIENT_ID') as string, redirectUri: optional('OIDC_SWITCH_REDIRECT_URI') as string };
+
+export const SWITCH_WAIT = 'needs OIDC_SWITCH_CLIENT_ID and OIDC_SWITCH_REDIRECT_URI, a first-party client with refresh tokens';
 
 export const SIGN_IN_WAIT = 'needs OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URI';
 
@@ -348,25 +360,27 @@ export async function redeem(request: APIRequestContext, stop: Stop, flow: Flow)
   };
 }
 
-export const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
-export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
-
-/** The switch (spec R19): exchanges `accessToken` for one bound to `assignmentId`. */
-export function exchange(
+/**
+ * The switch (spec R19): the refresh grant with the extension parameter `org_assignment`. Spends
+ * `refreshToken` on success, as any refresh does.
+ */
+export function switchTo(
   request: APIRequestContext,
   client: OidcClient,
-  accessToken: string,
+  refreshToken: string,
   assignmentId: string,
-  extra: Record<string, string> = {},
 ): Promise<Fetched> {
   return tokenRequest(request, {
-    grant_type: TOKEN_EXCHANGE,
+    grant_type: 'refresh_token',
     client_id: client.clientId,
-    subject_token: accessToken,
-    subject_token_type: ACCESS_TOKEN_TYPE,
+    refresh_token: refreshToken,
     org_assignment: assignmentId,
-    ...extra,
   });
+}
+
+/** A plain refresh. */
+export function refresh(request: APIRequestContext, client: OidcClient, refreshToken: string): Promise<Fetched> {
+  return tokenRequest(request, { grant_type: 'refresh_token', client_id: client.clientId, refresh_token: refreshToken });
 }
 
 export function claimsOf(token: string): Record<string, unknown> {
@@ -541,4 +555,32 @@ export async function userinfoStatus(request: APIRequestContext, url: string, to
   'GET');
   await credentialText(response);
   return response.status();
+}
+
+/** A call of `<issuer><path>` with `token` as the bearer: its status and its body's first error code. */
+export async function issuerCall(
+  request: APIRequestContext,
+  method: 'GET' | 'POST',
+  path: string,
+  token: string,
+  body?: unknown,
+): Promise<{ status: number; code: string | null }> {
+  const url = reach(`${issuer as string}${path}`);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.api+json' };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/vnd.api+json';
+  }
+  const response = await credentialRequest(url, () =>
+    request.fetch(url, { method, headers, data: body === undefined ? undefined : JSON.stringify(body), failOnStatusCode: false, maxRedirects: 0 }),
+  method);
+  const text = await credentialText(response);
+  let code: string | null = null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const errors = isRecord(parsed) && Array.isArray(parsed.errors) ? parsed.errors : [];
+    code = isRecord(errors[0]) && typeof errors[0].code === 'string' ? errors[0].code : null;
+  } catch {
+    code = null;
+  }
+  return { status: response.status(), code };
 }
