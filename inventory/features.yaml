@@ -1556,7 +1556,7 @@
     - "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/switch.spec.ts"
   notes: |
-    planned: slice p9/02 (spec drafted 2026-12-12, the reviewer bot's findings answered; waiting on Craig's review; black-box cases in acceptance/org-tree/, tagged @p9-02)
+    planned: slice p9/02 (spec reviewed 2026-12-12, §5 Q1–Q5 decided as recommended, the reviewer bot's findings answered; the implementer starts once p9/01 merges; black-box cases in acceptance/org-tree/, tagged @p9-02)
 
 - id: core.authz.org-reach
   name: "Org reach: RLS and read scope limit every surface to the active node's subtree"

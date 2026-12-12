@@ -1,10 +1,11 @@
 # P9.02 — Assignments and tokens
 
-> **Status:** ⚪ Draft (extractor, 2026-12-12). The reviewer bot's 33 findings are answered (§9);
-> it waits for Craig's review of the spec and of §5 (Q5 is new: it changes design call 8). No
-> code, no contract and no passing test exists. **Security slice:** it
-> changes kn-identity's tokens, kn-edge's assertion and kn-core's caller, all security paths
-> (CLAUDE.md rule 10; §8 lists the new ones). Craig reviews this spec and the implementation PR.
+> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q5 as recommended ("accept all five
+> recommendations", 2026-12-12); Q5 replaces design call 8's RFC 8693 exchange with the
+> refresh-based switch. The reviewer bot reviewed it at `081c5f58` (7 blockers, 13 should fix,
+> 13 nits); every finding is answered (§9). No code, no contract and no passing test exists.
+> **Security slice:** it changes kn-identity's tokens, kn-edge's assertion and kn-core's caller,
+> all security paths (CLAUDE.md rule 10; §8 lists the new ones). Craig reviews this spec and the implementation PR.
 > **Repos:** kn-core, kn-identity, kn-edge, kn-sdk-rust (`kn-service`, `kn-revocation`),
 > kn-protocol, kn-shell; tests in kn-dev `acceptance/org-tree/` · **Extractor session:** the
 > session that adds this file · **Implementer session:** a different session (CLAUDE.md → Spec
@@ -215,29 +216,31 @@ migration revokes every grant without a binding (C4).
 
 ## 5. Open questions
 
-For Craig: product calls only, each with a recommendation.
+For Craig: product calls only, each with a recommendation. All five are decided as recommended:
+Craig, 2026-12-12, "accept all five recommendations".
 
-- **Q1. What does a user with no live assignment get at sign-in?** *Recommendation:* the client
+- **Q1. What does a user with no live assignment get at sign-in?** ✅ Decided as recommended (Craig, 2026-12-12). *Recommendation:* the client
   gets `access_denied` ("No active assignment", R13), and the shell shows "Your account has no
   access to this workspace. Contact your administrator." with a sign-out button. The user is still
   signed in to kn-identity, so they can manage their password and MFA. The alternative, refusing
   the sign-in form itself, would tell an attacker which emails have no assignment.
-- **Q2. Does a switch move only this sign-in, or every device's?** *Recommendation:* only this grant
+- **Q2. Does a switch move only this sign-in, or every device's?** ✅ Decided as recommended (Craig, 2026-12-12). *Recommendation:* only this grant
   (this browser's shell, or this app install), R21. A person working for two customers on two
   devices keeps each where it is; tabs of one browser share the shell's session and move together.
   The next silent sign-in on any device starts at the last assignment used (C6).
-- **Q3. Does changing the profile of a live assignment end its sessions?** *Recommendation:* no, as
+- **Q3. Does changing the profile of a live assignment end its sessions?** ✅ Decided as recommended (Craig, 2026-12-12). *Recommendation:* no, as
   today for `users.profileId` (R31): the new profile applies to the next request on the server,
   which is stricter than ending sessions would be for a downgrade and smoother for an upgrade.
   Removing or suspending the assignment does end them (R29).
-- **Q4. May slice 02 merge before slice 03?** *Recommendation:* yes, as its own security PR, once
+- **Q4. May slice 02 merge before slice 03?** ✅ Decided as recommended (Craig, 2026-12-12). *Recommendation:* yes, as its own security PR, once
   its tests pass. The interim edge allow-list (R28) means a non-root assignment can sign in,
   switch, boot the shell (its own `/api/me`, settings and UI) and manage its own sessions and
   factors, and nothing else, until slices 03–07 scope each surface; root
   bindings, which every existing user holds, behave as today. Two reviews of half the size each
   are easier to check than one. The alternative is one PR for both, which the README allows.
 - **Q5. May the switch be a refresh instead of the RFC 8693 exchange the README's design call 8
-  names?** The reviewer bot showed (§9 B1) that an exchange on an access token lets a leaked one
+  names?** ✅ Decided as recommended (Craig, 2026-12-12): the refresh-based switch replaces the
+  exchange, and the README's design call 8 now says so. The reviewer bot showed (§9 B1) that an exchange on an access token lets a leaked one
   buy the grant's next refresh token and spend the victim's, and renews grants that have no
   refresh family. *Recommendation:* yes: the switch is the refresh grant plus the parameter
   `org_assignment` (R19, C9), from first-party clients only. Users see the same thing; a
@@ -365,7 +368,7 @@ Security slice: the reviewer bot reviewed this spec and its cases at `081c5f58` 
 
 | # | Finding | Disposition |
 |---|---|---|
-| B1 | The exchange takes a bare access token, so a leaked one buys the next refresh token, spends the victim's, and renews grants with no refresh family; grant-level revocation cannot end the switched-away token | **Fixed differently: the switch is the refresh grant plus `org_assignment`** (R19, C9). The refresh credential proves possession, a grant without a refresh family cannot switch, and every refresh check comes with it. Old access tokens are revoked by token (`grant_token.revoked_at`, C4, R21), which the delegated cascade and p5/01 C8 (11) read. `assignment-switch` is a token-level reason (C8). Cases rewritten (`switch.spec.ts`). It departs from design call 8's RFC 8693, so it is §5 Q5 for Craig. |
+| B1 | The exchange takes a bare access token, so a leaked one buys the next refresh token, spends the victim's, and renews grants with no refresh family; grant-level revocation cannot end the switched-away token | **Fixed differently: the switch is the refresh grant plus `org_assignment`** (R19, C9). The refresh credential proves possession, a grant without a refresh family cannot switch, and every refresh check comes with it. Old access tokens are revoked by token (`grant_token.revoked_at`, C4, R21), which the delegated cascade and p5/01 C8 (11) read. `assignment-switch` is a token-level reason (C8). Cases rewritten (`switch.spec.ts`). It departs from design call 8's RFC 8693, so it went to Craig as §5 Q5, decided as recommended. |
 | B2 | Revocation reads the current state after an async hop, so a suspend then resume revokes nothing | **Accepted.** Durable cutoffs on the assignment and the node, inherited through the closure (R34, C17), applied by the edge, identity's redemption, refresh, switch, rules and gap sweep, and core's PAT job; R29 and R30 revoke by cutoff. Core's check stays liveness: it never sees the credential's `iat`, and the edge sits in front of every service. The cases now assert "still refused after the bound". |
 | B3 | Profile-keyed MFA and sign-in method rules are judged on the projection before the pick | **Accepted.** R33 judges both on the picked assignment, in the picker, the default rule and the switch (`insufficient_user_authentication`, R20); tests for both scenarios in §6. |
 | B4 | The migration inserts roots before the package brings the `root` type, and writes a root outside `create_root` | **Accepted.** The migration writes no rows; the post-migrate step `create-root-assignments` runs after `create-org-tree-roots` and refuses a tenant without a root (§3 The shape). |

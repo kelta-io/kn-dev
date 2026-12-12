@@ -8,7 +8,10 @@ today's Kelta only for the jobs it extends (delegated admin scopes, custom domai
 **Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 and decided
 Q1–Q3 as recommended the same day (→ Decisions). Slice 00 (the spike) confirmed design call 1 on
 2026-12-12 (Craig accepted its 9 residual misses); its round 4 (Q9, K = 2048, the binding) ran
-the same day, and the spike is done. Slice 01's spec is reviewed (🟡: its §5 decided as recommended on 2026-12-12, and the reviewer bot's findings answered). Slice 02's spec is drafted (2026-12-12), waiting on Craig's §5 and the reviewer bot. No other slice spec is written yet. Legend of the Spec column:
+the same day, and the spike is done. Slices 01's and 02's specs are reviewed (🟡: each §5
+decided as recommended on 2026-12-12, and the reviewer bot's findings answered; 02's Q5 changed
+design call 8 to the refresh-based switch). No other slice spec is written yet. Legend of the Spec
+column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 ## Why
@@ -60,7 +63,7 @@ provider adds a second node.
 |---|---|---|---|---|---|
 | 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | ✅ #1018–#1021: [`00-closure-rls-spike.md`](00-closure-rls-spike.md), [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md). The closure table stands: correctness green, 98 of 107 timing cells with C6–C10, moves 35–90 ms, K = 2048; the residual misses accepted (spec Q3, Q5); C10's root role allowed (spec Q4) |
 | 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`; `tenant_isolation` as one init plan (C6), platform-wide. | kn-core, kn-sdk-rust (kn-db), kn-protocol; the C6 policy migration in kn-identity, kn-notify, kn-files, and its test in kn-dev `kn/` | `core.tenancy.org-tree` | 00 | 🟡 Spec reviewed: [`01-org-tree-model.md`](01-org-tree-model.md) (#1022; §5 Q1–Q3 decided as recommended, 2026-12-12; the reviewer bot's 22 findings answered in its §9); cases in `acceptance/org-tree/` |
-| 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ⚪ Drafted: [`02-assignments-and-tokens.md`](02-assignments-and-tokens.md) (§5 Q1–Q5 for Craig; the reviewer bot's 33 findings answered in its §9); cases in `acceptance/org-tree/` |
+| 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | 🟡 Spec reviewed: [`02-assignments-and-tokens.md`](02-assignments-and-tokens.md) (#1027; §5 Q1–Q5 decided as recommended, 2026-12-12, Q5 replacing design call 8's RFC 8693 exchange with the refresh-based switch; the reviewer bot's 33 findings answered in its §9); cases in `acceptance/org-tree/` |
 | 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ⚪ |
 | 04 | **Fail-closed surface tagging** (security). `x-kn-tree` on every kn-protocol operation, the lint that refuses an untagged one, core's refusal of a non-root caller on `root-only`, and `reports/tree-parity.md`. Pattern: spec p8/04. | kn-protocol, kn-core | `core.authz.org-reach` | 03 | ⚪ |
 | 05 | **Read surfaces** (security). Search (`search_document.org_node_id`), the realtime check, `_aggregate`, metrics (p8/09), record history, list views, record exports. | kn-core | `core.authz.org-reach` | 04 | ⚪ |
@@ -175,8 +178,10 @@ reason.
      last one used, or the picker when there is more than one.
    - Access tokens carry `org_node` and `org_assignment`, and the edge's `Kn-Assertion` carries
      `nid`.
-   - A switch is a token exchange (RFC 8693) on the same session. *Spec p9/02 proposes the
-     refresh grant plus `org_assignment` instead (its C9, §5 Q5), pending Craig's review.*
+   - A switch is the refresh grant plus the parameter `org_assignment`, from first-party clients,
+     on the same session: it rebinds the grant and revokes its old access tokens (spec p9/02 R19,
+     C9; Craig, 2026-12-12, replacing an RFC 8693 exchange, which would let a leaked access token
+     buy the grant's next refresh token).
    - Removing or suspending an assignment, or suspending a node, revokes the affected tokens
      through `KN_REVOCATIONS` (spec p2/01).
    - A module's service principal holds a root assignment. A delegated call carries the user's
