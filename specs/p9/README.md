@@ -7,7 +7,7 @@ today's Kelta only for the jobs it extends (delegated admin scopes, custom domai
 
 **Status (2026-12-11):** ⚪ Draft. Craig set the model and the phase on 2026-12-11 and decided
 Q1–Q3 as recommended the same day (→ Decisions). Slice 00 (the spike) confirmed design call 1 on
-2026-12-12 (Craig accepted its 9 residual misses); its Q9 run and its C10 question remain. No other slice spec is written yet. Legend of the Spec column:
+2026-12-12 (Craig accepted its 9 residual misses); its Q9 run and K sweep remain. No other slice spec is written yet. Legend of the Spec column:
 ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 ## Why
@@ -57,7 +57,7 @@ provider adds a second node.
 
 | # | Slice | Repos | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | 🔵 Building: [`00-closure-rls-spike.md`](00-closure-rls-spike.md); [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md): correctness green, 98 of 107 timing cells pass with C6–C10, the 9 misses accepted (spec Q3): design call 1 stands. Q9 and the K sweep still to run; C10 open (spec Q4) |
+| 00 | **Spike (blocking)**. Closure-table RLS at 1M rows, 10k nodes, depth 8: list, count, `_aggregate` and search p99 with and without the root fast path; `WITH CHECK` correctness under concurrent node moves. Fallback: an `ltree` path on each record (moves rewrite records). Decides design call 1. | kn-sdk-rust (kn-db), kn-core | `core.tenancy.org-tree` | — | 🔵 Building: [`00-closure-rls-spike.md`](00-closure-rls-spike.md); [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md): correctness green, 98 of 107 timing cells pass with C6–C10, the 9 misses accepted (spec Q3): design call 1 stands. Q9 and the K sweep still to run; C10's root role allowed (spec Q4) |
 | 01 | **Org tree model** (security). `org-node-types` config type, the `org-nodes` system collection, the closure table and its maintenance, the root node at provisioning, node moves, node status, quotas `quota.max-org-nodes` and `quota.max-tree-depth`. | kn-core, kn-protocol | `core.tenancy.org-tree` | 00 | ⚪ |
 | 02 | **Assignments and tokens** (security). `org-assignments`; every existing user's root assignment, carrying today's profile; the token claims `org_node` and `org_assignment`; `profile_id` from the assignment; the assignment picker and the switch; `nid` in `Kn-Assertion`; `Authenticator::signed_in` checks the assignment; revocation when an assignment or node changes. | kn-identity, kn-edge, kn-core, kn-protocol, kn-shell | `core.authz.org-assignments` | 01 | ⚪ |
 | 03 | **Data-plane enforcement** (security). The required node scope on `TenantTx`; the GUC `app.current_org_node`; the `org_node_reach` policy on every tree-scoped table; the `orgNode` system field; `treeScope` and `treeReads`; placement and reference rules; per-node unique scope; the catalog check; `read_scope` and Cedar composition. | kn-sdk-rust, kn-core, kn-protocol | `core.authz.org-reach` | 01; paired with 02 | ⚪ |
@@ -115,8 +115,8 @@ reason.
    the cost; its fallback was an `ltree` path on records. Slice 00's result (2026-12-12):
    correct under moves and PgBouncer; 98 of 107 timing cells pass with `tenant_isolation` as one
    init plan (C6), `WITH CHECK` a point probe (C7), unnamed collection statements (C8), no app
-   predicate on by-id statements (C9) and a root role the reach policy is not `TO` (C10, needs a
-   rule 4 decision). A non-root reach holding most of a tenant misses; Craig accepted that as a
+   predicate on by-id statements (C9) and a root role the reach policy is not `TO` (C10, allowed by
+   Craig on 2026-12-12). A non-root reach holding most of a tenant misses; Craig accepted that as a
    stated cost on 2026-12-12, so the closure table stands and the `ltree` fallback is not built.
 2. **A second RLS layer in Postgres.**
    - kn-db's `TenantTx` gains a required node scope. `begin_tenant` sets `app.current_org_node`
@@ -124,7 +124,12 @@ reason.
      without a node.
    - Every tree-scoped table gets a second policy, `org_node_reach` (USING and WITH CHECK): the
      row's node is a descendant of the active node, by an indexed semi-join on the closure table.
-     Root takes a fast path.
+   - Root takes a role, not a fast path (slice 00's C10, allowed by Craig on 2026-12-12): the
+     reach policy is `TO` the app role, and when the bound node is the tenant's root, the same
+     binding message adds `SET LOCAL ROLE` to a root role that has the app role's grants, no
+     `BYPASSRLS`, and only write-only reach checks. kn-db picks the role from the node alone, in
+     one function. This is the second closed exception to CLAUDE.md rule 4 beside the DDL
+     session; the slice that builds it (03) amends rule 4 in its PR.
    - There is no "all nodes" bypass. Tenant-wide reach is a root assignment, held and audited like
      any other assignment.
    - `PlatformTx` and the per-tenant loops are unchanged (CLAUDE.md rule 4).

@@ -5,8 +5,9 @@
 > cells meet §2.4 (round 3; round 2 had 71, then 79). Of the 9 misses, 6 are one shape, a non-root
 > reach that holds most of the tenant; 2 are `OFFSET` paging at a 1 % reach and 1 is an update p99
 > at an 11 % reach. **Craig accepted the 9 as stated costs** (spec §5 Q3, 2026-12-12), so the
-> `ltree` fallback is not measured and Q2's cap does not apply. Open: C10 sets a role, against
-> CLAUDE.md rule 4 (spec §5 Q4). Not run yet: Q9 and the K sweep (→ Next).
+> `ltree` fallback is not measured and Q2's cap does not apply. **C10's root role is allowed**
+> (spec §5 Q4, Craig, 2026-12-12), a second closed exception to CLAUDE.md rule 4 that slice 03
+> writes into the rule. Not run yet: Q9 and the K sweep (→ Next).
 > Spec: [`specs/p9/00-closure-rls-spike.md`](../../specs/p9/00-closure-rls-spike.md).
 
 ## Reproduce
@@ -111,7 +112,8 @@ under `results/plans/round2-r3/`, log `results/round3.log`. The probes behind C8
 - **C9 (new): a by-id statement carries no app predicate.** The policy alone isolates it (R15) and
   the primary key picks the plan, so A2's reach lookup (one more round trip) and its bound array
   go: single-record cells 17 → 21 of 29 (`round2-probe-byid.md`).
-- **C10 (new, needs Craig): the root binding takes a role the reach policy is not `TO`.** At root
+- **C10 (new): the root binding takes a role the reach policy is not `TO`.** Allowed by Craig
+  (2026-12-12, spec §5 Q4). At root
   F1's fast path returns before reading the reach, but the planner must still fetch `org_node_id`
   for every row, so a root count seq-scans instead of the baseline's index-only scan (2.3×). F2:
   `CREATE POLICY org_node_reach … AS RESTRICTIVE FOR ALL TO <app role> USING (<E2>) WITH CHECK
@@ -121,8 +123,8 @@ under `results/plans/round2-r3/`, log `results/round3.log`. The probes behind C8
   to it and the planner makes today's plans. Measured in one run, in both orders: root count 42.6
   vs B 41.8 ms, 43.1 vs 42.5 ms. It grants nothing F1 does not (F1 also shows the whole tenant
   when the bound node is the root); it moves that decision from the policy text to the role kn-db
-  picks from the same value. **It sets a role, which CLAUDE.md rule 4 forbids outside DDL**: a
-  security decision for Craig. **The root role keeps the write check:** with no reach policy at
+  picks from the same value. It sets a role, which CLAUDE.md rule 4 allowed only for DDL; Craig allowed this second
+  closed exception, which slice 03 writes into the rule. **The root role keeps the write check:** with no reach policy at
   all, the first F2 run let a root write name another tenant's node or no node (R5 and R9 failed,
   `results/correctness-f2.log` before the fix). Two write-only restrictive policies `TO` the root
   role, `FOR INSERT WITH CHECK (<E1>)` and `FOR UPDATE USING (true) WITH CHECK (<E1>)`, close it
@@ -156,8 +158,8 @@ seven reach points but the three above.
 - `org_node_reach`, restrictive, on every tree-scoped table:
   `USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = <tenant setting> AND c.ancestor_id = <node setting>))`
   `WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = <tenant setting> AND c.ancestor_id = <node setting> AND c.descendant_id = org_node_id))` (C7),
-  either with the fast path `(SELECT <node> = <tenant>) OR` in `USING` (F1), or `TO` the app role
-  with C10's root role (F2), which then carries the two write-only checks.
+  `TO` the app role, with C10's root role (F2) carrying the two write-only checks (F1's fast path
+  `(SELECT <node> = <tenant>) OR` in `USING` is the measured alternative, not chosen).
 - The app predicate: none at root and none on a by-id statement (C9); otherwise A2 with K = 2048
   (`org_node_id = ANY($ids)`, the reach read in the transaction), above K the reach subquery (A1).
 - Collection statements unnamed (C8).
@@ -178,9 +180,7 @@ seven reach points but the three above.
 
 ## Next
 
-1. **Craig: C10** (spec §5 Q4): a root role, against rule 4 as written, or keep F1 and accept root
-   counts and aggregates at ~1.2–2.3× B.
-2. **Q9 and the K sweep** (`run.sh bench2`): node moves under load, the binding's cost, and K for
+1. **Q9 and the K sweep** (`run.sh bench2`): node moves under load, the binding's cost, and K for
    slice 03 (K = 2048 is measured; 0, 64 and 10,000 are not).
-3. For slices 01 and 03: the shape above; the accepted costs (the large reach, `OFFSET` at a 1 %
+2. For slices 01 and 03: the shape above; the accepted costs (the large reach, `OFFSET` at a 1 %
    reach: kn-core could steer deep offsets to the cursor); the depth cap on moves.

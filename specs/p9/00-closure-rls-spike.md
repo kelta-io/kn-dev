@@ -4,7 +4,7 @@
 > day, → §5). Result 2026-12-12: [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md)
 > (correctness green; 98 of 107 timing cells pass with C6–C10). Craig accepted the 9 misses as
 > stated costs the same day (§5 Q3): **design call 1 stands, the closure table**. Still to run:
-> Q9 and the K sweep (`run.sh bench2`); open: Q4 (C10's root role). Blocking for Phase 9: its result decides design
+> Q9 and the K sweep (`run.sh bench2`). C10's root role is allowed (§5 Q4). Blocking for Phase 9: its result decides design
 > call 1 of [`README.md`](README.md) and fixes the policy text slices 01 and 03 build. Not a
 > security slice by path: the spike's code lives under `spikes/` and ships in no binary. The
 > slices that build on its result are security slices.
@@ -377,7 +377,8 @@ lockbox, adding an existing email) are decided (README → Decisions) and are no
   non-root reach holding most of the tenant counts at ~3× B and its single-record statements add
   0.5–1.6 ms; `OFFSET` page 20 at a ~1 % reach (the cursor page passes); one update p99 at an
   11 % reach.
-- **Q4. May kn-db's binding take a root role (C10)?** Open. A root binding takes a role the reach
+- **Q4. May kn-db's binding take a root role (C10)?** ✅ Decided as recommended (Craig,
+  2026-12-12): allow it. A root binding takes a role the reach
   policy is not `TO`, so root reads get today's plans; without it root counts and aggregates run
   at ~1.2–2.3× B (F1). It grants nothing F1 does not, but it sets a role, which CLAUDE.md rule 4
   forbids outside DDL. *Recommendation:* allow it, as a second closed exception beside the DDL
