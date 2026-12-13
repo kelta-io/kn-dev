@@ -1938,13 +1938,20 @@ mod manifest_tests {
             "renderers": ["web"], "slots": [], "surface": "runtime", "version": "1.1.0", "a11y": {"pattern": "heading"}}]);
         let context = json!({"now": "2026-03-31T12:00:00Z", "timeZone": "UTC", "locale": "x-fixture", "renderer": "web", "slug": "acme"});
         let mut core = UiCore::new(&catalog, json!({}), context);
-        core.handle(&json!({"kind": "open", "target": {"view": "acme.portal"}}), None);
+        core.handle(
+            &json!({"kind": "open", "target": {"view": "acme.portal"}}),
+            None,
+        );
         let out = core.handle(
             &json!({"kind": "realtime", "frame": {"type": "view.subscribed", "subscriptionId": "00000000-0000-4000-8000-000000000001",
                 "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa", "sequence": "1"}}),
             None,
         );
-        let read = out.effects.iter().find(|effect| effect["kind"] == "http").expect("the render read");
+        let read = out
+            .effects
+            .iter()
+            .find(|effect| effect["kind"] == "http")
+            .expect("the render read");
         assert_eq!(read["path"], "/api/ui-views/acme.portal/render");
         let render = json!({"jsonapi": {"version": "1.1"}, "data": {"type": "view-renders", "id": "acme.portal",
             "attributes": {"contractVersion": 1, "viewVersion": 1, "area": "portal",
