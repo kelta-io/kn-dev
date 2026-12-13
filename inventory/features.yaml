@@ -1581,6 +1581,10 @@
     - "kn-dev:acceptance/org-tree/tests/read-surfaces.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/realtime.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/tagging.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/async-surfaces.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/audit.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/files-mcp.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/flows.spec.ts"
   notes: |
     p9/03 built (2026-12-13): records (the node binding and kn_org_root, the reach policies of
       user tables, orgNode, treeScope/treeReads, placement and references, per-node unique keys,
@@ -4628,9 +4632,12 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/09-customer-identity.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/email-domains.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-identity.spec.ts"
   notes: |
-    planned: slice p9/09
+    planned: slice p9/09 (spec reviewed 2026-12-13, security; §5 Q1–Q5 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-09)
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
@@ -8094,9 +8101,11 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/13-provider-console.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/console.spec.ts"
   notes: |
-    planned: slice p9/13
+    planned: slice p9/13 (spec drafted 2026-12-13; §5 Q1–Q5 decided as recommended under Craig's standing approval; black-box cases in acceptance/org-tree/, tagged @p9-13)
 
 - id: cli.auth-profiles
   name: "CLI auth and profiles"

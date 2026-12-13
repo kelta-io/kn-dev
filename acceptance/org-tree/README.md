@@ -121,6 +121,25 @@ in `Host` and SNI and never look it up. Every case deletes its domains and clear
 The quota case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the takeover case needs tenant B.
 Add `p9/10` to `KN_SLICES` once the slice is built.
 
+Slice p9/09's cases (specified, not built yet) need the `domains` overlay's DNS stand-in for the
+proof, as p9/10's do, and the Phase 5 test overlay's Keycloak for the federation cases
+([`support/node-identity.ts`](support/node-identity.ts)):
+
+- `DNS_STAND_IN_URL`: every case that makes an email domain `ACTIVE`; without it only the add,
+  validation, permission and policy cases run.
+- `KEYCLOAK_URL` (`https://localhost:8443`), `KEYCLOAK_ISSUER_ORIGIN` (`https://keycloak:8443`),
+  `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`: Keycloak as `acceptance/auth/` reaches it. Each
+  federation case makes its own realm and deletes it; without the admin they skip.
+- The `OIDC_*` variables p9/02 uses; the switch case also `OIDC_SWITCH_*`.
+
+The email domains are `<tag>-<run>.mail.example.test` (RFC 2606, never mailed), proven through the
+DNS stand-in. Tenant A must allow them: both files check in `beforeAll` that
+`quota.max-email-domains` and `quota.email-domain-adds-per-day` leave room for 40 more (FREE allows
+none, the tier above 20 adds a day, fewer than one run makes), and fail at once with the reason:
+raise both tenant values for the run, or set them to `null`. The custom-host case also needs p9/10's
+`quota.max-custom-domains` room. Every case deletes its email domains, node values, providers,
+methods, credentials, realms and people. Add `p9/09` to `KN_SLICES` once the slice is built.
+
 Slice p9/06's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` also writes flows, scheduled jobs, an approval process and
 a tenant setting value (`audit.ancestor-reads`, removed again), so it needs the setup
@@ -128,6 +147,37 @@ permissions that write them (System Administrator holds them). The person at A a
 which includes `BULK_RECORD_JOBS`. The kn-files cases skip on a stack that does not serve kn-files,
 and the kn-mcp cases skip unless kn-mcp is installed in tenant A and slice p9/05 is built (spec A5). `RUN_WAIT_MS` (60000) bounds each
 wait for a run, a job run or a bulk job. Add `p9/06` to `KN_SLICES` once the slice is built.
+
+Slice p9/11's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
+the same `OIDC_*` client. `ADMIN_TOKEN` writes `node-quotas` rows (`CUSTOMIZE_APPLICATION`), node
+`entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `edge.rate-limit.node-share`, and
+deletes them. `node-usage.spec.ts` waits up to `USAGE_WAIT_MS` (60000) for the edge's usage report;
+its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission case needs
+`PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (it gives tenant A a finite `quota.api-calls-per-day` and
+puts it back). `node-billing.spec.ts` skips unless `KN_BILLING_INSTALLED=1`: kn-billing, at the
+version with node plans, installed in tenant A. Add `p9/11` to `KN_SLICES` once the slice is built.
+
+Slice p9/12's cases (specified, not built yet) need nothing new. `provisioning.spec.ts` builds
+p9/07's node-admin fixture and p9/03's person at A and A1 with the `OIDC_*` variables p9/02 uses;
+`ADMIN_TOKEN` writes `org-node-templates` (it needs `MANAGE_ORG_TREE`) and launches flows whose
+runs end on a suspension. `offboarding.spec.ts` runs on `ADMIN_TOKEN`, which must hold `OFFBOARD_ORG_NODES` at a root
+binding (System Administrator does) and be a signed-in session, not a PAT (p9/12 R58: fetching
+the export and confirming the purge need one); with the `OIDC_*` variables it also signs in a
+second System Administrator at the root for the requester-only cases, which skip without them: it offboards a subtree it
+built twice, cancels the first while its purge is scheduled and purges the second, so it sets the
+tenant's own `org-tree.offboarding.purge-delay-hours` to 1, then 0, and puts the old value back.
+Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) bounds each wait
+for an export or a purge. The attachment case skips on a stack without kn-files; the member and
+tenant B cases need those tokens. Add `p9/12` to `KN_SLICES` once the slice is built.
+
+Slice p9/13's cases (specified, not built yet) need nothing new: `console.spec.ts` builds p9/07's
+node-admin fixture (`support/node-admin.ts`) and signs in one more person, a member at A1, with the
+`OIDC_*` variables p9/02 uses. `ADMIN_TOKEN` writes `ui-hierarchies` rows and one `ui-routes` row
+of the run (it needs `CUSTOMIZE_APPLICATION`) and deletes them; the route case waits up to 30 s for
+the change to reach every pod. The suite grants the fixture's node-admin profile `VIEW_NODE_USAGE`
+and revokes it in `afterAll`. The console's client rules (the tree's binding, usage and health,
+the switcher) are kn-ui-core fixtures and the clients' unit tests, not cases here. Add `p9/13` to
+`KN_SLICES` once the slice is built.
 
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
@@ -173,11 +223,23 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `support/domains.ts` | custom domains, the DNS stand-in, and requests by `Host` and SNI (slice p9/10) | — |
 | `tests/domains.spec.ts` | Playwright `request` spec, slice p9/10; the check cases need `DNS_STAND_IN_URL`; the quota case `PLATFORM_TOKEN`; the takeover and isolation cases tenant B | p9/10 R1–R12, R35, C2, C4, C16 |
 | `tests/custom-hosts.spec.ts` | Playwright `request` spec, slice p9/10; needs `DNS_STAND_IN_URL`; the TLS cases `EDGE_TLS_URL`; the sign-in cases `OIDC_*` and `OIDC_SPA_CLIENT_ID` | p9/10 R6, R15, R19–R22, R24, R25, R27–R31, R35, C5–C10, C12, C14, C19 |
+| `support/node-identity.ts` | email domains, node sign-in policy, a small Keycloak client, node-bound providers, and the sign-in page's discovery form (slice p9/09) | — |
+| `tests/email-domains.spec.ts` | Playwright `request` spec, slice p9/09; the check cases need `DNS_STAND_IN_URL`; the member and tenant B cases need those tokens | p9/09 R1–R7, R9, R11, R23, R31, C1 |
+| `tests/node-identity.spec.ts` | Playwright `request` spec, slice p9/09; needs `OIDC_*`; the federation cases Keycloak and `DNS_STAND_IN_URL`; the switch case `OIDC_SWITCH_*` | p9/09 R12, R14–R16, R18, R20–R24, R26–R29, C3–C9, C12, C15 |
 | `support/async.ts` | flows, schedules, approvals, bulk jobs, kn-files, kn-mcp and the audit log, called at a binding (slice p9/06) | — |
 | `tests/flows.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R3, R4, R9–R11, R14, R16, R18, R19, R21–R25, R63 |
 | `tests/async-surfaces.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R26, R27, R29–R31, R33, R34, R49, R66 |
 | `tests/files-mcp.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*`; kn-files, or kn-mcp and slice p9/05, else its cases skip | p9/06 R50–R52, R54 |
 | `tests/audit.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R56, R57, R59, R60 |
+| `support/node-quotas.ts` | node quotas, overrides, the usage read and record fills (slice p9/11) | — |
+| `tests/node-quotas.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` | p9/11 R1–R8, R11, R13, R14, R29 |
+| `tests/node-usage.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the permission case `MEMBER_TOKEN` | p9/11 R2, R11, R23–R26 |
+| `tests/node-rate-shares.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*`; the platform case `PLATFORM_TOKEN`, the admission case also `ALLOW_MUTATION=1` | p9/11 R17, R18, R20–R22 |
+| `tests/node-billing.spec.ts` | Playwright `request` spec, slice p9/11; needs `OIDC_*` and `KN_BILLING_INSTALLED=1` | p9/11 R40, R42, R47 |
+| `support/lifecycle.ts` | templates, provisions, offboardings, their export files (raw bytes, gzip JSON Lines) and tombstones (slice p9/12) | — |
+| `tests/provisioning.spec.ts` | Playwright `request` spec, slice p9/12; needs `OIDC_*`; the member case `MEMBER_TOKEN` | p9/12 R1–R4, R6–R14, R16–R18, R20–R22, R56 |
+| `tests/offboarding.spec.ts` | Playwright `request` spec, slice p9/12; `ADMIN_TOKEN` a signed-in session; the second-admin cases `OIDC_*`; the member and tenant B cases those tokens; the attachment case kn-files | p9/12 R22–R26, R28, R29, R31–R33, R35–R37, R39, R40, R43, R44, R48, R49, R51–R53, R56, R57 |
+| `tests/console.spec.ts` | Playwright `request` spec, slice p9/13; needs `OIDC_*` | p9/13 R1–R7, R9, R10, R13–R15, R25, R26 |
 
 ## Inventory rows
 
@@ -203,7 +265,16 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/branding.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
 | `tests/domains.spec.ts` | `core.tenancy.custom-domains` | `@p9-10` |
 | `tests/custom-hosts.spec.ts` | `edge.custom-domain-routing`, `core.tenancy.custom-domains` | `@p9-10` |
+| `tests/email-domains.spec.ts` | `identity.node-sso` | `@p9-09` |
+| `tests/node-identity.spec.ts` | `identity.node-sso` | `@p9-09` |
 | `tests/flows.spec.ts` | `core.authz.org-reach` | `@p9-06` |
 | `tests/async-surfaces.spec.ts` | `core.authz.org-reach` | `@p9-06` |
 | `tests/files-mcp.spec.ts` | `core.authz.org-reach` | `@p9-06` |
 | `tests/audit.spec.ts` | `core.authz.org-reach` | `@p9-06` |
+| `tests/node-quotas.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
+| `tests/node-usage.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
+| `tests/node-rate-shares.spec.ts` | `core.tenancy.org-node-quotas` | `@p9-11` |
+| `tests/node-billing.spec.ts` | `billing.org-node-plans` | `@p9-11` |
+| `tests/provisioning.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
+| `tests/offboarding.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
+| `tests/console.spec.ts` | `shell.org-console` | `@p9-13` |
