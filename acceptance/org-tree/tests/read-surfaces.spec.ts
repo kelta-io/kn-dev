@@ -13,12 +13,13 @@
 import { test, expect } from '@playwright/test';
 
 import { admin, call, checkHeadroom, expectError, expectStatus, isRecord, moveNode, resourceOf, resourcesOf, RUN } from '../support/org-tree';
-import { patchRecord, recordAt, toNode } from '../support/reach';
+import { patchRecord, toNode } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 import {
   aggregate,
   aggregateCount,
+  aroundNow,
   buildSurfaces,
   createMetric,
   deleteMetric,
@@ -26,6 +27,7 @@ import {
   history,
   metricTotal,
   nodesOf,
+  recordAt,
   search,
   searchIds,
   tearDownSurfaces,
@@ -140,9 +142,14 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
       expect(await metricTotal(request, admin, name)).toBe(5);
       expect(await metricTotal(request, s().atA, name)).toBe(3);
       expect(await metricTotal(request, s().atA1, name)).toBe(1);
-      const drivers = await call(request, s().atA1, 'GET', `/api/metric-definitions/${name}/drivers`);
-      expect([200, 400], `drivers answer or refuse a range, never another node's rows: ${JSON.stringify(drivers.body)}`).toContain(drivers.status);
-      expect(JSON.stringify(drivers.body)).not.toContain(`${s().word} A2`);
+      // drivers rank the name dimension's values: at A1 only A1's record is a value
+      const drivers = await call(request, s().atA1, 'GET', `/api/metric-definitions/${name}/drivers?${aroundNow()}`);
+      expect(drivers.status, JSON.stringify(drivers.body)).toBe(200);
+      const text = JSON.stringify(drivers.body);
+      expect(text).toContain(`${s().word} A1`);
+      for (const node of ['root', 'A', 'A2', 'B']) {
+        expect(text, `${node}'s record is out of A1's reach`).not.toContain(`"${s().word} ${node}"`);
+      }
     } finally {
       await deleteMetric(request, name);
     }
@@ -150,11 +157,12 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
 
   test('metric definitions at a node answer as at the root', async ({ request }) => {
     // R11: decided at the binding; the base filter is never served (p8/09 R7)
-    const name = await createMetric(request, s().nodeCol, 'rd');
+    const name = await createMetric(request, s().nodeCol, 'rd', { filter: { name: { eq: `${s().word} A1` } } });
     try {
       const one = await call(request, s().atA1, 'GET', `/api/metric-definitions/${name}`);
       expect(one.status, JSON.stringify(one.body)).toBe(200);
       expect(resourceOf(one).attributes).not.toHaveProperty('filter');
+      expect(JSON.stringify(one.body), 'the base filter\'s constant is never served').not.toContain(`${s().word} A1`);
       const listed = await call(request, s().atA1, 'GET', `/api/metric-definitions?filter[q]=${encodeURIComponent(name)}`);
       expect(resourcesOf(listed).map((row) => row.id)).toContain(name);
     } finally {
@@ -227,8 +235,35 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
   });
 
   test('a view render at a node answers the definition', async ({ request }) => {
-    // R24: self; the render's own not-found, not the gate's refusal
-    expectError(await call(request, s().atA, 'GET', `/api/ui-views/acc-p905-none-${RUN}/render`), 404, 'VIEW_NOT_FOUND');
+    // R24: self; an app view renders, a setup view and an unknown one are the render's own 404
+    const made: string[] = [];
+    const view = async (area: string): Promise<string> => {
+      const name = `acc.p905-${area}-${RUN}`;
+      const created = await call(request, admin, 'POST', '/api/ui-views', {
+        data: {
+          type: 'ui-views',
+          attributes: {
+            name, displayName: `Acc ${area}`, area, active: true, published: true, requiredPermission: null,
+            definition: {
+              schemaVersion: 1, state: {}, actions: {}, sources: {},
+              nodes: [{ kind: 'component', id: 'total', type: 'kn.stat', componentVersion: '1.0.0', slots: {}, events: {}, props: { label: 'Acc', value: 1, format: { kind: 'integer' } } }],
+            },
+          },
+        },
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      made.push(resourceOf(created).id);
+      return name;
+    };
+    try {
+      expectStatus(await call(request, s().atA, 'GET', `/api/ui-views/${await view('app')}/render`), 200);
+      const setup = await view('setup');
+      expectStatus(await call(request, admin, 'GET', `/api/ui-views/${setup}/render`), 200);
+      expectError(await call(request, s().atA, 'GET', `/api/ui-views/${setup}/render`), 404, 'VIEW_NOT_FOUND');
+      expectError(await call(request, s().atA, 'GET', `/api/ui-views/acc-p905-none-${RUN}/render`), 404, 'VIEW_NOT_FOUND');
+    } finally {
+      for (const id of made) await call(request, admin, 'DELETE', `/api/ui-views/${id}`);
+    }
   });
 
   async function sharedView(request: Parameters<typeof call>[0], tag: string): Promise<string> {
@@ -264,6 +299,29 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
       });
       expectError(created, 403, 'ORG_NODE_READ_ONLY');
       expect(resourceOf(await call(request, admin, 'GET', `/api/list-views/${view}`)).attributes.displayName).toBe('Acc lv');
+    } finally {
+      await call(request, admin, 'DELETE', `/api/list-views/${view}`);
+    }
+  });
+
+  test('a shared view of a root collection is not served at a node', async ({ request }) => {
+    // R25 (reviewer bot B2): readThrough's set leaves out root collections at a non-root binding
+    const users = resourcesOf(await call(request, admin, 'GET', '/api/collections?filter[name]=users'))[0];
+    expect(users, 'the users collection').toBeDefined();
+    const made = await call(request, admin, 'POST', '/api/list-views', {
+      data: {
+        type: 'list-views',
+        attributes: { name: `acc_p905_users_${RUN}`, displayName: 'Acc users', columns: ['email'] },
+        relationships: { collectionId: { data: { type: 'collections', id: users.id } } },
+      },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const view = resourceOf(made).id;
+    try {
+      expectStatus(await call(request, admin, 'GET', `/api/list-views/${view}`), 200);
+      expectStatus(await call(request, s().atA, 'GET', `/api/list-views/${view}`), 404);
+      const listed = await call(request, s().atA, 'GET', '/api/list-views?page[size]=200');
+      expect(resourcesOf(listed).map((row) => row.id)).not.toContain(view);
     } finally {
       await call(request, admin, 'DELETE', `/api/list-views/${view}`);
     }

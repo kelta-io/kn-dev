@@ -38,7 +38,10 @@ test.describe('P9.03 surface', forSlice('p9/03'), () => {
     }
     // R35: core's own refusal answers a route that matches R34's shape `GET /api/*/*` but is not a
     // record route
-    expectError(await call(request, w().atA, 'GET', `/api/collection-definitions/${w().nodeCol.name}`), 403, 'ORG_NODE_NOT_ENFORCED');
+    // until spec p9/05 R23 makes the definitions `self` (p9/05 C7)
+    if (!sliceBuilt('p9/05')) {
+      expectError(await call(request, w().atA, 'GET', `/api/collection-definitions/${w().nodeCol.name}`), 403, 'ORG_NODE_NOT_ENFORCED');
+    }
     // the root binding is unchanged (R37)
     expectStatus(await call(request, admin, 'GET', '/api/users?page[size]=1'), 200);
   });

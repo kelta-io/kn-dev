@@ -8,6 +8,7 @@
  *         │     └─ A2        (sharedCol, a tenant collection, holds only the root's record)
  *         └─ B
  *
+ * Every record's `happenedAt` is the time it was made (metrics need a time field for drivers).
  * Record names are `<word> <node>`, where `<word>` is one alphanumeric search term unique to
  * the run, so `GET /api/_search?filter[text]=<word>` matches every record of this fixture and
  * nothing else.
@@ -15,7 +16,7 @@
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 import { admin, call, cleanUp, isRecord, resourceOf, resourcesOf, RUN, sleep, type ApiResult, type Client } from './org-tree';
-import { ADMIN_PROFILE, buildTree, clientFor, deleteCollection, recordAt, type Collection, type Tree } from './reach';
+import { ADMIN_PROFILE, buildTree, clientFor, deleteCollection, toNode, type Collection, type Tree } from './reach';
 import { assign, newPerson, profileIdOf, retire, type Person } from './sign-in';
 
 export const NODE_NAMES = ['root', 'A', 'A1', 'A2', 'B'] as const;
@@ -49,7 +50,16 @@ async function eventually(what: string, check: () => Promise<boolean>, ms = 30_0
   throw new Error(`${what}: not within ${ms} ms`);
 }
 
-/** A user collection with a searchable, tracked STRING `name`, and history on. */
+/** Creates a record of `collection` at `node` as the root admin, `happenedAt` now; returns its id. */
+export async function recordAt(request: APIRequestContext, collection: Collection, name: string, node: string): Promise<string> {
+  const result = await call(request, admin, 'POST', `/api/${collection.name}`, {
+    data: { type: collection.name, attributes: { name, happenedAt: new Date().toISOString() }, relationships: toNode(node) },
+  });
+  expect(result.status, `create ${name} at ${node}: ${JSON.stringify(result.body)}`).toBe(201);
+  return resourceOf(result).id;
+}
+
+/** A user collection with a searchable, tracked STRING `name`, a DATETIME `happenedAt`, and history on. */
 export async function createTrackedCollection(request: APIRequestContext, tag: string, attributes: Record<string, unknown>): Promise<Collection> {
   const name = `acc_p905_${tag}_${RUN}`.replace(/-/g, '_');
   const created = await call(request, admin, 'POST', '/api/collections', {
@@ -65,6 +75,14 @@ export async function createTrackedCollection(request: APIRequestContext, tag: s
     },
   });
   expect(field.status, JSON.stringify(field.body)).toBe(201);
+  const when = await call(request, admin, 'POST', '/api/fields', {
+    data: {
+      type: 'fields',
+      attributes: { name: 'happenedAt', displayName: 'Happened at', fieldType: 'DATETIME' },
+      relationships: { collectionId: { data: { type: 'collections', id } } },
+    },
+  });
+  expect(when.status, JSON.stringify(when.body)).toBe(201);
   await eventually(`record route /api/${name}`, async () => (await call(request, admin, 'GET', `/api/${name}?page[size]=1`)).status === 200);
   return { id, name };
 }
@@ -151,11 +169,25 @@ export async function groupKeys(request: APIRequestContext, client: Client, coll
     .sort();
 }
 
-/** Creates a count metric over `collection` (no time field: every row, p8/09 R10); returns its name. */
-export async function createMetric(request: APIRequestContext, collection: Collection, tag: string): Promise<string> {
+/** A range around now that holds every fixture record (`rangeFrom`/`rangeTo` query parameters). */
+export function aroundNow(): string {
+  const day = 86_400_000;
+  const from = new Date(Date.now() - day).toISOString();
+  const to = new Date(Date.now() + day).toISOString();
+  return `rangeFrom=${encodeURIComponent(from)}&rangeTo=${encodeURIComponent(to)}`;
+}
+
+/**
+ * Creates a count metric over `collection`, time field `happenedAt`, dimension `name`, with
+ * `extra` attributes (a base `filter`, say); returns its name.
+ */
+export async function createMetric(request: APIRequestContext, collection: Collection, tag: string, extra: Record<string, unknown> = {}): Promise<string> {
   const name = `acc-p905-${tag}-${RUN}`.toLowerCase().replace(/_/g, '-');
   const created = await call(request, admin, 'POST', '/api/metrics', {
-    data: { type: 'metrics', attributes: { name, displayName: `Acc ${name}`, collection: collection.name, measure: { kind: 'count' }, dimensions: [{ field: 'name' }] } },
+    data: {
+      type: 'metrics',
+      attributes: { name, displayName: `Acc ${name}`, collection: collection.name, measure: { kind: 'count' }, timeField: 'happenedAt', dimensions: [{ field: 'name' }], ...extra },
+    },
   });
   expect(created.status, `create metric ${name}: ${JSON.stringify(created.body)}`).toBe(201);
   return name;
@@ -170,7 +202,7 @@ export async function deleteMetric(request: APIRequestContext, name: string): Pr
 
 /** `total.value` of a metric's results, as a number. */
 export async function metricTotal(request: APIRequestContext, client: Client, name: string): Promise<number> {
-  const result = await call(request, client, 'GET', `/api/metric-definitions/${name}/results`);
+  const result = await call(request, client, 'GET', `/api/metric-definitions/${name}/results?${aroundNow()}`);
   expect(result.status, `${client.label} reads ${name}: ${JSON.stringify(result.body)}`).toBe(200);
   const total = resourceOf(result).attributes.total;
   return isRecord(total) ? Number(total.value) : NaN;

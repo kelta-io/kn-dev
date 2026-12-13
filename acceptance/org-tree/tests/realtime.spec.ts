@@ -12,7 +12,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, checkHeadroom, expectStatus, moveNode, RUN, SETTLE_MS, sleep, type Client } from '../support/org-tree';
-import { ADMIN_PROFILE, clientFor, patchRecord, recordAt, toNode, type Collection } from '../support/reach';
+import { ADMIN_PROFILE, clientFor, patchRecord, toNode, type Collection } from '../support/reach';
 import {
   assign,
   Browser,
@@ -33,7 +33,7 @@ import {
   asBearer,
 } from '../support/sign-in';
 import { forSlice } from '../support/slices';
-import { buildSurfaces, nodeId, Socket, tearDownSurfaces, type NodeName, type Surfaces } from '../support/surfaces';
+import { buildSurfaces, nodeId, recordAt, Socket, tearDownSurfaces, type NodeName, type Surfaces } from '../support/surfaces';
 
 /** The revocation sweep's bound plus a socket's round trip (spec p2/02). */
 const CLOSE_BOUND_MS = REVOCATION_BOUND_MS + 5_000;
@@ -133,6 +133,33 @@ test.describe('P9.05 realtime at a node', forSlice('p9/05'), () => {
     const id = await write(request, s().sharedCol, 'root', 'shared');
     await atA.hear(id, 'CREATED');
     await atA1.hear(id, 'CREATED');
+  });
+
+  test('out-of-reach updates and deletes are not heard', async ({ request }) => {
+    // R19 (reviewer bot S8): both images out of reach admit nothing, a delete included
+    const socket = await socketFor(s().atA1, s().nodeCol);
+    const outside = [await write(request, s().nodeCol, 'A2', 'u2'), await write(request, s().nodeCol, 'B', 'ub'), await write(request, s().nodeCol, 'A', 'ua')];
+    const inside = await write(request, s().nodeCol, 'A1', 'ui');
+    await socket.hear(inside, 'CREATED');
+    for (const id of outside) {
+      expectStatus(await patchRecord(request, admin, s().nodeCol, id, { name: `rt changed ${RUN}` }), 200);
+    }
+    for (const id of outside) {
+      expectStatus(await call(request, admin, 'DELETE', `/api/${s().nodeCol.name}/${id}`), 204);
+    }
+    expectStatus(await patchRecord(request, admin, s().nodeCol, inside, { name: `rt marker ${RUN}` }), 200);
+    await socket.hear(inside, 'UPDATED');
+    await sleep(SETTLE_MS);
+    for (const id of outside) expect(socket.heard(), `${id} stayed out of reach`).not.toContain(id);
+  });
+
+  test('a record moved in from B is heard', async ({ request }) => {
+    // R19, R21(e): the old image is out of reach, the new one in, so the UPDATED is delivered
+    const socket = await socketFor(s().atA1, s().nodeCol);
+    const id = await write(request, s().nodeCol, 'B', 'in');
+    expectStatus(await patchRecord(request, admin, s().nodeCol, id, {}, toNode(s().tree.a1)), 200);
+    await socket.hear(id, 'UPDATED');
+    expect(socket.heard().filter((heard) => heard === id).length, 'the create at B was not heard').toBe(0);
   });
 
   test('a moved record is heard at both nodes, then only the new', async ({ request }) => {
