@@ -2,7 +2,8 @@
 
 > **Status:** 🟡 Spec reviewed (2026-12-13). Craig decided §5 Q1–Q4 as recommended ("Accept all
 > four", 2026-12-13). The reviewer bot reviewed it at `53954718b` (2 blockers, 12 major, 14 minor,
-> 6 nits); every finding is answered (§9). No code, no contract and no passing test exists.
+> 6 nits); every finding is answered (§9). 🔵 Building in #1058: the contracts, the code and the
+> unit and DB tests of §6 are in; the black-box run on the `domains` overlay waits for CI.
 > **Security slice:** it changes how kn-edge resolves a request's tenant, adds a TLS listener to
 > the edge, gives kn-identity new redirect URIs and origins, and keeps private keys in core. All
 > are security paths (CLAUDE.md rule 10). §8 lists the existing paths it touches and the new ones.
