@@ -205,8 +205,8 @@ impl Harness {
                 user_type: "INTERNAL".to_owned(),
                 source: None,
                 via: None,
-                org_node: None,
-                org_assignment: None,
+                nid: None,
+                aid: None,
             }),
             ..CallOptions::default()
         };

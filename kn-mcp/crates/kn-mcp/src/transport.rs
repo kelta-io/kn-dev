@@ -159,6 +159,9 @@ pub struct Settings {
     pub max_view_relays_in_flight: usize,
     /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
     pub workspace: Workspace,
+    /// Where the caller is bound, from the route call's `caller.nid` (kn-dev spec p9/06 R54), not
+    /// a module setting.
+    pub reach: crate::tree::Reach,
 }
 
 /// Where the caller's workspace is (kn-dev spec p8/08 R4): `platform.public-base-url` without a
@@ -206,6 +209,7 @@ impl Default for Settings {
             max_in_flight_per_caller: DEFAULT_MAX_IN_FLIGHT_PER_CALLER,
             max_view_relays_in_flight: DEFAULT_VIEW_RELAYS_IN_FLIGHT,
             workspace: Workspace::default(),
+            reach: crate::tree::Reach::ROOT,
         }
     }
 }
@@ -249,6 +253,7 @@ impl Settings {
                     .unwrap_or(DEFAULT_LIST_TTL_MS)
             }),
             workspace: Workspace::default(),
+            reach: crate::tree::Reach::ROOT,
             max_wait_seconds: values
                 .get("max-wait-seconds")
                 .and_then(Value::as_u64)
@@ -885,6 +890,12 @@ impl Mcp {
             metrics: self.metrics.clone(),
             limiter: self.in_flight.clone(),
         };
+        // Kn-dev spec p9/06 R54: below the root, the tools the caller's binding cannot run are
+        // left out.
+        settings.reach = crate::tree::Reach::of(
+            call.context().tenant_id(),
+            call.caller().and_then(|caller| caller.node()),
+        );
         settings.workspace = Workspace {
             origin: (self.origin)()
                 .map(|origin| origin.trim_end_matches('/').to_owned())
@@ -1124,8 +1135,29 @@ async fn catalogs(
     metrics: &Metrics,
 ) -> Result<(Catalog, Automation, Operations), ApiError> {
     let started = std::time::Instant::now();
-    let catalog = Catalog::read(api, settings.limits(), metrics).await?;
-    let automation = Automation::read(api, &catalog, settings.automation_limits()).await?;
+    // Kn-dev spec p9/06 R54: below the root, a refused definitions read is not asked; the
+    // permissions alone build the catalog, and a refused automation read leaves its tools out.
+    let catalog = if settings.reach.catalog_refused() {
+        Catalog::read_permissions(api, settings.limits(), metrics).await?
+    } else {
+        Catalog::read(api, settings.limits(), metrics).await?
+    };
+    let automation = match Automation::read(api, &catalog, settings.automation_limits()).await {
+        Ok(automation) => automation,
+        Err(ApiError::Api { status, .. })
+            if settings.reach.is_below_root() && status == StatusCode::FORBIDDEN =>
+        {
+            Automation::of(
+                false,
+                &[],
+                None,
+                &catalog,
+                &[],
+                settings.automation_limits(),
+            )
+        }
+        Err(error) => return Err(error),
+    };
     let operations = Operations::of(&catalog, &settings.operations);
     // Every `tools/list` and `tools/call` pays for these reads: their time is the floor of each.
     tracing::info!(
@@ -1233,7 +1265,11 @@ pub async fn answer(
             // The hand-written tools, then the action tools, then the operation tools by toolset
             // and name (spec p8/05 C7).
             Ok((catalog, automation, operations)) => {
-                let mut tools = catalog.tools();
+                let mut tools = if settings.reach.catalog_refused() {
+                    Vec::new()
+                } else {
+                    catalog.tools()
+                };
                 // Kn-dev spec p8/08 C5: the view tools follow the record and config tools. Kn-dev
                 // spec p8/10 R9: the offered views are read here, only for a caller who gets them.
                 let saved = if crate::view::listed(&catalog) {
@@ -1246,6 +1282,13 @@ pub async fn answer(
                 tools.extend(crate::components::tools(&catalog));
                 tools.extend(automation.tools());
                 tools.extend(operations.tools());
+                // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations
+                // are `reach` or `self`, and none that needs a refused catalog read.
+                tools.retain(|tool| {
+                    tool.get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|name| settings.reach.admits_tool(name))
+                });
                 Ok(json!({"tools": tools}))
             }
             Err(error) => Err(platform(&error)),
@@ -1374,6 +1417,10 @@ async fn tools_call(
     let Some(label) = label else {
         return Err(unknown());
     };
+    // Kn-dev spec p9/06 R54: a tool left out of this caller's list is unknown.
+    if !settings.reach.admits_tool(name) {
+        return Err(unknown());
+    }
     tracing::Span::current().record("mcp.tool", label);
     // Kn-dev spec p8/08 R16a: the relay reads only the definitions and the permissions.
     if name == crate::view::VIEW_REQUEST {

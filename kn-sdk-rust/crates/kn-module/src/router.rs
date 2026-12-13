@@ -84,8 +84,14 @@ fn stamp(span: &tracing::Span, ctx: &CallContext, target: &Target) {
     if let Some(traceparent) = ctx.traceparent() {
         kn_telemetry::set_remote_parent(span, traceparent, None);
     }
-    if let Some(tenant) = ctx.tenant_id() {
-        kn_telemetry::tenant::record(span, tenant);
+    // Kn-dev spec p9/06 R62: a route call's `caller.nid` is the node the call works at.
+    let node = (*target == Target::Route)
+        .then(|| ctx.caller().and_then(|caller| caller.node()))
+        .flatten();
+    match (ctx.tenant_id(), node) {
+        (Some(tenant), Some(node)) => kn_telemetry::tenant::record_node(span, tenant, node),
+        (Some(tenant), None) => kn_telemetry::tenant::record(span, tenant),
+        (None, _) => {}
     }
     if *target == Target::Route
         && let Some(caller) = ctx.caller()
@@ -1274,8 +1280,8 @@ pub(crate) mod tests {
                     user_type: "INTERNAL".to_owned(),
                     source: None,
                     via: None,
-                    org_node: None,
-                    org_assignment: None,
+                    nid: None,
+                    aid: None,
                 }),
                 ..CallOptions::default()
             };

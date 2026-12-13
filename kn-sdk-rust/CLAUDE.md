@@ -812,3 +812,33 @@ below change in consumers.
 
 Breaking for out-of-tree modules: the next SDK release is a minor bump.
 
+
+## P9/06 module node context
+
+kn-dev spec p9/06 R43–R48, R62 (security paths: `kn-jose`, `kn-routes`, `kn-module`, `kn-service`'s
+`assertion.rs`, `kn-telemetry`'s `tenant`). Struct literals and calls of the types below change in
+consumers.
+
+- **`kn-jose::call::Caller`**: `org_node` and `org_assignment` are renamed `nid` and `aid`
+  (kn-protocol `module-call-assertion.v1`: both or neither, `dependentRequired`), and core signs
+  them on **every** route call, an `http` module's too: `on_native` is gone. `Caller::node()` and
+  `assignment()` parse them; `Caller::bound(Option<(Uuid, Uuid)>)` sets both. Vector
+  `route-required-with-binding`.
+- **`kn-routes`**: `Route.tree` and `ModuleRoute.tree` (`tree: reach | self | root-only`, kn-protocol
+  `module-routes.v1`, vectors `tree*`; core's package check adds `treeReachNotEnforced` for `reach`
+  on an out-of-tree module and `treeNeedsActsFor` for `self` without `actsFor`); `compile` carries
+  it to the derived edge route. `tree::MODULE_OWNER_PREFIX`,
+  `TreeTable::has_owner`, and `TreeTable::route_scope(owner, base, method, rest, route_tree)`: the
+  table's entry when the owner has one, else the route's own `tree` (only `self` admits a non-root
+  binding for a module the table does not know), else `root-only`. The edge and core ask the same.
+- **`kn-module`**: `RouteCall::caller().node()`; `RecordEvent.org_node_id` and
+  `CatalogEvent.org_node_id` (`#[serde(default)]`); `client::Event::org_node(Option<Uuid>)` sends
+  `relationships.orgNode` on `POST /{slug}/api/module-events` (absent: the tenant's root); a route
+  call's `module.call` span carries the caller's node.
+- **`kn-telemetry::tenant`**: `NODE_ATTRIBUTE` (`kn.org_node.id`, a reserved name, a CI guard like
+  `kn.tenant.id`) and `record_node(&Span, tenant, node)`: exported on spans beside the tenant
+  only, never alone. Log records and stdout lines do not carry it yet.
+- **`kn-service`**: the request span records the assertion's node with its tenant.
+
+Breaking for out-of-tree modules (the `Caller` rename, `on_native`, new struct fields): the next SDK
+release is a minor bump, and kn-billing moves with it.

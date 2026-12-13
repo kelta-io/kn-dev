@@ -2448,7 +2448,7 @@ meta:
     description: "The type kn-files sniffed from an upload's first 8 KiB, when it is outside `files.allowed-types` at completion (`ATTACHMENT_TYPE_NOT_ALLOWED`, kn-dev spec p6/04 C10)."
   - key: constraint
     since: p3/02
-    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`). (kn-dev spec p4/06 C2) The check a `module-routes.json` entry fails (`INVALID_PACKAGE` `ROUTES`): a schema keyword's code, `notAllowed` (a `permission` on a `public` route), `unique` (a `key` used twice), `path` (a dot segment) or `ambiguous` (two routes a request could match with equal specificity)."
+    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`). (kn-dev spec p4/06 C2) The check a `module-routes.json` entry fails (`INVALID_PACKAGE` `ROUTES`): a schema keyword's code, `notAllowed` (a `permission` on a `public` route), `unique` (a `key` used twice), `path` (a dot segment) or `ambiguous` (two routes a request could match with equal specificity). (kn-dev spec p9/06 R44, R46) In a fetched or registered version, `treeReachNotEnforced` (a route's `tree` is `reach`, which only an in-tree module may declare) and `treeNeedsActsFor` (a `self` route without `actsFor: caller`), both at the entry's `/tree`."
   - key: runId
     since: p3/01
     description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).

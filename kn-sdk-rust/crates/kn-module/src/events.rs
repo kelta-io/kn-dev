@@ -65,6 +65,10 @@ pub struct RecordEvent {
     /// `true` when the event was too large for the stream: read the record with the call's token.
     #[serde(default)]
     pub payload_omitted: bool,
+    /// The record's node after the write; a delete names the node it had (kn-dev spec p9/06
+    /// R40, R47). `None` from a platform that does not name it yet.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// A catalog entry's event (kn-protocol `event-delivery.v1` `$defs/catalogEvent`, C14).
@@ -83,6 +87,10 @@ pub struct CatalogEvent {
     /// The payload the entry's `inputSchema` describes.
     #[serde(default)]
     pub payload: Value,
+    /// The node the event is about (kn-dev spec p9/06 R40); `None` from a platform that does not
+    /// name it yet.
+    #[serde(default)]
+    pub org_node_id: Option<Uuid>,
 }
 
 /// A record in a record event (C14).

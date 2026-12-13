@@ -937,6 +937,46 @@ fn route_widening_table() {
 /// Kn-dev spec p8/07 C1: an acting route that gains `oauthResource` widens (`before.oauthResource`
 /// null, `after.oauthResource` true); one that keeps or drops it does not; a new resource route
 /// shows the flag.
+/// Kn-dev spec p9/06 R46: an upgrade that opens a route below the root, or moves it from `self`
+/// to `reach`, widens; one that closes it does not, and an added route names its `tree`.
+#[test]
+fn opening_a_route_below_the_root_widens() {
+    let route = |tree: Option<&str>| {
+        let mut route = json!({"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+            "permission": "API_ACCESS", "actsFor": "caller"});
+        if let Some(tree) = tree {
+            route["tree"] = json!(tree);
+        }
+        routes_file(json!([route]))
+    };
+    let entry = |before: Value, after: Value| {
+        vec![json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
+            "before": {"tree": before}, "after": {"tree": after}})]
+    };
+    assert_eq!(route_widening(Some(&route(None)), Some(&route(Some("self")))), entry(Value::Null, json!("self")));
+    assert_eq!(
+        route_widening(Some(&route(Some("root-only"))), Some(&route(Some("self")))),
+        entry(json!("root-only"), json!("self"))
+    );
+    assert_eq!(
+        route_widening(Some(&route(Some("self"))), Some(&route(Some("reach")))),
+        entry(json!("self"), json!("reach"))
+    );
+    // Closing, or keeping, widens nothing.
+    for (before, after) in [
+        (Some("reach"), Some("self")),
+        (Some("self"), None),
+        (Some("self"), Some("root-only")),
+        (Some("self"), Some("self")),
+        (None, Some("root-only")),
+    ] {
+        assert!(route_widening(Some(&route(before)), Some(&route(after))).is_empty(), "{before:?} -> {after:?}");
+    }
+    // A new route below the root names its tree.
+    let added = route_widening(None, Some(&route(Some("self"))));
+    assert_eq!(added[0]["after"]["tree"], "self");
+}
+
 #[test]
 fn oauth_resource_widens() {
     let route = |flag: bool| {

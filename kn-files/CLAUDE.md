@@ -57,6 +57,11 @@ A PR that touches either waits for Craig's review.
   (the calling install's principal) into the assertion, record-access decides the user's grants
   intersected with that install's, and `Caller::actor()` audits it as `Actor::user_via`. Test:
   `api::it::delegated_call_audits_via`.
+- **An attachment follows its record's node** (kn-dev spec p9/06 R51, R52). `files.attachment`
+  has no `org_node_id` of its own: every parent check asks core with the call's assertion, whose
+  `nid` is the caller's binding (`Caller::node()`), so a record outside the caller's reach is
+  `404` and its attachments, downloads and content with it. The table is an exception in
+  `it.rs` (convention `TreeScoped`) with that reason.
 - **A failed check allows nothing.** A record-access or store failure is `424`
   (`FILES_ACCESS_UNAVAILABLE`, `FILES_STORE_UNAVAILABLE`), never allowed and never "gone"; the
   sweep stops the step instead.

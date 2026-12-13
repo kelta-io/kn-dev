@@ -686,7 +686,9 @@ impl ActionCalls {
     }
 }
 
-/// The assertion's `caller`: the run's identity, when it has one.
+/// The assertion's `caller`: the run's identity, when it has one. Kn-dev spec p9/06 R20, R43: a
+/// module task runs only in a root run, and its claim carries that run's binding through
+/// [`Caller::bound`] once the engine hands the run's binding to the tool call.
 fn caller_claim(call: &ToolCall<'_>, identity: &Identity) -> Option<Caller> {
     call.actor
         .zip(identity.user_type.clone())
@@ -695,8 +697,8 @@ fn caller_claim(call: &ToolCall<'_>, identity: &Identity) -> Option<Caller> {
             user_type,
             source: Some(caller_source(identity.source.as_deref()).to_owned()),
             via: None,
-            org_node: None,
-            org_assignment: None,
+            nid: None,
+            aid: None,
         })
 }
 

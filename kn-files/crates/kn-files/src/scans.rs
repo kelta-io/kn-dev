@@ -41,11 +41,13 @@ fn sources() -> Vec<(String, String)> {
 const ROOT_BINDINGS: &[(&str, &str)] = &[(
     "kn-files:ops",
     "every route, the port and the sweep open their transaction here, on kn-files' own tables \
-     (a `TreeScoped` exception, R12); attachments get a node in slice 06 (R38)",
+     (a `TreeScoped` exception, R12); an attachment inherits its record's node, with no column \
+     of its own, and core decides its parent at the caller's binding (kn-dev spec p9/06 R50, R51)",
 )];
 
 /// Kn-dev spec p9/03 R38: every root binding's label in kn-files is listed with its reason, none
-/// is stale, and no source binds a node (kn-files has no node-bound read until slice 06).
+/// is stale, and no source binds a node (kn-dev spec p9/06 R51: kn-files' own transactions stay
+/// root-labelled; reach is core's decision on the parent record).
 #[test]
 fn root_bindings() {
     let needle = ["NodeBinding::", "root(\""].concat();

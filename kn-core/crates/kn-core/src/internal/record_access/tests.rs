@@ -24,8 +24,8 @@ fn caller(user_type: &str) -> Caller {
         user_type: user_type.to_owned(),
         source: None,
         via: None,
-        org_node: Some(NODE.to_owned()),
-        org_assignment: Some(ASSIGNMENT.to_owned()),
+        nid: Some(NODE.to_owned()),
+        aid: Some(ASSIGNMENT.to_owned()),
     }
 }
 
@@ -228,9 +228,9 @@ fn a_route_call_names_the_callers_binding() {
     for strip in [true, false] {
         let mut unbound = caller("INTERNAL");
         if strip {
-            unbound.org_node = None;
+            unbound.nid = None;
         } else {
-            unbound.org_assignment = Some("not-a-uuid".to_owned());
+            unbound.aid = Some("not-a-uuid".to_owned());
         }
         let refused = verify(
             &signed(&key, &claims("/routes/x", Some(unbound))),

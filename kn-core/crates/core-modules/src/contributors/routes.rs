@@ -38,6 +38,10 @@ pub const ACTS_FOR_DISCLOSURE: &str = "This route acts for each signed-in caller
 pub const OAUTH_RESOURCE_DISCLOSURE: &str = "People can connect agents to this route by signing in with OAuth, \
      without a token. Anyone can see that this workspace offers it.";
 
+/// What a route opened below the root adds to its disclosure (kn-dev spec p9/06 R46).
+pub const BELOW_ROOT_DISCLOSURE: &str =
+    "This module serves its own data on this route to people bound below the root, scoped by the module.";
+
 /// The permission every API caller holds.
 const API_ACCESS: &str = "API_ACCESS";
 
@@ -73,6 +77,18 @@ pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
             Some(format!("{disclosure} {OAUTH_RESOURCE_DISCLOSURE}"))
         }
         other => other.map(str::to_owned),
+    };
+    // Kn-dev spec p9/06 R46: a route opened below the root says so (`tree`), and its disclosure
+    // adds the module's promise.
+    let disclosure = match route.tree {
+        Some(tree @ (kn_routes::tree::Scope::Own | kn_routes::tree::Scope::Reach)) => {
+            entry["tree"] = json!(tree);
+            Some(match disclosure {
+                Some(disclosure) => format!("{disclosure} {BELOW_ROOT_DISCLOSURE}"),
+                None => BELOW_ROOT_DISCLOSURE.to_owned(),
+            })
+        }
+        _ => disclosure,
     };
     if let Some(disclosure) = disclosure {
         entry["disclosure"] = json!(disclosure);
@@ -286,6 +302,39 @@ mod tests {
         let plain = route(false);
         assert!(plain.get("oauthResource").is_none());
         assert_eq!(plain["disclosure"], ACTS_FOR_DISCLOSURE);
+    }
+
+    /// Kn-dev spec p9/06 R46: a route opened below the root lists its `tree` and adds the
+    /// module's promise to its disclosure; a `root-only` route and one without `tree` do not.
+    #[test]
+    fn below_root_route_is_disclosed() {
+        let route = |tree: Option<&str>| {
+            let mut entry = json!({"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+                "permission": "ACC__USE", "actsFor": "caller"});
+            if let Some(tree) = tree {
+                entry["tree"] = json!(tree);
+            }
+            let file = kn_routes::module::check_value(&json!({"formatVersion": 1, "routes": [entry]})).unwrap();
+            capability("acc-x", &file.routes[0])
+        };
+        for tree in ["self", "reach"] {
+            let opened = route(Some(tree));
+            assert_eq!(opened["tree"], tree);
+            assert_eq!(
+                opened["disclosure"],
+                format!("{ACTS_FOR_DISCLOSURE} {BELOW_ROOT_DISCLOSURE}")
+            );
+        }
+        for closed in [route(None), route(Some("root-only"))] {
+            assert!(closed.get("tree").is_none());
+            assert_eq!(closed["disclosure"], ACTS_FOR_DISCLOSURE);
+        }
+        // A route with no other disclosure carries this one alone.
+        let file = kn_routes::module::check_value(&json!({"formatVersion": 1, "routes": [
+            {"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required", "permission": "ACC__USE",
+             "tree": "self"}]}))
+        .unwrap();
+        assert_eq!(capability("acc-x", &file.routes[0])["disclosure"], BELOW_ROOT_DISCLOSURE);
     }
 
     /// Kn-dev spec p5/01 C3: an acting route's capability says `actsFor: "caller"` and carries the

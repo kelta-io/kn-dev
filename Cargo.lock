@@ -4054,6 +4054,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -4092,6 +4093,7 @@ dependencies = [
  "kn-jose",
  "kn-module",
  "kn-nats",
+ "kn-routes",
  "kn-service",
  "kn-settings",
  "kn-telemetry",
