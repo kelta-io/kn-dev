@@ -141,9 +141,30 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
     });
 
     test('a PAT cannot approve a host', async ({ request }) => {
-      const pat = need(adminPat, 'ADMIN_PAT');
-      const refused = await postEgressHost(request, pat, { host: 'by-pat.example.com' });
-      expectError(refused, 403, 'DESTRUCTIVE_NEEDS_SESSION');
+      // ADMIN_PAT when the environment gives one; else the case mints a one-day PAT of the admin
+      // with the admin's session and revokes it after (the gate's fixture gives none).
+      let minted: string | null = null;
+      let pat = adminPat;
+      if (pat === null) {
+        const expiresAt = new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const made = await call(request, admin, 'POST', '/api/me/tokens', {
+          data: { type: 'personal-access-tokens', attributes: { name: `acc-p610-pat-${Date.now()}`, expiresAt } },
+        });
+        expect(made.status, show(made)).toBe(201);
+        const token = resourceOf(made).attributes.token;
+        expect(typeof token, show(made)).toBe('string');
+        minted = resourceOf(made).id;
+        pat = { label: 'tenant A admin PAT', base: admin.base, token: token as string };
+      }
+      try {
+        const refused = await postEgressHost(request, pat, { host: 'by-pat.example.com' });
+        expectError(refused, 403, 'DESTRUCTIVE_NEEDS_SESSION');
+      } finally {
+        if (minted !== null) {
+          const revoked = await call(request, admin, 'DELETE', `/api/me/tokens/${minted}`);
+          expect(revoked.status, show(revoked)).toBe(204);
+        }
+      }
     });
   });
 

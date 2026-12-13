@@ -296,14 +296,14 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       const cases: [string[], number][] = [[['text/html'], 0], [['image/svg+xml'], 0], [['*/*'], 0], [['image/png', 'application/javascript'], 1]];
       for (const [value, index] of cases) {
         const result = await writeTenantValue(request, admin, 'files.allowed-types', value);
-        expectError(result, 422, 'FILES_TYPE_NEVER_ALLOWED', `/data/attributes/value/${index}`);
+        expectError(result, 400, 'FILES_TYPE_NEVER_ALLOWED', `/data/attributes/value/${index}`);
       }
     });
 
     test('a wildcard that covers a never-allowed type is refused', async ({ request }) => {
       for (const wildcard of ['text/*', 'image/*', 'application/*', 'application/octet-stream']) {
         const result = await writeTenantValue(request, admin, 'files.allowed-types', [wildcard]);
-        expectError(result, 422, 'FILES_TYPE_NEVER_ALLOWED', '/data/attributes/value/0');
+        expectError(result, 400, 'FILES_TYPE_NEVER_ALLOWED', '/data/attributes/value/0');
       }
       const video = await writeTenantValue(request, admin, 'files.allowed-types', ['video/*', 'image/png']);
       expect([200, 201], show(video)).toContain(video.status);

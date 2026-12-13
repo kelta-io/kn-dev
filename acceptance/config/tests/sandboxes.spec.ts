@@ -112,7 +112,13 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const planned = await refreshPlan(request, created.id);
       expect(planned.empty, JSON.stringify(planned.steps.map((s) => [s.action, s.type, s.key]))).toBe(true);
       expect(planned.attributes.excludedTypes).toEqual(['auth-methods']);
-      expect(planned.attributes.excludedSettings).toEqual(['config.managed-by-git']);
+      // The configured list plus every `sandboxInherit` key (C4, C10): the platform writes those, so
+      // a refresh neither compares nor binds them. Seeded on the two protected collection limits.
+      expect(planned.attributes.excludedSettings).toEqual([
+        'config.managed-by-git',
+        'quota.max-collections',
+        'quota.max-fields-per-collection',
+      ]);
     });
 
     test("the sandbox row is not in the parent's export", async ({ request }) => {
