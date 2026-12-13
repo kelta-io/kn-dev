@@ -95,8 +95,97 @@ pub fn check(package: &Package, records: &[Map<String, Value>]) -> Vec<String> {
                 report(problem);
             }
         }
+        // Kn-dev spec p9/07 R28.
+        for problem in node_admin_problems(record, &definition, records, &owner) {
+            report(problem);
+        }
     }
     problems
+}
+
+/// The definition member that lets a node admin write a setting's `org-node` values (kn-dev
+/// spec p9/07 R28).
+pub const NODE_ADMIN_EDITABLE: &str = "nodeAdminEditable";
+
+/// The definition member that names the list setting of a marked key's choices (R28, R30).
+pub const NODE_ADMIN_CHOICES: &str = "nodeAdminChoices";
+
+/// Whether a definition record is marked [`NODE_ADMIN_EDITABLE`].
+pub fn node_admin_editable(record: &Map<String, Value>) -> bool {
+    record.get(NODE_ADMIN_EDITABLE).and_then(Value::as_bool) == Some(true)
+}
+
+/// Kn-dev spec p9/07 R28: `nodeAdminEditable` only on a definition that allows `org-node`, is
+/// not `protected` and is not a quota (category `quota` or a `quota` member); `nodeAdminChoices`
+/// only on a marked definition, naming a definition of `records` (the same package) whose schema
+/// is an array of names and that allows `org-node`. Each problem is `notApplicable` at its member.
+pub fn node_admin_problems(
+    record: &Map<String, Value>,
+    definition: &Definition,
+    records: &[Map<String, Value>],
+    owner: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let marked = node_admin_editable(record);
+    if let Some(flag) = record.get(NODE_ADMIN_EDITABLE).filter(|v| !v.is_null() && !v.is_boolean()) {
+        problems.push(format!("/{NODE_ADMIN_EDITABLE}: {flag} is not a boolean"));
+    }
+    if marked {
+        let quota = definition.category == "quota" || record.get("quota").is_some_and(|q| !q.is_null());
+        if !definition.allows(Scope::OrgNode) {
+            problems.push(format!(
+                "/{NODE_ADMIN_EDITABLE}: notApplicable: a node admin writes org-node values, and \
+                 allowedScopes lacks org-node"
+            ));
+        }
+        if definition.protected {
+            problems.push(format!(
+                "/{NODE_ADMIN_EDITABLE}: notApplicable: a protected setting is the platform's"
+            ));
+        }
+        if quota {
+            problems.push(format!("/{NODE_ADMIN_EDITABLE}: notApplicable: a quota is never a node admin's"));
+        }
+    }
+    let Some(choices) = record.get(NODE_ADMIN_CHOICES).filter(|v| !v.is_null()) else {
+        return problems;
+    };
+    let Some(choices) = choices.as_str() else {
+        problems.push(format!("/{NODE_ADMIN_CHOICES}: {choices} is not a setting key"));
+        return problems;
+    };
+    if !marked {
+        problems.push(format!(
+            "/{NODE_ADMIN_CHOICES}: notApplicable: choices need {NODE_ADMIN_EDITABLE}"
+        ));
+    }
+    let named = records
+        .iter()
+        .find(|r| r.get("key").and_then(Value::as_str) == Some(choices))
+        .and_then(|r| parse(r, owner).ok());
+    match named {
+        None => problems.push(format!(
+            "/{NODE_ADMIN_CHOICES}: {choices} is no setting of the same package"
+        )),
+        Some(list) => {
+            if !is_name_list(&list.schema) || !list.allows(Scope::OrgNode) {
+                problems.push(format!(
+                    "/{NODE_ADMIN_CHOICES}: {choices} must be an array of names that allows org-node"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Whether `schema` is an array of strings (a choices list, R30).
+fn is_name_list(schema: &Value) -> bool {
+    schema.get("type").and_then(Value::as_str) == Some("array")
+        && schema
+            .get("items")
+            .and_then(|items| items.get("type"))
+            .and_then(Value::as_str)
+            == Some("string")
 }
 
 /// Checks 1 (key and namespace), 2 (schema), 3 (default), 5 (scopes) and the C15 unit rule of
