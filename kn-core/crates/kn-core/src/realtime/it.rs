@@ -37,7 +37,6 @@ use kn_service::{Exit, Process, Routes, Service, SignalSender, Signals, Timings}
 use kn_telemetry::testing::Traced;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
-use sqlx::AssertSqlSafe;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -1921,17 +1920,28 @@ async fn assign(h: &Harness, tenant: &T, member: Uuid, node: Uuid) -> Uuid {
 /// `kn.inval.org-node` reaches the hub (its recompute held back for good).
 async fn move_leaf(h: &Harness, tenant: &T, node: Uuid, from: Uuid, to: Uuid) {
     let mut db = h.tdb.admin().await;
-    sqlx::raw_sql(AssertSqlSafe(format!(
-        "BEGIN; \
-         DELETE FROM org_node_closure WHERE tenant_id = '{t}' AND ancestor_id = '{from}' AND descendant_id = '{node}'; \
-         INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ('{t}', '{to}', '{node}', 1); \
-         UPDATE org_node SET parent_id = '{to}' WHERE tenant_id = '{t}' AND id = '{node}'; \
-         COMMIT",
-        t = tenant.uuid()
-    )))
-    .execute(&mut db)
-    .await
-    .unwrap();
+    let tenant = tenant.uuid();
+    sqlx::query("DELETE FROM org_node_closure WHERE tenant_id = $1 AND ancestor_id = $2 AND descendant_id = $3")
+        .bind(tenant)
+        .bind(from)
+        .bind(node)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ($1, $2, $3, 1)")
+        .bind(tenant)
+        .bind(to)
+        .bind(node)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE org_node SET parent_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(tenant)
+        .bind(to)
+        .bind(node)
+        .execute(&mut db)
+        .await
+        .unwrap();
 }
 
 /// Waits until `ws` hears a record created at `node` with no `resync` before it, then drains
@@ -2426,7 +2436,7 @@ async fn probe_timing(pool: PgPoolOptions, connect: PgConnectOptions) {
     let lag = started.elapsed().saturating_sub(Duration::from_secs(60));
     took.sort_unstable();
     let p99 = took[took.len() * 99 / 100];
-    println!(
+    eprintln!(
         "probe_timing: p99 {p99:?}, median {:?}, lag at the end {lag:?}",
         took[took.len() / 2]
     );
