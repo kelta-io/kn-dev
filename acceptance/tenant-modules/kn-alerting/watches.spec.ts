@@ -551,8 +551,12 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     let unoffer: () => Promise<void> = async () => undefined;
     try {
       unoffer = await signInPortal(page, request);
+      // The list holds every target of the run, so the new one may sit past its first page: the
+      // member opens the list, then the target's own page.
       await page.goto(uiPath('/m/kn-alerting/targets'));
-      await page.getByText(String(target.attributes.name)).first().click();
+      await expect(page.getByRole('heading').first()).toBeVisible();
+      await page.goto(uiPath(`/m/kn-alerting/targets/${target.id}`));
+      await expect(page.getByText(String(target.attributes.name)).first()).toBeVisible();
       // Spec p6/01 C10: the target's detail links to the new-watch form (kn-alerting labels it
       // "Watch this"); the form takes the target from its reference picker. The package names no
       // display field (§ Notes, C2–C6), so the picker finds a target by its id and labels each
