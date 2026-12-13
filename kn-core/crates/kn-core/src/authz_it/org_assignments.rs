@@ -548,6 +548,46 @@ async fn every_write_bumps_the_user_epoch(pool: PgPoolOptions, connect: PgConnec
     assert!(epoch().await > last, "delete");
 }
 
+/// R11: a sign-in records its assignment's use through core's internal route, as the app role
+/// with no metadata guard: the stamp changes no authority, so it bumps no epoch.
+#[sqlx::test(migrations = false)]
+async fn a_use_is_recorded_and_bumps_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = &h.b;
+    let north = h.region_node(t, "North").await;
+    let member = h.user(t, "member@tenant-b.example.com", "Standard User").await;
+    let standard = h.profile(t, "Standard User").await;
+    let (status, body) = h.assign(t, t.admin, member, north, standard).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let read = || async {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_as::<_, (i64, bool)>(
+            "SELECT s.user_epoch, a.last_used_at IS NOT NULL FROM identity_user_security s \
+             JOIN org_assignment a ON a.tenant_id = s.tenant_id AND a.user_id = s.user_id \
+             WHERE s.tenant_id = $1 AND a.id = $2",
+        )
+        .bind(t.uuid())
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    };
+    let (before, used) = read().await;
+    assert!(!used, "not used yet");
+    let path = format!("/internal/org-assignments/{}/{id}/uses", t.uuid());
+    let (status, body) = h.internal(Method::POST, &path, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        read().await,
+        (before, true),
+        "the use is stamped and the epoch is unchanged"
+    );
+    let path = format!("/internal/org-assignments/{}/{}/uses", t.uuid(), Uuid::now_v7());
+    let (status, body) = h.internal(Method::POST, &path, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
 // --- The bound principal (R25, R26) ---
 
 /// R25: the principal read answers the assignment's profile; `?orgAssignment=` names it.

@@ -111,6 +111,13 @@ DECLARE
  root boolean;
  next_profile uuid;
 BEGIN
+ -- A use stamp (`last_used_at`, R11) or a write that changes no profile, status or cutoff
+ -- changes no authority: it bumps no epoch and needs no guard, so a sign-in can record its use.
+ IF TG_OP = 'UPDATE' AND NEW.profile_id IS NOT DISTINCT FROM OLD.profile_id
+    AND NEW.status IS NOT DISTINCT FROM OLD.status
+    AND NEW.access_cutoff_at IS NOT DISTINCT FROM OLD.access_cutoff_at THEN
+  RETURN NULL;
+ END IF;
  IF TG_OP = 'DELETE' THEN r := OLD; ELSE r := NEW; END IF;
  root := r.org_node_id = r.tenant_id;
  IF root THEN

@@ -161,11 +161,13 @@ async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, conne
     for days in [100, 10] {
         let id = uuid::Uuid::now_v7();
         inserted.push(id);
-        sqlx::query(
+        // Bound to the user's root assignment, as every grant is (kn-dev spec p9/02 R18).
+        let done = sqlx::query(
             "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-             updated_at, grant_type) \
-             VALUES ($1, $2, $3, 'retention-test', '{openid}', now() - make_interval(days => $4 + 1), \
-             now() - make_interval(days => $4), now(), 'authorization_code')",
+             updated_at, grant_type, org_assignment_id, org_node_id, bound_at) \
+             SELECT $1, $2, $3, 'retention-test', '{openid}', now() - make_interval(days => $4 + 1), \
+             now() - make_interval(days => $4), now(), 'authorization_code', a.id, a.org_node_id, now() \
+             FROM public.org_assignment a WHERE a.tenant_id = $2 AND a.user_id = $3 AND a.org_node_id = $2",
         )
         .bind(id)
         .bind(tenant)
@@ -174,6 +176,7 @@ async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, conne
         .execute(&mut tdb.admin().await)
         .await
         .unwrap();
+        assert_eq!(done.rows_affected(), 1, "the user's root assignment");
     }
 
     let http = reqwest::Client::builder()
