@@ -56,6 +56,8 @@ pub mod webhooks;
 pub mod wiring;
 
 #[cfg(test)]
+mod audit_it;
+#[cfg(test)]
 mod authz_it;
 #[cfg(test)]
 mod domains_it;
@@ -759,6 +761,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         job_queue,
         core_jobs::engine::Engines {
             audit_queue: audit_queue.clone(),
+            // Kn-dev spec p9/06 R4: an ended step names its run, an ended batch its bulk job.
+            work: vec![
+                (core_flow_runs::STEP_KIND, "flow-run", "runId"),
+                (bulk_jobs::BATCH_KIND, "bulk-job", "jobId"),
+            ],
             monthly_quotas: core_settings::quota::monthly_keys(),
             module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
             types: vec![

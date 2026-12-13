@@ -159,7 +159,7 @@ for (const [file, schema] of byFile) {
 const eventsDir = join(root, 'schemas/events')
 const envelopeFile = join(eventsDir, 'platform-event.v1.schema.json')
 const envelope = byFile.get(envelopeFile)
-const envelopeKeys = ['eventId', 'eventType', 'tenantId', 'correlationId', 'userId', 'timestamp', 'payload']
+const envelopeKeys = ['eventId', 'eventType', 'tenantId', 'orgNodeId', 'correlationId', 'userId', 'timestamp', 'payload']
 const catalogFile = join(eventsDir, 'event-types.v1.yaml')
 const catalog = readData(catalogFile)
 const catalogSchema = byFile.get(join(eventsDir, 'event-types.v1.schema.json'))

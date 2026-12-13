@@ -183,13 +183,19 @@ impl Worker {
     }
 
     async fn deliver(&self, message: Message) -> Result<(), Error> {
-        let header = message
-            .headers
-            .as_ref()
-            .and_then(|headers| headers.get(kn_nats::headers::TENANT_ID))
-            .map(|value| value.as_str());
+        let get = |name: &str| {
+            message
+                .headers
+                .as_ref()
+                .and_then(|headers| headers.get(name))
+                .map(|value| value.as_str())
+        };
+        let (header, node) = (
+            get(kn_nats::headers::TENANT_ID),
+            get(kn_nats::headers::ORG_NODE_ID),
+        );
         let Some((tenant, queued)) =
-            queue::decode_push(message.subject.as_str(), header, &message.payload)
+            queue::decode_push(message.subject.as_str(), header, node, &message.payload)
         else {
             crate::metrics::discarded();
             return message.double_ack().await.map_err(|_| Error::Broker);

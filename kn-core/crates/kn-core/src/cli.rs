@@ -1016,9 +1016,9 @@ mod tests {
             concat!(
                 "INSERT INTO ",
                 $table,
-                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason) \
+                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason, org_node_id) \
                  VALUES (3, 41, $1, '00000000-0000-7000-8000-00000000000a', 'kelta.record.changed.a.orders', '{}', \
-                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded')"
+                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded', '00000000-0000-7000-8000-00000000000a')"
             )
         };
     }
@@ -1491,7 +1491,12 @@ mod tests {
             let header = owner.map(|t| t.to_string());
             let body = serde_json::to_vec(event).unwrap();
             assert!(matches!(
-                kn_nats::config::check_config_message(kn_nats::config::RELOAD_SUBJECT, header.as_deref(), &body),
+                kn_nats::config::check_config_message(
+                    kn_nats::config::RELOAD_SUBJECT,
+                    header.as_deref(),
+                    header.as_deref(),
+                    &body
+                ),
                 kn_nats::Verdict::Accept(_)
             ));
         }

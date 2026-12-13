@@ -189,8 +189,9 @@ jobs:
         run: |
           set -euo pipefail
           # The tenant of a signal comes only from kn_telemetry::tenant::record; its attribute names
-          # are kn-telemetry's constants (`tenant::ATTRIBUTE`, `LOKI_ATTRIBUTE`, `VISIBLE_FIELD`).
-          pattern='kn\.tenant\.id|kn_tenant_id|kn_telemetry_visible'
+          # are kn-telemetry's constants (`tenant::ATTRIBUTE`, `LOKI_ATTRIBUTE`, `VISIBLE_FIELD`, and
+          # `NODE_ATTRIBUTE`, kn-dev spec p9/06 R62).
+          pattern='kn\.tenant\.id|kn_tenant_id|kn_telemetry_visible|kn\.org_node\.id'
           if git grep -nE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-telemetry'; then
             echo "::error::A tenant field name outside kn-telemetry. Record the tenant with kn_telemetry::tenant::record and use its constants (spec p5/17 C1)."
             exit 1

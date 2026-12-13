@@ -1565,6 +1565,7 @@ async fn create_tenant(
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: None,
+        org_node: None,
     };
     require_unprotected_creation_source(&mut tx, target_tenant, done.admin_user_id).await?;
     done.pending.push(
@@ -1783,6 +1784,7 @@ pub(crate) async fn sandboxes_changed(
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: Some(user),
+        org_node: None,
     };
     let mut pending = Vec::with_capacity(sandboxes.len());
     for sandbox in sandboxes {

@@ -18,8 +18,8 @@
 //! or `PORTAL` user; `/ports/…`: `caller.sub` of the calling install's `SERVICE` principal, signed
 //! in the claim, never the unsigned body's `tenantModule`; `/jobs/…`: no principal, `exists` only;
 //! any other path, a `SYSTEM` caller and every other combination is `403 RECORD_ACCESS_REFUSED`;
-//! a route call's user must come with `caller.org_node` and `caller.org_assignment`, the binding
-//! of the request it serves, else `403`: kn-dev spec p9/03 R39);
+//! a route call's user must come with `caller.nid` and `caller.aid`, the binding of the request
+//! it serves, else `403`: kn-dev spec p9/03 R39, p9/06 R43);
 //! the module has a non-withdrawn distribution version whose manifest declares
 //! `recordAccess: true` (`401`); the tenant is routable (`401`). M12's replay guard is not run
 //! (the module consumed the `jti` when it verified the call, and one call may ask twice), nor
@@ -112,7 +112,7 @@ pub(crate) struct Forwarded {
     /// caller's side and the install's delegation side, as for any delegated record read.
     pub(crate) via: Option<Uuid>,
     /// Kn-dev spec p9/03 R39: on a route call, the org node and assignment the user's request
-    /// was bound to (the signed `caller.org_node` and `caller.org_assignment`), so the answer
+    /// was bound to (the signed `caller.nid` and `caller.aid`, kn-dev spec p9/06 R43), so the answer
     /// stays within that user's reach. `None` for a port call's install and a job.
     pub(crate) binding: Option<kn_service::assertion::Binding>,
 }
@@ -221,8 +221,7 @@ pub(crate) fn verify(assertion: &str, keys: &KeySet, issuer: &str, now: i64) -> 
     let binding = match principal {
         Principal::User(_) => {
             let caller = caller.ok_or(Forbidden("caller"))?;
-            let uuid = |raw: Option<&String>| raw.and_then(|raw| Uuid::parse_str(raw).ok());
-            match (uuid(caller.org_node.as_ref()), uuid(caller.org_assignment.as_ref())) {
+            match (caller.node(), caller.assignment()) {
                 (Some(node), Some(assignment)) => Some(kn_service::assertion::Binding { node, assignment }),
                 _ => return Err(Forbidden("a route call without the caller's org binding")),
             }

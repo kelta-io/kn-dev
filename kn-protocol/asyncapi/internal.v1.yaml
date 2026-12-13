@@ -36,11 +36,13 @@ info:
     |---|---|---|
     | `Nats-Msg-Id` | the `eventId` | every message |
     | `X-Tenant-Id` | the outbox row's tenant | every tenant event; absent on a platform event |
+    | `X-Org-Node-Id` | the outbox row's org node (kn-dev spec p9/06 R37): the envelope's `orgNodeId`, the tenant's root (its id) for a message without an envelope | every tenant event; absent on a platform event |
     | `Kelta-Outbox-Seq` | the outbox row's `seq`, decimal | every message. Compare two values for the same record only: it increases with commit order per record |
     | `traceparent`, `tracestate` | W3C trace context of the writing request | when a trace is active |
 
     Tenant check: a consumer accepts an envelope message only when `X-Tenant-Id` equals the
-    envelope `tenantId`, or when both are absent on a channel that takes platform events.
+    envelope `tenantId`, or when both are absent on a channel that takes platform events, and
+    when `X-Org-Node-Id` equals the envelope `orgNodeId` (a platform event names neither).
     Anything else is acknowledged, discarded and counted.
 defaultContentType: application/json
 channels:
@@ -320,6 +322,10 @@ components:
             type: string
             format: uuid
             description: The envelope `tenantId`; absent on a platform event.
+          X-Org-Node-Id:
+            type: string
+            format: uuid
+            description: The envelope `orgNodeId` (kn-dev spec p9/06 R37); absent on a platform event.
           Kelta-Outbox-Seq:
             type: string
             pattern: '^[0-9]+$'

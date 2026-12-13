@@ -130,6 +130,12 @@
       "description": "The user a user type runs as: an active user's email. Refused on a system type."
     },
     {
+      "name": "fanOut",
+      "type": "JSON",
+      "column": "fan_out",
+      "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot)."
+    },
+    {
       "name": "nextRunAt",
       "type": "DATETIME",
       "systemMaintained": true,

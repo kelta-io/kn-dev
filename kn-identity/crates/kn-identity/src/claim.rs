@@ -767,13 +767,15 @@ pub async fn run_revocations(
                     return Err("the org-node consumer ended".to_owned());
                 };
                 let message = message.map_err(|e| e.to_string())?;
-                let header = message
-                    .headers
-                    .as_ref()
-                    .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
-                    .map(|v| v.as_str().to_owned());
-                let handled =
-                    crate::sweeps::on_node_event(state, &message.subject, header.as_deref(), &message.payload).await;
+                let (header, node) = crate::sweeps::relay_headers(&message);
+                let handled = crate::sweeps::on_node_event(
+                    state,
+                    &message.subject,
+                    header.as_deref(),
+                    node.as_deref(),
+                    &message.payload,
+                )
+                .await;
                 crate::sweeps::settle(&message, handled, state.settings.platform().sweep_retry()).await?;
                 continue;
             }
@@ -782,13 +784,15 @@ pub async fn run_revocations(
             return Err("the invalidation consumer ended".to_owned());
         };
         let message = message.map_err(|e| e.to_string())?;
-        let header = message
-            .headers
-            .as_ref()
-            .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
-            .map(|v| v.as_str().to_owned());
-        let handled =
-            crate::sweeps::on_principal_event(state, &message.subject, header.as_deref(), &message.payload).await;
+        let (header, node) = crate::sweeps::relay_headers(&message);
+        let handled = crate::sweeps::on_principal_event(
+            state,
+            &message.subject,
+            header.as_deref(),
+            node.as_deref(),
+            &message.payload,
+        )
+        .await;
         crate::sweeps::settle(&message, handled, state.settings.platform().sweep_retry()).await?;
     }
 }

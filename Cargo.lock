@@ -1056,6 +1056,7 @@ dependencies = [
  "core-authz",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-storage",
  "futures",
  "jiff",
@@ -1240,6 +1241,7 @@ dependencies = [
  "core-jobs",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "futures",
  "jiff",
  "kn-config",
@@ -1348,6 +1350,7 @@ dependencies = [
  "core-catalogs",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-tenancy",
  "futures",
  "jiff",
@@ -1513,6 +1516,7 @@ dependencies = [
 name = "core-outbox"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "insta",
  "jiff",
  "kn-audit",
@@ -4067,6 +4071,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -4105,6 +4110,7 @@ dependencies = [
  "kn-jose",
  "kn-module",
  "kn-nats",
+ "kn-routes",
  "kn-service",
  "kn-settings",
  "kn-telemetry",

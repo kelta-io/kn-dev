@@ -53,7 +53,7 @@ paths:
   /api/org-nodes:
     get:
       operationId: listOrgNodesAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: The org nodes in the caller's reach.
@@ -76,7 +76,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     post:
       operationId: createOrgNodeAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Creates a node below the binding node.
@@ -111,7 +111,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getOrgNodeAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: One org node in reach.
@@ -133,7 +133,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     patch:
       operationId: updateOrgNodeAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Renames, moves, suspends or resumes a node below the binding node.
@@ -165,7 +165,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     delete:
       operationId: deleteOrgNodeAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Deletes a node below the binding node.
@@ -183,7 +183,7 @@ paths:
   /api/org-node-types:
     get:
       operationId: listOrgNodeTypesAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: The tenant's node types, read only below the root.
@@ -205,7 +205,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     post:
       operationId: createOrgNodeTypeAtRoot
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Creates a node type, only at the root.
@@ -238,7 +238,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getOrgNodeTypeAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: One node type, read only below the root.
@@ -260,7 +260,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     patch:
       operationId: updateOrgNodeTypeAtRoot
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Changes a node type, only at the root.
@@ -290,7 +290,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     delete:
       operationId: deleteOrgNodeTypeAtRoot
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Deletes a node type, only at the root.
@@ -308,7 +308,7 @@ paths:
   /api/org-assignments:
     get:
       operationId: listOrgAssignmentsAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: The assignments in reach, and the caller's own.
@@ -333,7 +333,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     post:
       operationId: createOrgAssignmentAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Assigns a user in the directory a profile at a node below.
@@ -368,7 +368,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getOrgAssignmentAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: One assignment in reach, or one of the caller's own.
@@ -390,7 +390,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     patch:
       operationId: updateOrgAssignmentAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Changes the profile or status of an assignment below.
@@ -421,7 +421,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     delete:
       operationId: deleteOrgAssignmentAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Deletes an assignment below.
@@ -439,7 +439,7 @@ paths:
   /api/users:
     get:
       operationId: listUsersAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: The directory, users with an assignment in reach.
@@ -462,7 +462,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     post:
       operationId: createUserAtRoot
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Creates a user, only at the root.
@@ -496,7 +496,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: getUserAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: One user of the directory.
@@ -518,7 +518,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
     patch:
       operationId: updateUserAsNodeAdmin
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Changes an owned user's names, locale, timezone or status.
@@ -551,7 +551,7 @@ paths:
   /api/org-node-invitations:
     post:
       operationId: createOrgNodeInvitation
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       x-kn-no-location: An invitation is a command; its row has no read route (kn-dev spec p9/07 R20).
@@ -592,7 +592,7 @@ paths:
   /api/assignable-profiles:
     get:
       operationId: listAssignableProfiles
-      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root.'}
+      x-kn-agent: {expose: never, reason: refused, detail: 'A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root.'}
       x-kn-caller: admin
       x-kn-tree: {scope: self}
       summary: The profiles the caller may grant now.

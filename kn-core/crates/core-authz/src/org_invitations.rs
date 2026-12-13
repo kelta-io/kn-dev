@@ -597,9 +597,12 @@ pub(crate) async fn create(
         .build()
         .map_err(|e| ApiError::internal(&e))?;
     pending.push(core_metadata::audit::record(audit, &mut Tx::Tenant(&mut tx), event).await?);
+    // Kn-dev spec p9/06 R36: an event about a node names it; the invited node is in the
+    // transaction's reach (`judge_binding`), which the emitter probes (R38).
     let context = kn_nats::EventContext {
         correlation_id: Some(correlation.clone()),
         user_id: Some(inviter),
+        org_node: Some(invitation.org_node),
     };
     let work = WorkReference {
         id,

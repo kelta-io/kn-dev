@@ -98,6 +98,17 @@ pub async fn find(
     ))
 }
 
+/// The `X-Org-Node-Id` stored with a dead delivery (kn-dev spec p9/06 R37): `None`, the tenant's
+/// root, when it has none.
+pub fn stored_node(stored: &Value) -> Option<Uuid> {
+    let Value::Object(entries) = stored else { return None };
+    entries
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(kn_outbox::headers::ORG_NODE_ID))
+        .and_then(|(_, value)| value.as_str())
+        .and_then(|value| Uuid::parse_str(value).ok())
+}
+
 /// The headers of a replay of a delivery stored with `stored`: every stored header but the ones
 /// the relay sets (a new `Nats-Msg-Id` among them), and `Kn-Replayed-At` = `now`.
 ///
@@ -137,11 +148,14 @@ pub fn replay_headers(stored: &Value, now: Timestamp) -> Result<(Headers, Uuid),
 /// # Errors
 /// [`DeadError::NotFound`] for an unknown id, another tenant's or another consumer's row.
 pub async fn replay(tx: &mut TenantTx<'_>, outbox: &Outbox, id: Uuid) -> Result<Replayed, DeadError> {
-    let (letter, subject, headers, payload) = find(tx, id).await?.ok_or(DeadError::NotFound)?;
-    let (headers, delivery_id) = replay_headers(&headers, Timestamp::now())?;
+    let (letter, subject, letter_headers, payload) = find(tx, id).await?.ok_or(DeadError::NotFound)?;
+    let (headers, delivery_id) = replay_headers(&letter_headers, Timestamp::now())?;
     let subject = Subject::new(subject).map_err(|e| DeadError::Invalid(e.to_string()))?;
     let key = PartitionKey::new([letter.install.as_bytes().as_slice(), letter.subscription.as_bytes()]);
-    let message = OutboxMessage::new(subject, payload, key).with_headers(headers);
+    // Kn-dev spec p9/06 R5, R37: a replay keeps the node the delivery's event named.
+    let message = OutboxMessage::new(subject, payload, key)
+        .with_headers(headers)
+        .with_org_node(stored_node(&letter_headers));
     let receipt = outbox.enqueue(tx, message).await?;
     sqlx::query(DELETE).bind(id).execute(tx.conn()).await?;
     Ok(Replayed {

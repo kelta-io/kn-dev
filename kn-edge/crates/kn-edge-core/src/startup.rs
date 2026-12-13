@@ -715,11 +715,12 @@ mod tests {
             let bytes = event.to_bytes().unwrap();
             let tenant_header = tenant.to_string();
             assert!(matches!(
-                kn_nats::config::check_config_message(&subject, Some(&tenant_header), &bytes),
+                kn_nats::config::check_config_message(&subject, Some(&tenant_header), Some(&tenant_header), &bytes),
                 kn_nats::Verdict::Accept(_)
             ));
             let mut headers = async_nats::HeaderMap::new();
             headers.insert(kn_nats::headers::TENANT_ID, tenant_header.as_str());
+            headers.insert(kn_nats::headers::ORG_NODE_ID, tenant_header.as_str());
             headers.insert(kn_nats::headers::MSG_ID, event.event_id.to_string().as_str());
             headers.insert(kn_nats::headers::OUTBOX_SEQ, outbox_seq.to_string().as_str());
             let js = nats.jetstream();

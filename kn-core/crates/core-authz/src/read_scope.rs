@@ -115,12 +115,16 @@ pub fn tree_admission(at_root: bool, collection: &Collection, operation: Operati
 }
 
 /// A collection's tree scope as the admission below the root reads it (kn-dev spec p9/07 R33): a
-/// system collection placed in the tree (`org-assignments`) is reached below the root only
-/// through a node admin's literal operations, which admit their caller as at the root, so it is
-/// refused as a `root` one everywhere else. A user collection's is its own.
+/// node admin's collection placed in the tree (`org-assignments`, `core_model::tree::NODE_ADMIN_PLACED`) is
+/// reached below the root only through a node admin's literal operations, which admit their
+/// caller as at the root, so it is refused as a `root` one everywhere else. Every other
+/// collection's is its own: kn-dev spec p9/06's placed system collections (`flow-runs`,
+/// `bulk-jobs`, `approval-requests`, …) are read and written at a node within its reach.
 pub fn system_tree_scope(collection: &Collection) -> core_model::TreeScope {
     match collection.tree.scope {
-        core_model::TreeScope::Node if collection.origin != core_model::Origin::User => core_model::TreeScope::Root,
+        scope if collection.origin != core_model::Origin::User => {
+            core_model::tree::below_root_scope(collection.name(), scope)
+        }
         scope => scope,
     }
 }
@@ -737,6 +741,7 @@ mod tests {
     #[test]
     fn a_placed_system_collection_is_refused_below_the_root() {
         let mut placed = collection(None);
+        placed.spec.name = "org-assignments".to_owned();
         placed.origin = core_model::Origin::Package;
         placed.tree = core_model::Tree::default();
         assert_eq!(placed.tree.scope, core_model::TreeScope::Node);
@@ -753,6 +758,21 @@ mod tests {
             system_tree_scope(&user_collection(core_model::Tree::default())),
             core_model::TreeScope::Node
         );
+    }
+
+    /// Kn-dev spec p9/06 R1, R30: a placed system collection that is not a node admin's
+    /// (`bulk-jobs`) keeps `node` below the root, so its operations reach the grants.
+    #[test]
+    fn a_placed_work_collection_passes_below_the_root() {
+        let mut placed = collection(None);
+        placed.spec.name = "bulk-jobs".to_owned();
+        placed.origin = core_model::Origin::Package;
+        placed.tree = core_model::Tree::default();
+        assert_eq!(placed.name(), "bulk-jobs");
+        assert_eq!(system_tree_scope(&placed), core_model::TreeScope::Node);
+        for operation in [Operation::Read, Operation::Create, Operation::Update, Operation::Delete] {
+            assert!(tree_admission(false, &placed, operation).is_ok());
+        }
     }
 
     fn narrowed_open(reach: core_org_tree::Reach) -> ReadScope {

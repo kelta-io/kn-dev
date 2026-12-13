@@ -8,83 +8,28 @@ A credential bound at the tenant root reaches every operation. One bound below i
 the `reach`, `self` and `subtree-admin` operations: the edge and core refuse the rest with
 `403 ORG_NODE_NOT_ENFORCED` before the owner sees the request.
 
-Owners that enforce the reach themselves: `core`, `kn-identity`.
+Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-files`, `module:kn-mcp`.
 
 ## Counts
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 13 | 34 | 19 | 181 | 3 | 250 |
+| core | 42 | 43 | 19 | 143 | 3 | 250 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
-| module:kn-files | 0 | 0 | 0 | 7 | 0 | 7 |
-| module:kn-mcp | 0 | 0 | 0 | 2 | 0 | 2 |
+| module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
+| module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **13** | **44** | **32** | **211** | **35** | **335** |
+| **All** | **51** | **53** | **32** | **164** | **35** | **335** |
 
 ## What a non-root binding reaches today
 
-13 `reach` operations (on collections whose `treeScope` is not `root`: 2 of 67 system collections, and every user collection), 44 `self` operations and 32 `subtree-admin` operations.
+51 `reach` operations (on collections whose `treeScope` is not `root`: 9 of 67 system collections, and every user collection), 53 `self` operations and 32 `subtree-admin` operations.
 
 ## Pending, by slice
 
 The operations each slice is to open. A slice that opens none of them retags each with its reason.
-
-### p9/06 (50)
-
-| Owner | Method | Path | Operation |
-|---|---|---|---|
-| core | GET | `/{slug}/api/agent-record-pages/{collection}` | getAgentRecordPage |
-| core | GET | `/{slug}/api/agent-views` | listAgentViews |
-| core | GET | `/{slug}/api/agent-views/{name}` | getAgentView |
-| core | GET | `/{slug}/api/approval-assignments` | listApprovalAssignments |
-| core | GET | `/{slug}/api/approval-assignments/{id}` | getApprovalAssignment |
-| core | PATCH | `/{slug}/api/approval-assignments/{id}` | decideApprovalAssignment |
-| core | GET | `/{slug}/api/approval-requests` | listApprovalRequests |
-| core | POST | `/{slug}/api/approval-requests` | createApprovalRequest |
-| core | GET | `/{slug}/api/approval-requests/{id}` | getApprovalRequest |
-| core | PATCH | `/{slug}/api/approval-requests/{id}` | updateApprovalRequest |
-| core | GET | `/{slug}/api/bulk-jobs` | listBulkJobs |
-| core | POST | `/{slug}/api/bulk-jobs` | createBulkJob |
-| core | GET | `/{slug}/api/bulk-jobs/{id}/results` | listBulkJobResults |
-| core | GET | `/{slug}/api/document-template-options` | listDocumentTemplateOptions |
-| core | GET | `/{slug}/api/documents` | listDocuments |
-| core | POST | `/{slug}/api/documents` | generateDocument |
-| core | GET | `/{slug}/api/documents/{id}` | getDocument |
-| core | PATCH | `/{slug}/api/documents/{id}` | updateDocument |
-| core | DELETE | `/{slug}/api/documents/{id}` | deleteDocument |
-| core | GET | `/{slug}/api/documents/{id}/file` | downloadDocument |
-| core | GET | `/{slug}/api/documents/{id}/pages/{n}` | getDocumentPage |
-| core | GET | `/{slug}/api/flow-run-steps/{id}` | getFlowRunStep |
-| core | GET | `/{slug}/api/flow-runs` | listFlowRuns |
-| core | POST | `/{slug}/api/flow-runs` | createFlowRun |
-| core | GET | `/{slug}/api/flow-runs/_aggregate` | aggregateFlowRuns |
-| core | GET | `/{slug}/api/flow-runs/{id}` | getFlowRun |
-| core | PATCH | `/{slug}/api/flow-runs/{id}` | cancelFlowRun |
-| core | GET | `/{slug}/api/flow-runs/{id}/signals` | listFlowRunSignals |
-| core | GET | `/{slug}/api/flow-runs/{id}/steps` | listFlowRunSteps |
-| core | GET | `/{slug}/api/flow-signals` | listFlowSignals |
-| core | POST | `/{slug}/api/flow-signals` | createFlowSignal |
-| core | GET | `/{slug}/api/flow-signals/{id}` | getFlowSignal |
-| core | GET | `/{slug}/api/launchable-flows` | listLaunchableFlows |
-| core | GET | `/{slug}/api/launchable-flows/{id}` | getLaunchableFlow |
-| core | POST | `/{slug}/api/module-action-calls` | createModuleActionCall |
-| core | GET | `/{slug}/api/module-actions` | listModuleActions |
-| core | GET | `/{slug}/api/module-actions/{id}` | getModuleAction |
-| core | GET | `/{slug}/api/operation-plans` | listOperationPlans |
-| core | POST | `/{slug}/api/operation-plans` | createOperationPlan |
-| core | GET | `/{slug}/api/operation-plans/{id}` | getOperationPlan |
-| core | PATCH | `/{slug}/api/operation-plans/{id}` | withdrawOperationPlan |
-| module:kn-files | GET | `/{slug}/modules/kn-files/attachments` | listAttachments |
-| module:kn-files | POST | `/{slug}/modules/kn-files/attachments` | createAttachment |
-| module:kn-files | GET | `/{slug}/modules/kn-files/attachments/{id}` | getAttachment |
-| module:kn-files | DELETE | `/{slug}/modules/kn-files/attachments/{id}` | deleteAttachment |
-| module:kn-files | POST | `/{slug}/modules/kn-files/attachments/{id}/completions` | completeAttachment |
-| module:kn-files | GET | `/{slug}/modules/kn-files/attachments/{id}/content` | getAttachmentContent |
-| module:kn-files | POST | `/{slug}/modules/kn-files/attachments/{id}/download-links` | createAttachmentDownloadLink |
-| module:kn-mcp | GET | `/{slug}/modules/kn-mcp` | mcpStream |
-| module:kn-mcp | POST | `/{slug}/modules/kn-mcp` | mcpMessage |
 
 ### p9/09 (1)
 
@@ -106,21 +51,21 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/agent-record-pages/{collection}` | getAgentRecordPage | root-only | p9/06 |
-| GET | `/{slug}/api/agent-views` | listAgentViews | root-only | p9/06 |
-| GET | `/{slug}/api/agent-views/{name}` | getAgentView | root-only | p9/06 |
+| GET | `/{slug}/api/agent-record-pages/{collection}` | getAgentRecordPage | self |  |
+| GET | `/{slug}/api/agent-views` | listAgentViews | self |  |
+| GET | `/{slug}/api/agent-views/{name}` | getAgentView | self |  |
 
 #### `openapi/core/approvals.yaml`
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/approval-assignments` | listApprovalAssignments | root-only | p9/06 |
-| GET | `/{slug}/api/approval-assignments/{id}` | getApprovalAssignment | root-only | p9/06 |
-| PATCH | `/{slug}/api/approval-assignments/{id}` | decideApprovalAssignment | root-only | p9/06 |
-| GET | `/{slug}/api/approval-requests` | listApprovalRequests | root-only | p9/06 |
-| POST | `/{slug}/api/approval-requests` | createApprovalRequest | root-only | p9/06 |
-| GET | `/{slug}/api/approval-requests/{id}` | getApprovalRequest | root-only | p9/06 |
-| PATCH | `/{slug}/api/approval-requests/{id}` | updateApprovalRequest | root-only | p9/06 |
+| GET | `/{slug}/api/approval-assignments` | listApprovalAssignments | reach |  |
+| GET | `/{slug}/api/approval-assignments/{id}` | getApprovalAssignment | reach |  |
+| PATCH | `/{slug}/api/approval-assignments/{id}` | decideApprovalAssignment | reach |  |
+| GET | `/{slug}/api/approval-requests` | listApprovalRequests | reach |  |
+| POST | `/{slug}/api/approval-requests` | createApprovalRequest | reach |  |
+| GET | `/{slug}/api/approval-requests/{id}` | getApprovalRequest | reach |  |
+| PATCH | `/{slug}/api/approval-requests/{id}` | updateApprovalRequest | reach |  |
 
 #### `openapi/core/audit.yaml`
 
@@ -133,9 +78,9 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/bulk-jobs` | listBulkJobs | root-only | p9/06 |
-| POST | `/{slug}/api/bulk-jobs` | createBulkJob | root-only | p9/06 |
-| GET | `/{slug}/api/bulk-jobs/{id}/results` | listBulkJobResults | root-only | p9/06 |
+| GET | `/{slug}/api/bulk-jobs` | listBulkJobs | reach |  |
+| POST | `/{slug}/api/bulk-jobs` | createBulkJob | reach |  |
+| GET | `/{slug}/api/bulk-jobs/{id}/results` | listBulkJobResults | reach |  |
 
 #### `openapi/core/collections.yaml`
 
@@ -211,30 +156,30 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
 | POST | `/{slug}/api/document-previews` | previewDocument | root-only |  |
-| GET | `/{slug}/api/document-template-options` | listDocumentTemplateOptions | root-only | p9/06 |
-| GET | `/{slug}/api/documents` | listDocuments | root-only | p9/06 |
-| POST | `/{slug}/api/documents` | generateDocument | root-only | p9/06 |
-| GET | `/{slug}/api/documents/{id}` | getDocument | root-only | p9/06 |
-| PATCH | `/{slug}/api/documents/{id}` | updateDocument | root-only | p9/06 |
-| DELETE | `/{slug}/api/documents/{id}` | deleteDocument | root-only | p9/06 |
-| GET | `/{slug}/api/documents/{id}/file` | downloadDocument | root-only | p9/06 |
-| GET | `/{slug}/api/documents/{id}/pages/{n}` | getDocumentPage | root-only | p9/06 |
+| GET | `/{slug}/api/document-template-options` | listDocumentTemplateOptions | reach |  |
+| GET | `/{slug}/api/documents` | listDocuments | reach |  |
+| POST | `/{slug}/api/documents` | generateDocument | reach |  |
+| GET | `/{slug}/api/documents/{id}` | getDocument | reach |  |
+| PATCH | `/{slug}/api/documents/{id}` | updateDocument | reach |  |
+| DELETE | `/{slug}/api/documents/{id}` | deleteDocument | reach |  |
+| GET | `/{slug}/api/documents/{id}/file` | downloadDocument | reach |  |
+| GET | `/{slug}/api/documents/{id}/pages/{n}` | getDocumentPage | reach |  |
 
 #### `openapi/core/flow-runs.yaml`
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/flow-run-steps/{id}` | getFlowRunStep | root-only | p9/06 |
-| GET | `/{slug}/api/flow-runs` | listFlowRuns | root-only | p9/06 |
-| POST | `/{slug}/api/flow-runs` | createFlowRun | root-only | p9/06 |
-| GET | `/{slug}/api/flow-runs/_aggregate` | aggregateFlowRuns | root-only | p9/06 |
-| GET | `/{slug}/api/flow-runs/{id}` | getFlowRun | root-only | p9/06 |
-| PATCH | `/{slug}/api/flow-runs/{id}` | cancelFlowRun | root-only | p9/06 |
-| GET | `/{slug}/api/flow-runs/{id}/signals` | listFlowRunSignals | root-only | p9/06 |
-| GET | `/{slug}/api/flow-runs/{id}/steps` | listFlowRunSteps | root-only | p9/06 |
-| GET | `/{slug}/api/flow-signals` | listFlowSignals | root-only | p9/06 |
-| POST | `/{slug}/api/flow-signals` | createFlowSignal | root-only | p9/06 |
-| GET | `/{slug}/api/flow-signals/{id}` | getFlowSignal | root-only | p9/06 |
+| GET | `/{slug}/api/flow-run-steps/{id}` | getFlowRunStep | reach |  |
+| GET | `/{slug}/api/flow-runs` | listFlowRuns | reach |  |
+| POST | `/{slug}/api/flow-runs` | createFlowRun | reach |  |
+| GET | `/{slug}/api/flow-runs/_aggregate` | aggregateFlowRuns | reach |  |
+| GET | `/{slug}/api/flow-runs/{id}` | getFlowRun | reach |  |
+| PATCH | `/{slug}/api/flow-runs/{id}` | cancelFlowRun | reach |  |
+| GET | `/{slug}/api/flow-runs/{id}/signals` | listFlowRunSignals | reach |  |
+| GET | `/{slug}/api/flow-runs/{id}/steps` | listFlowRunSteps | reach |  |
+| GET | `/{slug}/api/flow-signals` | listFlowSignals | reach |  |
+| POST | `/{slug}/api/flow-signals` | createFlowSignal | reach |  |
+| GET | `/{slug}/api/flow-signals/{id}` | getFlowSignal | reach |  |
 
 #### `openapi/core/formulas.yaml`
 
@@ -246,8 +191,8 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/launchable-flows` | listLaunchableFlows | root-only | p9/06 |
-| GET | `/{slug}/api/launchable-flows/{id}` | getLaunchableFlow | root-only | p9/06 |
+| GET | `/{slug}/api/launchable-flows` | listLaunchableFlows | self |  |
+| GET | `/{slug}/api/launchable-flows/{id}` | getLaunchableFlow | self |  |
 
 #### `openapi/core/me.yaml`
 
@@ -270,14 +215,14 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| POST | `/{slug}/api/module-action-calls` | createModuleActionCall | root-only | p9/06 |
+| POST | `/{slug}/api/module-action-calls` | createModuleActionCall | root-only |  |
 
 #### `openapi/core/module-actions.yaml`
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/module-actions` | listModuleActions | root-only | p9/06 |
-| GET | `/{slug}/api/module-actions/{id}` | getModuleAction | root-only | p9/06 |
+| GET | `/{slug}/api/module-actions` | listModuleActions | root-only |  |
+| GET | `/{slug}/api/module-actions/{id}` | getModuleAction | root-only |  |
 
 #### `openapi/core/module-events.yaml`
 
@@ -336,10 +281,10 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/operation-plans` | listOperationPlans | root-only | p9/06 |
-| POST | `/{slug}/api/operation-plans` | createOperationPlan | root-only | p9/06 |
-| GET | `/{slug}/api/operation-plans/{id}` | getOperationPlan | root-only | p9/06 |
-| PATCH | `/{slug}/api/operation-plans/{id}` | withdrawOperationPlan | root-only | p9/06 |
+| GET | `/{slug}/api/operation-plans` | listOperationPlans | self |  |
+| POST | `/{slug}/api/operation-plans` | createOperationPlan | self |  |
+| GET | `/{slug}/api/operation-plans/{id}` | getOperationPlan | self |  |
+| PATCH | `/{slug}/api/operation-plans/{id}` | withdrawOperationPlan | self |  |
 
 #### `openapi/core/org-admin.yaml`
 
@@ -711,13 +656,13 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/modules/kn-files/attachments` | listAttachments | root-only | p9/06 |
-| POST | `/{slug}/modules/kn-files/attachments` | createAttachment | root-only | p9/06 |
-| GET | `/{slug}/modules/kn-files/attachments/{id}` | getAttachment | root-only | p9/06 |
-| DELETE | `/{slug}/modules/kn-files/attachments/{id}` | deleteAttachment | root-only | p9/06 |
-| POST | `/{slug}/modules/kn-files/attachments/{id}/completions` | completeAttachment | root-only | p9/06 |
-| GET | `/{slug}/modules/kn-files/attachments/{id}/content` | getAttachmentContent | root-only | p9/06 |
-| POST | `/{slug}/modules/kn-files/attachments/{id}/download-links` | createAttachmentDownloadLink | root-only | p9/06 |
+| GET | `/{slug}/modules/kn-files/attachments` | listAttachments | reach |  |
+| POST | `/{slug}/modules/kn-files/attachments` | createAttachment | reach |  |
+| GET | `/{slug}/modules/kn-files/attachments/{id}` | getAttachment | reach |  |
+| DELETE | `/{slug}/modules/kn-files/attachments/{id}` | deleteAttachment | reach |  |
+| POST | `/{slug}/modules/kn-files/attachments/{id}/completions` | completeAttachment | reach |  |
+| GET | `/{slug}/modules/kn-files/attachments/{id}/content` | getAttachmentContent | reach |  |
+| POST | `/{slug}/modules/kn-files/attachments/{id}/download-links` | createAttachmentDownloadLink | reach |  |
 
 ### module:kn-mcp
 
@@ -725,8 +670,8 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/modules/kn-mcp` | mcpStream | root-only | p9/06 |
-| POST | `/{slug}/modules/kn-mcp` | mcpMessage | root-only | p9/06 |
+| GET | `/{slug}/modules/kn-mcp` | mcpStream | reach |  |
+| POST | `/{slug}/modules/kn-mcp` | mcpMessage | reach |  |
 
 ### module:kn-observability
 
@@ -751,13 +696,13 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 |---|---|---|
 | activity-sources | root |  |
 | apis | root |  |
-| approval-assignments | root |  |
+| approval-assignments | node | down |
 | approval-processes | root |  |
-| approval-requests | root |  |
+| approval-requests | node | down |
 | audit-events | root |  |
 | auth-methods | root |  |
-| bulk-job-results | root |  |
-| bulk-jobs | root |  |
+| bulk-job-results | node | down |
+| bulk-jobs | node | down |
 | collections | root |  |
 | components | root |  |
 | config-applies | root |  |
@@ -773,9 +718,9 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | event-types | root |  |
 | field-types | root |  |
 | fields | root |  |
-| flow-run-steps | root |  |
-| flow-runs | root |  |
-| flow-signals | root |  |
+| flow-run-steps | node | down |
+| flow-runs | node | down |
+| flow-signals | node | down |
 | flow-tools | root |  |
 | flows | root |  |
 | global-picklists | root |  |

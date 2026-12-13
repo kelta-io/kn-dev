@@ -110,7 +110,7 @@ impl Harness {
     }
 
     /// `user`'s assignment at `node`, read as the platform.
-    async fn assignment_at(&self, tenant: &T, user: Uuid, node: Uuid) -> Option<(Uuid, Uuid, String)> {
+    pub(super) async fn assignment_at(&self, tenant: &T, user: Uuid, node: Uuid) -> Option<(Uuid, Uuid, String)> {
         let mut admin = self.tdb.admin().await;
         sqlx::query_as(
             "SELECT id, profile_id, status FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $3",

@@ -653,9 +653,13 @@ impl Verifier {
             Some(hnid) => Some(Uuid::try_parse(hnid).map_err(|_| AssertionError::Malformed("hnid is not a UUID"))?),
         };
 
-        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3).
+        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3), with the
+        // binding's node when there is one (kn-dev spec p9/06 R62).
         let span = tracing::Span::current();
-        kn_telemetry::tenant::record(&span, tenant);
+        match binding {
+            Some(binding) => kn_telemetry::tenant::record_node(&span, tenant, binding.node),
+            None => kn_telemetry::tenant::record(&span, tenant),
+        }
         if let Some(subject) = subject {
             span.record("kn.user.id", tracing::field::display(subject));
         }

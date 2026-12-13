@@ -8,7 +8,7 @@ use super::*;
 
 impl Fixture {
     /// An `ACTIVE` `INTERNAL` user, with a root assignment of `profile` when one is named.
-    async fn member(&self, t: &Tenant, email: &str, profile: Option<&str>) -> Uuid {
+    pub(super) async fn member(&self, t: &Tenant, email: &str, profile: Option<&str>) -> Uuid {
         let id = Uuid::now_v7();
         let tenant = t.scope.id().as_uuid();
         let mut admin = self.tdb.admin().await;
@@ -37,7 +37,7 @@ impl Fixture {
     }
 
     /// An assignment of `user` at `node` with the profile named `profile`, written as the platform.
-    async fn assignment(&self, t: &Tenant, user: Uuid, node: Uuid, profile: &str) -> Uuid {
+    pub(super) async fn assignment(&self, t: &Tenant, user: Uuid, node: Uuid, profile: &str) -> Uuid {
         let id = Uuid::now_v7();
         let mut admin = self.tdb.admin().await;
         sqlx::query(
@@ -196,6 +196,7 @@ impl Fixture {
             monthly_quotas: core_settings::quota::monthly_keys(),
             module_jobs: None,
             types: Vec::new(),
+            work: Vec::new(),
             handlers: vec![(
                 PAT_REVOKE_KIND,
                 Arc::new(PatRevoke::new(self.db.clone(), self.emitter.clone())) as Arc<dyn kn_jobs::Handler>,

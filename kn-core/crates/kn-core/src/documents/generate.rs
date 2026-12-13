@@ -633,7 +633,7 @@ async fn prepare(
     let scope = gate.scope(identity);
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+        .begin_tenant_read(&scope, gate.binding(identity))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     // Step 2.
@@ -717,6 +717,7 @@ async fn prepare(
         state,
         Generation {
             scope: records.gate().scope(identity),
+            binding: records.gate().binding(identity),
             user,
             actor_via: via,
             via: Via::Api,
@@ -756,6 +757,8 @@ pub(crate) fn request_of(request_id: &RequestId) -> Uuid {
 /// Who generates what, for [`render`]: the request's generator or a flow run's identity.
 pub(crate) struct Generation<'a> {
     pub(crate) scope: kn_db::TenantScope,
+    /// The generator's binding (kn-dev spec p9/06 R32): the caller's node, or a run's.
+    pub(crate) binding: kn_db::NodeBinding,
     pub(crate) user: Uuid,
     pub(crate) actor_via: Option<Uuid>,
     pub(crate) via: Via,
@@ -776,6 +779,7 @@ pub(crate) struct Generation<'a> {
 pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built: Built) -> Result<Rendered, ApiError> {
     let Generation {
         scope,
+        binding,
         user,
         actor_via: via,
         via: generated_via,
@@ -802,7 +806,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
     let attempt = {
         let mut tx = records
             .db()
-            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+            .begin_tenant(&scope, binding)
             .await
             .map_err(|e| ApiError::internal(&e))?;
         tx.bound_statements(Some(deadline))
@@ -858,7 +862,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         Ok(output) => output,
         Err(failure) => {
             if matches!(failure, RenderFailure::Busy | RenderFailure::Memory) {
-                refund(state, &scope, attempt).await;
+                refund(state, &scope, binding, attempt).await;
             }
             return Err(render_error(&failure, &render_limits));
         }
@@ -993,11 +997,13 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     let limits = snap.limits;
     let deadline = snap.deadline;
     let scope = records.gate().scope(identity);
+    // Kn-dev spec p9/06 R32: every read at the generator's binding (a run's, at its node).
+    let binding = records.gate().binding(identity);
     // Step 7: the snapshot, in its own read-only transaction bounded by the time left.
     let ready = core_api::records::tool_ready(records, identity).await?;
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+        .begin_tenant_read(&scope, binding)
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let bound = deadline.min(Instant::now() + limits.request_timeout);
@@ -1050,7 +1056,7 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
         let registry = records.engine().pipeline().registry();
         let mut tx = records
             .db()
-            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+            .begin_tenant_read(&scope, binding)
             .await
             .map_err(|e| ApiError::internal(&e))?;
         let sizes =
@@ -1069,7 +1075,7 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     let assets = {
         let mut tx = records
             .db()
-            .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+            .begin_tenant_read(&scope, binding)
             .await
             .map_err(|e| ApiError::internal(&e))?;
         assets(state, &mut tx, snap.item).await?
@@ -1097,13 +1103,8 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
 }
 
 /// Gives back the rate a busy render spent.
-async fn refund(state: &Documents, scope: &kn_db::TenantScope, attempt: Uuid) {
-    if let Ok(mut tx) = state
-        .records
-        .db()
-        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
-        .await
-    {
+async fn refund(state: &Documents, scope: &kn_db::TenantScope, binding: kn_db::NodeBinding, attempt: Uuid) {
+    if let Ok(mut tx) = state.records.db().begin_tenant(scope, binding).await {
         let refunded = store::refund(&mut tx, attempt).await;
         if refunded.is_ok() {
             let _ = tx.commit().await;
@@ -1144,7 +1145,7 @@ async fn store_rendered(
     let internal = |e: sqlx::Error| ApiError::internal(&e);
     let mut tx = records
         .db()
-        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:documents/generate"))
+        .begin_tenant(&scope, gate.binding(identity))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.bound_statements(Some(deadline))
@@ -1200,10 +1201,16 @@ pub(crate) async fn store_in(
             meta(&[("limit", json!(limits.max_tenant_bytes))]),
         ));
     }
+    // Kn-dev spec p9/06 R32: the document sits at its source record's node, read in reach.
+    let org_node = store::record_node(tx, &rendered.row.collection, rendered.row.record)
+        .await
+        .map_err(internal)?
+        .ok_or_else(not_found)?;
     let inserted = store::insert(
         tx,
         &store::NewDocument {
             row: &rendered.row,
+            org_node,
             idempotency_key: rendered.key.as_deref(),
             pdf: &rendered.pdf,
             pages: &rendered.pages,

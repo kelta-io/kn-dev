@@ -32,6 +32,12 @@ pub const ORG_NODE_SETTING: &str = "app.current_org_node";
 /// user of a binding below the root ([`crate::NodeBinding::node_of_user`]). Unset otherwise.
 pub const USER_SETTING: &str = "app.current_user_id";
 
+/// The setting `org_assignment`'s bound-assignment policy branch reads (kn-dev spec p9/06 R1,
+/// R3): the assignment a binding below the root acts through ([`crate::NodeBinding::assigned`]).
+/// Work at a node acts through an assignment that may sit above it, and its hops read that one
+/// row (R3's check, R11's writer binding). Unset otherwise.
+pub const ASSIGNMENT_SETTING: &str = "app.current_org_assignment";
+
 /// The NOLOGIN, NOBYPASSRLS role a root binding takes with `SET LOCAL ROLE` (kn-dev spec p9/03
 /// R3, R5; spike 00 C10). It holds the app role's grants and is not a member of it, so the reach
 /// policies, which are `TO` the app role, do not apply to it; its own two write checks do.
@@ -351,6 +357,9 @@ pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
 /// The column of a table's bound-user branch (kn-dev spec p9/07 R14): `org_assignment.user_id`.
 pub const BOUND_USER_COLUMN: &str = "user_id";
 
+/// The column of a table's bound-assignment branch (kn-dev spec p9/06 R3): `org_assignment.id`.
+pub const BOUND_ASSIGNMENT_COLUMN: &str = "id";
+
 /// The column of a table's shared branch (kn-dev spec p9/07 R14): `org_assignment.service_principal`,
 /// true on a service principal's root assignment (kn-core keeps it by trigger from the profile).
 /// A module's or a connected app's principal runs in the write's own transaction at the caller's
@@ -362,9 +371,17 @@ pub fn user_setting() -> String {
     format!("(SELECT NULLIF(current_setting('{USER_SETTING}', true), '')::uuid)")
 }
 
+/// `<assignment>`: the binding's assignment ([`ASSIGNMENT_SETTING`]), read once per statement;
+/// unset matches no row.
+pub fn assignment_setting() -> String {
+    format!("(SELECT NULLIF(current_setting('{ASSIGNMENT_SETTING}', true), '')::uuid)")
+}
+
 /// The bound-user tree set (kn-dev spec p9/07 R14): `org_assignment`'s, a [`TreeScope::Node`]
 /// `down` set whose `org_node_reach` also reads the bound user's own rows at every node
-/// (`<reach> OR user_id = <user>`) and the shared rows ([`SHARED_ROW_COLUMN`]), while every write
+/// (`<reach> OR user_id = <user>`), the binding's own assignment (`OR id = <assignment>`,
+/// kn-dev spec p9/06 R3: a hop of work acting through an assignment above its node) and the
+/// shared rows ([`SHARED_ROW_COLUMN`]), while every write
 /// keeps the reach: an update and a delete need
 /// the row in reach (`org_node_reach_update`, `org_node_reach_delete`), an insert and an update's
 /// new row the point probe. A root binding takes [`ROOT_ROLE`] and the two root write checks.
@@ -378,8 +395,9 @@ pub fn bound_user_tree_policies() -> Vec<PolicyDef> {
             command: PolicyCommand::All,
             to: PolicyRole::App,
             using: Some(format!(
-                "({e2} OR {BOUND_USER_COLUMN} = {} OR {SHARED_ROW_COLUMN})",
-                user_setting()
+                "({e2} OR {BOUND_USER_COLUMN} = {} OR {BOUND_ASSIGNMENT_COLUMN} = {} OR {SHARED_ROW_COLUMN})",
+                user_setting(),
+                assignment_setting()
             )),
             check: Some(e1.clone()),
         },
@@ -488,7 +506,7 @@ pub(crate) async fn tree_policy_forms(
     for (i, (scope, set)) in sets.enumerate() {
         let table = format!("pg_temp.kn_tree_probe_{i}");
         let mut sql = format!(
-            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid, {SHARED_ROW_COLUMN} boolean) ON COMMIT DROP"
+            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid, {BOUND_ASSIGNMENT_COLUMN} uuid, {SHARED_ROW_COLUMN} boolean) ON COMMIT DROP"
         );
         for policy in set {
             sql.push_str("; ");

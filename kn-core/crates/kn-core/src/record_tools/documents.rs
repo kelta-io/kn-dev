@@ -258,7 +258,15 @@ async fn prepare(state: &Documents, call: &ToolCall<'_>) -> Result<Ready, FlowEr
     let (actor_id, identity) = call
         .actor
         .and_then(|actor| {
-            let identity = super::run_identity_for_documents(records, call.tenant.id(), actor, call.actor_via)?;
+            // Kn-dev spec p9/06 R18, R32: at the run's node, as its assignment there.
+            let binding = call.context.and_then(|context| {
+                context.assignment().map(|assignment| kn_service::assertion::Binding {
+                    node: context.node(),
+                    assignment,
+                })
+            });
+            let identity =
+                super::run_identity_for_documents(records, call.tenant.id(), actor, call.actor_via, binding)?;
             Some((actor, identity))
         })
         .ok_or_else(|| FlowError::new(super::ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
@@ -298,7 +306,7 @@ async fn steps(
         .map_err(|e| refusal(&e))?;
     let mut tx = records
         .db()
-        .begin_tenant_read(call.tenant, kn_db::NodeBinding::root("kn-core:record_tools/documents"))
+        .begin_tenant_read(call.tenant, gate.binding(identity))
         .await
         .map_err(|_| FlowError::new(BUSY, "the database is busy"))?;
     // Step 2.
@@ -375,6 +383,7 @@ async fn steps(
         state,
         Generation {
             scope: call.tenant.clone(),
+            binding: gate.binding(identity),
             user,
             actor_via: via,
             via: Via::Flow,

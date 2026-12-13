@@ -22,6 +22,7 @@ pub mod schema_deref;
 pub mod settings;
 pub mod tools;
 pub mod transport;
+pub mod tree;
 pub mod view;
 pub mod wiring;
 

@@ -203,6 +203,12 @@ pub fn tables_sql_in(schema: &SchemaName) -> String {
     )
 }
 
+/// A minimal org-tree closure for the context tests (kn-dev spec p9/06 R2): kn-core's own is made
+/// by its migration.
+const CLOSURE_SQL: &str = "CREATE TABLE IF NOT EXISTS org_node_closure (\
+     tenant_id uuid NOT NULL, ancestor_id uuid NOT NULL, descendant_id uuid NOT NULL, depth integer NOT NULL, \
+     PRIMARY KEY (tenant_id, ancestor_id, descendant_id))";
+
 /// A `sqlx::test` database with the role contract, the tenant fixture and the queue tables.
 #[derive(Debug, Clone)]
 pub struct TestQueue {
@@ -220,12 +226,57 @@ impl TestQueue {
         let tdb = TestDatabase::provision(pool, connect).await;
         tdb.run_as_platform(kn_outbox::testing::TENANT_FIXTURE_SQL).await;
         tdb.run_as_platform(TABLES_SQL).await;
+        tdb.run_as_platform(CLOSURE_SQL).await;
         let db = tdb.db();
         Self {
             tdb,
             db,
             queue: JobQueue::core(),
         }
+    }
+
+    /// Adds a node under `parent` (the tenant's root when `None`) to the test closure; answers
+    /// its id (kn-dev spec p9/06 R2's probe reads the closure).
+    ///
+    /// # Panics
+    ///
+    /// When the insert fails.
+    pub async fn node(&self, tenant: &TenantScope, parent: Option<Uuid>) -> Uuid {
+        let id = Uuid::now_v7();
+        let root = tenant.id().as_uuid();
+        let result = async {
+            let mut tx = self.db.begin_platform("test: add node").await?;
+            for (node, ancestor) in [(root, root)] {
+                sqlx::query(
+                    "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) \
+                     VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING",
+                )
+                .bind(root)
+                .bind(ancestor)
+                .bind(node)
+                .execute(tx.conn())
+                .await?;
+            }
+            // The new node's ancestors are its parent's, and itself.
+            sqlx::query(
+                "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) \
+                 SELECT $1, ancestor_id, $3, depth + 1 FROM org_node_closure \
+                 WHERE tenant_id = $1 AND descendant_id = $2 \
+                 UNION ALL SELECT $1, $3, $3, 0",
+            )
+            .bind(root)
+            .bind(parent.unwrap_or(root))
+            .bind(id)
+            .execute(tx.conn())
+            .await?;
+            tx.commit().await?;
+            Ok::<_, kn_db::DbError>(())
+        }
+        .await;
+        if let Err(e) = result {
+            panic!("add node: {e}");
+        }
+        id
     }
 
     /// Creates a tenant and returns its scope.

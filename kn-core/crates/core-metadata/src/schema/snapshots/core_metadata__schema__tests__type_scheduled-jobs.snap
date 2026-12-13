@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -32,6 +32,12 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
+    "fanOut": {
+      "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
+      "title": "fanOut",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 11
+    },
     "jobType": {
       "description": "The job type it runs: a job-types key.",
       "maxLength": 100,
@@ -53,7 +59,7 @@ expression: to_canonical_pretty(schema)
       "title": "lastRunAt",
       "type": "string",
       "x-kn-field-type": "DATETIME",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "lastStatus": {
       "description": "The last final run's status.",
@@ -62,7 +68,7 @@ expression: to_canonical_pretty(schema)
       "title": "lastStatus",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 13
+      "x-kn-order": 14
     },
     "missedRuns": {
       "default": "once",
@@ -91,7 +97,7 @@ expression: to_canonical_pretty(schema)
       "title": "nextRunAt",
       "type": "string",
       "x-kn-field-type": "DATETIME",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "overlap": {
       "default": "skip",

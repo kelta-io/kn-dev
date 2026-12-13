@@ -53,6 +53,9 @@ pub struct ToolCall<'a> {
     /// The task's `parameters` as its flow version writes them, before resolution: which names
     /// the author wrote literally (kn-dev spec p3/06 C5). `None` without any.
     pub written: Option<&'a Value>,
+    /// The run's node context (kn-dev spec p9/06 R18), the step job's: a tool that reads outside
+    /// the step's transaction reads at its node, as its assignment. `None` outside a step job.
+    pub context: Option<kn_jobs::NodeContext>,
 }
 
 /// The engine of one `flow-tools` key of kind `core` or `port`.

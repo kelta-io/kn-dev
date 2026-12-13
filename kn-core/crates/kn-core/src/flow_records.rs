@@ -29,7 +29,7 @@ use core_query::{EngineError, Fresh};
 use core_tenancy::TenantRegistry;
 use futures::future::BoxFuture;
 use kn_db::{Db, TenantId, TenantTx};
-use kn_nats::headers::TENANT_ID;
+use kn_nats::headers::{ORG_NODE_ID, TENANT_ID};
 use kn_nats::streams::KELTA_RECORDS;
 use kn_nats::work::{DeadLetter, Start, WorkFailure, WorkHandler, WorkMessage, WorkSubscription};
 use kn_settings::Settings;
@@ -69,6 +69,8 @@ pub enum Outcome {
     NoMatch,
     /// It started this many runs, refused ones included.
     Started(usize),
+    /// Its `orgNodeId` names a node that no longer exists: no run (kn-dev spec p9/06 R39).
+    NodeDeleted,
 }
 
 impl Outcome {
@@ -78,6 +80,7 @@ impl Outcome {
             Self::NoFlow => "no_flow",
             Self::NoMatch => "no_match",
             Self::Started(_) => "started",
+            Self::NodeDeleted => "node-deleted",
         }
     }
 }
@@ -90,6 +93,9 @@ struct Envelope {
     user_id: Option<String>,
     timestamp: String,
     correlation_id: Option<String>,
+    /// The record's node after the write (kn-dev spec p9/06 R36).
+    #[serde(default)]
+    org_node_id: Option<Uuid>,
     payload: Payload,
 }
 
@@ -110,6 +116,12 @@ struct Payload {
     via: Option<Uuid>,
     #[serde(default)]
     payload_omitted: bool,
+    /// The writer's bound assignment (kn-dev spec p9/06 R11).
+    #[serde(default)]
+    actor_org_assignment: Option<Uuid>,
+    /// When the write's transaction saw the writer's context alive (R11).
+    #[serde(default)]
+    actor_bound_at: Option<jiff::Timestamp>,
 }
 
 /// One record event, as the consumer acts on it.
@@ -139,6 +151,12 @@ fn received(message: &WorkMessage) -> Option<(TenantId, Received)> {
     if header != Some(subject) || envelope.tenant_id != Some(subject) || payload.collection_name != collection {
         return None;
     }
+    // Kn-dev spec p9/06 R37: the relay's `X-Org-Node-Id`, when present, names the envelope's node.
+    if let Some(node) = message.header(ORG_NODE_ID)
+        && Uuid::parse_str(node).ok() != envelope.org_node_id
+    {
+        return None;
+    }
     if !matches!(payload.change_type.as_str(), "CREATED" | "UPDATED" | "DELETED") {
         return None;
     }
@@ -155,6 +173,9 @@ fn received(message: &WorkMessage) -> Option<(TenantId, Received)> {
                 writer: envelope.user_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
                 via: payload.via,
                 approval: payload.approval_request.is_some(),
+                org_node: envelope.org_node_id,
+                writer_assignment: payload.actor_org_assignment,
+                writer_bound_us: payload.actor_bound_at.map(|at| at.as_microsecond()),
             },
             kind: payload.change_type,
             data: payload.data,
@@ -298,6 +319,12 @@ impl FlowRecords {
         let flows = self.runs.flows(tx, &event.change.collection).await.map_err(transient)?;
         if flows.is_empty() {
             return Ok(Outcome::NoFlow);
+        }
+        // Kn-dev spec p9/06 R39: a node deleted since the write starts no run.
+        if let Some(node) = event.change.org_node
+            && !core_org_tree::hop::node_exists(tx, node).await.map_err(transient)?
+        {
+            return Ok(Outcome::NodeDeleted);
         }
         let collection = match self
             .records

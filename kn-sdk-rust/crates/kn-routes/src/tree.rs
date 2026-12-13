@@ -65,6 +65,9 @@ impl fmt::Display for Scope {
     }
 }
 
+/// The prefix of a module's registry owner, `module:<id>`.
+pub const MODULE_OWNER_PREFIX: &str = "module:";
+
 /// An operation's `x-kn-tree` tag, as written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -244,6 +247,37 @@ impl TreeTable {
         self.entry_of(owner, base, method, rest).map(|e| e.tree.scope)
     }
 
+    /// Whether the table holds any entry of `owner`: an in-tree owner (kn-dev spec p9/06 R45).
+    pub fn has_owner(&self, owner: &str) -> bool {
+        self.entries.iter().any(|c| c.entry.owner == owner)
+    }
+
+    /// The scope a gate reads for a request on a matched route (kn-dev spec p9/06 R45): the
+    /// table's entry, as [`scope_of`](Self::scope_of); for a module owner (`module:<id>`) with no
+    /// entry at all (an out-of-tree module), the route's own `tree` from the registry
+    /// (`route_tree`). Only `self` and `public` are taken from the route: `reach` needs its owner
+    /// in the table (kn-dev spec p9/04 C3), so a module's own `reach` reads as `root-only`, as
+    /// does a route with no `tree`.
+    pub fn route_scope(
+        &self,
+        owner: &str,
+        base: Base,
+        method: Method,
+        rest: &[&str],
+        route_tree: Option<Scope>,
+    ) -> Option<Scope> {
+        if let Some(scope) = self.scope_of(owner, base, method, rest) {
+            return Some(scope);
+        }
+        if !owner.starts_with(MODULE_OWNER_PREFIX) || self.has_owner(owner) {
+            return None;
+        }
+        Some(match route_tree {
+            Some(scope @ (Scope::Own | Scope::Public)) => scope,
+            _ => Scope::RootOnly,
+        })
+    }
+
     /// The entry [`scope_of`](Self::scope_of) answers with.
     pub fn entry_of(&self, owner: &str, base: Base, method: Method, rest: &[&str]) -> Option<&Entry> {
         match method {
@@ -331,10 +365,11 @@ mod tests {
         assert_eq!(at(Method::Get, "/ws/realtime"), Some(Scope::Reach));
         assert_eq!(at(Method::Get, "/api/_search"), Some(Scope::Reach));
         assert_eq!(at(Method::Get, "/api/accounts/_history"), Some(Scope::RootOnly));
+        // Kn-dev spec p9/06 R53: kn-files opens below the root.
         let rest = ["modules", "kn-files", "attachments", "a1"];
         assert_eq!(
             t.scope_of("module:kn-files", Base::Root, Method::Get, &rest),
-            Some(Scope::RootOnly)
+            Some(Scope::Reach)
         );
         assert_eq!(
             t.scope_of("core", Base::Root, Method::Get, &rest),
@@ -488,5 +523,36 @@ mod tests {
             Scope::Reach.admits_non_root() && Scope::Own.admits_non_root() && Scope::SubtreeAdmin.admits_non_root()
         );
         assert!(!Scope::RootOnly.admits_non_root() && !Scope::Public.admits_non_root());
+    }
+
+    /// Kn-dev spec p9/06 R45: a module owner with no entry takes its route's own `self` or
+    /// `public`; its `reach`, `root-only` and a route without `tree` read as `root-only`; an
+    /// in-tree owner (any entry) and `core` never read the route.
+    #[test]
+    fn route_scope_reads_the_route_only_off_the_table() {
+        let t = table(&[
+            ("module:in-tree", "GET", "/modules/in-tree/x", "reach"),
+            ("core", "GET", "/api/x", "reach"),
+        ])
+        .unwrap();
+        let rest = ["modules", "out", "y"];
+        let ask = |owner: &str, route: Option<Scope>| t.route_scope(owner, Base::Root, Method::Get, &rest, route);
+        assert!(!t.has_owner("module:out") && t.has_owner("module:in-tree"));
+        assert_eq!(ask("module:out", Some(Scope::Own)), Some(Scope::Own));
+        assert_eq!(ask("module:out", Some(Scope::Public)), Some(Scope::Public));
+        for route in [None, Some(Scope::RootOnly), Some(Scope::Reach)] {
+            assert_eq!(ask("module:out", route), Some(Scope::RootOnly), "{route:?}");
+        }
+        // The table decides for an in-tree owner: an unmatched path has no scope at all.
+        assert_eq!(ask("module:in-tree", Some(Scope::Own)), None);
+        let rest = ["modules", "in-tree", "x"];
+        assert_eq!(
+            t.route_scope("module:in-tree", Base::Root, Method::Get, &rest, Some(Scope::Own)),
+            Some(Scope::Reach)
+        );
+        assert_eq!(
+            t.route_scope("core", Base::Root, Method::Get, &["api", "y"], Some(Scope::Own)),
+            None
+        );
     }
 }

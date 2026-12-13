@@ -203,6 +203,10 @@
           "const": true,
           "description": "(kn-dev spec p8/05 C9, p8/06 R7) Only on a route derived from a module route that declares `delegatedCallers: true` (owner `module:<moduleId>`, auth `required`, kind `http`, no `actsFor`, methods holding `GET`): the edge admits a delegated token (`amr` `delegated`) on the route's `GET`. Every other method, and every other module route, stays `403` to a delegated token. Core then admits the call only for an install that consented to the route (`permissions.delegated.moduleRoutes`) and never forwards the token. Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
         },
+        "tree": {
+          "enum": ["reach", "self", "root-only", "public"],
+          "description": "(kn-dev spec p9/06 R44, R45) Only on a route derived from a module route that declares `tree`: the route's own org-tree scope. The edge's tree guard and core's tree gate read it only for an owner `module:<moduleId>` with no entry in kn-protocol's `generated/tree-operations.json` (an out-of-tree module), and admit a binding below the root only for `self`; absent means `root-only`. Serialized only when declared."
+        },
         "timeouts": {
           "type": "object",
           "additionalProperties": false,

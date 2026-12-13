@@ -374,9 +374,12 @@ export async function storedAttachment(request: APIRequestContext, collection: C
   });
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
-  const meta = isRecord(created.body.meta) ? created.body.meta : {};
+  // kn-files answers the upload link in the resource's `meta` (JSON:API resource meta).
+  const data = isRecord(created.body.data) ? created.body.data : {};
+  const meta = isRecord(data.meta) ? data.meta : isRecord(created.body.meta) ? created.body.meta : {};
   const upload = isRecord(meta.upload) ? meta.upload : {};
   const headers = isRecord(upload.headers) ? (upload.headers as Record<string, string>) : {};
+  expect(typeof upload.url, `meta.upload.url: ${show(created)}`).toBe('string');
   const put = await request.fetch(String(upload.url), { method: 'PUT', headers, data: PNG, failOnStatusCode: false, maxRedirects: 0 });
   expect(put.status(), 'the upload is stored').toBe(200);
   const done = await call(request, admin, 'POST', `${ATTACHMENTS}/${id}/completions`);

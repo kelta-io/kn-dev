@@ -295,11 +295,17 @@ impl Authority {
         tx: &mut core_metadata::store::Tx<'_, '_>,
         user: Uuid,
         collection: &Collection,
+        assignment: Option<Uuid>,
     ) -> Result<bool, core_metadata::WriteError> {
+        // Kn-dev spec p9/06 R28: another approver is judged through the assignment that covers
+        // the record's node (`assignment`), not their root one, which they may not hold.
+        let bound = assignment.map_or(core_identity_data::assignments::Bound::Root, |id| {
+            core_identity_data::assignments::Bound::Assignment(id)
+        });
         let principal = if user == writer.principal.user_id {
             writer.principal.clone()
         } else {
-            match crate::principal::read(tenant_tx(tx)?, user, false)
+            match crate::principal::read_bound(tenant_tx(tx)?, user, false, bound)
                 .await
                 .map_err(core_metadata::WriteError::Database)?
             {

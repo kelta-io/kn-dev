@@ -1399,4 +1399,253 @@ pub(crate) mod tests {
         );
         assert_eq!(out_of_range.limits().max_seed_records, 200);
     }
+
+    // --- Kn-dev spec p9/06 R54, R67: a caller bound below the root ---
+
+    /// A platform that answers by path: a member's permissions (a config reader), `/api/me`, and
+    /// `403 ORG_NODE_NOT_ENFORCED` for the reads the tree table keeps at the root.
+    struct ByPath;
+
+    impl Api for ByPath {
+        fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>> {
+            let path = call.segments.join("/");
+            let answer = match path.as_str() {
+                "me/permissions" => Ok(json!({"data": {"attributes": {
+                    "systemPermissions": {"VIEW_SETUP": true, "CUSTOMIZE_APPLICATION": true, "API_ACCESS": true},
+                    "objectPermissions": {"orders": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true}},
+                    "fieldPermissions": {},
+                }}})),
+                "me" => Ok(json!({"data": {"type": "users", "id": "u-1"}})),
+                // Kn-dev spec p9/05 opened the definitions read below the root.
+                "collection-definitions" => Ok(json!({"data": [definition(
+                    "orders",
+                    false,
+                    json!({"properties": {}})
+                )]})),
+                "admin/config/types" | "launchable-flows" | "module-actions" | "agent-views" => {
+                    Err(refused())
+                }
+                _ => Ok(json!({"data": []})),
+            };
+            Box::pin(async move { answer })
+        }
+    }
+
+    fn refused() -> ApiError {
+        ApiError::Api {
+            status: http::StatusCode::FORBIDDEN,
+            errors: vec![json!({"status": "403", "code": "ORG_NODE_NOT_ENFORCED"})],
+        }
+    }
+
+    fn rpc(method: &str, params: Value) -> crate::transport::Rpc {
+        crate::transport::Rpc {
+            id: json!(1),
+            method: method.to_owned(),
+            params,
+            version: crate::transport::LATEST,
+        }
+    }
+
+    async fn listed(api: &dyn Api, reach: crate::tree::Reach) -> Vec<String> {
+        let settings = crate::transport::Settings {
+            reach,
+            ..crate::transport::Settings::default()
+        };
+        let answer = crate::transport::answer(
+            &rpc("tools/list", json!({})),
+            api,
+            &settings,
+            "1.0.0",
+            &crate::metrics::Metrics::global(),
+            None,
+        )
+        .await;
+        answer["result"]["tools"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{answer}"))
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// R54: below the root, `tools/list` keeps the tools whose operations are `reach` or `self`
+    /// and leaves out the `root-only` ones (`list_config_types`), and a `tools/call` of a
+    /// left-out tool is the unknown-tool error; at the root the same tool is listed. The binding
+    /// is below the root exactly when `nid` is not the tenant's id.
+    #[tokio::test]
+    async fn left_out_below_the_root() {
+        let tenant = uuid::Uuid::now_v7();
+        assert_eq!(
+            crate::tree::Reach::of(Some(tenant), Some(tenant)),
+            crate::tree::Reach::ROOT
+        );
+        assert_eq!(
+            crate::tree::Reach::of(Some(tenant), None),
+            crate::tree::Reach::ROOT
+        );
+        assert_eq!(
+            crate::tree::Reach::of(Some(tenant), Some(uuid::Uuid::now_v7())),
+            crate::tree::Reach::BELOW_ROOT
+        );
+        assert!(crate::tree::table_loads(), "the embedded tree table parses");
+
+        let at_root = Fake::new(vec![
+            Ok(json!({"data": [definition("orders", false, json!({"properties": {}}))]})),
+            Ok(json!({"data": {"attributes": {
+                "systemPermissions": {"VIEW_SETUP": true},
+                "objectPermissions": {"orders": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true}},
+                "fieldPermissions": {},
+            }}})),
+        ]);
+        let root = listed(&at_root, crate::tree::Reach::ROOT).await;
+        assert!(root.contains(&"list_config_types".to_owned()), "{root:?}");
+
+        let below = listed(&ByPath, crate::tree::Reach::BELOW_ROOT).await;
+        assert!(
+            below.contains(&"get_me".to_owned()),
+            "a `self` tool stays: {below:?}"
+        );
+        assert!(
+            !below.contains(&"list_config_types".to_owned()),
+            "{below:?}"
+        );
+        for name in &below {
+            let operations = crate::tree::operations_of(name).unwrap_or_else(|| panic!("{name}"));
+            for operation in operations {
+                let scope = crate::tree::scope_of(&operation);
+                assert!(
+                    scope.is_some_and(crate::tree::opens),
+                    "{name}: {operation} is {scope:?}"
+                );
+            }
+        }
+        let settings = crate::transport::Settings {
+            reach: crate::tree::Reach::BELOW_ROOT,
+            ..crate::transport::Settings::default()
+        };
+        let call = crate::transport::answer(
+            &rpc(
+                "tools/call",
+                json!({"name": "list_config_types", "arguments": {}}),
+            ),
+            &ByPath,
+            &settings,
+            "1.0.0",
+            &crate::metrics::Metrics::global(),
+            None,
+        )
+        .await;
+        assert_eq!(
+            call["error"]["code"],
+            crate::transport::INVALID_PARAMS,
+            "{call}"
+        );
+        assert_eq!(call["error"]["message"], "Unknown tool");
+    }
+
+    /// R54: while the definitions read is `root-only`, a caller below the root is shown no tool
+    /// that needs it (the record tools), and the catalog is built from the permissions alone.
+    /// Once the read opens (p9/05 opened it), the record tools follow their own operations'
+    /// scopes. A left-out tool's call is the unknown-tool error before any request.
+    #[tokio::test]
+    async fn catalog_refusal_leaves_out_record_tools() {
+        use kn_routes::tree::Scope;
+        let root_only = |op: &str| match op {
+            crate::tree::CATALOG_READ => Some(Scope::RootOnly),
+            _ => Some(Scope::Reach),
+        };
+        let opened = |op: &str| match op {
+            crate::tree::CATALOG_READ | "listRecords" | "getRecord" => Some(Scope::Reach),
+            _ => Some(Scope::RootOnly),
+        };
+        assert!(crate::tree::catalog_refused_with(true, &root_only));
+        assert!(!crate::tree::catalog_refused_with(false, &root_only));
+        for tool in [
+            "list_records",
+            "get_record",
+            "create_record",
+            "seed_records",
+            "list_collections",
+        ] {
+            assert!(
+                !crate::tree::admits_tool_with(true, tool, &root_only),
+                "{tool}"
+            );
+            assert!(
+                crate::tree::admits_tool_with(false, tool, &root_only),
+                "{tool} at the root"
+            );
+        }
+        assert!(crate::tree::admits_tool_with(true, "list_records", &opened));
+        assert!(!crate::tree::admits_tool_with(
+            true,
+            "create_record",
+            &opened
+        ));
+
+        assert!(!crate::tree::Reach::BELOW_ROOT.catalog_refused());
+        let below = listed(&ByPath, crate::tree::Reach::BELOW_ROOT).await;
+        assert!(below.contains(&"list_records".to_owned()), "{below:?}");
+        let fake = Fake::new(Vec::new());
+        let settings = crate::transport::Settings {
+            reach: crate::tree::Reach::BELOW_ROOT,
+            ..crate::transport::Settings::default()
+        };
+        let call = crate::transport::answer(
+            &rpc(
+                "tools/call",
+                json!({"name": "list_config_types", "arguments": {}}),
+            ),
+            &fake,
+            &settings,
+            "1.0.0",
+            &crate::metrics::Metrics::global(),
+            None,
+        )
+        .await;
+        assert_eq!(
+            call["error"]["code"],
+            crate::transport::INVALID_PARAMS,
+            "{call}"
+        );
+        assert!(fake.requests.lock().unwrap().is_empty(), "nothing is sent");
+    }
+
+    /// R67: a tool whose operation is `subtree-admin` is left out below the root, though the
+    /// scope admits a non-root binding elsewhere; a tool kn-mcp cannot name is left out too.
+    #[test]
+    fn subtree_admin_tools_left_out() {
+        use kn_routes::tree::Scope;
+        assert!(Scope::SubtreeAdmin.admits_non_root());
+        assert!(!crate::tree::opens(Scope::SubtreeAdmin));
+        assert!(crate::tree::opens(Scope::Own) && crate::tree::opens(Scope::Reach));
+        let admin = |op: &str| match op {
+            "listRecords" => Some(Scope::SubtreeAdmin),
+            _ => Some(Scope::Reach),
+        };
+        assert!(!crate::tree::admits_tool_with(true, "list_records", &admin));
+        assert!(crate::tree::admits_tool_with(false, "list_records", &admin));
+        let generated = crate::operations::GENERATED
+            .iter()
+            .find(|op| crate::tree::scope_of(&op.operation_id).is_some())
+            .expect("a generated tool in the table");
+        let named = |op: &str| {
+            if op == generated.operation_id {
+                Some(Scope::SubtreeAdmin)
+            } else {
+                Some(Scope::Reach)
+            }
+        };
+        assert!(
+            !crate::tree::admits_tool_with(true, &generated.name, &named),
+            "{}",
+            generated.name
+        );
+        assert!(!crate::tree::admits_tool_with(
+            true,
+            "no_such_tool",
+            &|_| Some(Scope::Reach)
+        ));
+    }
 }

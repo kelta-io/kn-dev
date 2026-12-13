@@ -45,6 +45,7 @@ pub async fn emit_config_changed(
         subject: Subject::new(subject(&changed.collection, Some(tenant)))?,
         key: record_key(tenant, &changed.collection, changed.record_id),
         event_type: event_types::CONFIG_CHANGED,
+        org_node: None,
         payload: changed,
     };
     emitter.emit(tx, context, event).await
@@ -72,6 +73,7 @@ pub async fn emit_platform_config_changed(
         subject: Subject::new(subject(&changed.collection, tenant))?,
         key,
         event_type: event_types::CONFIG_CHANGED,
+        org_node: None,
         payload: changed,
     };
     emitter.emit_platform(tx, scope, context, event).await

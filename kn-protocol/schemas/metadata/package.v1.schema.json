@@ -408,7 +408,7 @@
               "type": "null"
             }
           ],
-          "description": "A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:\n`root`, reached only by a root binding. `root-write`: every binding reads it under the\nprofile's grants and only a root binding writes its shared rows. Core's own package only;\na user collection's comes from its `collections` row. `node` (kn-dev spec p9/07 R14): only\non a collection whose table carries `org_node_id` and the tree policies\n(`org-assignments`), read with its `treeReads`."
+          "description": "A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:\n`root`, reached only by a root binding. `root-write`: every binding reads it under the\nprofile's grants and only a root binding writes its shared rows. Core's own package only;\na user collection's comes from its `collections` row. `node` (kn-dev spec p9/06 R9, p9/07\nR14): only on a collection whose table carries `org_node_id` and the tree policies\n(`org-assignments`, and p9/06's runs, signals, approvals and bulk jobs), read with its\n`treeReads`."
         },
         "writableBy": {
           "anyOf": [
@@ -1200,7 +1200,7 @@
         },
         {
           "const": "node",
-          "description": "Placed in the tree (kn-dev spec p9/07 R14): only a collection whose table carries\n`org_node_id` and the tree policies (`org-assignments`), read with its `treeReads`.",
+          "description": "Placed in the tree (kn-dev spec p9/06 R9, p9/07 R14): only a collection whose table carries\n`org_node_id` and the tree policies (`org-assignments`, and p9/06's runs, signals,\napprovals and bulk jobs), read with its `treeReads`.",
           "type": "string"
         }
       ]
@@ -21267,6 +21267,25 @@
           "type": "LOOKUP"
         },
         {
+          "column": "actor_org_node_id",
+          "description": "The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work.",
+          "name": "actorOrgNode",
+          "reference": {
+            "collection": "org-nodes"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "actor_org_assignment_id",
+          "description": "The assignment a user acted through (kn-dev spec p9/06 R56); null for system work and every other actor.",
+          "name": "actorOrgAssignment",
+          "reference": {
+            "collection": "org-assignments"
+          },
+          "type": "LOOKUP"
+        },
+        {
           "description": "The typed login, on sign-in.failed only.",
           "name": "actorLogin",
           "type": "STRING",
@@ -22050,6 +22069,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -22326,6 +22361,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -22553,6 +22604,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -22767,6 +22834,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -23062,6 +23145,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -23328,6 +23427,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -23551,6 +23666,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -23787,6 +23918,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -24010,6 +24157,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -24220,6 +24383,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -25129,6 +25308,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -25344,6 +25539,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -25580,6 +25791,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -25804,6 +26031,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -26153,6 +26396,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -26468,6 +26727,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -28292,6 +28567,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -29023,6 +29314,124 @@
           "since": "p8/06",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.operation-plan.unknown"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A read request bound at a node returned rows strictly below that node, the root included (kn-dev spec p9/06 R57, R58): one event per request, enqueued before the answer. The actor is the reader at the binding's node. Rows read up from an ancestor do not count. No target; details hold the collection, the reached node ids (sorted, capped) and counts, never a record id or value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "nodeCount": {
+                "description": "Every distinct node strictly below the binding's node the answer reached.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "nodes": {
+                "description": "The distinct nodes strictly below the binding's node the answer reached, sorted, at most audit.ancestor-reads.max-nodes.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "rowCount": {
+                "description": "The rows strictly below the binding's node.",
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "nodes",
+              "nodeCount",
+              "rowCount"
+            ],
+            "type": "object"
+          },
+          "displayName": "Ancestor read",
+          "lane": "ordinary",
+          "name": "records.ancestor-read",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.records.ancestor-read"
+        },
+        {
+          "audit": true,
+          "category": "access",
+          "description": "A flow run, a queue job or a bulk job ended for good because its node or assignment was suspended, deleted or moved out of reach after it started (kn-dev spec p9/06 R3, R4). The actor is system. No target; details hold the kind, the work's id, its node and assignment, and the reason.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "assignment": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "flow-run",
+                  "job",
+                  "bulk-job"
+                ],
+                "type": "string"
+              },
+              "node": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "description": "R3's failed check.",
+                "enum": [
+                  "node-deleted",
+                  "node-suspended",
+                  "assignment-ended",
+                  "out-of-reach"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "node",
+              "assignment",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Work ended: org context ended",
+          "lane": "ordinary",
+          "name": "work.org-context-ended",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.work.org-context-ended"
         },
         {
           "audit": true,
@@ -30853,6 +31262,22 @@
                       "null"
                     ]
                   },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
                     "format": "uuid",
@@ -31086,6 +31511,22 @@
                   "login": {
                     "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -54729,6 +55170,14 @@
           "type": "JSON"
         },
         {
+          "column": "fan_out",
+          "default": false,
+          "description": "Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22).",
+          "name": "fanOut",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
           "description": "The slice that added it.",
           "name": "since",
           "type": "STRING",
@@ -55300,6 +55749,7 @@
         {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
+          "fanOut": true,
           "key": "flow.run",
           "outputSchema": {
             "additionalProperties": false,
@@ -55708,6 +56158,12 @@
           "validation": {
             "maxLength": 320
           }
+        },
+        {
+          "column": "fan_out",
+          "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
+          "name": "fanOut",
+          "type": "JSON"
         },
         {
           "description": "The next slot; empty when inactive.",
@@ -56791,6 +57247,18 @@
           }
         },
         {
+          "column": "run_at",
+          "default": "trigger",
+          "description": "Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).",
+          "enum": [
+            "trigger",
+            "root"
+          ],
+          "name": "runAt",
+          "required": true,
+          "type": "STRING"
+        },
+        {
           "default": "full",
           "description": "What a run records per step: every step, failed steps only, or none.",
           "enum": [
@@ -57668,6 +58136,16 @@
       "displayName": "Flow runs",
       "fields": [
         {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
           "column": "flow_id",
           "description": "The flow it runs; null once the flow is deleted (its name and version stay). A launch names it.",
           "name": "flow",
@@ -57767,6 +58245,23 @@
           },
           "systemMaintained": true,
           "type": "LOOKUP"
+        },
+        {
+          "column": "org_assignment_id",
+          "description": "The assignment the run acts through (kn-dev spec p9/06 R9): its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started.",
+          "name": "orgAssignment",
+          "reference": {
+            "collection": "org-assignments"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "bound_at",
+          "description": "When the run's node context was last seen alive (kn-dev spec p9/06 R2): every step checks that no suspension or cutoff of its node or assignment came after it.",
+          "name": "boundAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
         },
         {
           "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5).",
@@ -57913,6 +58408,8 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_run",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -57927,6 +58424,16 @@
       "description": "One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
       "displayName": "Flow run steps",
       "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
         {
           "column": "run_id",
           "description": "The run.",
@@ -58049,6 +58556,8 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_run_step",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -58062,6 +58571,16 @@
       "description": "A signal sent to a root flow run (spec p3/08 C8, C13): POST names the run, the signal's name, an optional key and payload. It ends the wait in the run tree that started waiting first for that name and key (DELIVERED), else waits for one (PENDING); when the run ends first it is DISCARDED. Never updated or deleted by a client; readable and sent with MANAGE_WORKFLOWS only.",
       "displayName": "Flow signals",
       "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
         {
           "column": "run_id",
           "description": "The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT).",
@@ -58145,6 +58664,8 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_signal",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -59235,6 +59756,16 @@
       "fieldGrants": false,
       "fields": [
         {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
           "column": "collection_name",
           "description": "The record's collection, by name: the type of the record relationship.",
           "name": "collection",
@@ -59361,7 +59892,9 @@
       ],
       "kind": "log",
       "name": "approval-requests",
-      "table": "approval_request"
+      "table": "approval_request",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "agent": {
@@ -59373,6 +59906,16 @@
       "displayName": "Approval assignments",
       "fieldGrants": false,
       "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
         {
           "column": "request_id",
           "description": "The request.",
@@ -59475,7 +60018,9 @@
       ],
       "kind": "log",
       "name": "approval-assignments",
-      "table": "approval_assignment"
+      "table": "approval_assignment",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "agent": {
@@ -61100,6 +61645,16 @@
       "displayName": "Bulk jobs",
       "fields": [
         {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
           "description": "insert, update, upsert or delete (C1).",
           "enum": [
             "insert",
@@ -61195,21 +61750,22 @@
           }
         },
         {
-          "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11).",
+          "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4).",
           "enum": [
             "ACTOR_UNAVAILABLE",
             "CREDENTIAL_REVOKED",
             "COLLECTION_GONE",
             "TIMEOUT",
             "EXHAUSTED",
-            "ABANDONED"
+            "ABANDONED",
+            "ORG_CONTEXT_ENDED"
           ],
           "name": "errorCode",
           "systemMaintained": true,
           "type": "STRING",
           "validation": {
             "maxLength": 18,
-            "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED)$"
+            "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED|ORG_CONTEXT_ENDED)$"
           }
         },
         {
@@ -61270,6 +61826,25 @@
           "serverOnly": true,
           "systemMaintained": true,
           "type": "JSON"
+        },
+        {
+          "column": "org_assignment_id",
+          "description": "The assignment the job acts through (kn-dev spec p9/06 R30, R31): the creator's at the bound node; none only at the root. Never served.",
+          "name": "orgAssignment",
+          "reference": {
+            "collection": "org-assignments"
+          },
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "bound_at",
+          "description": "When the job's node context was last seen alive (kn-dev spec p9/06 R2): its create's check. Never served.",
+          "name": "boundAt",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
         }
       ],
       "immutableFields": [
@@ -61290,6 +61865,8 @@
       ],
       "readThrough": "collectionRef",
       "table": "bulk_job",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "BULK_RECORD_JOBS"
       ]
@@ -61304,6 +61881,16 @@
       "description": "One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).",
       "displayName": "Bulk job results",
       "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
         {
           "column": "job_id",
           "description": "The job.",
@@ -61384,6 +61971,8 @@
       ],
       "readThrough": "collectionRef",
       "table": "bulk_job_result",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "BULK_RECORD_JOBS"
       ]
@@ -65224,6 +65813,41 @@
         },
         {
           "allowedScopes": [
+            "tenant"
+          ],
+          "category": "audit",
+          "default": "on",
+          "description": "on: a read at a node that returns rows strictly below it, the root included, writes one records.ancestor-read audit event; off skips it (kn-dev spec p9/06 R57, R59). Tenant scope only.",
+          "exposure": "admin",
+          "key": "audit.ancestor-reads",
+          "label": "Audit ancestor reads",
+          "protected": true,
+          "schema": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 20,
+          "description": "The most node ids a records.ancestor-read event lists; nodeCount still counts every node (kn-dev spec p9/06 R57, R59).",
+          "exposure": "platform",
+          "key": "audit.ancestor-reads.max-nodes",
+          "label": "Ancestor read nodes",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform"
           ],
           "category": "events",
@@ -66582,6 +67206,22 @@
           "schema": {
             "maximum": 60000,
             "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "jobs",
+          "default": 200,
+          "description": "Nodes one batch of a fan-out tick starts runs at, in one transaction (kn-dev spec p9/06 R23).",
+          "exposure": "platform",
+          "key": "jobs.fan-out.batch-size",
+          "label": "Fan-out batch size",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           }
         },

@@ -183,3 +183,24 @@ async fn every_edit_of_a_job_running_as_another_user_is_checked(pool: PgPoolOpti
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 }
+
+/// Kn-dev spec p9/06 R15: `runAs` may act through any assignment its user holds, so the writer
+/// covers every one's profile, not only the root's. A peer of the writer's own profile at the
+/// root who also holds Standard User at a node is refused; without that assignment it passes.
+#[sqlx::test(migrations = false)]
+async fn covers_every_assignment_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    as_user_type(&h, &h.a).await;
+    job_author(&h).await;
+    let builder = h.user(&h.a, "builder@tenant-a.example.com", "Job Author").await;
+    let peer = h.user(&h.a, "peer@tenant-a.example.com", "Job Author").await;
+    let (status, body) = h.job_as(&h.a, builder, "before", "peer@tenant-a.example.com").await;
+    assert_eq!(status, StatusCode::CREATED, "the same root profile passes: {body}");
+
+    let node = h.region_node(&h.a, "North").await;
+    let standard = h.profile(&h.a, "Standard User").await;
+    let (status, body) = h.assign(&h.a, h.a.admin, peer, node, standard).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.job_as(&h.a, builder, "after", "peer@tenant-a.example.com").await;
+    not_permitted(status, &body);
+}

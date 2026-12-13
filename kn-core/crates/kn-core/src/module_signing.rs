@@ -357,6 +357,7 @@ pub(crate) async fn keys_changed(
     let context = EventContext {
         correlation_id: None,
         user_id: user,
+        org_node: None,
     };
     emit_platform_config_changed(emitter, tx, EventScope::Platform, &context, changed)
         .await

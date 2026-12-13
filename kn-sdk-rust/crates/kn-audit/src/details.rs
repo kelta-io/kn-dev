@@ -459,6 +459,14 @@ details! {
     }
     /// `operation-plan.unknown`: a reservation with no outcome in time.
     "operation-plan.unknown" => OperationPlanUnknown { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
+    /// `records.ancestor-read` (kn-dev spec p9/06 R57): the collection, the distinct nodes strictly
+    /// below the binding's node the answer reached (sorted, capped at
+    /// `audit.ancestor-reads.max-nodes`), every such node's count and the rows below. No record
+    /// id or value.
+    "records.ancestor-read" => RecordsAncestorRead { collection: String, nodes: Vec<Uuid>, node_count: u64, row_count: u64 }
+    /// `work.org-context-ended` (kn-dev spec p9/06 R4): `flow-run`, `job` or `bulk-job`, the work's
+    /// id, its node and assignment, and R3's reason.
+    "work.org-context-ended" => WorkOrgContextEnded { kind: String, id: Uuid, node: Uuid, assignment: Option<Uuid>, reason: String }
     /// `tenant.status-changed`.
     "tenant.status-changed" => TenantStatusChanged { from: String, to: String }
     /// `platform-admin.granted`.

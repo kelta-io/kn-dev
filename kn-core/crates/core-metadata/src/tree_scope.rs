@@ -226,17 +226,36 @@ mod tests {
             .map(|c| c.name())
             .collect();
         assert_eq!(written, ["list-views"], "only list-views is root-write in this slice");
+        // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree; kn-dev spec p9/06: so is
+        // the async work's.
+        let placed = [
+            "approval-assignments",
+            "approval-requests",
+            "bulk-job-results",
+            "bulk-jobs",
+            "flow-run-steps",
+            "flow-runs",
+            "flow-signals",
+            "org-assignments",
+        ];
+        for name in placed {
+            assert_eq!(
+                registry.get(name).map(|c| c.tree.scope),
+                Some(TreeScope::Node),
+                "{name}"
+            );
+        }
+        let others: Vec<&str> = registry
+            .collections()
+            .iter()
+            .filter(|c| c.name() != "list-views" && !placed.contains(&c.name()))
+            .filter(|c| c.tree.scope != TreeScope::Root)
+            .map(|c| c.name())
+            .collect();
         assert!(
-            registry
-                .collections()
-                .iter()
-                .filter(|c| !["list-views", "org-assignments"].contains(&c.name()))
-                .all(|c| c.tree.scope == TreeScope::Root),
-            "every other packaged system collection stays root"
+            others.is_empty(),
+            "every other packaged system collection stays root: {others:?}"
         );
-        // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree.
-        let assignments = registry.get("org-assignments").map(|c| c.tree.scope);
-        assert_eq!(assignments, Some(TreeScope::Node));
     }
 
     /// R14: a change to `tenant` clears the stored `treeReads` sent back unchanged; a new value

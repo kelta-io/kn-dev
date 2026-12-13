@@ -265,3 +265,8 @@ async fn an_app_source_on_an_unflagged_route_is_403(pool: PgPoolOptions, connect
 async fn the_grant_request_carries_the_resource(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::the_grant_request_carries_the_resource(pool, connect).await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn caller_claim_names_the_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::caller_claim_names_the_binding(pool, connect).await;
+}

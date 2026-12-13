@@ -15,6 +15,7 @@ workspace = true
 core-catalogs.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-org-tree.workspace = true
 core-tenancy.workspace = true
 futures.workspace = true
 # The zones and their rules, pinned like core-formula's (spec p3/01 C5).

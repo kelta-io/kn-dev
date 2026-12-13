@@ -269,6 +269,9 @@ test('a record refusal lists its codes and pointers, never a value', () => {
   assert.ok(checkRunError({ name: 'Record.QueryInvalid', details: [{ code: 'INVALID_QUERY', parameter: 'filter[title][bogus]' }] }))
   assert.ok(!checkRunError({ name: 'Record.Invalid', details: [{ code: 'required', pointer: '/x', parameter: 'y' }] }), 'a pointer or a parameter')
   assert.ok(!checkRunError({ name: 'Record.Invalid', details: [{ code: 'required', value: 'secret' }] }), 'no value member')
+  assert.ok(checkRunError({ name: 'Flow.OrgContextEnded', details: { reason: 'node-suspended' } }), 'the tree errors\' object')
+  assert.ok(checkRunError({ name: 'Flow.RunAsOutOfReach', details: { reason: 'not-covered', node: '0190f3a0-0000-7000-8000-000000000001' } }))
+  assert.ok(!checkRunError({ name: 'Flow.OrgContextEnded', details: { reason: 'node-suspended', value: 'x' } }), 'no other member')
   for (const example of runError.examples) assert.ok(checkRunError(example), JSON.stringify(example))
 })
 

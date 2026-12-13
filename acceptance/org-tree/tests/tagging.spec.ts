@@ -108,6 +108,32 @@ const OPEN_P905 = [
   'GET /api/collection-definitions', 'GET /api/collection-definitions/{name}', 'GET /api/ui-views/{name}/render', 'GET /ws/realtime',
 ].map((op) => `${CORE} ${op}`);
 
+/**
+ * The operations slice p9/06 opens (spec p9/06 R53, R55, R66): its `reach` and `self` retags,
+ * kn-files' and kn-mcp's operations, and no config write (R35).
+ */
+const OPEN_P906 = [
+  ...[
+    'GET /api/agent-record-pages/{collection}', 'GET /api/agent-views', 'GET /api/agent-views/{name}',
+    'GET /api/approval-assignments', 'GET /api/approval-assignments/{id}', 'PATCH /api/approval-assignments/{id}',
+    'GET /api/approval-requests', 'POST /api/approval-requests', 'GET /api/approval-requests/{id}', 'PATCH /api/approval-requests/{id}',
+    'GET /api/bulk-jobs', 'POST /api/bulk-jobs', 'GET /api/bulk-jobs/{id}/results',
+    'GET /api/document-template-options', 'GET /api/documents', 'POST /api/documents', 'GET /api/documents/{id}',
+    'PATCH /api/documents/{id}', 'DELETE /api/documents/{id}', 'GET /api/documents/{id}/file', 'GET /api/documents/{id}/pages/{n}',
+    'GET /api/flow-run-steps/{id}', 'GET /api/flow-runs', 'POST /api/flow-runs', 'GET /api/flow-runs/_aggregate',
+    'GET /api/flow-runs/{id}', 'PATCH /api/flow-runs/{id}', 'GET /api/flow-runs/{id}/signals', 'GET /api/flow-runs/{id}/steps',
+    'GET /api/flow-signals', 'POST /api/flow-signals', 'GET /api/flow-signals/{id}',
+    'GET /api/launchable-flows', 'GET /api/launchable-flows/{id}',
+    'GET /api/operation-plans', 'POST /api/operation-plans', 'GET /api/operation-plans/{id}', 'PATCH /api/operation-plans/{id}',
+  ].map((op) => `${CORE} ${op}`),
+  ...[
+    'GET /modules/kn-files/attachments', 'POST /modules/kn-files/attachments', 'GET /modules/kn-files/attachments/{id}',
+    'DELETE /modules/kn-files/attachments/{id}', 'POST /modules/kn-files/attachments/{id}/completions',
+    'GET /modules/kn-files/attachments/{id}/content', 'POST /modules/kn-files/attachments/{id}/download-links',
+  ].map((op) => `module:kn-files ${op}`),
+  ...['GET /modules/kn-mcp', 'POST /modules/kn-mcp'].map((op) => `module:kn-mcp ${op}`),
+];
+
 const STATE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'kn-protocol', 'schemas', 'tree', 'tree-state.json');
 
 /** `tree-state.json`'s `pendingSlices` (spec R5). */
@@ -199,8 +225,13 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
       .filter((op) => op.tree.scope === 'reach' || op.tree.scope === 'self' || op.tree.scope === 'subtree-admin')
       .map((op) => `${op.owner} ${op.method} ${op.pattern}`)
       .sort();
-    // spec p9/05 C7: once p9/05 is built, its operations are open too
-    const expected = pendingSlices().includes('p9/05') ? OPEN : [...OPEN, ...OPEN_P905].sort();
+    // spec p9/05 C7, p9/06 R66: once a slice is built, its operations are open too
+    const pending = pendingSlices();
+    const expected = [
+      ...OPEN,
+      ...(pending.includes('p9/05') ? [] : OPEN_P905),
+      ...(pending.includes('p9/06') ? [] : OPEN_P906),
+    ].sort();
     expect(open).toEqual(expected);
   });
 

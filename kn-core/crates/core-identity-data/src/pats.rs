@@ -577,11 +577,15 @@ pub async fn mint(
     let details = PatCreated {
         expires_at: row.expires_at.to_string(),
     };
-    let event = audit
+    let mut event = audit
         .event("pat.created", actor, owner, id, Some(row.name.clone()))
-        .details(&details)
-        .build()
-        .map_err(PatError::Audit)?;
+        .details(&details);
+    // Kn-dev spec p9/06 R56: the PAT routes bind the root, so an owner minting their own token is
+    // placed at the binding it was minted through (the token's own node and assignment).
+    if matches!(actor, Actor::User { user_id, .. } if *user_id == owner) {
+        event = event.actor(core_metadata::audit::audit_actor(actor).0.at(node, Some(assignment)));
+    }
+    let event = event.build().map_err(PatError::Audit)?;
     let pending = kn_audit::enqueue(audit.queue, tx, event)
         .await
         .map_err(PatError::Audit)?;

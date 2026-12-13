@@ -53,5 +53,40 @@ pub(crate) async fn dependants(tx: &mut Tx<'_, '_>, node: Uuid, left: usize) -> 
             }
         }
     }
+    // Kn-dev spec p9/06 R63: unfinished work at the node blocks it too; finished work keeps the
+    // node id with no foreign key.
+    for (name, sql) in UNFINISHED {
+        let limit = i64::try_from(left.saturating_sub(dependants.len()).max(1)).unwrap_or(1);
+        let ids: Vec<Uuid> = sqlx::query_scalar(sql)
+            .bind(tenant)
+            .bind(node)
+            .bind(limit)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(failed("unfinished work"))?;
+        if ids.is_empty() {
+            continue;
+        }
+        collections += 1;
+        for id in ids {
+            if dependants.len() < left {
+                dependants.push(json!({"type": name, "key": id.to_string(), "path": "/orgNode"}));
+            }
+        }
+    }
     Ok((dependants, collections))
 }
+
+/// The unfinished work at a node (kn-dev spec p9/06 R63): `$1` tenant, `$2` node, `$3` limit.
+const UNFINISHED: [(&str, &str); 2] = [
+    (
+        "flow-runs",
+        "SELECT id FROM flow_run WHERE tenant_id = $1 AND org_node_id = $2 \
+         AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') ORDER BY id LIMIT $3",
+    ),
+    (
+        "bulk-jobs",
+        "SELECT id FROM bulk_job WHERE tenant_id = $1 AND org_node_id = $2 \
+         AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED') ORDER BY id LIMIT $3",
+    ),
+];

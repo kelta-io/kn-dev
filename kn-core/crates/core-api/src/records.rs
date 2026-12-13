@@ -432,6 +432,52 @@ pub trait Gate: Send + Sync + 'static {
     fn authorization_converging(&self, _caller: &Self::Caller) -> bool {
         false
     }
+
+    /// Kn-dev spec p9/06 R57, R58: after a read's own transaction committed and before its answer
+    /// is sent, the ancestor-read audit of what it returned, in a write transaction of its own.
+    /// A refused enqueue fails the read with the audit's answer. A gate without the audit log
+    /// writes nothing.
+    fn ancestor_read<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+        _pipeline: &'a core_metadata::Pipeline,
+        _rows: NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// What an HTTP list, get or `include` returned at org nodes (kn-dev spec p9/06 R57): the node
+/// of each row of a `treeScope: node` collection in the answer, for the ancestor-read audit
+/// ([`Gate::ancestor_read`]). A run's, a bulk job's and a document's reads carry none (R60).
+#[derive(Clone, Debug)]
+pub struct NodeRows {
+    /// The collection the request named.
+    pub collection: String,
+    /// One node per returned row, the primary data's and every included level's, repeats kept.
+    pub nodes: Vec<Uuid>,
+    /// The reader, as its writes would name it.
+    pub actor: Option<Actor>,
+    /// The request id.
+    pub correlation: Option<String>,
+    /// The request's client.
+    pub client: Option<kn_audit::Client>,
+}
+
+impl NodeRows {
+    /// The node of each row of `records`, when `collection` is node-scoped (a row without one
+    /// is not counted).
+    fn add(&mut self, collection: &Collection, records: &[core_metadata::store::Record]) {
+        if collection.tree.scope != core_model::TreeScope::Node {
+            return;
+        }
+        self.nodes.extend(records.iter().filter_map(|record| {
+            record
+                .get(core_model::tree::ORG_NODE_FIELD)
+                .and_then(Value::as_str)
+                .and_then(|node| Uuid::parse_str(node).ok())
+        }));
+    }
 }
 
 /// What the guest preflight keys on (spec p2/25 → Guest answers, step 3).
@@ -1361,12 +1407,10 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             .get(call.name)
             // Kn-dev spec p9/07 R33: a node admin's literal operation on an org-tree collection
             // is not refused here (its scope is the node admin's). Any other request treats a
-            // system collection placed in the tree (`org-assignments`) as `root`.
+            // node admin's placed collection (`org-assignments`) as `root`; kn-dev spec p9/06's
+            // placed system collections keep `node`.
             .filter(|_| !state.gate.node_admin(call.name))
-            .map(|collection| match collection.tree.scope {
-                core_model::TreeScope::Node => core_model::TreeScope::Root,
-                scope => scope,
-            }),
+            .map(|collection| core_model::tree::below_root_scope(call.name, collection.tree.scope)),
     ) {
         return Err(refused.into());
     }
@@ -1401,8 +1445,15 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         )
     };
     let wrote = match within(call, &mut tx, prepared_evidence, fresh).await? {
-        Entered::Read(answer) => {
+        Entered::Read(mut answer) => {
             tx.commit().await.map_err(db_error)?;
+            // Kn-dev spec p9/06 R57, R58: audited before the answer is sent, or not sent.
+            if let Some(rows) = answer.rows.take().filter(|rows| !rows.nodes.is_empty()) {
+                state
+                    .gate
+                    .ancestor_read(identity, state.engine.pipeline(), *rows)
+                    .await?;
+            }
             return Ok(answer.respond(ctx));
         }
         Entered::Write(wrote) => *wrote,
@@ -1516,12 +1567,24 @@ struct Wrote {
 struct Answer {
     document: Value,
     tag: Option<HeaderValue>,
+    /// The rows' nodes, for the ancestor-read audit (kn-dev spec p9/06 R57).
+    rows: Option<Box<NodeRows>>,
 }
 
 impl Answer {
     /// `document`, without an `ETag`.
     fn of(document: Value) -> Self {
-        Self { document, tag: None }
+        Self {
+            document,
+            tag: None,
+            rows: None,
+        }
+    }
+
+    /// With the rows' nodes the answer returned.
+    fn at(mut self, rows: Option<NodeRows>) -> Self {
+        self.rows = rows.map(Box::new);
+        self
     }
 
     /// The `200` response.
@@ -1799,6 +1862,7 @@ async fn within<G: Gate>(
         let context = kn_nats::EventContext {
             correlation_id: Some(ctx.request_id.as_str().to_owned()),
             user_id: actor.as_ref().and_then(|a| a.stamp(tx.tenant())),
+            org_node: None,
         };
         written.pending.push(
             core_events::invitations::emit(
@@ -2001,6 +2065,14 @@ async fn perform<G: Gate>(
             Ok(())
         }
     };
+    // Kn-dev spec p9/06 R57, R60: an HTTP read's rows, for the ancestor-read audit.
+    let mut rows = matches!(call.origin, Origin::Http).then(|| NodeRows {
+        collection: collection.name().to_owned(),
+        nodes: Vec::new(),
+        actor: actor.cloned(),
+        correlation: Some(ctx.request_id.as_str().to_owned()),
+        client: client.clone(),
+    });
     let written = match op {
         Op::List => {
             // 9.
@@ -2081,12 +2153,15 @@ async fn perform<G: Gate>(
                 if state.engine.truncated(tx, collection, &query).await? {
                     document["meta"]["truncated"] = json!(true);
                 }
+                if let Some(rows) = rows.as_mut() {
+                    rows.add(collection, &found.records);
+                }
                 if let Some(included) = included {
                     included
-                        .compound(call, tx, collection, &found.records, &mut document)
+                        .compound(call, tx, collection, &found.records, &mut document, &mut rows)
                         .await?;
                 }
-                return Ok(Done::Read(Answer::of(document)));
+                return Ok(Done::Read(Answer::of(document).at(rows)));
             }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents = call.origin {
@@ -2151,12 +2226,15 @@ async fn perform<G: Gate>(
                     document["meta"] = json!({"truncated": true});
                 }
             }
+            if let Some(rows) = rows.as_mut() {
+                rows.add(collection, &listed.records);
+            }
             if let Some(included) = included {
                 included
-                    .compound(call, tx, collection, &listed.records, &mut document)
+                    .compound(call, tx, collection, &listed.records, &mut document, &mut rows)
                     .await?;
             }
-            return Ok(Done::Read(Answer::of(document)));
+            return Ok(Done::Read(Answer::of(document).at(rows)));
         }
         Op::Get(id) => {
             let included = scanned(call, tx, collection, caller, scope, params, &[]).await?;
@@ -2186,15 +2264,26 @@ async fn perform<G: Gate>(
                     .await?;
             }
             let mut document = json!({ "data": data });
+            if let Some(rows) = rows.as_mut() {
+                rows.add(collection, std::slice::from_ref(&record));
+            }
             if let Some(included) = included {
                 included
-                    .compound(call, tx, collection, std::slice::from_ref(&record), &mut document)
+                    .compound(
+                        call,
+                        tx,
+                        collection,
+                        std::slice::from_ref(&record),
+                        &mut document,
+                        &mut rows,
+                    )
                     .await?;
             }
             // A record read without `updatedAt` has no tag (R12): its column was not selected.
             return Ok(Done::Read(Answer {
                 document,
                 tag: etag::header_of(&record),
+                rows: rows.map(Box::new),
             }));
         }
         Op::Aggregate => {
@@ -2762,6 +2851,7 @@ impl Includes {
         collection: &Collection,
         data: &[core_metadata::store::Record],
         document: &mut Value,
+        rows: &mut Option<NodeRows>,
     ) -> Result<(), Failure> {
         let max = call.view.u64_or(include::MAX_RESOURCES, 5000);
         let found = call.state.engine.include(tx, &self.plan, collection, data, max).await?;
@@ -2771,6 +2861,10 @@ impl Includes {
         for (index, record) in &found.resources {
             let level = &self.plan.levels[*index];
             let target = &level.target;
+            // Kn-dev spec p9/06 R57: an included row counts as a returned row.
+            if let Some(rows) = rows.as_mut() {
+                rows.add(target, std::slice::from_ref(record));
+            }
             // The fieldset of the type, within the level's read-scope field set (Access, item 3).
             let mut fields = self.fieldsets.get(target.name()).cloned();
             if let Some(allowed) = level.scope.as_ref().and_then(ReadScope::fields) {
@@ -3206,11 +3300,12 @@ mod tests {
 
     /// Kn-dev spec p9/03 R36, p9/05 R9–R16, R25: behind the edge, core itself refuses a binding
     /// below the root `403 ORG_NODE_NOT_ENFORCED` on the collection's `_history` and `_revert`
-    /// of any collection, and on every form of a `root` collection: the export of a bulk job's
-    /// results (`bulk-job-results`, read through `list_with`), metrics, sandboxes, flow runs.
-    /// `_aggregate` and a record's history, versions and diff of a user collection read within the
-    /// reach. `list-views` is `root-write`: read below the root, its writes `403
-    /// ORG_NODE_READ_ONLY`. `attempt` asks this before step 4, so nothing is read.
+    /// of any collection, and on every form of a `root` collection: metrics, sandboxes, users,
+    /// profiles. `_aggregate` and a record's history, versions and diff of a user collection read
+    /// within the reach. `list-views` is `root-write`: read below the root, its writes `403
+    /// ORG_NODE_READ_ONLY`. Kn-dev spec p9/06: a `node` system collection (flow runs, bulk jobs
+    /// and their results, approvals) is served like a user collection. `attempt` and the tool
+    /// entry ask this before step 4, so nothing is read.
     #[test]
     fn non_root_refused_on_subresources() {
         use core_model::TreeScope;
@@ -3253,14 +3348,7 @@ mod tests {
 
         // A `root` collection: every form, below the root only.
         let registry = crate::testing::registry();
-        for name in [
-            "bulk-job-results",
-            "bulk-jobs",
-            "metrics",
-            "sandboxes",
-            "flow-runs",
-            "gadgets",
-        ] {
+        for name in ["metrics", "sandboxes", "users", "profiles", "gadgets"] {
             let collection = registry
                 .get(name)
                 .unwrap_or_else(|| panic!("{name} is a system collection"));
@@ -3297,6 +3385,30 @@ mod tests {
             None,
             "_aggregate of list-views below the root"
         );
+
+        // Kn-dev spec p9/06 R9, R26, R30, R32: a packaged `node` collection is served like a user
+        // collection below the root, its `_aggregate` too (the table's row policies narrow it);
+        // its history stays refused (R16: the system history path checks no row condition).
+        for name in ["flow-runs", "bulk-jobs", "bulk-job-results", "approval-requests"] {
+            let collection = registry
+                .get(name)
+                .unwrap_or_else(|| panic!("{name} is a system collection"));
+            assert_eq!(collection.tree.scope, TreeScope::Node, "{name}");
+        }
+        let node = Some(TreeScope::Node);
+        for (form, op) in &records {
+            assert_eq!(code(false, op, node), None, "{form} of a node collection refused");
+        }
+        assert_eq!(code(false, &Op::Aggregate, node), None);
+        for (form, op) in &subresources {
+            if op.history() {
+                assert_eq!(
+                    code(false, op, node).as_deref(),
+                    Some("ORG_NODE_NOT_ENFORCED"),
+                    "{form} of a node collection below the root"
+                );
+            }
+        }
 
         let refused = ApiError::org_node_not_enforced();
         assert_eq!(refused.status(), StatusCode::FORBIDDEN);
@@ -3506,6 +3618,16 @@ async fn entry_call<G: Gate>(
             &[][..],
         ),
     };
+    // Kn-dev spec p9/06 R18 with p9/03 R36, p9/05 R25: a run or bulk row below the root is refused
+    // a `root` collection, the unscoped forms and a `root-write` write before any read, as the
+    // route's own `attempt` refuses them.
+    if let Some(refused) = refused_off_root(
+        state.gate.at_root(identity),
+        &op,
+        state.engine.pipeline().registry().get(collection).map(|c| c.tree.scope),
+    ) {
+        return Err(refused);
+    }
     // A tool reads its own collection only: an include target would skip its flow access.
     if params.iter().any(|(key, _)| key == "include") {
         return Err(core_query::QueryError::new("include", "a record tool reads no included resources").into());

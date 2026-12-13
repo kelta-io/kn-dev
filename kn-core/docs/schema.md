@@ -144,7 +144,7 @@ cannot alter a table, drop a policy or turn RLS off (`app_role_has_dml_only`).
 |---|---|---|---|
 | `tenant` | self-scoped | `0001`, `0003` | `id`, `slug` (1–63 chars, unique), `data_schema` (the tenant's schema for user collections, unique), `created_at`, `updated_at`. `0003` adds the kept kernel fields of `tenants`: `name`, `edition` (no value list: slice p1/04 checks it against the tiers), `status` (`PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`; `CHECK`), `parent_tenant_id` (→ `tenant`, `SET NULL`), `created_by`, `updated_by`. `0005` (spec p1/06): `CHECK` `tenant_slug_format` (the kernel slug rule, `^[a-z][a-z0-9-]{1,61}[a-z0-9]$`), `status_changed_at` (moved by the `tenant_status_changed_at` trigger on every status change, spec p1/09b X17), and the `tenant_data_schema` `BEFORE INSERT` trigger that fills a missing `data_schema` with `t_` and the id's 32 hex digits (C7). |
 | `tenant_db_role` | platform | `0001` | Per-tenant database logins (pinned roles): `id`, `role_name` (unique) → `pinned_tenant_id` (`ON DELETE RESTRICT`), `created_at`. No privilege for the app role; readable only by `kn_platform` and `kn_pinned_tenant()`. |
-| `outbox` | tenant | `0002` | Tenant events waiting for the relay (spec p1/05): `partition`, `seq` (identity), `id` (the message id, `Nats-Msg-Id`), `tenant_id` (`ON DELETE RESTRICT`), `kind` (the subject), `headers`, `payload`, `created_at`. Key `(partition, seq)`, no other index; per-table autovacuum. Rows are inserted and deleted, never updated. |
+| `outbox` | tenant | `0002` | Tenant events waiting for the relay (spec p1/05): `partition`, `seq` (identity), `id` (the message id, `Nats-Msg-Id`), `tenant_id` (`ON DELETE RESTRICT`), `kind` (the subject), `headers`, `payload`, `created_at`, `org_node_id` (the event's node, kn-dev spec p9/06 R37, migration `0139`: no reference, an event may outlive its node; the relay publishes it as `X-Org-Node-Id`). Key `(partition, seq)`, no other index; per-table autovacuum. Rows are inserted and deleted, never updated. |
 | `outbox_dead` | tenant | `0002` | Tenant events the relay could not publish (larger than the server takes): the `outbox` columns plus `dead_at`, `reason`; key `seq`. `kn-core outbox dead` (or `kn outbox dead`) lists, replays and discards them. |
 | `platform_outbox` | platform | `0002` | Platform events (no tenant, C27): the `outbox` columns without `tenant_id`. Only a `PlatformTx` reads or writes it. |
 | `platform_outbox_dead` | platform | `0002` | The `outbox_dead` columns without `tenant_id`. |
@@ -412,7 +412,7 @@ written only by the module host (`core_modules::principals`):
 | Table | Holds |
 |---|---|
 | `event_type` | the `event-types` catalog, read-only |
-| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2 |
+| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2. `0138` adds `audit_event.actor_org_node_id` (not null; the root, the tenant id, for rows from before) and `actor_org_assignment_id`, the actor's org node and assignment (kn-dev spec p9/06 R56; index `audit_event_tenant_actor_node`) |
 | `audit_receipt`, `platform_audit_receipt` | the writer's dedup ledger: event id, digest, source |
 | `audit_intake_key` | intake's retry key per edge item: digest, window, phase |
 | `audit_storage_usage` | per tenant, the stored bytes and rows the watermark reads, changed in the insert's transaction |
@@ -457,8 +457,11 @@ suspended ancestor; never cleared) and `personal_access_token.org_assignment_id`
 
 Kn-dev spec p9/07 (migration `0133_delegated_node_admin.sql`): `org_assignment` is tree-scoped
 (`treeScope: node`, `treeReads: down`) with kn-db's `bound_user_tree_policies`: a binding reads the
-rows of its subtree, through `app.current_user_id` its own user's rows at every node, and every
-service principal's root assignment (`service_principal`, set from the profile by the trigger
+rows of its subtree, through `app.current_user_id` its own user's rows at every node, through
+`app.current_org_assignment` the assignment it is bound through (kn-dev spec p9/06 R3, migration
+`0137`: a hop of work at a node acting through an assignment above it reads that row; kn-db sets it
+for `NodeBinding::assigned` below the root, and kn-jobs binds every hop with its context's
+assignment), and every service principal's root assignment (`service_principal`, set from the profile by the trigger
 `org_assignment_service_flag`: a capability's principal is read in a node-bound write); writes
 keep the reach (`schema::tests::org_assignment_policies_are_rendered`). `platform_user.assignment_count`
 is kept by the trigger `org_assignment_count` on every insert and delete (R18: ownership compares it
@@ -541,6 +544,16 @@ reads them. A tenant row is written only in its tenant's `TenantTx` (rule 4): a 
 replaces another tenant's holder enqueues `core.custom-host-released` in that tenant's own
 transaction, and the job `core.domain-checks` reconciles any row whose `status` differs from
 `custom_host`.
+
+**Surfaces at a node** (migration 0140, kn-dev spec p9/06 R26–R33). `approval_request` sits at its
+record's node and each `approval_assignment` at its request's; `bulk_job` at its creator's bound
+node, with `org_assignment_id` and `bound_at` (the R1 check: no assignment only at the root) and its
+rows and results at the job's node; `document` at its source record's node. Each carries the
+`node`/`down` policy set and the `no_<t>` index; `approval-requests`, `approval-assignments`,
+`bulk-jobs` and `bulk-job-results` are `treeScope: node` in core's package. A document's own rows
+(pages, content, fields, records, views) are reached only through it. `operation_plan` gains
+`org_assignment_id`: the drafting assignment, the only binding that lists, reads or carries out the
+plan below the root (`PLAN_MISMATCH` reason `binding`).
 
 ## Export guards (spec p2/20)
 

@@ -191,6 +191,13 @@ impl RequestHooks {
             .map(|step| step.name.clone());
         pinned.current = started;
         let user_id = json!(user.to_string());
+        // Kn-dev spec p9/06 R26: the request sits at its record's node at submit (a `root`
+        // collection's record at the root), whatever the caller's binding placed.
+        let node = id_of(&record, core_model::tree::ORG_NODE_FIELD).or_else(|| tx.tenant().map(|t| t.as_uuid()));
+        body.insert(
+            core_model::tree::ORG_NODE_FIELD.into(),
+            node.map_or(Value::Null, |node| json!(node.to_string())),
+        );
         body.insert("process".into(), process.get("id").cloned().unwrap_or(Value::Null));
         body.insert("submittedBy".into(), user_id.clone());
         body.insert("submittedAt".into(), now());
