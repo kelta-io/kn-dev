@@ -39,9 +39,14 @@ import {
   previewAt,
   setNodeValue,
   valuesAt,
-  VIEWS,
+  SEARCH,
+  createProfile,
+  createTheme,
+  dropProfile,
+  dropTheme,
+  NODE_PRIMARY,
+  THEME,
 } from '../support/branding';
-import { profileIdOf } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.08 node settings', forSlice('p9/08'), () => {
@@ -108,13 +113,15 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     await createShapeTypes(request, admin, types);
     const root = await ownTenantId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns3 ${RUN}`, types.reseller, root);
-    const profileId = await profileIdOf(request, 'Marketing User');
     const values: string[] = [];
     let profileValue: string | null = null;
+    let profileId: string | null = null;
     try {
-      values.push(await setNodeValue(request, HOME_ROUTE, reseller, VIEWS));
+      // A profile the case owns (spec §9 N12): a built-in profile's value would reach real users.
+      profileId = await createProfile(request, `p908-ns3-${RUN}`);
+      values.push(await setNodeValue(request, HOME_ROUTE, reseller, SEARCH));
       const nodeOnly = await effectiveAt(request, HOME_ROUTE, reseller, (seen) => fromNode(seen, reseller), profileId);
-      expect(nodeOnly.value).toBe(VIEWS);
+      expect(nodeOnly.value).toBe(SEARCH);
       // The profile value names its profile through `profileId` (spec p2/40 D6), not `orgNodeId`.
       const document = {
         data: {
@@ -133,6 +140,9 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
       expect(scopes.indexOf(ORG_NODE_SCOPE), 'and org-node before tenant').toBeLessThan(scopes.indexOf('tenant'));
     } finally {
       await dropValues(request, profileValue === null ? values : [...values, profileValue]);
+      if (profileId !== null) {
+        await dropProfile(request, profileId);
+      }
       await cleanUp(request, admin, [reseller], shapeTypeNames(types));
     }
   });
@@ -156,7 +166,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
       const rootChain = (atRoot.body.data as { attributes: { chain: Array<{ scope: string }> } }).attributes.chain;
       expect(rootChain.some((entry) => entry.scope === ORG_NODE_SCOPE), 'the root has no node entry').toBe(false);
       const unknown = await previewAt(request, admin, BRAND_NAME, '00000000-0000-7000-8000-000000000000');
-      expect(unknown.status, JSON.stringify(unknown.body)).toBe(404);
+      expectError(unknown, 400, 'INVALID_QUERY');
     } finally {
       await dropValues(request, values);
       await cleanUp(request, admin, [customer, reseller], shapeTypeNames(types));
@@ -230,21 +240,51 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     }
   });
 
-  test('deleting a node deletes its values', async ({ request }) => {
-    // R4: the delete removes the node's values in its transaction
+  test('a node with values is not deleted', async ({ request }) => {
+    // R4: 409 IN_USE naming the value; once the value is gone, the node goes
     const types = shapeTypes('ns8');
     await createShapeTypes(request, admin, types);
     const root = await ownTenantId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns8 ${RUN}`, types.reseller, root);
-    let deleted = false;
+    const values: string[] = [];
     try {
-      const id = await setNodeValue(request, BRAND_NAME, reseller, `Gone ${RUN}`);
+      const id = await setNodeValue(request, BRAND_NAME, reseller, `Held ${RUN}`);
+      values.push(id);
+      const refused = await deleteNode(request, admin, reseller);
+      const error = expectError(refused, 409, 'IN_USE');
+      expect(JSON.stringify(error.meta ?? {}), 'meta.dependants names the value').toContain(id);
+      await dropValues(request, values);
       expectStatus(await deleteNode(request, admin, reseller), 204);
-      deleted = true;
-      const result = await call(request, admin, 'GET', `/api/admin/setting-values/${id}`);
-      expect(result.status, 'the value went with its node').toBe(404);
     } finally {
-      await cleanUp(request, admin, deleted ? [] : [reseller], shapeTypeNames(types));
+      await dropValues(request, values);
+      await cleanUp(request, admin, [reseller], shapeTypeNames(types));
+    }
+  });
+
+  test('a theme a node value names is not deleted', async ({ request }) => {
+    // R3, R7, C14: G2's restrict sees node values, each its own row: two nodes' values hold one theme
+    const types = shapeTypes('ns11');
+    await createShapeTypes(request, admin, types);
+    const root = await ownTenantId(request, admin);
+    const resellerA = await createNode(request, admin, `reseller ns11a ${RUN}`, types.reseller, root);
+    const resellerB = await createNode(request, admin, `reseller ns11b ${RUN}`, types.reseller, root);
+    const themeName = `p908-ns11-${RUN}`;
+    const theme = await createTheme(request, themeName, NODE_PRIMARY);
+    const values: string[] = [];
+    try {
+      const atA = await setNodeValue(request, THEME, resellerA, themeName);
+      values.push(atA);
+      const atB = await setNodeValue(request, THEME, resellerB, themeName);
+      values.push(atB);
+      const refused = await call(request, admin, 'DELETE', `/api/ui-themes/${encodeURIComponent(theme)}`);
+      const error = expectError(refused, 409, 'IN_USE');
+      const dependants = JSON.stringify(error.meta ?? {});
+      expect(dependants, "A's value holds the theme").toContain(atA);
+      expect(dependants, "and B's, a row of its own").toContain(atB);
+    } finally {
+      await dropValues(request, values);
+      await dropTheme(request, theme);
+      await cleanUp(request, admin, [resellerA, resellerB], shapeTypeNames(types));
     }
   });
 
@@ -273,7 +313,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     const resellerB = await createNode(request, tenantB!, `reseller ns10 ${RUN}`, types.reseller, rootB);
     try {
       expectError(await postNodeValue(request, admin, BRAND_NAME, resellerB, `Foreign ${RUN}`), 400, 'enum', '/data/relationships/orgNodeId');
-      expect((await previewAt(request, admin, BRAND_NAME, resellerB)).status).toBe(404);
+      expectError(await previewAt(request, admin, BRAND_NAME, resellerB), 400, 'INVALID_QUERY');
     } finally {
       await cleanUp(request, tenantB!, [resellerB], shapeTypeNames(types));
     }

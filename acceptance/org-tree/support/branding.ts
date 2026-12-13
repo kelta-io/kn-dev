@@ -29,12 +29,14 @@ export const BRAND_NAME = 'ui.brand.name';
 export const HOME_ROUTE = 'ui.home.route';
 export const MESSAGE_SET = 'ui.messages.set';
 export const THEME = 'ui.theme.active';
+/** The built-in administrator profile, for the root-only write case (spec R6). */
+export const ADMIN_PROFILE = 'System Administrator';
 /** A client setting without the `org-node` scope (profile and user only, spec p2/23). */
 export const NOT_A_NODE_KEY = 'ui.theme.mode';
 
-/** Two seeded `ui-routes` names (kn-core `metadata/system/records/ui-routes.json`). */
+/** Two seeded `ui-routes` names without path parameters (kn-core `metadata/system/records/ui-routes.json`; spec R12). */
 export const HOME = 'core.app.home';
-export const VIEWS = 'core.app.views';
+export const SEARCH = 'core.app.search';
 
 export function nodeValueDocument(key: string, nodeId: string | null, value: unknown, scope = ORG_NODE_SCOPE): unknown {
   return {
@@ -125,6 +127,18 @@ export async function effectiveAt(
 /** Whether the effective value came from the node value at `nodeId`. */
 export function fromNode(effective: Effective, nodeId: string): boolean {
   return effective.source.scope === ORG_NODE_SCOPE && effective.source.scopeId === nodeId;
+}
+
+/** Creates a profile the case owns (`POST /api/profiles`, a name alone); returns its id. */
+export async function createProfile(request: APIRequestContext, name: string): Promise<string> {
+  const result = await call(request, admin, 'POST', '/api/profiles', { data: { type: 'profiles', attributes: { name } } });
+  expect(result.status, `profile ${name}: ${JSON.stringify(result.body)}`).toBe(201);
+  return resourceOf(result).id;
+}
+
+export async function dropProfile(request: APIRequestContext, id: string): Promise<void> {
+  const result = await call(request, admin, 'DELETE', `/api/profiles/${encodeURIComponent(id)}`);
+  expect([204, 404], `clean up profile ${id}: ${JSON.stringify(result.body)}`).toContain(result.status);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -231,7 +245,8 @@ export async function mySettings(request: APIRequestContext, client: Client, key
 
 /** The caller's manifest: its `home` attribute and the name of its included theme, if any. */
 export async function manifestOf(request: APIRequestContext, client: Client): Promise<{ home: unknown; theme: string | null }> {
-  const result = await call(request, client, 'GET', '/api/ui/manifest?include=theme');
+  // The manifest takes no query parameters, and always includes its theme (spec p2/23 → Manifest).
+  const result = await call(request, client, 'GET', '/api/ui/manifest');
   expectStatus(result, 200);
   const data = isRecord(result.body.data) ? result.body.data : {};
   const attributes = isRecord(data.attributes) ? data.attributes : {};
