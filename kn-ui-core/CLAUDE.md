@@ -55,6 +55,10 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `GET`, so read-only and preview sessions open it too. Fixtures: `render/open/record-page.json`,
   `record-page-not-found.json`, `record-page-unavailable.json`; tests `record_view::tests` (the
   port of `record-view.test.ts`).
+- **A portal render** (kn-dev spec p5/10 C16): a render of area `portal`, a `PORTAL` caller's
+  view, is admitted against the served catalog as `core_views::Area::Portal` (`admission::refusals`)
+  and drawn like an app view (watch, ack, then the read); its controller's `area` is `portal`, so
+  record links prefer `portal` routes. Test: `core::manifest_tests::a_portal_render_is_admitted_and_drawn`.
 - **Open options**: `area` (`app` or `setup`; a target's own `area` wins), `preview` (a
   `navigate`, `submitForm` or `invoke` becomes an `inert` effect), `readOnly` and `sizeClass`.
 - **The read-only session** (`readOnly: true`, kn-dev spec p8/10 R14; `read_only.rs`, a security
