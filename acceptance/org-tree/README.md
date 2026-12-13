@@ -56,6 +56,14 @@ nothing new. The sweep reads `kn-protocol/generated/tree-operations.json` from t
 the suite from a kn-dev checkout at the commit under test. Add `p9/04` to `KN_SLICES` once the slice
 is built; `switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
 
+Slice p9/05's cases (specified, not built yet) build their own fixture (`support/surfaces.ts`) on
+p9/03's: the same `OIDC_*` client, and `ADMIN_TOKEN` creates three collections with a searchable,
+tracked `name`, a record of each at every node, metrics and shared list views, and removes them.
+The search cases wait for the indexer once in `beforeAll` (up to 60 s). `realtime.spec.ts` opens
+sockets with Node's global `WebSocket`; its switch case needs `OIDC_SWITCH_*`, as p9/02's. Add
+`p9/05` to `KN_SLICES` once the slice is built; `surface.spec.ts`'s `_aggregate` case and
+`tagging.spec.ts`'s open-set case then expect 05's operations open (p9/05 C7).
+
 Slice p9/08's cases (specified, not built yet) need nothing new: `node-settings.spec.ts` runs on
 `ADMIN_TOKEN` alone (plus `MEMBER_TOKEN` and tenant B for one case each), and `branding.spec.ts`
 on the `OIDC_*` variables p9/02 uses. They write node values, `ui-themes` rows and `ui-messages`
@@ -125,6 +133,9 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/placement.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R24–R26, R28, R30, R31 |
 | `tests/surface.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R13, R14, R17, R34–R37 |
 | `tests/tagging.spec.ts` | Playwright `request` spec, slice p9/04; needs `OIDC_*`; the sweep reads `kn-protocol/generated/tree-operations.json` in place | p9/04 R4, R9, R11, R13, R14, R17–R19, C8 |
+| `support/surfaces.ts` | slice p9/05's fixture: p9/03's tree and person, three tracked, searchable collections with a record at every node, metric and history helpers, and a small realtime socket | — |
+| `tests/read-surfaces.spec.ts` | Playwright `request` spec, slice p9/05; needs `OIDC_*` | p9/05 R2, R5, R7, R9–R14, R16, R23–R25, R28 |
+| `tests/realtime.spec.ts` | Playwright spec (WebSocket), slice p9/05; needs `OIDC_*`; the switch case `OIDC_SWITCH_*` | p9/05 R2, R17–R21 |
 | `support/branding.ts` | node values, the preview, themes, message sets and tokens bound at a node (slice p9/08) | — |
 | `tests/node-settings.spec.ts` | Playwright `request` spec, slice p9/08; the member and tenant B cases need those tokens | p9/08 R1–R6, R22, C2, C3 |
 | `tests/branding.spec.ts` | Playwright `request` spec, slice p9/08; needs `OIDC_*`; the foreign-node part needs tenant B | p9/08 R10–R12, R14–R16, R22, R23, C11 |
@@ -150,6 +161,8 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/placement.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/surface.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/tagging.spec.ts` | `core.authz.org-reach` | `@p9-04` |
+| `tests/read-surfaces.spec.ts` | `core.authz.org-reach` | `@p9-05` |
+| `tests/realtime.spec.ts` | `core.authz.org-reach` | `@p9-05` |
 | `tests/node-settings.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
 | `tests/branding.spec.ts` | `core.tenancy.org-node-settings` | `@p9-08` |
 | `tests/domains.spec.ts` | `core.tenancy.custom-domains` | `@p9-10` |

@@ -10,7 +10,7 @@ import { test, expect } from '@playwright/test';
 import { admin, call, checkHeadroom, expectError, expectStatus, isRecord, resourceOf } from '../support/org-tree';
 import { buildWorld, recordAt, tearDown, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 test.describe('P9.03 surface', forSlice('p9/03'), () => {
   test.skip(issuer === null || oidcClient === null, SIGN_IN_WAIT);
@@ -44,8 +44,10 @@ test.describe('P9.03 surface', forSlice('p9/03'), () => {
   });
 
   test('_aggregate is refused off the root', async ({ request }) => {
-    // R34, R36: an underscore subresource stays closed until slice 05
-    for (const sub of ['_aggregate', '_search']) {
+    // R34, R36: an underscore subresource stays closed until slice 05; spec p9/05 C7 opens
+    // `_aggregate` (its cases are read-surfaces.spec.ts), and `/api/{collection}/_search` is no route
+    const subs = sliceBuilt('p9/05') ? ['_search'] : ['_aggregate', '_search'];
+    for (const sub of subs) {
       const result = await call(request, w().atA, 'GET', `/api/${w().nodeCol.name}/${sub}`);
       expectError(result, 403, 'ORG_NODE_NOT_ENFORCED');
     }
