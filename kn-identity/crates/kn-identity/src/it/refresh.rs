@@ -1128,3 +1128,159 @@ async fn a_refresh_racing_a_switch_never_mints_the_old_binding(pool: PgPoolOptio
     assert_eq!(access["org_assignment"], json!(team));
     assert_eq!(access["profile_name"], "Sales");
 }
+
+/// Kn-dev spec p9/09: ada, with her root assignment and one at the node "Customer", signed in
+/// through the `oidc` method `corp` bound to that node (the domain `example.test` `ACTIVE` there):
+/// the federation stack, the node assignment the sign-in bound, the session jar and the refresh
+/// cookie.
+async fn signed_in_at_customer(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) -> (super::federation::Fed, Principal, Uuid, Jar, Jar) {
+    use super::federation::{METHOD, fed, signed_in};
+    let f = fed(pool, connect).await;
+    let node = f.s.h.core.add_node("Customer", None);
+    f.s.h
+        .core
+        .put_email_domain(f.s.tenant, "example.test", node, Some(METHOD), true);
+    f.set_method(|m| m["orgNodeId"] = json!(node));
+    let ada = f.s.user("ada@example.test").await;
+    let team =
+        f.s.h
+            .core
+            .add_assignment(f.s.tenant, ada.user_id, node, "Standard", &[]);
+    let mut jar = Jar::default();
+    let answer = f.sign_in(&mut jar, |c| c).await;
+    signed_in(&answer);
+    let issued = f.s.redeem(&answer.location_query()["code"]).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    assert_eq!(
+        claims_of(issued.json()["access_token"].as_str().unwrap())["org_assignment"],
+        json!(team),
+        "the one assignment the method allows"
+    );
+    let mut refresh = Jar::default();
+    refresh.take(&issued);
+    (f, ada, team, jar, refresh)
+}
+
+/// `corp` deleted and re-created under the same name, tenant-wide: a new id, no node.
+fn recreate_tenant_wide(f: &super::federation::Fed) {
+    f.set_method(|m| m["id"] = json!(Uuid::now_v7()));
+}
+
+/// Kn-dev spec p9/09 R30, C10: a node's policy tightened after a grant was bound ends nothing: the
+/// refresh re-checks liveness only and keeps working; a new sign-in and a switch judge it.
+#[sqlx::test(migrations = false)]
+async fn a_tightened_policy_ends_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let (_, mut refresh) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    let root = crate::testing::root_assignment(s.tenant, ada.user_id);
+    let mut tightened = super::assignments::only(&["corp-sso"]);
+    tightened.mfa_required = true;
+    s.h.core.set_node_policy(s.tenant, tightened);
+    for _ in 0..2 {
+        let refreshed = s.refresh(&mut refresh).await;
+        assert_eq!(refreshed.status, 200, "{}", refreshed.body);
+    }
+    assert_eq!(s.live_grants(ada.user_id).await, 1);
+    assert!(s.revoke_reasons(ada.user_id).await.is_empty(), "nothing ended");
+    // A switch is a bind: judged.
+    let switched = super::switch::switch(&s, &mut refresh, &root.to_string()).await;
+    assert_eq!(
+        error_of(&switched),
+        "insufficient_user_authentication",
+        "{}",
+        switched.body
+    );
+    // So is a new sign-in.
+    let posted = s.sign_in(&mut Jar::default(), "ada@example.test", PASSWORD).await;
+    assert_ne!(posted.status, 303, "{}", posted.location());
+}
+
+/// Kn-dev spec p9/09 R34, C13: a grant recorded `corp` at the customer's node by id; `corp`
+/// re-created tenant-wide under the same name is not that method, so a switch to the root (which
+/// the new row would allow) and even back to the customer's assignment are
+/// `insufficient_user_authentication`; before the re-creation the switch to the customer's
+/// assignment passes.
+#[sqlx::test(migrations = false)]
+async fn a_reused_method_name_grants_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, ada, team, _, mut refresh) = signed_in_at_customer(pool, connect).await;
+    let root = crate::testing::root_assignment(f.s.tenant, ada.user_id);
+    let switched = super::switch::switch(&f.s, &mut refresh, &team.to_string()).await;
+    assert_eq!(switched.status, 200, "{}", switched.body);
+    let refused = super::switch::switch(&f.s, &mut refresh, &root.to_string()).await;
+    assert_eq!(
+        error_of(&refused),
+        "insufficient_user_authentication",
+        "{}",
+        refused.body
+    );
+    recreate_tenant_wide(&f);
+    for target in [root, team] {
+        let refused = super::switch::switch(&f.s, &mut refresh, &target.to_string()).await;
+        assert_eq!(
+            error_of(&refused),
+            "insufficient_user_authentication",
+            "{}",
+            refused.body
+        );
+    }
+}
+
+/// Kn-dev spec p9/09 R34: a session that recorded `corp` at the customer's node signs in silently
+/// while that method exists; once it is re-created tenant-wide under the same name, a silent
+/// sign-in shows the sign-in page (`prompt=none`: `login_required`), and no code is issued.
+#[sqlx::test(migrations = false)]
+async fn a_silent_sign_in_ignores_a_reused_name(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, _, _, mut jar, _) = signed_in_at_customer(pool, connect).await;
+    let silent = f.s.authorize(&mut jar).await;
+    assert!(silent.location_query().contains_key("code"), "{}", silent.location());
+    recreate_tenant_wide(&f);
+    let again = f.s.authorize(&mut jar).await;
+    assert!(!again.location_query().contains_key("code"), "{}", again.location());
+    assert!(
+        again.location().contains("/login?auth_request="),
+        "{}",
+        again.location()
+    );
+    let none = f.s.authorize_with(&mut jar, &[("prompt", "none")]).await;
+    assert_eq!(
+        none.location_query().get("error").map(String::as_str),
+        Some("login_required"),
+        "{}",
+        none.location()
+    );
+}
+
+/// Kn-dev spec p9/09 R34: deleting a node-bound method revokes every grant that recorded it and
+/// purges its sessions, `method-removed`, through the revoke procedure; a tenant-wide method's
+/// removal ends nothing (its grants allow nothing at their next bind instead); another user's
+/// password grant is untouched.
+#[sqlx::test(migrations = false)]
+async fn removing_a_node_method_revokes_its_grants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, ada, _, jar, mut refresh) = signed_in_at_customer(pool, connect).await;
+    let session = f.s.session_key_of(ada.user_id, &jar);
+    let bob = f.s.user_with_password("bob@example.test", PASSWORD).await;
+    f.s.tokens(&mut Jar::default(), "bob@example.test").await;
+    let state = &f.s.h.state;
+    let password = crate::testing::stub_method_id("password");
+    let none = crate::method_removal::ended(state, f.s.tenant, password).await.unwrap();
+    assert_eq!(
+        none,
+        crate::method_removal::Ended::default(),
+        "tenant-wide: nothing ends"
+    );
+    let corp = crate::testing::stub_method_id(super::federation::METHOD);
+    let ended = crate::method_removal::ended(state, f.s.tenant, corp).await.unwrap();
+    assert_eq!((ended.grants, ended.sessions), (1, 1));
+    assert_eq!(f.s.live_grants(ada.user_id).await, 0);
+    assert_eq!(f.s.revoke_reasons(ada.user_id).await, ["method-removed"]);
+    assert!(!f.s.has_session(&session).await, "the session is purged");
+    assert_eq!(error_of(&f.s.refresh(&mut refresh).await), "invalid_grant");
+    assert_eq!(f.s.live_grants(bob.user_id).await, 1);
+    // Idempotent: every pod runs the handler.
+    let again = crate::method_removal::ended(state, f.s.tenant, corp).await.unwrap();
+    assert_eq!(again, crate::method_removal::Ended::default());
+}
