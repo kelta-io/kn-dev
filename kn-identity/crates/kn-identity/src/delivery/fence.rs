@@ -97,7 +97,8 @@ impl Current {
             | Purpose::AccountUnlocked
             | Purpose::MfaEnrolled
             | Purpose::MfaReset
-            | Purpose::MfaLocked => self.active_password_user(),
+            | Purpose::MfaLocked
+            | Purpose::AccessGranted => self.active_password_user(),
         }
     }
     /// The stored recipient, which is also the login. Only a `SERVICE` row has none (kn-dev spec

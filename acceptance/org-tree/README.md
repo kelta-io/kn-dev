@@ -6,6 +6,8 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
+**p9/07's run (2026-12-13): with `KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/07`, 131 cases passed and none failed, twice in a row,** on a local all-in-one test stack with `ADMIN_TOKEN` (a fresh one per spec file) and the sign-in variables only (188 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 26 runnable `@p9-07` cases pass; the branding case waits for p9/08. The first run found one fault in the server, fixed in the slice: a node admin's update of a node out of reach was admitted and a write to a user outside its directory answered `USER_NOT_OWNED`, not `404` (spec p9/07 R10's note). It found four in the suite: a hidden-field sort is `403` (p2/24), a user's token list takes no `page[size]`, `surface.spec.ts` now opens the directory and the subtree to a node admin, and an assignment's unknown `orgNode` is `orgNodeNotInReach` once `org_assignment` is tree-scoped (p9/07 R15).
+
 **Status (2026-12-13, slices p9/01 to p9/05 built): with `KN_PHASE=9
 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`, 105 cases pass and none fail, twice in a row**, on a
 local all-in-one test stack with `ADMIN_TOKEN` and the sign-in variables (`OIDC_*`,

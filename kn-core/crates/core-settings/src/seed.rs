@@ -504,6 +504,20 @@ mod tests {
         ("org-tree.lock-timeout-ms", r#"2000"#, "P", "platform", false),
         ("org-tree.reach-array-max", r#"2048"#, "P", "platform", false),
         ("org-tree.invitations.max-per-hour", r#"100"#, "P T N", "admin", false),
+        (
+            "org-tree.invitations.retention.max-age-days",
+            r#"30"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        (
+            "org-tree.invitations.retention.dry-run",
+            r#"false"#,
+            "P N",
+            "admin",
+            false,
+        ),
         ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
         (
             "bulk.xlsx.max-uncompressed-bytes",

@@ -32,9 +32,17 @@ test.describe('P9.03 surface', forSlice('p9/03'), () => {
   }
 
   test('root collections are refused off the root', async ({ request }) => {
-    // R36: system collections are treeScope root in this slice
-    for (const path of ['/api/users', '/api/profiles', '/api/org-nodes', `/api/org-nodes/${w().tree.a}`]) {
+    // R36: system collections are treeScope root in this slice. Spec p9/07 R10, R16 open the
+    // directory and the subtree to a node admin (the person at A holds System Administrator there)
+    const nodeAdmin = ['/api/users', '/api/org-nodes', `/api/org-nodes/${w().tree.a}`];
+    const refused = sliceBuilt('p9/07') ? ['/api/profiles'] : [...nodeAdmin, '/api/profiles'];
+    for (const path of refused) {
       expectError(await call(request, w().atA, 'GET', path), 403, 'ORG_NODE_NOT_ENFORCED');
+    }
+    if (sliceBuilt('p9/07')) {
+      for (const path of nodeAdmin) {
+        expectStatus(await call(request, w().atA, 'GET', path), 200);
+      }
     }
     // R35: core's own refusal answers a route that matches R34's shape `GET /api/*/*` but is not a
     // record route

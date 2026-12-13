@@ -82,8 +82,10 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     const rows = await idsSeen(request, w().atA, `/api/org-assignments?filter[user][eq]=${w().shared.id}`);
     expect(rows, 'only the assignment in reach').toEqual([w().sharedAtA1]);
     expectError(await call(request, w().atA, 'GET', `/api/org-assignments/${w().sharedAtB}`), 404, 'NOT_FOUND');
+    // As on a hidden field (spec p2/24, kn-core docs/query.md → request order 7): 403, ahead of
+    // the grammar's 400
     const sorted = await call(request, w().atA, 'GET', '/api/users?sort=lastLoginAt');
-    expect(sorted.status, 'a sort on a hidden field is refused').toBe(400);
+    expect(sorted.status, 'a sort on a hidden field is refused').toBe(403);
   });
 
   test('a sibling subtree and the ancestors are invisible', async ({ request }) => {
@@ -398,8 +400,8 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     };
     const below = await mint(w().owned.id, w().ownedAtA1);
     const elsewhere = await mint(w().shared.id, w().sharedAtB);
-    expect(await idsSeen(request, w().atA, `/api/admin/users/${w().owned.id}/tokens`)).toContain(below);
-    expect(await idsSeen(request, w().atA, `/api/admin/users/${w().shared.id}/tokens`)).not.toContain(elsewhere);
+    expect(await idsSeen(request, w().atA, `/api/admin/users/${w().owned.id}/tokens`, true)).toContain(below);
+    expect(await idsSeen(request, w().atA, `/api/admin/users/${w().shared.id}/tokens`, true)).not.toContain(elsewhere);
     expectError(await call(request, w().atA, 'DELETE', `/api/admin/users/${w().shared.id}/tokens/${elsewhere}`), 404, 'NOT_FOUND');
     // A user outside the directory is not found (reviewer bot S11)
     expectError(await call(request, w().atA, 'GET', `/api/admin/users/${w().outsider.id}/tokens`), 404, 'NOT_FOUND');

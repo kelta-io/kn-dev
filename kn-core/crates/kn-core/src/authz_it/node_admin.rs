@@ -317,6 +317,16 @@ async fn node_reads_follow_reach(pool: PgPoolOptions, connect: PgConnectOptions)
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["errors"][0]["code"], "ORG_NODE_NOT_BELOW", "{body}");
+    // R10, R11: a node out of reach is not found to a write either; nothing changes.
+    let south = api_path(t, &format!("org-nodes/{}", tree.south));
+    let rename = json!({"data": {"type": "org-nodes", "id": tree.south, "attributes": {"name": "Taken"}}});
+    let (status, body) = tree.call(&h, Method::PATCH, &south, Some(rename)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = tree.call(&h, Method::DELETE, &south, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = h.call(Method::GET, &south, t, Some(t.admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["name"], "South", "{body}");
 }
 
 /// R14: assignments are read in the binding's subtree and, for the caller's own user, at every
@@ -367,6 +377,27 @@ async fn the_directory_is_the_subtree(pool: PgPoolOptions, connect: PgConnectOpt
         .call(&h, Method::GET, &api_path(t, &format!("users/{}", tree.outsider)), None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // R16: a write to a user outside the directory is not found either, never USER_NOT_OWNED.
+    let rename = json!({"data": {"type": "users", "id": tree.outsider, "attributes": {"firstName": "Nope"}}});
+    let (status, body) = tree
+        .call(
+            &h,
+            Method::PATCH,
+            &api_path(t, &format!("users/{}", tree.outsider)),
+            Some(rename),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (_, body) = h
+        .call(
+            Method::GET,
+            &api_path(t, &format!("users/{}", tree.outsider)),
+            t,
+            Some(t.admin),
+            None,
+        )
+        .await;
+    assert_ne!(body["data"]["attributes"]["firstName"], "Nope", "{body}");
 }
 
 /// R5, R6, R7: a node admin assigns a listed profile below its node, never one outside its
@@ -465,4 +496,85 @@ async fn a_suspension_is_undone_from_above_only(pool: PgPoolOptions, connect: Pg
 
     let (status, body) = tree.call(&h, Method::PATCH, &path, Some(status_of("ACTIVE"))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// R22: an invitation writes its receipt (the user's generation and the inviter's credential) and
+/// queues `identity.invitation-requested` with the origin `NODE_INVITATION` and the invitation's
+/// id as the operation; `GET /internal/tenants/{tenantId}/org-node-invitations/{id}` answers it
+/// with the node's name behind `KN_INTERNAL_TOKEN`, `404` for another tenant or id, `401`
+/// without the token.
+pub(crate) async fn internal_org_node_invitation_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let node = h.region_node(&h.b, "east").await;
+    let profile = h.profile(&h.b, "Standard User").await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, INVITATIONS),
+            &h.b,
+            Some(h.b.admin),
+            Some(invitation("receipt@tenant-b.example.com", node, profile)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let id = id_in(&body);
+    let user: Uuid = body["data"]["relationships"]["user"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut admin = h.tdb.admin().await;
+    let payload: Vec<u8> =
+        sqlx::query_scalar("SELECT payload FROM outbox WHERE tenant_id = $1 AND kind = $2 ORDER BY seq DESC LIMIT 1")
+            .bind(h.b.uuid())
+            .bind(format!("kn.identity.invitation-requested.{}", h.b.uuid()))
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    let event: Value = serde_json::from_slice(&payload).unwrap();
+    let event = &event["payload"];
+    assert_eq!(event["origin"], "NODE_INVITATION", "{event}");
+    assert_eq!(event["operationId"], json!(id), "{event}");
+    assert_eq!(event["userId"], json!(user), "{event}");
+    assert_eq!(event["initiator"]["credentialKind"], "OIDC", "{event}");
+
+    let path = format!("/internal/tenants/{}/org-node-invitations/{id}", h.b.uuid());
+    let (status, read) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["schemaVersion"], 1);
+    assert_eq!(read["id"], json!(id));
+    assert_eq!(read["userId"], json!(user));
+    assert_eq!(read["orgNodeId"], json!(node));
+    assert_eq!(read["orgNodeName"], "east", "{read}");
+    assert_eq!(read["userType"], "INTERNAL");
+    assert_eq!(read["origin"], "NODE_INVITATION");
+    assert_eq!(read["subjectGeneration"], event["subjectGeneration"]);
+    assert_eq!(read["initiator"], event["initiator"]);
+    let observed: jiff::Timestamp = read["observedAt"].as_str().unwrap().parse().unwrap();
+    let expires: jiff::Timestamp = read["expiresAt"].as_str().unwrap().parse().unwrap();
+    assert_eq!(expires.duration_since(observed), jiff::SignedDuration::from_secs(30));
+
+    let other = format!("/internal/tenants/{}/org-node-invitations/{id}", h.a.uuid());
+    assert_eq!(
+        h.internal(Method::GET, &other, Some(TOKEN), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let unknown = format!(
+        "/internal/tenants/{}/org-node-invitations/{}",
+        h.b.uuid(),
+        Uuid::now_v7()
+    );
+    assert_eq!(
+        h.internal(Method::GET, &unknown, Some(TOKEN), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let malformed = format!("/internal/tenants/{}/org-node-invitations/nope", h.b.uuid());
+    assert_eq!(
+        h.internal(Method::GET, &malformed, Some(TOKEN), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.internal(Method::GET, &path, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
