@@ -428,6 +428,22 @@
       "exposure": "platform"
     },
     {
+      "key": "edge.downstream.linger-ms",
+      "label": "Refused body linger",
+      "description": "After the edge answers a request without reading its body (a 413, a refusal before the body), it reads and drops the rest of the body for at most this long, so the connection closes cleanly and the client reads the answer. Zero closes at once.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 60000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "edge.downstream.max-connections",
       "label": "Client connection cap",
       "description": "A new client connection over this many is closed at accept.",

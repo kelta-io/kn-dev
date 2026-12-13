@@ -195,6 +195,7 @@ async fn serve_connection(
             proxy_source,
             head_read: head_read.clone(),
             upstream_idle: settings.upstream_idle,
+            linger: settings.linger,
         })));
 
         let request = proxy.process_new_http(session, &shutdown);
