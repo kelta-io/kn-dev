@@ -649,6 +649,7 @@ impl<'db> SecurityPreparingTx<'db> {
             id,
             scope: self.target,
             node: bound,
+            assignment: node.assignment(),
             span,
             poisoned: security,
             bound: None,

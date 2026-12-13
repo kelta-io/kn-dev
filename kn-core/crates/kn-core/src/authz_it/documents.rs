@@ -136,6 +136,14 @@ async fn store(
     Stored { id }
 }
 
+/// `invoices` with one record and a stored document of it: `(record, document)` (kn-dev spec
+/// p9/06 R61's file read, `authz_it::ancestor_reads`).
+pub(super) async fn stored_invoice(h: &Harness) -> (String, Uuid) {
+    let record = invoice(h).await;
+    let stored = store(h, &record, None, Some(field_id(h, "invoices", "number").await), None).await;
+    (record, stored.id)
+}
+
 async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
     let collection = h.collection_id(&h.b, collection).await;
     let mut admin = h.tdb.admin().await;

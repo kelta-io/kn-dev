@@ -3378,6 +3378,41 @@
       "exposure": "platform"
     },
     {
+      "key": "audit.ancestor-reads",
+      "label": "Audit ancestor reads",
+      "description": "on: a read at a node that returns rows strictly below it, the root included, writes one records.ancestor-read audit event; off skips it (kn-dev spec p9/06 R57, R59). Tenant scope only.",
+      "category": "audit",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "on",
+          "off"
+        ]
+      },
+      "default": "on",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "audit.ancestor-reads.max-nodes",
+      "label": "Ancestor read nodes",
+      "description": "The most node ids a records.ancestor-read event lists; nodeCount still counts every node (kn-dev spec p9/06 R57, R59).",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "events.consumer.handler-timeout-ms",
       "label": "Work consumer handler timeout",
       "description": "How long a work consumer's handler may run; below the ack wait.",
@@ -4735,6 +4770,22 @@
         "maximum": 60000
       },
       "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.fan-out.batch-size",
+      "label": "Fan-out batch size",
+      "description": "Nodes one batch of a fan-out tick starts runs at, in one transaction (kn-dev spec p9/06 R23).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
       "allowedScopes": [
         "platform"
       ],

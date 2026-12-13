@@ -124,6 +124,10 @@ pub struct Caller {
     /// The install a delegated call acted through: the signed `caller.via` (kn-dev spec p8/05
     /// C9). Its audit events name it (`actor.via`, p5/01 C18).
     pub via: Option<Uuid>,
+    /// The user's org node and assignment, the signed `caller.org_node` and `caller.org_assignment`
+    /// of a native route call (kn-dev spec p9/03 R39): its audit events name them (p9/06 R56, R61).
+    /// `None` for a port call's principal and a call that carries none: the root.
+    pub binding: Option<(Uuid, Uuid)>,
     /// The compact JWS core signed for the call (C6).
     pub assertion: Secret<String>,
 }
@@ -132,9 +136,13 @@ impl Caller {
     /// The audit actor of this caller's change: the user, through [`Self::via`] when the call was
     /// delegated (kn-dev spec p8/05 C9).
     pub fn actor(&self) -> kn_audit::Actor {
-        match (self.creator, self.via) {
+        let actor = match (self.creator, self.via) {
             (Creator::User(user), Some(via)) => kn_audit::Actor::user_via(user, via),
             (creator, _) => audit::actor(Some(creator)),
+        };
+        match (self.creator, self.binding) {
+            (Creator::User(_), Some((node, assignment))) => actor.at(node, Some(assignment)),
+            _ => actor,
         }
     }
 }

@@ -396,7 +396,8 @@ impl Gate for RecordGate {
     /// (§5 Q2) and an anonymous request bind the root.
     fn binding(&self, identity: &Identity) -> kn_db::NodeBinding {
         match identity.user.and_then(|user| user.binding) {
-            Some(binding) => kn_db::NodeBinding::node(binding.node),
+            // Kn-dev spec p9/06 R56: the assignment rides along for the request's audit events.
+            Some(binding) => kn_db::NodeBinding::assigned(binding.node, binding.assignment),
             None => kn_db::NodeBinding::root("core-authz:records"),
         }
     }
@@ -1008,6 +1009,77 @@ impl Gate for RecordGate {
             RecordCaller::Anonymous => false,
         };
         judged && self.authorization.is_some()
+    }
+
+    /// Kn-dev spec p9/06 R57–R60: the request's rows judged against its binding, in a write
+    /// transaction bound as the read was. A run's or a module call's own reads write nothing
+    /// (R60); `audit.ancestor-reads` `off` skips it (R59). A refused enqueue is the read's answer.
+    fn ancestor_read<'a>(
+        &'a self,
+        identity: &'a Identity,
+        pipeline: &'a core_metadata::Pipeline,
+        rows: core_api::records::NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let tenant = identity.tenant.id;
+            // Rows only at the binding's own node: nothing to judge, no transaction.
+            let node = identity
+                .user
+                .and_then(|user| user.binding)
+                .map_or(tenant.as_uuid(), |binding| binding.node);
+            if identity.run || rows.nodes.iter().all(|row| *row == node) {
+                return Ok(());
+            }
+            let max_nodes = match &self.settings {
+                Some(settings) => {
+                    let view = settings.tenant(tenant).await.map_err(|e| ApiError::busy(&e.to_string()))?;
+                    let switch = view.get::<String>(crate::audit::ANCESTOR_READS).ok();
+                    if !crate::audit::enabled(switch.as_deref()) {
+                        return Ok(());
+                    }
+                    crate::audit::max_nodes(
+                        settings
+                            .platform()
+                            .u64_or(crate::audit::ANCESTOR_READS_MAX_NODES, crate::audit::DEFAULT_MAX_NODES),
+                    )
+                }
+                None => crate::audit::max_nodes(crate::audit::DEFAULT_MAX_NODES),
+            };
+            let mut tx = self
+                .db
+                .begin_tenant(&identity.tenant.scope(), self.binding(identity))
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            let reader = crate::audit::Reader {
+                actor: rows.actor.as_ref(),
+                correlation: rows.correlation.as_deref(),
+                client: rows.client.as_ref(),
+            };
+            let emitter = pipeline.emitter();
+            // Fails closed: an event that is due and no audit log to take it is a `503`.
+            let receipt = match emitter.audit() {
+                Some(queue) => {
+                    crate::audit::ancestor_read(&mut tx, queue, reader, &rows.collection, &rows.nodes, max_nodes).await?
+                }
+                None => {
+                    if !crate::audit::below(&mut tx, &rows.nodes).await?.is_empty() {
+                        return Err(ApiError::busy("the audit log is not wired"));
+                    }
+                    None
+                }
+            };
+            match receipt {
+                Some(receipt) => {
+                    emitter
+                        .outbox()
+                        .commit(tx, vec![receipt])
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?;
+                }
+                None => tx.rollback().await.map_err(|e| ApiError::busy(&e.to_string()))?,
+            }
+            Ok(())
+        })
     }
 
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {

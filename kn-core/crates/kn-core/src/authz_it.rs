@@ -3297,6 +3297,7 @@ mod revisions;
 mod tenant_documents;
 
 pub(crate) mod apis;
+pub(crate) mod ancestor_reads;
 mod apply_prereqs;
 mod approvals;
 mod auth_methods;

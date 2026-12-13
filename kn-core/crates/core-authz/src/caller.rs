@@ -49,9 +49,10 @@ pub struct Caller {
 
 impl Caller {
     /// The binding a transaction of this caller's request opens with (kn-dev spec p9/03 R39):
-    /// the caller's own node.
+    /// the caller's own node, and its assignment for the request's audit events (kn-dev spec
+    /// p9/06 R56).
     pub fn node_binding(&self) -> kn_db::NodeBinding {
-        kn_db::NodeBinding::node(self.binding.node)
+        kn_db::NodeBinding::assigned(self.binding.node, self.binding.assignment)
     }
 }
 

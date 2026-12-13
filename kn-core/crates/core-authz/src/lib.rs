@@ -34,6 +34,7 @@ pub mod agent_tier;
 pub mod agent_views;
 pub mod api;
 pub mod approvals;
+pub mod audit;
 pub mod audit_log;
 pub mod author;
 pub mod caller;

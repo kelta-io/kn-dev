@@ -54,6 +54,8 @@ pub mod webhooks;
 pub mod wiring;
 
 #[cfg(test)]
+mod audit_it;
+#[cfg(test)]
 mod authz_it;
 #[cfg(test)]
 mod internal_it;

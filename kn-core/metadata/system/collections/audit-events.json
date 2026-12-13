@@ -76,6 +76,25 @@
       }
     },
     {
+      "name": "actorOrgNode",
+      "type": "LOOKUP",
+      "column": "actor_org_node_id",
+      "required": true,
+      "description": "The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work.",
+      "reference": {
+        "collection": "org-nodes"
+      }
+    },
+    {
+      "name": "actorOrgAssignment",
+      "type": "LOOKUP",
+      "column": "actor_org_assignment_id",
+      "description": "The assignment a user acted through (kn-dev spec p9/06 R56); null for system work and every other actor.",
+      "reference": {
+        "collection": "org-assignments"
+      }
+    },
+    {
       "name": "actorLogin",
       "type": "STRING",
       "validation": {

@@ -379,3 +379,25 @@ async fn delegated_call_audits_via(pool: PgPoolOptions, connect: PgConnectOption
         "a refused write audits nothing"
     );
 }
+
+/// Kn-dev spec p9/06 R56, R61: a file read's audit event names the reader's org node and
+/// assignment, the binding core signed into the call's `caller`.
+#[sqlx::test(migrations = false)]
+async fn file_read_audit_has_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = Stack::new(pool, connect).await;
+    let row = s.stored("cases", "r1", PDF).await;
+    let before = s.audit_payloads().await.len();
+    let path = format!("/attachments/{}/content", row.id);
+    let answer = s.route("content", Method::GET, &path, None).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let events = s.audit_payloads().await;
+    let issued: Vec<&Value> = events[before..]
+        .iter()
+        .filter(|e| e.to_string().contains("files.attachment.download-link-issued"))
+        .collect();
+    assert_eq!(issued.len(), 1, "{events:?}");
+    let binding = kn_service::assertion::testing::default_binding(s.tenant.as_uuid(), s.user);
+    let text = issued[0].to_string();
+    assert!(text.contains(&format!(r#""orgNode":"{}""#, binding.node)), "{text}");
+    assert!(text.contains(&format!(r#""orgAssignment":"{}""#, binding.assignment)), "{text}");
+}
