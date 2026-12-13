@@ -1407,12 +1407,10 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             .get(call.name)
             // Kn-dev spec p9/07 R33: a node admin's literal operation on an org-tree collection
             // is not refused here (its scope is the node admin's). Any other request treats a
-            // system collection placed in the tree (`org-assignments`) as `root`.
+            // node admin's placed collection (`org-assignments`) as `root`; kn-dev spec p9/06's
+            // placed system collections keep `node`.
             .filter(|_| !state.gate.node_admin(call.name))
-            .map(|collection| match collection.tree.scope {
-                core_model::TreeScope::Node => core_model::TreeScope::Root,
-                scope => scope,
-            }),
+            .map(|collection| core_model::tree::below_root_scope(call.name, collection.tree.scope)),
     ) {
         return Err(refused.into());
     }

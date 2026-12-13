@@ -89,7 +89,7 @@ fn render(name: &'static str, p: &str) -> Statements {
                                      attempts = attempts + 1 \
              WHERE id = (SELECT id FROM {p}job_queue WHERE tenant_id = $1 AND {CLAIMABLE} \
                          ORDER BY run_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) \
-             RETURNING tenant_id, id, org_node_id"
+             RETURNING tenant_id, id, org_node_id, org_assignment_id"
         )),
         load: s(format!(
             "SELECT kind, payload, attempts, max_attempts, backoff_seconds, timeout_seconds, last_error, \

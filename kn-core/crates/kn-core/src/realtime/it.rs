@@ -1765,7 +1765,13 @@ async fn one_user_two_bindings_decided_apart(pool: PgPoolOptions, connect: PgCon
             // The create raced the recompute, which holds the tenant's events and answers them
             // with one `resync`; once it is sent, the socket is live again.
             let again = h.create(tenant, json!({"name": "after the recompute"})).await;
-            assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+            // The first create's event may still arrive after the resync: it is delivered, not
+            // refused, so skip it.
+            let mut delivered = change(&mut root).await;
+            if delivered.1 == id {
+                delivered = change(&mut root).await;
+            }
+            assert_eq!(delivered, ("CREATED".to_owned(), again));
             break;
         }
         assert_eq!(message["type"], "record.changed", "{message}");
@@ -1839,7 +1845,13 @@ async fn a_suspended_ancestor_closes_a_socket_below_it(pool: PgPoolOptions, conn
         let message = next(&mut root).await;
         if message["type"] == "resync" {
             let again = h.create(tenant, json!({"name": "after the recompute"})).await;
-            assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+            // The first create's event may still arrive after the resync: it is delivered, not
+            // refused, so skip it.
+            let mut delivered = change(&mut root).await;
+            if delivered.1 == id {
+                delivered = change(&mut root).await;
+            }
+            assert_eq!(delivered, ("CREATED".to_owned(), again));
             break;
         }
         assert_eq!(message["type"], "record.changed", "{message}");
@@ -2308,7 +2320,13 @@ async fn profile_change_rescopes_a_node_socket(pool: PgPoolOptions, connect: PgC
         let message = next(&mut root).await;
         if message["type"] == "resync" {
             let again = h.create(tenant, json!({"name": "after the recompute"})).await;
-            assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+            // The first create's event may still arrive after the resync: it is delivered, not
+            // refused, so skip it.
+            let mut delivered = change(&mut root).await;
+            if delivered.1 == id {
+                delivered = change(&mut root).await;
+            }
+            assert_eq!(delivered, ("CREATED".to_owned(), again));
             break;
         }
         assert_eq!(message["type"], "record.changed", "{message}");

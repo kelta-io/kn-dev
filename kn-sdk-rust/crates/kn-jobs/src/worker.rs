@@ -444,10 +444,12 @@ impl Inner {
     /// Reads the job in a transaction bound at its node (kn-dev spec p9/06 R7), and runs R3's
     /// check there before any handler: the job and, when its context ended, why.
     async fn load(&self, claimed: &ClaimedJob, scope: TenantScope) -> Result<Option<(Job, Option<EndReason>)>> {
-        let mut tx = self
-            .db
-            .begin_tenant(&scope, kn_db::NodeBinding::node(claimed.node))
-            .await?;
+        // R3: the context's assignment is bound with the node, so the check reads its row.
+        let binding = match claimed.assignment {
+            Some(assignment) => kn_db::NodeBinding::assigned(claimed.node, assignment),
+            None => kn_db::NodeBinding::node(claimed.node),
+        };
+        let mut tx = self.db.begin_tenant(&scope, binding).await?;
         let row = sqlx::query(self.sql().load)
             .bind(claimed.id)
             .bind(claimed.tenant.as_uuid())

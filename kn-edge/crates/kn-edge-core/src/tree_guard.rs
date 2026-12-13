@@ -343,7 +343,9 @@ mod tests {
             ));
             seen += 1;
         }
-        assert!(seen > 200, "{seen}");
+        // A floor, not a count: it only shows the filter is not empty. Each slice that opens
+        // operations (p9/05–p9/07) lowers the number of `root-only` entries.
+        assert!(seen > 100, "{seen}");
     }
 
     fn reply_code(decision: Decision) -> (u16, String) {

@@ -66,8 +66,11 @@ impl NodeBinding {
     }
 
     /// A verified caller's node and the assignment the caller is bound through (kn-dev spec p9/02
-    /// R26): the assertion's `nid` and `aid`. The assignment is a fact the transaction carries
-    /// for its audit events (kn-dev spec p9/06 R56); it changes no setting and no policy.
+    /// R26): the assertion's `nid` and `aid`, or a hop of work at its node and the assignment the
+    /// work acts through (kn-dev spec p9/06 R1). The transaction carries it for its audit events
+    /// (R56), and below the root the `BEGIN` message sets it in
+    /// [`crate::policy::ASSIGNMENT_SETTING`], which `org_assignment`'s read policy reads so the
+    /// binding sees its own assignment row wherever it sits (R3).
     pub fn assigned(id: Uuid, assignment: Uuid) -> Self {
         Self(Binding::Node(id, Some(assignment), None))
     }
@@ -175,9 +178,15 @@ pub(crate) fn bound_role_statement(tenant: TenantId, node: uuid::Uuid) -> String
 }
 
 /// The binding's settings: `set_config('app.current_tenant_id', …), set_config('app.current_org_node', …)`,
-/// and `set_config('app.current_user_id', …)` for a binding below the root that names its user
-/// (kn-dev spec p9/07 R14). Only validated UUIDs are interpolated.
-pub(crate) fn binding_settings(tenant: TenantId, node: uuid::Uuid, user: Option<uuid::Uuid>) -> String {
+/// `set_config('app.current_user_id', …)` for a binding below the root that names its user
+/// (kn-dev spec p9/07 R14), and `set_config('app.current_org_assignment', …)` for one that names
+/// its assignment (kn-dev spec p9/06 R3). Only validated UUIDs are interpolated.
+pub(crate) fn binding_settings(
+    tenant: TenantId,
+    node: uuid::Uuid,
+    user: Option<uuid::Uuid>,
+    assignment: Option<uuid::Uuid>,
+) -> String {
     let mut settings = format!(
         "set_config('{BINDING}', '{tenant}', true), set_config('{}', '{}', true)",
         crate::policy::ORG_NODE_SETTING,
@@ -188,6 +197,13 @@ pub(crate) fn binding_settings(tenant: TenantId, node: uuid::Uuid, user: Option<
             ", set_config('{}', '{}', true)",
             crate::policy::USER_SETTING,
             user.hyphenated()
+        ));
+    }
+    if let Some(assignment) = assignment.filter(|_| node != tenant.as_uuid()) {
+        settings.push_str(&format!(
+            ", set_config('{}', '{}', true)",
+            crate::policy::ASSIGNMENT_SETTING,
+            assignment.hyphenated()
         ));
     }
     settings
@@ -354,7 +370,7 @@ impl Db {
                 "{begin}; SELECT {}, \
                  set_config('statement_timeout', '{}', true), \
                  set_config('idle_in_transaction_session_timeout', '{}', true)",
-                binding_settings(scope.id(), bound, node.user()),
+                binding_settings(scope.id(), bound, node.user(), node.assignment()),
                 millis(statement),
                 millis(idle_in_transaction),
             );
@@ -466,7 +482,7 @@ impl Db {
         let bound = node.resolve(scope.id())?;
         let sql = format!(
             "BEGIN; SET LOCAL ROLE {PLATFORM_ROLE}; SELECT {}",
-            binding_settings(scope.id(), bound, node.user())
+            binding_settings(scope.id(), bound, node.user(), node.assignment())
         );
         let tx = begin_detached(&self.pool, sql).await?;
         Ok(TenantTx::new(
@@ -586,7 +602,8 @@ impl<'db> TenantTx<'db> {
     }
 
     /// The bound assignment (kn-dev spec p9/06 R56): the caller's `aid` when the transaction was
-    /// begun with [`NodeBinding::assigned`], else `None` (a root binding, a run, a guest).
+    /// begun with [`NodeBinding::assigned`] (a verified caller, or a hop of work acting through it),
+    /// else `None` (a root label, system work, a guest).
     pub fn assignment(&self) -> Option<Uuid> {
         self.assignment
     }

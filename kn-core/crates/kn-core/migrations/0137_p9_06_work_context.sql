@@ -93,3 +93,12 @@ ALTER TABLE scheduled_job ADD COLUMN fan_out jsonb
     CONSTRAINT scheduled_job_fan_out_check CHECK (fan_out IS NULL OR jsonb_typeof(fan_out -> 'nodeType') = 'string');
 CREATE INDEX ix_scheduled_job_fan_out ON scheduled_job (tenant_id, (fan_out ->> 'nodeType')) WHERE fan_out IS NOT NULL;
 ALTER TABLE job_type ADD COLUMN fan_out boolean NOT NULL DEFAULT false;
+
+-- R3: a hop of work acting through an assignment above its node reads that assignment's row.
+-- `org_assignment`'s read policy (kn-dev spec p9/07 R14) gains the binding's own assignment
+-- (`id = app.current_org_assignment`, set by kn-db for a binding below the root that names its
+-- assignment, `NodeBinding::assigned`). Every write keeps the reach. kn-core's
+-- `schema::tests::org_assignment_policies_are_rendered` compares this text with kn-db's
+-- `policy::bound_user_tree_policies`.
+DROP POLICY org_node_reach ON public.org_assignment;
+CREATE POLICY org_node_reach ON public.org_assignment AS RESTRICTIVE FOR ALL TO SESSION_USER USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid) OR id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) OR service_principal)) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));

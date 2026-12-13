@@ -108,17 +108,18 @@ impl JobQueue {
                 continue;
             }
             let lease_id = Uuid::now_v7();
-            let claimed: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(self.sql.claim_one)
+            let claimed: Option<(Uuid, Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(self.sql.claim_one)
                 .bind(tenant.as_uuid())
                 .bind(lease_id)
                 .bind(lease.as_secs_f64())
                 .fetch_optional(tx.conn())
                 .await?;
-            if let Some((tenant_id, id, node)) = claimed {
+            if let Some((tenant_id, id, node, assignment)) = claimed {
                 return Ok(Some(ClaimedJob {
                     tenant: TenantId::from_uuid(tenant_id)?,
                     id,
                     node,
+                    assignment,
                     lease: lease_id,
                 }));
             }
@@ -234,6 +235,9 @@ pub struct ClaimedJob {
     pub id: Uuid,
     /// The node it runs at (kn-dev spec p9/06 R7): every transaction of the job binds it.
     pub node: Uuid,
+    /// The assignment it acts through (kn-dev spec p9/06 R3), `None` for system work: the
+    /// worker's first transaction binds it with the node, so R3's check reads its row.
+    pub assignment: Option<Uuid>,
     pub(crate) lease: Uuid,
 }
 

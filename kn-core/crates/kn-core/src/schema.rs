@@ -123,14 +123,23 @@ mod tests {
     }
 
     /// Kn-dev spec p9/07 R14: migration 0133 renders `org_assignment`'s policies exactly as kn-db's
-    /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does.
+    /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does;
+    /// kn-dev spec p9/06 R3: migration 0137 replaces `org_node_reach` (the bound assignment's
+    /// branch), so each policy's text is the last migration's that creates it.
     #[test]
     fn org_assignment_policies_are_rendered() {
         use kn_db::policy::{TreeScope, bound_user_tree_policies, tree_policies};
         let migration = include_str!("../migrations/0133_delegated_node_admin.sql");
+        let replaced = include_str!("../migrations/0137_p9_06_work_context.sql");
         for policy in bound_user_tree_policies() {
             let text = policy.create("public.org_assignment");
-            assert!(migration.contains(&text), "0133 lacks {text}");
+            let head = format!("CREATE POLICY {} ON public.org_assignment ", policy.name);
+            let last = if replaced.contains(&head) { replaced } else { migration };
+            assert!(
+                last.contains(&text),
+                "the last migration creating {} lacks {text}",
+                policy.name
+            );
         }
         for policy in tree_policies(TreeScope::Node { up: false }) {
             let text = policy.create("public.org_node_invitation");

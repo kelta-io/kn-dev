@@ -848,10 +848,15 @@ kn-dev spec p9/06 R56 (security paths: `kn-db`). Calls and struct literals of th
 change in consumers.
 
 - **`kn-db`**: `NodeBinding::assigned(node, assignment)` binds a verified user's node with the
-  assignment it came through (the assertion's `nid` and `aid`); `NodeBinding::node(id)` keeps no
-  assignment, and `NodeBinding::assignment()` reads it back. `TenantTx::assignment()` is the
-  transaction's assignment (`None` at a root binding made by `root(label)` and for `node(id)`).
-  The `BEGIN` message is unchanged: the assignment is the producer's, never the database's.
+  assignment it came through (the assertion's `nid` and `aid`), or a hop of work with the
+  assignment it acts through; `NodeBinding::node(id)` keeps no assignment, and
+  `NodeBinding::assignment()` reads it back. `TenantTx::assignment()` is the transaction's
+  assignment (`None` at a root binding made by `root(label)` and for `node(id)`). Below the root
+  the `BEGIN` message also sets `app.current_org_assignment` (`policy::ASSIGNMENT_SETTING`), which
+  `org_assignment`'s read policy reads (`id = <assignment>`, `bound_user_tree_policies`), so a hop
+  at a node reads the assignment it acts through when that sits above the node (R3's check, R11's
+  writer binding). kn-jobs' `NodeContext::binding()` and the worker's first transaction (the claim now
+  returns `ClaimedJob::assignment`) bind it.
 - **`kn-audit`**: `Actor.org_node` and `Actor.org_assignment` (`orgNode`, `orgAssignment` in
   kn-protocol `audit-event.v1`). `enqueue` places an actor the producer left unplaced: a user takes
   the transaction's `node()` and `assignment()`, every other actor the tenant's root with no

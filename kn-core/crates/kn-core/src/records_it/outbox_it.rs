@@ -153,8 +153,11 @@ async fn emitter_refuses_a_node_out_of_reach(pool: PgPoolOptions, connect: PgCon
         previous_org_node: None,
     };
 
+    // A hop of the admin's work at `a`, acting through its root assignment (R1, R3): the binding
+    // names the assignment, so the writer's binding is read there.
+    let acting = root_assignment(&h).await;
     let mut tx =
-        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::assigned(t.a, acting))
             .await
             .unwrap();
     for node in [t.b, t.root] {

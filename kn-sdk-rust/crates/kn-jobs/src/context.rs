@@ -242,9 +242,14 @@ impl NodeContext {
         self.assignment.is_none()
     }
 
-    /// The binding a transaction of this work opens with.
+    /// The binding a transaction of this work opens with: its node, and the assignment it acts
+    /// through when it has one (kn-dev spec p9/06 R3), so the hop reads that assignment's row
+    /// wherever it sits above the node.
     pub fn binding(&self) -> kn_db::NodeBinding {
-        kn_db::NodeBinding::node(self.node)
+        match self.assignment {
+            Some(assignment) => kn_db::NodeBinding::assigned(self.node, assignment),
+            None => kn_db::NodeBinding::node(self.node),
+        }
     }
 
     /// `boundAt` in microseconds since the epoch, as stored.
