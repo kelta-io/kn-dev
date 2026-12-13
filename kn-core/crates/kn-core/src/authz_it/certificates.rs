@@ -169,7 +169,7 @@ pub(crate) async fn the_keys_are_platform_credentials(pool: PgPoolOptions, conne
         assert!(!String::from_utf8_lossy(envelope).contains("PRIVATE KEY"));
     }
     let credentials: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM platform_credential) + (SELECT count(*) FROM credential_secret)",
+        "SELECT (SELECT count(*) FROM platform_credential) + (SELECT count(*) FROM credential)",
     )
     .fetch_one(&mut admin)
     .await
