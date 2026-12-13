@@ -280,6 +280,14 @@ pub mod reasons {
     pub const PROFILE_UNMAPPED: &str = "profile-unmapped";
     /// Kn-dev spec p5/07: a reapply that is off, or a pipeline refusal.
     pub const PROVISIONING_REFUSED: &str = "provisioning-refused";
+    /// Kn-dev spec p9/09 R15: a node-bound provider's email is at no `ACTIVE` email domain of
+    /// its node or below (core's `PROVISIONING_DOMAIN_NOT_VERIFIED` on a create too).
+    pub const EMAIL_DOMAIN_NOT_VERIFIED: &str = "email-domain-not-verified";
+    /// Kn-dev spec p9/09 R18: the method is offered to the user but allowed at none of their
+    /// live assignments' nodes.
+    pub const METHOD_NOT_ALLOWED: &str = "method-not-allowed";
+    /// Kn-dev spec p9/09 R35: the link was made at another node (or tenant-wide).
+    pub const LINK_NODE_MISMATCH: &str = "link-node-mismatch";
 }
 
 #[cfg(test)]

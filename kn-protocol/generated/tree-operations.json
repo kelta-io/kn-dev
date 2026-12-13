@@ -3145,6 +3145,18 @@
       "owner": "kn-identity",
       "base": "issuer",
       "tenant": true,
+      "pattern": "/assignment-picker/other",
+      "method": "GET",
+      "operationId": "assignmentPickerOther",
+      "file": "openapi/identity/oidc.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
       "pattern": "/auth/direct-login",
       "method": "POST",
       "operationId": "directLogin",
@@ -3451,6 +3463,18 @@
       "file": "openapi/identity/federated-identities.yaml",
       "tree": {
         "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/federation/discover",
+      "method": "POST",
+      "operationId": "federationDiscover",
+      "file": "openapi/identity/oidc.yaml",
+      "tree": {
+        "scope": "public"
       }
     },
     {

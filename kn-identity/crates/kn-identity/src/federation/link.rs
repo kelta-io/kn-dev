@@ -98,6 +98,70 @@ pub enum Resolved {
     },
 }
 
+/// Kn-dev spec p9/09 R15, the domain rule: a node-bound method's provider speaks only for an
+/// email at one of its `ACTIVE` email domains (core's `emailDomains`: the provider node and below),
+/// matched as R2 matches (the part after the last `@`, ASCII lower-cased, no subdomain). A
+/// tenant-wide method speaks for every email. No email, or no domain list, refuses.
+pub fn domain_allows(method: &SignInMethod, provider: &OidcProvider, email: Option<&str>) -> bool {
+    if method.org_node_id.is_none() {
+        return true;
+    }
+    let Some(domain) = email.and_then(super::discover::domain_of) else {
+        return false;
+    };
+    provider
+        .email_domains
+        .as_deref()
+        .is_some_and(|domains| domains.iter().any(|d| d.eq_ignore_ascii_case(&domain)))
+}
+
+/// [`domain_allows`] as a refusal (`email-domain-not-verified`, naming `user` once identified).
+///
+/// # Errors
+///
+/// The refusal.
+pub fn domain_rule(
+    method: &SignInMethod,
+    provider: &OidcProvider,
+    email: Option<&str>,
+    user: Option<Uuid>,
+) -> Result<(), Stop> {
+    if domain_allows(method, provider, email) {
+        Ok(())
+    } else {
+        Err(Stop::Refused(reasons::EMAIL_DOMAIN_NOT_VERIFIED, user))
+    }
+}
+
+/// Kn-dev spec p9/09 R18, R26: the method check's verdict as a refusal: `method-not-offered`
+/// when (a) refuses every live assignment, `method-not-allowed` when only the method's node or a
+/// node's allowed methods do. A user with no live assignment passes on the user type (p9/02 R13
+/// answers `access_denied` after the sign-in).
+///
+/// # Errors
+///
+/// The refusal.
+pub fn method_check(method: &SignInMethod, user_type: &str, live: &[LiveAssignment], user: Uuid) -> Result<(), Stop> {
+    match crate::assignments::verdict(method, user_type, live) {
+        crate::assignments::Verdict::Allowed => Ok(()),
+        crate::assignments::Verdict::NotOffered => Err(Stop::Refused(reasons::NOT_OFFERED, Some(user))),
+        crate::assignments::Verdict::NotAllowed => Err(Stop::Refused(reasons::METHOD_NOT_ALLOWED, Some(user))),
+    }
+}
+
+/// Kn-dev spec p9/09 R35: a link is used only at the node it was made at (`None`: tenant-wide).
+///
+/// # Errors
+///
+/// `link-node-mismatch`.
+pub fn link_node(link: &links::Link, method: &SignInMethod) -> Result<(), Stop> {
+    if link.org_node_id == method.org_node_id {
+        Ok(())
+    } else {
+        Err(Stop::Refused(reasons::LINK_NODE_MISMATCH, Some(link.user_id)))
+    }
+}
+
 /// A lookup match of a principal (the linked path reads the user by id, not by email).
 pub fn match_of(p: &Principal) -> LoginMatch {
     LoginMatch {
@@ -132,9 +196,7 @@ pub async fn admit_user(
 ) -> Result<(Principal, Vec<LiveAssignment>), Stop> {
     let principal = check_user(state, ctx, user).await?;
     let live = live_of(state, ctx, &principal).await?;
-    if !crate::assignments::allows_any(method, &principal.user_type, &live) {
-        return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)));
-    }
+    method_check(method, &principal.user_type, &live, user)?;
     Ok((principal, live))
 }
 
@@ -203,6 +265,9 @@ pub async fn resolve(
     .await
     .ok_or(Stop::Unavailable)?;
     if let Some(link) = existing {
+        // Kn-dev spec p9/09 R35: a link made at another node (or tenant-wide) is not used here,
+        // so a provider re-created elsewhere adopts none of the issuer's links.
+        link_node(&link, method)?;
         return linked(state, ctx, method, provider, claimed, link.id, link.user_id).await;
     }
     let Some(email) = claimed.email.filter(|e| !e.is_empty()) else {
@@ -211,6 +276,10 @@ pub async fn resolve(
     if !(claimed.email_verified || provider.email_trust == TRUST_ASSERTED) {
         return Err(Stop::Refused(reasons::EMAIL_UNVERIFIED, None).into());
     }
+    // Kn-dev spec p9/09 R15: an unlinked identity's verified email, before the lookup, so a JIT
+    // create, a `verified-email` link and a `confirm-password` page are all judged before any
+    // write.
+    domain_rule(method, provider, Some(email), None)?;
     let found = match state.core.lookup(ctx.id(), email).await {
         // ASCII case-insensitive only: a lookup that folds more is no match (C11).
         Ok(m) if m.email.eq_ignore_ascii_case(email) => m,
@@ -274,6 +343,8 @@ async fn linked(
     user: Uuid,
 ) -> Result<Resolved, Refused> {
     let principal = check_user(state, ctx, user).await?;
+    // Kn-dev spec p9/09 R15: a linked identity speaks for the user's current email.
+    domain_rule(method, provider, principal.email.as_deref(), Some(user))?;
     let (found, provisioned) = reapply_and_offer(state, ctx, method, provider, claimed, match_of(&principal)).await?;
     Ok(Resolved::Linked {
         link,
@@ -295,6 +366,11 @@ async fn reapply_and_offer(
 ) -> Result<(LoginMatch, Option<&'static str>), Refused> {
     let user = found.user_id;
     let mut provisioned = None;
+    // Kn-dev spec p9/09 R18: the method check before the reapply writes anything.
+    found.assignments = crate::assignments::live_of(state, ctx.id(), user, Some(found.email.as_str()))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
+    method_check(method, &found.user_type, &found.assignments, user)?;
     if let Some(provisioning) = provider.provisioning.as_ref().filter(|p| p.reapply) {
         let answer = provision::call(
             state,
@@ -317,13 +393,12 @@ async fn reapply_and_offer(
             profile_name: answer.user.profile_name.clone(),
             ..found
         };
-    }
-    // Kn-dev spec p9/02 R33: the live assignments after the reapply, which may have changed them.
-    found.assignments = crate::assignments::live_of(state, ctx.id(), user, Some(found.email.as_str()))
-        .await
-        .map_err(|_| Stop::Unavailable)?;
-    if !crate::assignments::allows_any(method, &found.user_type, &found.assignments) {
-        return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)).into());
+        // Kn-dev spec p9/02 R33: the live assignments after the reapply, which may have changed
+        // them, judged again.
+        found.assignments = crate::assignments::live_of(state, ctx.id(), user, Some(found.email.as_str()))
+            .await
+            .map_err(|_| Stop::Unavailable)?;
+        method_check(method, &found.user_type, &found.assignments, user)?;
     }
     Ok((found, provisioned))
 }
@@ -368,6 +443,7 @@ pub async fn write(
     subject: &Secret<String>,
     provider: &str,
     email: &str,
+    org_node: Option<Uuid>,
 ) -> Result<Uuid, Stop> {
     let user = lock.user();
     let current = links::by_subject(tx, issuer, subject.expose())
@@ -376,6 +452,10 @@ pub async fn write(
     match plan {
         Plan::Existing(id) => {
             match current {
+                // Kn-dev spec p9/09 R35: the link's node, re-read under the lock.
+                Some(link) if link.id == *id && link.user_id == user && link.org_node_id != org_node => {
+                    return Err(Stop::Refused(reasons::LINK_NODE_MISMATCH, Some(user)));
+                }
                 Some(link) if link.id == *id && link.user_id == user => {}
                 _ => return Err(Stop::Refused(reasons::NO_ACCOUNT, Some(user))),
             }
@@ -397,7 +477,7 @@ pub async fn write(
                 return Err(Stop::Refused(reasons::ALREADY_LINKED, Some(user)));
             }
             let id = Uuid::now_v7();
-            if !links::insert(tx, lock, id, provider, issuer, subject.expose(), via, email)
+            if !links::insert(tx, lock, id, provider, issuer, subject.expose(), via, email, org_node)
                 .await
                 .map_err(|_| Stop::Unavailable)?
             {

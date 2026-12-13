@@ -591,8 +591,8 @@ async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d S
         }
     }
     let found = &locked.found;
-    locked
-        .data
+    let data = &locked.data;
+    let method = data
         .methods
         .iter()
         .find(|m| {
@@ -601,7 +601,18 @@ async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d S
                 && value.method_id.is_none_or(|id| m.id == id)
                 && crate::assignments::allows_any(m, &found.user_type, &found.assignments)
         })
-        .ok_or(Stop::Changed)
+        .ok_or(Stop::Changed)?;
+    // Kn-dev spec p9/09 R15: a federated ticket's domain rule again (the email is the user's:
+    // an unlinked identity's matched it, p5/06 C11).
+    if value.federation.is_some() {
+        let speaks = data
+            .oidc_method(&value.method)
+            .is_some_and(|(_, provider)| crate::federation::link::domain_allows(method, provider, Some(&found.email)));
+        if !speaks {
+            return Err(Stop::Changed);
+        }
+    }
+    Ok(method)
 }
 
 /// The sign-in form again with "Your account changed meanwhile. Sign in again." (C6): the ticket
@@ -1277,6 +1288,8 @@ async fn complete_locked(
                 &subject,
                 &fed.provider,
                 &locked.found.email,
+                // Kn-dev spec p9/09 R35: the link carries the method's node.
+                done.method().and_then(|m| m.node),
             )
             .await
             .map_err(|stop| match stop {
