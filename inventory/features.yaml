@@ -1579,6 +1579,10 @@
     - "kn-dev:acceptance/org-tree/tests/read-surfaces.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/realtime.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/tagging.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/async-surfaces.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/audit.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/files-mcp.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/flows.spec.ts"
   notes: |
     planned: slice p9/03
     planned: slice p9/04 (x-kn-tree on every operation and its lint)
@@ -4619,9 +4623,12 @@
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
-  tests: []
+    - "kn-dev:specs/p9/09-customer-identity.md"
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/email-domains.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/node-identity.spec.ts"
   notes: |
-    planned: slice p9/09
+    planned: slice p9/09 (spec reviewed 2026-12-13, security; §5 Q1–Q5 decided as recommended; black-box cases in acceptance/org-tree/, tagged @p9-09)
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
