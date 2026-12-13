@@ -10,7 +10,7 @@ import { test, expect } from '@playwright/test';
 import { admin, call, checkHeadroom, expectError, expectStatus, isRecord, resourceOf } from '../support/org-tree';
 import { buildWorld, recordAt, tearDown, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 test.describe('P9.03 surface', forSlice('p9/03'), () => {
   test.skip(issuer === null || oidcClient === null, SIGN_IN_WAIT);
@@ -38,14 +38,19 @@ test.describe('P9.03 surface', forSlice('p9/03'), () => {
     }
     // R35: core's own refusal answers a route that matches R34's shape `GET /api/*/*` but is not a
     // record route
-    expectError(await call(request, w().atA, 'GET', `/api/collection-definitions/${w().nodeCol.name}`), 403, 'ORG_NODE_NOT_ENFORCED');
+    // until spec p9/05 R23 makes the definitions `self` (p9/05 C7)
+    if (!sliceBuilt('p9/05')) {
+      expectError(await call(request, w().atA, 'GET', `/api/collection-definitions/${w().nodeCol.name}`), 403, 'ORG_NODE_NOT_ENFORCED');
+    }
     // the root binding is unchanged (R37)
     expectStatus(await call(request, admin, 'GET', '/api/users?page[size]=1'), 200);
   });
 
   test('_aggregate is refused off the root', async ({ request }) => {
-    // R34, R36: an underscore subresource stays closed until slice 05
-    for (const sub of ['_aggregate', '_search']) {
+    // R34, R36: an underscore subresource stays closed until slice 05; spec p9/05 C7 opens
+    // `_aggregate` (its cases are read-surfaces.spec.ts), and `/api/{collection}/_search` is no route
+    const subs = sliceBuilt('p9/05') ? ['_search'] : ['_aggregate', '_search'];
+    for (const sub of subs) {
       const result = await call(request, w().atA, 'GET', `/api/${w().nodeCol.name}/${sub}`);
       expectError(result, 403, 'ORG_NODE_NOT_ENFORCED');
     }

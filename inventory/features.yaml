@@ -1576,6 +1576,9 @@
     - "kn-dev:acceptance/org-tree/tests/placement.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/reach.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/surface.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/read-surfaces.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/realtime.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/tagging.spec.ts"
   notes: |
     planned: slice p9/03
     planned: slice p9/04 (x-kn-tree on every operation and its lint)

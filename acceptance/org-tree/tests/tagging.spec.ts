@@ -87,6 +87,28 @@ const OPEN = [
   )
   .sort();
 
+/**
+ * The operations slice p9/05 opens (spec p9/05 → The tags, C7), open once its implementation PR
+ * removes `p9/05` from `tree-state.json`'s `pendingSlices` (spec R5).
+ */
+const OPEN_P905 = [
+  'GET /api/_search', 'GET /api/{collection}/_aggregate',
+  'GET /api/{collection}/{id}/_history', 'GET /api/{collection}/{id}/_history/{version}', 'GET /api/{collection}/{id}/_diff',
+  'GET /api/metric-definitions', 'GET /api/metric-definitions/{name}', 'GET /api/metric-definitions/{name}/results', 'GET /api/metric-definitions/{name}/drivers',
+  'GET /api/collection-definitions', 'GET /api/collection-definitions/{name}', 'GET /api/ui-views/{name}/render', 'GET /ws/realtime',
+].map((op) => `${CORE} ${op}`);
+
+const STATE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'kn-protocol', 'schemas', 'tree', 'tree-state.json');
+
+/** `tree-state.json`'s `pendingSlices` (spec R5). */
+function pendingSlices(): string[] {
+  const parsed: unknown = JSON.parse(readFileSync(STATE, 'utf8'));
+  if (!isRecord(parsed) || !Array.isArray(parsed.pendingSlices)) {
+    throw new Error(`${STATE}: no pendingSlices list (spec R5)`);
+  }
+  return parsed.pendingSlices.map(String);
+}
+
 const ORG_NODE_NOT_ENFORCED = 'ORG_NODE_NOT_ENFORCED';
 
 test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
@@ -167,7 +189,9 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
       .filter((op) => op.tree.scope === 'reach' || op.tree.scope === 'self' || op.tree.scope === 'subtree-admin')
       .map((op) => `${op.owner} ${op.method} ${op.pattern}`)
       .sort();
-    expect(open).toEqual(OPEN);
+    // spec p9/05 C7: once p9/05 is built, its operations are open too
+    const expected = pendingSlices().includes('p9/05') ? OPEN : [...OPEN, ...OPEN_P905].sort();
+    expect(open).toEqual(expected);
   });
 
   test('the caller\'s own routes admit a non-root binding', async ({ request }) => {
