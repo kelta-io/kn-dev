@@ -177,6 +177,32 @@ fn branch_statement(
     branch: &Branch,
     limit: u64,
 ) -> Result<SelectStatement, DbError> {
+    let source = if branch.scope.is_all() {
+        None
+    } else {
+        Some(Source::of(tx, &branch.collection)?)
+    };
+    Ok(branch_select(
+        tenant(tx),
+        plan,
+        branch.id,
+        &branch.fields,
+        &branch.scope,
+        source.as_ref(),
+        limit,
+    ))
+}
+
+/// [`branch_statement`]'s text, from the tenant and, for a narrowed scope, the live table.
+fn branch_select(
+    tenant: Uuid,
+    plan: &SearchPlan,
+    collection: Uuid,
+    fields: &[Uuid],
+    scope: &ReadScope,
+    source: Option<&Source>,
+    limit: u64,
+) -> SelectStatement {
     let q = || tsquery(&plan.config, &plan.query);
     let rank = Func::cust(Alias::new("ts_rank")).arg(doc("tsv")).arg(q()).arg(1);
     let score = Func::cast_as(
@@ -189,19 +215,20 @@ fn branch_statement(
         .expr(doc("record_id"))
         .expr_as(score, Alias::new("score"))
         .from_as((Alias::new("kn_data"), Alias::new("search_document")), Alias::new(D))
-        .and_where(doc("tenant_id").eq(tenant(tx)))
-        .and_where(doc("collection_id").eq(branch.id))
+        .and_where(doc("tenant_id").eq(tenant))
+        .and_where(doc("collection_id").eq(collection))
         .and_where(
             doc("field_id").eq(sea_query::extension::postgres::PgFunc::any(Expr::val(
-                branch.fields.clone(),
+                fields.to_vec(),
             ))),
         )
         .and_where(doc("tsv").matches(q()));
-    if !branch.scope.is_all() {
+    if let (false, Some(source)) = (scope.is_all(), source) {
         // The scope's conditions on the live table: rows the caller cannot read are never in
-        // this branch's result (C6).
-        let source = Source::of(tx, &branch.collection)?;
-        let mut readable = filtered_by(&source, branch.scope.conditions());
+        // this branch's result (C6). A binding below the root always has a reach here (kn-dev
+        // spec p9/03 R20, p9/05 R6), so the restriction is always rendered at a node; the
+        // document carries no node (R7) and the live record decides.
+        let mut readable = filtered_by(source, scope.conditions());
         readable.expr(Expr::col((Alias::new("t"), Alias::new("id"))));
         select.and_where(doc("record_id").in_subquery(readable));
     }
@@ -211,7 +238,7 @@ fn branch_statement(
         .order_by(Alias::new("score"), Order::Desc)
         .order_by((Alias::new(D), Alias::new("record_id")), Order::Asc)
         .limit(limit);
-    Ok(select)
+    select
 }
 
 /// The rank order: score, then collection, then record (R2).
@@ -306,8 +333,11 @@ impl SearchBackend for PgBackend {
             for branch in &plan.branches {
                 let statement = branch_statement(tx, plan, branch, limit)?;
                 let (text, values) = statement.build_sqlx(PostgresQueryBuilder);
+                // Kn-dev spec p9/05 R3: unnamed for every binding: a cached generic plan would
+                // freeze one reach's estimate for every other.
                 let rows = QueryBuilder::<Postgres>::with_arguments(text, values)
                     .build()
+                    .persistent(false)
                     .fetch_all(tx.conn())
                     .await?;
                 for row in rows {
@@ -322,5 +352,31 @@ impl SearchBackend for PgBackend {
             candidates.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             Ok(candidates)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Kn-dev spec p9/05 R6: a scope below the root carries a reach (p9/03 R20), is never
+    /// `is_all()`, and so always renders the live table's restriction with the reach in it; a
+    /// root binding's scope renders none, as before.
+    #[test]
+    fn non_root_scope_renders_the_restriction() {
+        let tenant = Uuid::now_v7();
+        let plan = SearchPlan::new(Vec::new(), "english".into(), "word:*".into());
+        let source = Source::for_test("t_widgets", tenant);
+        let node = Uuid::now_v7();
+        let at_node = ReadScope::testing_all().with_reach(core_query::grammar::Reach::Nodes(vec![node].into()));
+        assert!(!at_node.is_all());
+        let (text, _) = branch_select(tenant, &plan, Uuid::now_v7(), &[], &at_node, Some(&source), 10)
+            .build_sqlx(PostgresQueryBuilder);
+        assert!(str::contains(&text, r#""record_id" IN (SELECT"#), "{text}");
+        assert!(str::contains(&text, r#""org_node_id" = ANY("#), "the reach is in the restriction: {text}");
+        let root = ReadScope::testing_all();
+        let (text, _) =
+            branch_select(tenant, &plan, Uuid::now_v7(), &[], &root, Some(&source), 10).build_sqlx(PostgresQueryBuilder);
+        assert!(!str::contains(&text, "IN (SELECT"), "the root reads every document: {text}");
     }
 }

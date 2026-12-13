@@ -739,6 +739,7 @@ impl SystemCollectionRegistry {
                 read_only: true,
                 module_write: None,
                 writable_by: None,
+        tree_scope: None,
                 native_write: None,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
@@ -1407,7 +1408,8 @@ fn resolve(
         tree: if origin == Origin::User {
             crate::Tree::default()
         } else {
-            crate::Tree::ROOT
+            // Kn-dev spec p9/05 R26: the package's `treeScope`, `root` when absent.
+            spec.tree_scope.map_or(crate::Tree::ROOT, crate::SystemTreeScope::tree)
         },
         to_many: Vec::new(),
         rollups: Vec::new(),

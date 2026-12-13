@@ -147,7 +147,7 @@ pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
 pub fn tree_policies(tree: Tree) -> kn_db::TreeScope {
     match tree.scope {
         TreeScope::Node => kn_db::TreeScope::Node { up: tree.up() },
-        TreeScope::Tenant | TreeScope::Root => kn_db::TreeScope::Tenant,
+        TreeScope::Tenant | TreeScope::Root | TreeScope::RootWrite => kn_db::TreeScope::Tenant,
     }
 }
 

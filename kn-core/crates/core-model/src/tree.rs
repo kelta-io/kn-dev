@@ -39,11 +39,16 @@ pub enum TreeScope {
     Tenant,
     /// A system collection: only a root binding reaches it through the API.
     Root,
+    /// A system collection every binding reads under the profile's grants, whose shared rows only
+    /// a root binding writes (kn-dev spec p9/05 R26): configuration with no node. Its personal
+    /// rows, when it has a `personalField`, are written at every binding through the personal
+    /// routes. A user collection never takes it.
+    RootWrite,
 }
 
 impl TreeScope {
     /// Every value, in the contract's order.
-    pub const ALL: [TreeScope; 3] = [TreeScope::Node, TreeScope::Tenant, TreeScope::Root];
+    pub const ALL: [TreeScope; 4] = [TreeScope::Node, TreeScope::Tenant, TreeScope::Root, TreeScope::RootWrite];
 
     /// The stored and served value.
     pub fn as_str(self) -> &'static str {
@@ -51,6 +56,7 @@ impl TreeScope {
             TreeScope::Node => "node",
             TreeScope::Tenant => "tenant",
             TreeScope::Root => "root",
+            TreeScope::RootWrite => "root-write",
         }
     }
 
@@ -116,6 +122,18 @@ impl Tree {
         Tree { scope, reads }
     }
 
+    /// A `root-write` system collection's (kn-dev spec p9/05 R26).
+    pub const ROOT_WRITE: Tree = Tree {
+        scope: TreeScope::RootWrite,
+        reads: TreeReads::Down,
+    };
+
+    /// Whether a binding below the root reads it at all: `node` and `tenant` collections, and a
+    /// `root-write` system collection (kn-dev spec p9/05 R2, R25); never a `root` one.
+    pub fn read_off_root(self) -> bool {
+        self.scope != TreeScope::Root
+    }
+
     /// Whether descendants also read an ancestor's rows.
     pub fn up(self) -> bool {
         self.scope == TreeScope::Node && self.reads == TreeReads::DownAndUp
@@ -178,5 +196,18 @@ mod tests {
         assert!(!tenant.up());
         assert_eq!(tenant.served_reads(), None);
         assert_eq!(Tree::ROOT.served_reads(), None);
+    }
+
+    /// Kn-dev spec p9/05 R26: `root-write` is a fourth value; a stored one reads back, with no
+    /// `treeReads`, and only `root` is unread below the root.
+    #[test]
+    fn root_write_round_trips() {
+        assert_eq!(TreeScope::parse("root-write"), Some(TreeScope::RootWrite));
+        let tree = Tree::stored(Some("root-write"), Some("down-and-up"));
+        assert_eq!(tree, Tree::ROOT_WRITE);
+        assert_eq!(tree.served_reads(), None);
+        assert!(!tree.up());
+        assert!(tree.read_off_root());
+        assert!(!Tree::ROOT.read_off_root());
     }
 }

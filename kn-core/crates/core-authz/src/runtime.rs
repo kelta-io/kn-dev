@@ -71,6 +71,10 @@ pub struct FieldDecision {
     /// For a collection with `readThrough` (spec p2/28 C13): the ids of the collections the
     /// caller may read, by the same bundle. `None` on every other collection.
     pub readable_collections: Option<Vec<Uuid>>,
+    /// Of [`Self::readable_collections`], the ids of the collections whose `treeScope` is `root`
+    /// (kn-dev spec p9/05 R25): a binding below the root reads none of them, so `read_scope`
+    /// takes them out there. Empty on every other collection.
+    pub root_collections: Vec<Uuid>,
     /// For `approval-requests` and `approval-assignments` (kn-dev spec p3/11 C13): whether the
     /// caller is an approvals admin, and the user collections it reads every row of. `None` on
     /// every other collection.
@@ -1088,6 +1092,7 @@ impl TenantAuthorization {
             governance: false,
             readable_identities: Default::default(),
             readable_collections: None,
+            root_collections: Vec::new(),
             approvals: None,
         };
         let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
@@ -1147,15 +1152,31 @@ impl TenantAuthorization {
                     .map(|fields| fields.access(collection.name()))
                     .unwrap_or_default();
                 let readable_identities = bundle.fields.readable_identities(collection.name(), &access);
-                let readable_collections = collection.spec.read_through.as_ref().map(|_| {
-                    bundle
-                        .input
-                        .collections
-                        .iter()
-                        .filter(|other| settled(bundle.compiled.decide(subject, other.id, Action::Read)).allows())
-                        .map(|other| other.id)
-                        .collect()
-                });
+                let readable: Option<Vec<&crate::compiler::CollectionInput>> =
+                    collection.spec.read_through.as_ref().map(|_| {
+                        bundle
+                            .input
+                            .collections
+                            .iter()
+                            .filter(|other| settled(bundle.compiled.decide(subject, other.id, Action::Read)).allows())
+                            .collect()
+                    });
+                // Kn-dev spec p9/05 R25: a system collection is `root` unless its served
+                // definition says otherwise; a user collection never is.
+                let root_collections = readable
+                    .iter()
+                    .flatten()
+                    .filter(|other| {
+                        other.access.system
+                            && bundle
+                                .served
+                                .get(&other.access.name)
+                                .is_none_or(|(_, served)| served.tree.scope == core_model::TreeScope::Root)
+                    })
+                    .map(|other| other.id)
+                    .collect();
+                let readable_collections =
+                    readable.map(|readable| readable.into_iter().map(|other| other.id).collect());
                 let approvals = crate::approvals::is_scoped(collection.name()).then(|| {
                     let admin = match subject {
                         Subject::User(principal) => {
@@ -1187,6 +1208,7 @@ impl TenantAuthorization {
                     governance,
                     readable_identities,
                     readable_collections,
+                    root_collections,
                     approvals,
                 })
             })

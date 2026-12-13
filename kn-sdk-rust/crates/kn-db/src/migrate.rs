@@ -702,8 +702,10 @@ async fn grant_differences(
 /// `TO SESSION_USER` ones) or `kn_org_root`. A changed `DATABASE_URL` login would otherwise run
 /// with no reach policy at all.
 pub(crate) async fn tree_policy_role_problems(conn: &mut PgConnection) -> Result<Vec<String>, sqlx::Error> {
+    // Kn-dev spec p9/05 R26: the `root-write` policies name the app role too.
     let names: Vec<String> = crate::policy::TREE_POLICY_NAMES
         .iter()
+        .chain(crate::policy::ROOT_WRITE_POLICY_NAMES.iter())
         .map(|n| (*n).to_owned())
         .collect();
     let root_names: Vec<String> = crate::policy::TREE_POLICY_NAMES

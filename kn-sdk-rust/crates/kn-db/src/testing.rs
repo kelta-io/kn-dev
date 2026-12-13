@@ -602,7 +602,8 @@ pub enum Convention {
     Names,
     /// 8 (kn-dev spec p9/03 R12): a tenant table is tree-scoped: `org_node_id uuid NOT NULL`, its
     /// node-order index `no_<t>` and exactly one tree policy set (with `ck_<t>_root` for a
-    /// `tenant` set), or an exception says why not.
+    /// `tenant` set), or a `root-write` table (kn-dev spec p9/05 R26: no `org_node_id`, no tree
+    /// policy, and exactly the three `org_root_write_*` policies), or an exception says why not.
     TreeScoped,
 }
 
@@ -735,7 +736,7 @@ struct Table {
     policies: Vec<Policy>,
 }
 
-/// Checks every table in `schemas` against schema conventions 1–4, 6 and 7 and names every
+/// Checks every table in `schemas` against schema conventions 1–4, 6, 7 and 8 and names every
 /// violation, except those `exceptions` waive. A table in `public` is named by its name, a table
 /// in another schema (a tenant's data schema, spec p1/07 Q7) by `<schema>.<table>`, in
 /// violations and exceptions alike. Run it on a migrated test database with the repo's own
@@ -856,9 +857,11 @@ fn waive(found: Vec<Violation>, exceptions: &[Exception]) -> Vec<Violation> {
     kept
 }
 
-/// A table's tree facts: its tree policies and whether `no_<t>` is the node-order index.
+/// A table's tree facts: its tree policies, its `root-write` policies and whether `no_<t>` is the
+/// node-order index.
 struct Tree {
     policies: Vec<crate::policy::PolicyForm>,
+    root_write: Vec<crate::policy::PolicyForm>,
     node_order: bool,
 }
 
@@ -876,10 +879,12 @@ async fn read_tree(tx: &mut PlatformTx<'_>, qualified_name: &str) -> std::result
     let Some(oid) = oid.and_then(|o| u32::try_from(o).ok()) else {
         return Ok(Tree {
             policies: Vec::new(),
+            root_write: Vec::new(),
             node_order: false,
         });
     };
     let policies = crate::policy::read_tree_policies(&mut *conn, oid).await?;
+    let root_write = crate::policy::read_policies(&mut *conn, oid, &crate::policy::ROOT_WRITE_POLICY_NAMES).await?;
     let columns: Option<Vec<String>> = sqlx::query_scalar(
         "SELECT ARRAY(SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY u(n, o) \
                 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.n ORDER BY u.o) \
@@ -892,6 +897,7 @@ async fn read_tree(tx: &mut PlatformTx<'_>, qualified_name: &str) -> std::result
     .await?;
     Ok(Tree {
         policies,
+        root_write,
         node_order: columns.is_some_and(|c| c == crate::ddl::NODE_ORDER_COLUMNS),
     })
 }
@@ -904,6 +910,9 @@ fn check_tree(
     forms: &[(crate::TreeScope, Vec<crate::policy::PolicyForm>)],
     violation: &mut impl FnMut(Convention, String),
 ) {
+    if !tree.root_write.is_empty() {
+        return check_root_write(table, tree, forms, violation);
+    }
     let column = crate::policy::ORG_NODE_COLUMN;
     match table.columns.iter().find(|c| c.name == column) {
         Some(c) if c.data_type == "uuid" && c.not_null && c.default.is_none() => {}
@@ -952,6 +961,74 @@ fn check_tree(
     }
 }
 
+/// Convention 8 for a `root-write` table (kn-dev spec p9/05 R26): no `org_node_id`, no tree
+/// policy, and exactly the three `org_root_write_*` policies, restrictive, on the application role
+/// (the role the probe's `org_node_reach` names), with one expression: `false`, or one column `IS
+/// NOT NULL`.
+fn check_root_write(
+    table: &Table,
+    tree: &Tree,
+    forms: &[(crate::TreeScope, Vec<crate::policy::PolicyForm>)],
+    violation: &mut impl FnMut(Convention, String),
+) {
+    let column = crate::policy::ORG_NODE_COLUMN;
+    if table.columns.iter().any(|c| c.name == column) {
+        violation(Convention::TreeScoped, format!("a root-write table has {column}"));
+    }
+    if !tree.policies.is_empty() {
+        violation(
+            Convention::TreeScoped,
+            "a root-write table has tree policies beside its root-write set".into(),
+        );
+    }
+    let app_roles = forms
+        .iter()
+        .find(|(scope, _)| *scope == crate::TreeScope::Node { up: false })
+        .and_then(|(_, set)| set.iter().find(|p| p.name == "org_node_reach"))
+        .map(|p| p.roles.clone());
+    let names: Vec<&str> = tree.root_write.iter().map(|p| p.name.as_str()).collect();
+    let rule = tree
+        .root_write
+        .iter()
+        .find_map(|p| p.check.clone().or_else(|| p.using.clone()));
+    let rule_ok = rule.as_deref().is_some_and(|rule| {
+        rule == crate::policy::root_write_rule(None)
+            || table
+                .columns
+                .iter()
+                .any(|c| rule == crate::policy::root_write_rule(Some(&c.name)))
+    });
+    let shaped = names == crate::policy::ROOT_WRITE_POLICY_NAMES
+        && rule_ok
+        && tree.root_write.iter().all(|p| {
+            let (using, check) = match p.name.as_str() {
+                "org_root_write_insert" => (false, true),
+                "org_root_write_update" => (true, true),
+                _ => (true, false),
+            };
+            let command = match p.name.as_str() {
+                "org_root_write_insert" => "a",
+                "org_root_write_update" => "w",
+                _ => "d",
+            };
+            p.restrictive
+                && p.command == command
+                && app_roles.as_ref() == Some(&p.roles)
+                && p.using.is_some() == using
+                && p.check.is_some() == check
+                && [&p.using, &p.check].into_iter().flatten().all(|e| Some(e) == rule.as_ref())
+        });
+    if !shaped {
+        violation(
+            Convention::TreeScoped,
+            format!(
+                "its root-write policies ({}) are not the root-write set (kn-dev spec p9/05 R26)",
+                names.join(", ")
+            ),
+        );
+    }
+}
+
 fn check_policy(
     table: &Table,
     column: &str,
@@ -967,7 +1044,11 @@ fn check_policy(
     for other in table
         .policies
         .iter()
-        .filter(|p| p.name != "tenant_isolation" && !crate::policy::TREE_POLICY_NAMES.contains(&p.name.as_str()))
+        .filter(|p| {
+            p.name != "tenant_isolation"
+                && !crate::policy::TREE_POLICY_NAMES.contains(&p.name.as_str())
+                && !crate::policy::ROOT_WRITE_POLICY_NAMES.contains(&p.name.as_str())
+        })
     {
         violation(
             Convention::OnePolicyForm,

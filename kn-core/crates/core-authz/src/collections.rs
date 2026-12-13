@@ -400,6 +400,22 @@ fn removed(view: Option<&CallerDefinitions>, row: &core_metadata::store::Record)
     view.zip(id).is_some_and(|(view, id)| view.removed_rows.contains(&id))
 }
 
+/// Whether `caller` is bound at the tenant's root (kn-dev spec p9/03 R1).
+fn at_root(caller: &Caller) -> bool {
+    caller.binding.is_root(caller.tenant.id.as_uuid())
+}
+
+/// Whether `name`'s definition is served at a binding (kn-dev spec p9/05 R23): at the root every
+/// one; below it, every collection but a `root` one (every system collection but `root-write`
+/// ones). The route's Cedar read of `collections` stays its gate: it serves definitions, not
+/// `collections` rows, and a definition holds no record data.
+fn defined_at(at_root: bool, registry: &core_model::SystemCollectionRegistry, name: &str) -> bool {
+    at_root
+        || registry
+            .get(name)
+            .is_none_or(|collection| collection.tree.scope != core_model::TreeScope::Root)
+}
+
 /// `GET /{slug}/api/collection-definitions/{name}`.
 pub(crate) async fn definition(
     State(state): State<AuthzState>,
@@ -441,6 +457,14 @@ async fn definition_once(
             crate::access::Action::Read,
             "read",
         )?;
+    }
+    // Kn-dev spec p9/05 R23: below the root a `root` collection is answered as an unknown one.
+    if !defined_at(at_root(&caller), registry, &name) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            COLLECTION_NOT_FOUND,
+            format!("Collection not found: {name}"),
+        ));
     }
     let mut tx = state
         .db
@@ -845,8 +869,11 @@ async fn definitions_once(
     // must not read or build every collection's definition.
     let read = async {
         let active = collection_schema::active_collections(&mut Tx::Tenant(&mut tx), registry).await?;
+        // Kn-dev spec p9/05 R23: below the root the `root` collections are left out.
+        let at_root = at_root(&caller);
         let mut listed: Vec<String> = active
             .names()
+            .filter(|name| defined_at(at_root, registry, name))
             .filter(|name| names.iter().all(|set| set.contains(*name)))
             .map(str::to_owned)
             .collect();
@@ -915,4 +942,47 @@ async fn definitions_once(
         .meta("page", page_meta(number, size, total, pages, requested))
         .links(page_links);
     Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    /// Kn-dev spec p9/05 R23: below the root the definitions leave out every `root` collection
+    /// (its `{name}` is `404 COLLECTION_NOT_FOUND`, as an unknown one); a `root-write` system
+    /// collection and every user collection (not in the registry) stay. The root serves all (R28).
+    fn registry() -> core_model::SystemCollectionRegistry {
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn definitions_drop_root_collections_off_root() {
+        let registry = registry();
+        for name in ["users", "profiles", "org-nodes", "collections", "fields"] {
+            assert!(!defined_at(false, &registry, name), "{name} served below the root");
+            assert!(defined_at(true, &registry, name), "{name} not served at the root");
+        }
+        assert!(defined_at(false, &registry, "list-views"), "a root-write collection is served");
+        assert!(defined_at(false, &registry, "customer_orders"), "a user collection is served");
+        assert!(defined_at(true, &registry, "customer_orders"));
+    }
 }
