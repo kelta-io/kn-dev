@@ -25,6 +25,7 @@ import {
   DATES_RULE,
   DELIVERIES,
   MEMBER_GRANTS,
+  PAGE_GRANTS,
   READ,
   SLOTS,
   TARGETS,
@@ -528,7 +529,7 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   async function grantPortalMember(request: APIRequestContext): Promise<() => Promise<void>> {
     const user = await portalUser(request);
     const profile = relatedId(user, 'profileId') ?? String(user.attributes.profileId ?? '');
-    const made = await grantOn(request, profile, MEMBER_GRANTS);
+    const made = await grantOn(request, profile, { ...MEMBER_GRANTS, ...PAGE_GRANTS });
     return async () => {
       for (const grant of made.objects) await dropRow(request, admin, 'profile-object-permissions', grant);
     };
@@ -544,15 +545,16 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
       await page.goto(uiPath('/m/kn-alerting/targets'));
       await page.getByText(String(target.attributes.name)).first().click();
       // Spec p6/01 C10: the target's detail links to the new-watch form (kn-alerting labels it
-      // "Watch this"); the form takes the target from its reference picker.
+      // "Watch this"); the form takes the target from its reference picker. The package names no
+      // display field (§ Notes, C2–C6), so the picker finds a target by its id.
       await page
         .getByRole('link', { name: /new watch|watch this/i })
         .or(page.getByRole('button', { name: /new watch|watch this/i }))
         .first()
         .click();
       await expect(page).toHaveURL(/\/m\/kn-alerting\/watches\/new/);
-      await page.getByTestId('field-target').fill(String(target.attributes.name));
-      await page.getByRole('option', { name: String(target.attributes.name) }).first().click();
+      await page.getByTestId('field-target').fill(target.id);
+      await page.getByRole('option', { name: target.id }).first().click();
       await page.getByRole('button', { name: /save|create/i }).first().click();
       await expect(page).toHaveURL(/\/m\/kn-alerting\/watches\/[0-9a-f-]{36}/);
       await page.goto(uiPath('/m/kn-alerting/watches'));

@@ -315,6 +315,17 @@ export const MEMBER_GRANTS: Readonly<Record<string, Crud>> = {
   [DELIVERIES]: READ,
 };
 
+/**
+ * What the member pages read besides the data (C10): a record block reads its collection's
+ * definition and the field types. A `PORTAL` caller reads nothing it holds no grant for (spec
+ * p2/25), so the tenant grants these to the members' profile as well.
+ */
+export const PAGE_GRANTS: Readonly<Record<string, Crud>> = {
+  collections: READ,
+  fields: READ,
+  'field-types': READ,
+};
+
 export interface Caller {
   readonly client: Client;
   readonly userId: string;
