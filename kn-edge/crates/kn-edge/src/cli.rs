@@ -69,17 +69,26 @@ fn serve() -> ExitCode {
     kn_service::serve_with(BUILD, &config.telemetry, options, |_| Ok(vec![split_service(&config)?]))
 }
 
-/// The split topology's service: the edge over core's and kn-identity's internal APIs, NATS, and
-/// the public listener on `SERVER_PORT`.
+/// The split topology's service: the edge over core's and kn-identity's internal APIs, NATS, the
+/// public listener on `SERVER_PORT` and, with `KN_EDGE_TLS_PORT`, the custom hosts' TLS listener.
 fn split_service(config: &EdgeConfig) -> Result<Service, BoxError> {
     let edge = Edge::from_config(config)?;
     let nats = Nats::connect(&config.nats, BUILD.name, NatsOptions::default())?;
     let listener = bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.server_port)))
         .map_err(|e| format!("cannot bind SERVER_PORT {}: {e}", config.server_port))?;
+    // Kn-dev spec p9/10 R22: the custom hosts' TLS listener, only when its port is set.
+    let tls = config
+        .tls_port
+        .map(|port| {
+            bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)))
+                .map_err(|e| format!("cannot bind KN_EDGE_TLS_PORT {port}: {e}"))
+        })
+        .transpose()?;
     Ok(service(
         &edge,
         &nats,
         listener,
+        tls,
         AdapterOptions {
             upstream_pool_max: config.upstream_pool_max,
         },

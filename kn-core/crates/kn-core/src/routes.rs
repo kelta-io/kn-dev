@@ -50,6 +50,8 @@ pub struct CoreState {
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
     operation_plans: crate::operation_plans::OperationPlans,
+    domains: crate::domains::api::DomainsState,
+    certificates: crate::certificates::Certificates,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -85,6 +87,8 @@ impl CoreState {
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
         operation_plans: crate::operation_plans::OperationPlans,
+        domains: crate::domains::api::DomainsState,
+        certificates: crate::certificates::Certificates,
     ) -> Self {
         Self {
             layers,
@@ -110,7 +114,21 @@ impl CoreState {
             bulk_jobs,
             documents,
             operation_plans,
+            domains,
+            certificates,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::certificates::Certificates {
+    fn from_ref(state: &CoreState) -> Self {
+        state.certificates.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::domains::api::DomainsState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.domains.clone()
     }
 }
 
@@ -300,6 +318,10 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::connected_apps::add(routes);
     // Kn-dev spec p8/07 C11: kn-identity's read of a tenant's OAuth resource routes.
     let routes = crate::oauth_resources::add(routes);
+    // Kn-dev spec p9/10 R11, R18: a domain's check and the custom-host registry.
+    let routes = crate::domains::api::add(routes);
+    // Kn-dev spec p9/10 R17, R18: kn-edge's challenge and certificate reads.
+    let routes = crate::certificates::routes::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);
@@ -418,10 +440,17 @@ mod tests {
                 continue;
             }
             let sample = route.path.replace("{id}", "0193a0b4-0000-7000-8000-000000000000");
-            let records = sample.matches('/').count() == 3 && route.path.ends_with("/{id}");
+            let one = sample.matches('/').count() == 3 && route.path.ends_with("/{id}");
+            // Kn-dev spec p9/10: a plan-tier create of a collection the generic routes serve.
+            let create = route.method == "POST" && sample.matches('/').count() == 2;
+            let generic = if create {
+                "/{slug}/api/{collection}"
+            } else {
+                "/{slug}/api/{collection}/{id}"
+            };
             assert!(
-                records
-                    && routes.contains(&format!("{} /{{slug}}/api/{{collection}}/{{id}}", route.method))
+                (one || create)
+                    && routes.contains(&format!("{} {generic}", route.method))
                     && core_authz::agent_tier::literal_route(route.method, &sample) == Some(route),
                 "{} {} is no route of core's table",
                 route.method,

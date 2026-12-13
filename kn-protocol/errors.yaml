@@ -415,6 +415,12 @@ codes:
     detail: "The request target is longer than <n> bytes"
     since: p1/10
     description: "The request target (path and query) passes `edge.request.max-target-bytes`, the longest target whose signed Kn-Assertion still fits its 8 KiB cap (spec p1/10 Limits)."
+  - code: MISDIRECTED_REQUEST
+    status: 421
+    title: Misdirected Request
+    detail: "This connection cannot serve the requested host"
+    since: p9/10
+    description: "The edge's custom-host listeners (kn-dev spec p9/10 R22, RFC 9110 §15.5.20): on the TLS listener, the normalized `Host` differs from the connection's SNI, or the host has left the custom-host registry since the handshake; on the plain listener, the host is a custom host while `KN_EDGE_TLS_PORT` is set. Every request of the connection is checked."
   - code: UPSTREAM_UNAVAILABLE
     status: 502
     title: Bad Gateway
@@ -2409,6 +2415,18 @@ constraints:
   - code: childTypeNotAllowed
     since: p9/01
     description: "An `org-nodes` retype to a type that a child's type does not list in its `allowedParents` (kn-dev spec p9/01 R12). Pointer `/data/attributes/nodeType`; `meta.child` is the first such child's id in id order."
+  - code: invalidHost
+    since: p9/10
+    description: "An `org-node-domains` `host` that is not an ASCII DNS host name of R1's shape (kn-dev spec p9/10 R1, C16): 2 to 127 labels of `a-z`, `0-9` and `-`, at most 253 characters, the last label alphabetic or an A-label; no trailing dot, `*`, `_`, space, port, scheme, path, IP literal or non-ASCII character; an `xn--` label a valid IDNA 2008 A-label, and no other `??--` label. Pointer `/data/attributes/host`."
+  - code: reservedHost
+    since: p9/10
+    description: "An `org-node-domains` `host` no tenant may hold (kn-dev spec p9/10 R2): the platform's own hosts (`platform.public-base-url`, the issuer base, `domains.routing-target`) or an entry of `domains.reserved-suffixes`, each with every host under it; a special-use name (`localhost`, `local`, `internal`, `invalid`, `arpa`, `onion`) or a host under one; a public suffix of the Public Suffix List. Pointer `/data/attributes/host`."
+  - code: reservedPath
+    since: p9/10
+    description: "A `ui-routes` `path` whose first segment is the first literal segment of a route a custom host shares (`customHosts` `shared` or `refresh`), so the page would never reach the shell on a custom host (kn-dev spec p9/10 R21). Pointer `/data/attributes/path`."
+  - code: readOnly
+    since: p9/10
+    description: "An API write of an attribute the server writes, which no caller supplies, null included (kn-dev spec p9/10 R5): an `org-node-domains` attribute other than `host` (create) and the relationship `orgNode`. Pointer `/data/attributes/<attribute>`."
 meta:
   - key: children
     since: p9/01

@@ -2,6 +2,7 @@ import { I18nProvider } from '@kn/ui';
 import { render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { setMount } from '../boot/mount.ts';
 import { MESSAGES } from '../i18n/messages.ts';
 import { LoginPage } from '../pages/LoginPage.tsx';
 import {
@@ -28,6 +29,7 @@ import {
 } from './login.ts';
 import { signOut } from './logout.ts';
 import { authMessages } from './messages.ts';
+import { discover } from './oidc.ts';
 import { storeBoundNode } from './orgNode.ts';
 import { readTransaction } from './transaction.ts';
 
@@ -262,5 +264,26 @@ describe('the stored node (kn-dev spec p9/08 R13, C9)', () => {
     expect(url.searchParams.get('kn_org_node')).toBe(NODE);
     document.body.replaceChildren();
     submit.mockRestore();
+  });
+});
+
+describe('on a custom host (kn-dev spec p9/10 R26)', () => {
+  const HOST = 'https://portal.customer.example';
+
+  it('the callback and token endpoint are on the custom host', async () => {
+    setMount({ kind: 'host', slug: SLUG, origin: HOST });
+    const { deps: value, navigation, calls } = deps();
+    const signIn = { ...value, origin: HOST };
+    await expect(startSignIn(CONFIG, SLUG, 'manual', signIn)).resolves.toEqual({ kind: 'redirected' });
+    const url = new URL(navigation.moves[0]?.[1] ?? '');
+    // Authorization stays the issuer's (C8); the redirect URI is the host's own callback.
+    expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/oauth2/authorize`);
+    expect(url.searchParams.get('redirect_uri')).toBe(`${HOST}/auth/callback`);
+    const as = await discover(CONFIG, SLUG, signIn);
+    expect(as.issuer).toBe(ISSUER);
+    expect(as.token_endpoint).toBe(`${HOST}/oauth2/token`);
+    expect(as.revocation_endpoint).toBe(`${HOST}/oauth2/revoke`);
+    expect(as.end_session_endpoint).toBe(`${ISSUER}/connect/logout`);
+    expect(calls.every((call) => call.credentials === 'omit')).toBe(true);
   });
 });

@@ -268,6 +268,7 @@ pub struct Templates {
 
 /// The key the worker reads at a message's node (kn-dev spec p9/08 R20).
 const FROM_NAME: &str = "notify.from.name";
+const RELAY_FROM_ADDRESS: &str = "notify.relay.from-address";
 /// The largest effective-settings answer read (20 keys at most; kn-notify asks for one).
 const EFFECTIVE_RESPONSE_MAX: usize = 64 * 1024;
 
@@ -844,10 +845,45 @@ impl Client {
         org_node: Uuid,
         timeout: Duration,
     ) -> Result<Option<String>, Error> {
+        self.string_at(tenant, org_node, FROM_NAME, 100, timeout)
+            .await
+    }
+    /// `notify.relay.from-address` at `org_node` of `tenant` (kn-dev spec p9/10 R34): the same
+    /// effective read as [`Self::from_name_at`], for an attempt through the tenant's own relay. The
+    /// effective value inherits down the tree, so a node without its own address answers its
+    /// nearest ancestor's, else the tenant's; `None` is a `null` there (no From address:
+    /// `RELAY_NOT_CONFIGURED`, as at the root). A value that is not an addr-spec of at most 254
+    /// characters is an error.
+    pub async fn relay_from_address_at(
+        &self,
+        tenant: Uuid,
+        org_node: Uuid,
+        timeout: Duration,
+    ) -> Result<Option<String>, Error> {
+        let address = self
+            .string_at(tenant, org_node, RELAY_FROM_ADDRESS, 254, timeout)
+            .await?;
+        match address {
+            Some(address) if !address.contains('@') || address.chars().any(char::is_control) => {
+                Err(Error::Response)
+            }
+            address => Ok(address),
+        }
+    }
+    /// One string setting's effective value at a node: `None` for `null`; another node, another
+    /// tenant, no value, another type or more than `max_chars` characters is an error.
+    async fn string_at(
+        &self,
+        tenant: Uuid,
+        org_node: Uuid,
+        key: &str,
+        max_chars: usize,
+        timeout: Duration,
+    ) -> Result<Option<String>, Error> {
         let mut url = self.url(&["internal", "settings", "effective", &tenant.to_string()])?;
         url.query_pairs_mut()
             .append_pair("orgNode", &org_node.to_string())
-            .append_pair("key", FROM_NAME);
+            .append_pair("key", key);
         let value: Effective = self
             .get(url, timeout, EFFECTIVE_RESPONSE_MAX)
             .await?
@@ -855,9 +891,11 @@ impl Client {
         if value.tenant_id != tenant || value.org_node_id.is_some_and(|node| node != org_node) {
             return Err(Error::Response);
         }
-        match value.settings.get(FROM_NAME).map(|entry| &entry.value) {
+        match value.settings.get(key).map(|entry| &entry.value) {
             Some(Value::Null) => Ok(None),
-            Some(Value::String(name)) if name.chars().count() <= 100 => Ok(Some(name.clone())),
+            Some(Value::String(text)) if text.chars().count() <= max_chars => {
+                Ok(Some(text.clone()))
+            }
             _ => Err(Error::Response),
         }
     }
@@ -1200,6 +1238,40 @@ mod tests {
             assert!(
                 client
                     .from_name_at(Uuid::nil(), node, Duration::from_secs(2))
+                    .await
+                    .is_err(),
+                "{answer}"
+            );
+            task.await.unwrap();
+        }
+    }
+
+    /// Kn-dev spec p9/10 R34: the relay's From address at a node is the same effective read of
+    /// its one key; `null` is no address; a value that is no address is an error.
+    #[tokio::test]
+    async fn relay_from_address_at_reads_the_effective_route() {
+        let node = Uuid::from_u128(7);
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":\"00000000-0000-0000-0000-000000000007\",\"settings\":{\"notify.relay.from-address\":{\"value\":\"support@north.example\",\"source\":{\"scope\":\"org-node\"}}}}", Duration::ZERO).await;
+        let address = client
+            .relay_from_address_at(Uuid::nil(), node, Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(address.as_deref(), Some("support@north.example"));
+        let request = task.await.unwrap();
+        assert!(
+            request.starts_with(&format!(
+                "GET /internal/settings/effective/00000000-0000-0000-0000-000000000000?orgNode={node}&key=notify.relay.from-address HTTP/1.1"
+            )),
+            "{request}"
+        );
+        for answer in [
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{\"notify.relay.from-address\":{\"value\":\"not-an-address\",\"source\":{\"scope\":\"tenant\"}}}}",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"orgNodeId\":null,\"settings\":{\"notify.from.name\":{\"value\":\"x@y.example\",\"source\":{\"scope\":\"tenant\"}}}}",
+        ] {
+            let (client, task) = server(answer, Duration::ZERO).await;
+            assert!(
+                client
+                    .relay_from_address_at(Uuid::nil(), node, Duration::from_secs(2))
                     .await
                     .is_err(),
                 "{answer}"

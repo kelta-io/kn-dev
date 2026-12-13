@@ -40,6 +40,8 @@ pub struct Identity {
     pub settings: IdentitySettings,
     /// The tenant registry.
     pub tenants: Tenants,
+    /// The custom-host registry (kn-dev spec p9/10 R19).
+    pub hosts: crate::hosts::Hosts,
     /// Every tenant's connected apps (kn-dev spec p5/08 C9).
     pub connected_apps: crate::connected_apps::ConnectedApps,
     /// Core's internal API.
@@ -122,6 +124,10 @@ pub struct TenantCtx {
     pub issuer: String,
     /// The path of `I`.
     pub issuer_path: String,
+    /// The custom host the request came through (kn-dev spec p9/10 R28): the edge's
+    /// `X-Forwarded-Host` when it names an `ACTIVE` custom host of this tenant, else `None`. It
+    /// only places the refresh cookie on that host; it never changes the issuer (C7).
+    pub custom_host: Option<String>,
 }
 
 impl TenantCtx {
@@ -200,11 +206,16 @@ pub fn resolve(
     }
     let issuer = state.issuer.tenant_issuer(&tenant.slug);
     let issuer_path = format!("{}/{}", state.issuer.path(), tenant.slug);
+    // Kn-dev spec p9/10 R28: the edge always replaces `X-Forwarded-Host` (p1/10 → Forwarding).
+    let custom_host = forwarded_host(headers)
+        .and_then(|host| state.hosts.of_tenant(tenant.id, host))
+        .map(|entry| entry.host);
     Ok(TenantCtx {
         tenant,
         assertion,
         issuer,
         issuer_path,
+        custom_host,
     })
 }
 
@@ -231,6 +242,23 @@ pub fn cors(request: &HeaderMap, allowed: &[String], credentials: bool, response
     }
 }
 
+/// The edge's `X-Forwarded-Host`, sent once.
+fn forwarded_host(headers: &HeaderMap) -> Option<&str> {
+    let mut values = headers.get_all("x-forwarded-host").iter();
+    match (values.next(), values.next()) {
+        (Some(value), None) => value.to_str().ok().filter(|v| !v.is_empty()),
+        _ => None,
+    }
+}
+
+/// The origins `tenant`'s CORS answers allow (kn-dev spec p9/10 R28): `identity.cors.allowed-origins`
+/// and `https://<host>` of each `ACTIVE` custom host the tenant holds, never another tenant's.
+pub fn tenant_origins(state: &Identity, tenant: uuid::Uuid) -> Vec<String> {
+    let mut origins = state.settings.platform().cors_origins();
+    origins.extend(state.hosts.origins_of(tenant));
+    origins
+}
+
 /// CORS of a route a portal app calls (kn-dev spec p5/11 → CORS): an origin listed in
 /// `identity.cors.allowed-origins` keeps [`cors`]'s answer (with `credentials` where the path
 /// has them), also when it is a portal app's origin as well; the origin of a redirect URI of one
@@ -250,6 +278,9 @@ pub fn portal_cors(
     let platform = state.settings.platform().cors_origins();
     if platform.iter().any(|allowed| allowed == origin) {
         cors(request, &platform, credentials, response);
+    } else if state.hosts.is_origin_of(tenant, origin) {
+        // Kn-dev spec p9/10 R28: a custom host of this tenant is an origin as a listed one is.
+        cors(request, &[origin.to_owned()], credentials, response);
     } else if state.connected_apps.is_portal_origin(tenant, origin) {
         cors(request, &[origin.to_owned()], false, response);
     }

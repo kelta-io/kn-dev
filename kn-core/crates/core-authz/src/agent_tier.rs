@@ -106,6 +106,11 @@ pub const PLAN_ROUTES: &[PlanRoute] = &[
     plan("POST", "/api/module-versions", "fetchModuleVersion"),
     plan("DELETE", "/api/module-versions/{id}", "deleteModuleVersion"),
     plan("POST", "/api/oidc-provider-discoveries", "createOidcProviderDiscovery"),
+    // Kn-dev spec p9/10: a custom domain's add, move, removal and check.
+    plan("POST", "/api/org-node-domains", "createOrgNodeDomain"),
+    plan("PATCH", "/api/org-node-domains/{id}", "updateOrgNodeDomain"),
+    plan("DELETE", "/api/org-node-domains/{id}", "deleteOrgNodeDomain"),
+    plan("POST", "/api/org-node-domain-checks", "createOrgNodeDomainCheck"),
     plan("POST", "/api/tenant-module-applies", "applyTenantModulePlan"),
     plan(
         "POST",

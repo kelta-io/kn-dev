@@ -1,4 +1,5 @@
-// The boot state machine (spec p1/11 → Boot): config, secure context, where, workspace, session,
+// The boot state machine (spec p1/11 → Boot): config, the host (kn-dev spec p9/10 R26), secure
+// context, where, workspace, session,
 // signed-in loads, Ready. Before a session exists the API client gets no session port: no token
 // is sent and a 401 is bootstrap-error, never sign-in, so a 401 during bootstrap cannot loop
 // sign-in (agent guide pitfall). Ready only when every signed-in load succeeded.
@@ -13,6 +14,7 @@ import { type ApiSession, createApiSession, endSessionAndSignIn, type SessionDep
 import { canRefresh, readSession, sessionDisplayName, sessionEmail } from '../auth/storage.ts';
 import { rememberWorkspace } from '../workspaces/recent.ts';
 import { loadShellConfig, type ShellConfig } from './config.ts';
+import { browserOriginStores, enterMount, type HostAnswer, loadHost, type OriginStores } from './host.ts';
 import { loadSignedIn, type SignedInLoads, timeoutSetting } from './loads.ts';
 import { type ApiFactory, type BootApi, isApiErrorLike } from './ports.ts';
 import {
@@ -82,6 +84,10 @@ export interface BootDeps extends Omit<SessionDeps, 'currentPath'> {
   /** `ui.http.timeout-ms` once the settings are loaded. */
   readonly setTimeoutMs: (ms: number) => void;
   readonly loadConfig?: () => Promise<ShellConfig>;
+  /** `/ui/shell/host.json` (kn-dev spec p9/10 R26); the browser's fetch when absent. */
+  readonly loadHost?: () => Promise<HostAnswer>;
+  /** The origin's IndexedDB and service workers, cleared when a custom host names another slug. */
+  readonly originStores?: Pick<OriginStores, 'indexedDB' | 'serviceWorker'>;
 }
 
 const bootError = (reason: BootErrorReason, requestId: string | null = null): BootState => ({
@@ -167,6 +173,19 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
   let config: ShellConfig;
   try {
     config = await (deps.loadConfig ?? (() => loadShellConfig(deps.fetch, deps.timeoutMs())))();
+  } catch {
+    return bootError('config');
+  }
+  // 1b. Host (kn-dev spec p9/10 R26): a custom host is the whole workspace.
+  try {
+    const host = await (deps.loadHost ?? (() => loadHost(deps.fetch, deps.timeoutMs())))();
+    const browser = deps.originStores ?? browserOriginStores();
+    await enterMount(host, deps.origin, {
+      localStorage: deps.localStorage,
+      sessionStorage: deps.sessionStorage,
+      indexedDB: browser.indexedDB,
+      serviceWorker: browser.serviceWorker,
+    });
   } catch {
     return bootError('config');
   }

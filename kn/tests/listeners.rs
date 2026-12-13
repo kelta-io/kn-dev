@@ -76,6 +76,7 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
         loopback: addresses[0],
         public,
         health: Some(health),
+        tls: None,
     };
     for service in kn::services(&config, listeners).unwrap() {
         process = process.service(service);

@@ -10,14 +10,14 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-292 operations, 65 system collections.
+300 operations, 67 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 85 |
+| tool read | 89 |
 | never (platform) | 41 |
 | never (refused) | 32 |
-| tool plan | 25 |
+| tool plan | 29 |
 | never (caller-credential) | 24 |
 | tool write | 20 |
 | config read | 18 |
@@ -288,6 +288,19 @@ tool serves it.
 | POST | `/api/users` | createUserAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | GET | `/api/users/{id}` | getUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
 | PATCH | `/api/users/{id}` | updateUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root. |
+
+### core/org-node-domains
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/org-node-domain-checks` | listOrgNodeDomainChecks | tool read | admin |  |
+| POST | `/api/org-node-domain-checks` | createOrgNodeDomainCheck | tool plan | admin | A verified check routes the host to the tenant; a person approves. |
+| GET | `/api/org-node-domain-checks/{id}` | getOrgNodeDomainCheck | tool read | admin |  |
+| GET | `/api/org-node-domains` | listOrgNodeDomains | tool read | admin |  |
+| POST | `/api/org-node-domains` | createOrgNodeDomain | tool plan | admin | A host routes the tenant's traffic once proven; a person approves (kn-dev spec p9/10 R4). |
+| GET | `/api/org-node-domains/{id}` | getOrgNodeDomain | tool read | admin |  |
+| PATCH | `/api/org-node-domains/{id}` | updateOrgNodeDomain | tool plan | admin | Moves a host's traffic to another node; a person approves. |
+| DELETE | `/api/org-node-domains/{id}` | deleteOrgNodeDomain | tool plan | admin | Stops a host routing and revokes its certificate; a person approves. |
 
 ### core/platform-admin
 
@@ -639,6 +652,8 @@ User collections are not listed: an agent reads and writes them directly, as the
 | module-tasks (read-only) | log | yes | never | module-principal | The module host writes it for a module's task calls. |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
+| org-node-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
+| org-node-domains | data | yes | plan |  | A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves. |
 | org-node-types | config | yes | plan |  | MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10). |
 | org-nodes | data | yes | plan |  | A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |

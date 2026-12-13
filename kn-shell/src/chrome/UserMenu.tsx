@@ -23,6 +23,7 @@ import {
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import { currentMount } from '../boot/mount.ts';
 import { useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { DENSITIES } from '../theme/apply.ts';
@@ -136,13 +137,17 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   };
 
   const actions: Readonly<Record<string, MenuItem | null>> = {
-    'shell.switch-workspace': {
-      key: 'switch',
-      label: t('shell.menu.switchWorkspace'),
-      icon: 'building',
-      // Open after the menu has closed and handed focus back, so the dialog keeps it.
-      onSelect: () => window.setTimeout(() => setSwitching(true), 0),
-    },
+    // A custom host is one workspace (kn-dev spec p9/10 R26): no chooser, no switcher.
+    'shell.switch-workspace':
+      currentMount().kind === 'host'
+        ? null
+        : {
+            key: 'switch',
+            label: t('shell.menu.switchWorkspace'),
+            icon: 'building',
+            // Open after the menu has closed and handed focus back, so the dialog keeps it.
+            onSelect: () => window.setTimeout(() => setSwitching(true), 0),
+          },
     'shell.api-tokens': apiTokens
       ? {
           key: 'tokens',

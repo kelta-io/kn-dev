@@ -1,0 +1,119 @@
+# Custom domains test additions (kn-dev spec p9/10, §6), layered last on the all-in-one test stack:
+# Pebble as the test ACME CA and pebble-challtestsrv as the DNS the platform asks for proofs.
+#
+#   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait
+#
+# then, once the admin has a password (compose/overlays/test.yaml → first access),
+#
+#   KN_PHASE=… KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
+#
+# writes the fixtures: the platform values domains.dns.resolvers (the stand-in, below),
+# domains.acme.directory-url (https://pebble:14000/dir), domains.acme.terms-of-service-agreed
+# (true) and domains.takeover.confirm-seconds (5, so the takeover case confirms within its checks);
+# `pebble:14000` in net.egress.allowed-hosts (Pebble's address is private); and tenant A's own
+# quota.max-custom-domains and quota.custom-domain-adds-per-day as null (unlimited), the room
+# acceptance/org-tree's domains.spec.ts asks for.
+#
+# The network `domains` has fixed addresses, because core's domains.dns.resolvers takes `ip:port`:
+#
+#   10.254.53.10  kn            the edge's TLS listener, KN_EDGE_TLS_PORT 8443 (spec R22)
+#   10.254.53.53  dns-stand-in  pebble-challtestsrv: DNS on 8053 (UDP and TCP); every A query
+#                               answers 10.254.53.10 and no AAAA, so Pebble's tls-alpn-01
+#                               validation of any host reaches the edge's TLS listener; TXT
+#                               records come from its management API
+#   (dynamic)     pebble        the ACME directory https://pebble:14000/dir, resolving through
+#                               dns-stand-in and validating tls-alpn-01 on port 8443
+#                               (compose/pebble/pebble-config.test-only.json)
+#
+# Published on loopback, for the suite on the host (acceptance/org-tree/README.md → p9/10):
+#
+#   EDGE_TLS_URL        https://localhost:${KN_DEV_EDGE_TLS_PORT:-8443}
+#   DNS_STAND_IN_URL    http://localhost:${KN_DEV_DNS_STAND_IN_PORT:-8055}  (/set-txt, /clear-txt)
+#   Pebble management   https://localhost:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}: `/roots/0` is the
+#                       root of the certificates Pebble issues, made anew at each start; the suite's
+#                       CUSTOM_HOST_CA_FILE is that file, fetched after `up`.
+#
+# Core trusts Pebble's own HTTPS (its directory) through KN_DOMAINS_ACME_CA_FILE: Pebble's
+# published test root, compose/pebble/pebble-minica-root.test-only.pem (the image's
+# test/certs/pebble.minica.pem; its key is public in Pebble's repository). Pebble's server
+# certificate names `localhost` and `pebble` and expires 2027-10-03: a newer image brings a new one.
+#
+# TEST ONLY. No dev, install or gate stack includes this file; Phase 9's gate (slice p9/14) adds
+# its images to distribution.yaml's infrastructure when it pins phase 9.
+x-kn-phase: 9
+
+services:
+  kn:
+    environment:
+      KN_EDGE_TLS_PORT: "8443"
+      KN_DOMAINS_ACME_CA_FILE: /etc/kn/pebble-minica-root.test-only.pem
+    configs:
+      - source: pebble-minica
+        target: /etc/kn/pebble-minica-root.test-only.pem
+    ports:
+      - 127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}:8443
+    networks:
+      default: {}
+      domains:
+        ipv4_address: 10.254.53.10
+    depends_on:
+      pebble:
+        condition: service_started
+      dns-stand-in:
+        condition: service_started
+
+  dns-stand-in:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3@sha256:0152c8cb506e2ecba2900ed47d23932e27e3e6575a7d2c8ef93c7719ee3dea4c
+    command:
+      - -defaultIPv4
+      - 10.254.53.10
+      - -defaultIPv6
+      - ""
+      - -dns01
+      - :8053
+      - -management
+      - :8055
+      - -http01
+      - ""
+      - -https01
+      - ""
+      - -tlsalpn01
+      - ""
+      - -doh
+      - ""
+    ports:
+      - 127.0.0.1:${KN_DEV_DNS_STAND_IN_PORT:-8055}:8055
+    networks:
+      domains:
+        ipv4_address: 10.254.53.53
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+    command: [-config, /etc/pebble/pebble-config.json, -dnsserver, "10.254.53.53:8053"]
+    environment:
+      # Validate at once, never reject a good nonce at random, and validate every order anew.
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+      PEBBLE_AUTHZREUSE: "0"
+    configs:
+      - source: pebble-config
+        target: /etc/pebble/pebble-config.json
+    ports:
+      - 127.0.0.1:${KN_DEV_PEBBLE_MANAGEMENT_PORT:-15000}:15000
+    networks:
+      domains: {}
+    depends_on:
+      dns-stand-in:
+        condition: service_started
+
+networks:
+  domains:
+    ipam:
+      config:
+        - subnet: 10.254.53.0/24
+
+configs:
+  pebble-minica:
+    file: ./compose/pebble/pebble-minica-root.test-only.pem
+  pebble-config:
+    file: ./compose/pebble/pebble-config.test-only.json

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
+import { resetMount } from './src/boot/mount.ts';
 import { CORE_WASM } from './src/views/coreWasm.ts';
 
 // The shared core's committed WASM (kn-dev spec p2/46): jsdom cannot fetch the module's own URL.
@@ -10,6 +11,8 @@ CORE_WASM.bytes = readFileSync(resolve(__dirname, '../kn-sdk-web/packages/ui-cor
 
 afterEach(() => {
   cleanup();
+  // Boot's mount is module state (kn-dev spec p9/10 R26): every test starts on a platform host.
+  resetMount();
 });
 
 // A `@vitest-environment node` file (the build plugins' tests) has no DOM to stub.

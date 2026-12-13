@@ -1,0 +1,58 @@
+{
+  "name": "org-node-domain-checks",
+  "displayName": "Org node domain checks",
+  "description": "One DNS check of a domain's proof (kn-dev spec p9/10 R10, R11): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept. IN_USE and TAKEOVER_PENDING never name the holder.",
+  "table": "org_node_domain_check",
+  "fieldGrants": false,
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "MANAGE_DOMAINS",
+    "VIEW_SETUP"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The check route records it; the check itself is a tool write."
+  },
+  "fields": [
+    {
+      "name": "domain",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "column": "domain_id",
+      "reference": {
+        "collection": "org-node-domains",
+        "relationshipName": "Checks",
+        "inverseName": "checks"
+      },
+      "description": "The domain checked."
+    },
+    {
+      "name": "result",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "VERIFIED",
+        "RECORD_MISSING",
+        "IN_USE",
+        "TAKEOVER_PENDING",
+        "DNS_ERROR"
+      ],
+      "description": "The check's result (R10)."
+    },
+    {
+      "name": "checkedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When the check ran."
+    },
+    {
+      "name": "recordName",
+      "type": "STRING",
+      "required": true,
+      "description": "The record name read."
+    }
+  ]
+}

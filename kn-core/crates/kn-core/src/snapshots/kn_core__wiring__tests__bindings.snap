@@ -179,6 +179,11 @@ org-assignments effect node-admin
 org-assignments effect org-assignment-events
 org-assignments delete-guard node-admin
 org-assignments delete-guard org-assignment-events
+org-node-domains access org-node-domain-input
+org-node-domains normalize org-node-domain-host
+org-node-domains defaults org-node-domain-add
+org-node-domains effect org-node-domain-events
+org-node-domains delete-guard org-node-domain-events
 org-node-types validator org-node-type-parents
 org-node-types validator reference-guard
 org-node-types delete-guard reference-guard
@@ -194,6 +199,7 @@ org-nodes delete-guard node-admin
 org-nodes delete-guard org-node-setting-values
 org-nodes delete-guard org-node-root
 org-nodes delete-guard org-node-assignments
+org-nodes delete-guard org-node-domains
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator service-profiles
@@ -243,6 +249,7 @@ setting-values delete-guard reference-guard
 tenants normalize edition-code
 tenants defaults default-tier
 tenants validator edition-names-a-tier
+tenants effect org-node-domain-decommission
 trigger-types validator reference-guard
 trigger-types delete-guard reference-guard
 ui-hierarchies validator ui-hierarchy-rules
@@ -262,6 +269,7 @@ ui-messages delete-guard reference-guard
 ui-routes normalize route-rules
 ui-routes validator route-rules
 ui-routes validator author-limits
+ui-routes validator ui-route-reserved-path
 ui-routes validator icon-check
 ui-routes validator reference-guard
 ui-routes delete-guard reference-guard

@@ -70,7 +70,7 @@ async fn run(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Strin
     let token = token.map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))?;
     // 2. The token; for a cookie client, the Origin rule and the cookie.
     let presented = if client.refresh_token_cookie {
-        if !refresh::origin_allowed(state, headers) {
+        if !refresh::origin_allowed(state, ctx, headers) {
             return Err(TokenError::BadRequest(
                 "invalid_request",
                 "The request's Origin is not allowed for this client.",

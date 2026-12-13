@@ -530,6 +530,21 @@ collection with no personal field; `kn_db::policy::root_write_policies`). Conven
 table as `root-write` only with exactly those three, restrictive, on the app role, and no tree
 policy or `org_node_id`.
 
+### Custom domains (migration 0135, kn-dev spec p9/10)
+
+| Table | Holds |
+|---|---|
+| `org_node_domain` | the `org-node-domains` data rows: `host` (unique per tenant, `org_node_domain_tenant_id_host_key`; another tenant's row never conflicts, C2), `org_node_id` (`(tenant_id, org_node_id)` → `org_node`, restrict: R7), `status` (`PENDING`/`ACTIVE`/`LAPSED`), the proof (`token`, `record_name`, server-only), the check clock (`last_checked_at`, `last_check_result`, `proof_missing_since`, `last_api_check_at` for R11's throttle), `lapsed_reason`, `status_changed_at`, and the mirrored certificate state (`certificate_*`, written by the certificate jobs). Forced `tenant_isolation`; a root collection (no `org_node_id` reach column: only a root binding reaches it). |
+| `org_node_domain_check` | the `org-node-domain-checks` log rows: `domain_id` (→ `org_node_domain`, cascade), `result`, `checked_at`, `record_name`, `checked_by`. Only the newest `domains.check.history-size` per domain are kept. Forced `tenant_isolation`. |
+| `custom_host` | **platform**: each host's one holder (R12): `host` (primary key), `tenant_id`, `domain_id`, `org_node_id`, `generation` (sequence `custom_host_generation`, new whenever the holder changes), the holder's `record_name` and `record_value`, and the takeover contender. The only source of routing (`GET /internal/custom-hosts`). Written only in the labelled `PlatformTx`s `domain claim`, `custom-host release`, `custom-host move`; read in `custom-host registry`. |
+| `custom_host_certificate`, `custom_host_revocation` | **platform**: a holder's certificate and its key's vault reference (the ACME slice's), and the revocations a release queues. |
+
+The platform tables have row-level security forced and no policy: only `kn_platform` (BYPASSRLS)
+reads them. A tenant row is written only in its tenant's `TenantTx` (rule 4): a claim that
+replaces another tenant's holder enqueues `core.custom-host-released` in that tenant's own
+transaction, and the job `core.domain-checks` reconciles any row whose `status` differs from
+`custom_host`.
+
 **Surfaces at a node** (migration 0140, kn-dev spec p9/06 R26–R33). `approval_request` sits at its
 record's node and each `approval_assignment` at its request's; `bulk_job` at its creator's bound
 node, with `org_assignment_id` and `bound_at` (the R1 check: no assignment only at the root) and its

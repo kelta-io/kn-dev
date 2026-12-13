@@ -3,6 +3,7 @@
 // loopback http issuer), timeouts, and how a failed issuer call is reported.
 import * as oauth from 'oauth4webapi';
 import type { ShellConfig } from '../boot/config.ts';
+import { hostCredentialEndpoints } from '../boot/mount.ts';
 import { isLoopbackHttp, tenantIssuer } from './issuer.ts';
 import { parseRetryAfter, type Retryable } from './retry.ts';
 
@@ -82,7 +83,9 @@ export function requestOptions(
 
 /**
  * Discovery of `{issuerBase}/{slug}`. The answer must name exactly that issuer (oauth4webapi
- * checks it). A failure is an `IssuerCallError`.
+ * checks it). A failure is an `IssuerCallError`. On a custom host (kn-dev spec p9/10 R26, C8) the
+ * token and revocation endpoints are the host's own `/oauth2/token` and `/oauth2/revoke`, so the
+ * refresh cookie is first-party there; authorization and end-session stay the issuer's.
  */
 export async function discover(
   config: ShellConfig,
@@ -100,12 +103,18 @@ export async function discover(
     if (!response.ok) {
       throw await failureOf(response);
     }
-    return await oauth.processDiscoveryResponse(issuerUrl, response);
+    return onHost(await oauth.processDiscoveryResponse(issuerUrl, response));
   } catch (error) {
     throw await classifyIssuerError(error, violations, issuerUrl.origin);
   } finally {
     violations.stop();
   }
+}
+
+/** Discovery's endpoints with the custom host's token and revocation endpoints, in host mode. */
+export function onHost(as: oauth.AuthorizationServer): oauth.AuthorizationServer {
+  const host = hostCredentialEndpoints();
+  return host === null ? as : { ...as, token_endpoint: host.token, revocation_endpoint: host.revocation };
 }
 
 /** A non-2xx issuer answer as an `IssuerCallError`. */

@@ -13,6 +13,11 @@
 //!    requests the connection waits at most `edge.downstream.keepalive-timeout-ms`. Body reads
 //!    and response writes are bounded by Pingora's per-read and per-write timeouts.
 //!
+//! The custom hosts' TLS listener (kn-dev spec p9/10 R22, `KN_EDGE_TLS_PORT`) runs the same loop:
+//! after PROXY, kn-edge-core's handshake ([`Certificates::accept`]) within
+//! `edge.downstream.header-read-timeout-ms`; a refused or failed handshake closes the connection.
+//! Each request then carries the connection's SNI.
+//!
 //! On [`IntakeContext::stop`] the listener stops accepting, idle connections close, and the intake
 //! returns once every in-flight request finished.
 
@@ -23,6 +28,7 @@ use std::time::Duration;
 
 use kn_edge_core::bootstrap::ProxyProtocol;
 use kn_edge_core::metrics::metrics;
+use kn_edge_core::tls::Certificates;
 use kn_edge_core::{Edge, ListenerSettings, audit};
 use kn_service::{BoxError, IntakeContext};
 use pingora_core::apps::HttpServerApp as _;
@@ -39,6 +45,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::proxy::{Connection, EdgeProxy};
 use crate::proxy_protocol;
+use crate::tls::TlsIo;
 
 /// The pause after a failed `accept` (descriptor exhaustion), so the loop does not spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
@@ -78,11 +85,13 @@ pub(crate) fn server_conf(upstream_pool_max: usize) -> ServerConf {
     }
 }
 
-/// Runs the public listener until `context.stop`, then waits for in-flight requests.
+/// Runs a listener until `context.stop`, then waits for in-flight requests: the public one
+/// (`tls` `None`), or the custom hosts' TLS listener.
 pub(crate) async fn run(
     edge: Edge,
     listener: TcpListener,
     conf: Arc<ServerConf>,
+    tls: Option<Certificates>,
     context: IntakeContext,
 ) -> Result<(), BoxError> {
     let IntakeContext {
@@ -121,6 +130,7 @@ pub(crate) async fn run(
             tcp,
             peer,
             settings,
+            tls.clone(),
             stop.clone(),
             shutdown_rx.clone(),
             slot,
@@ -136,13 +146,15 @@ pub(crate) async fn run(
     Ok(())
 }
 
-/// One downstream connection: PROXY, then requests until the client, a deadline or the drain
-/// ends it.
+/// One downstream connection: PROXY, the TLS handshake on the TLS listener, then requests until
+/// the client, a deadline or the drain ends it.
+#[allow(clippy::too_many_arguments)]
 async fn serve_connection(
     proxy: Arc<HttpProxy<EdgeProxy>>,
     mut tcp: TcpStream,
     peer: SocketAddr,
     settings: ListenerSettings,
+    tls: Option<Certificates>,
     stop: CancellationToken,
     shutdown: watch::Receiver<bool>,
     _slot: Slot,
@@ -160,13 +172,30 @@ async fn serve_connection(
         None
     };
     let client = proxy_source.unwrap_or(peer);
-
-    let mut l4 = L4Stream::from(tcp);
-    let digest = SocketDigest::from_raw_fd(std::os::fd::AsRawFd::as_raw_fd(&l4));
-    let _ = digest.peer_addr.set(Some(client.into()));
-    l4.set_socket_digest(digest);
-    let mut stream: Stream = Box::new(l4);
     let mut head_deadline = Instant::now() + settings.header_read;
+
+    let (mut stream, tls_sni): (Stream, Option<String>) = match tls {
+        None => {
+            let mut l4 = L4Stream::from(tcp);
+            let digest = SocketDigest::from_raw_fd(std::os::fd::AsRawFd::as_raw_fd(&l4));
+            let _ = digest.peer_addr.set(Some(client.into()));
+            l4.set_socket_digest(digest);
+            (Box::new(l4), None)
+        }
+        // The handshake, certificate reads included, fits in the first head's deadline.
+        Some(certificates) => match tokio::time::timeout_at(head_deadline, certificates.accept(tcp)).await {
+            Ok(Ok((tls, sni))) => (Box::new(TlsIo::new(tls, client)), Some(sni)),
+            Ok(Err(error)) => {
+                tracing::debug!(%error, "TLS handshake ended the connection");
+                return;
+            }
+            Err(_) => {
+                metrics().downstream_timeout("header");
+                audit::request_refused(client.ip(), "tls-handshake-timeout");
+                return;
+            }
+        },
+    };
     let mut first = true;
 
     loop {
@@ -195,6 +224,7 @@ async fn serve_connection(
             proxy_source,
             head_read: head_read.clone(),
             upstream_idle: settings.upstream_idle,
+            tls_sni: tls_sni.clone(),
         })));
 
         let request = proxy.process_new_http(session, &shutdown);
