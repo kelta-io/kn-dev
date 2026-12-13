@@ -39,7 +39,7 @@ paths:
       operationId: listMetricDefinitions
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: self}
       summary: The metrics you may query, with their descriptions, synonyms, dimensions and format.
       description: |
         The active metrics whose collection and named fields the caller may read (R7), sorted by
@@ -48,6 +48,8 @@ paths:
         ("backlog", "revenue") before asking for a result. Each resource's `id` is the metric's
         name. A metric's filters are never served: `measure` comes without its ratio sides'
         `filter`, and the base `filter` is left out.
+
+        At an org node (kn-dev spec p9/05 R11) the list is decided at the binding: the metrics whose collection that binding may read.
       parameters:
         - name: 'filter[q]'
           in: query
@@ -78,11 +80,13 @@ paths:
       operationId: getMetricDefinition
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: self}
       summary: One metric you may query.
       description: |
         As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable
         metric is `404` `METRIC_NOT_FOUND`.
+
+        At an org node (kn-dev spec p9/05 R11) the metric is decided at the binding: `404` when its collection is not readable there.
       responses:
         '200':
           description: The `metric-definitions` resource.
@@ -106,7 +110,7 @@ paths:
       operationId: getMetricResults
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: reach}
       summary: A metric's value over a range, optionally by time bucket and dimension, with a comparison.
       description: |
         One `metric-results` resource (R9–R14): `total` over the whole range and `groups`, each
@@ -123,6 +127,8 @@ paths:
         a picklist option's label, a referenced record's display value read as the caller (its id
         when the caller cannot read it), a boolean's or null key's copy in the caller's locale;
         a time bucket's key is its start in `timeZone` and has no label.
+
+        At an org node (kn-dev spec p9/05 R10) every value counts only the records in the binding's reach.
       parameters:
         - { $ref: '#/components/parameters/rangePreset' }
         - { $ref: '#/components/parameters/rangeFrom' }
@@ -171,7 +177,7 @@ paths:
       operationId: listMetricDrivers
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: reach}
       summary: What moved a metric between a range and its comparison, per dimension.
       description: |
         One `metric-drivers` resource (R15): for each declared dimension, up to
@@ -181,6 +187,8 @@ paths:
         Takes the results' range, `timeZone`, dimension filters and `compareTo` (default
         `previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;
         any other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.
+
+        At an org node (kn-dev spec p9/05 R10) every driver counts only the records in the binding's reach; a dimension label out of reach is the referenced id.
       parameters:
         - { $ref: '#/components/parameters/rangePreset' }
         - { $ref: '#/components/parameters/rangeFrom' }

@@ -739,7 +739,7 @@ impl SystemCollectionRegistry {
                 read_only: true,
                 module_write: None,
                 writable_by: None,
-        tree_scope: None,
+                tree_scope: None,
                 native_write: None,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,

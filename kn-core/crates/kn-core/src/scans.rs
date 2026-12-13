@@ -266,7 +266,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-modules:store", BACKGROUND),
     ("core-modules:tasks_api", ROUTE),
     ("core-org-tree:node_events", BACKGROUND),
-    ("core-realtime:hub", ROUTE),
     ("core-search:api", ROUTE),
     ("core-search:consumer", BACKGROUND),
     ("core-search:jobs", BACKGROUND),

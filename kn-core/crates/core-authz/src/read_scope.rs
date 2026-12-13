@@ -605,7 +605,11 @@ mod tests {
         };
         let mine = owner_condition(&collection, &rule).expect("users serves createdBy");
         let scope = ReadScope::from_access_stage(Some(vec![mine.clone()]), None, None);
-        let read = narrowed(scope.clone(), core_org_tree::Reach::Nodes(vec![Uuid::now_v7()]), Uuid::now_v7());
+        let read = narrowed(
+            scope.clone(),
+            core_org_tree::Reach::Nodes(vec![Uuid::now_v7()]),
+            Uuid::now_v7(),
+        );
         let held = read.without_reach().expect("a reach to take out");
         assert_eq!(held.conditions(), [mine], "only the owner condition is held");
         assert!(reach_conditions(&held).is_empty());
@@ -657,7 +661,12 @@ mod tests {
             assert_eq!(code(false, core_model::Tree::ROOT_WRITE, operation).as_deref(), write);
             assert_eq!(code(false, core_model::Tree::default(), operation), None);
             assert_eq!(code(false, tenant, operation), None);
-            for tree in [core_model::Tree::ROOT, core_model::Tree::ROOT_WRITE, core_model::Tree::default(), tenant] {
+            for tree in [
+                core_model::Tree::ROOT,
+                core_model::Tree::ROOT_WRITE,
+                core_model::Tree::default(),
+                tenant,
+            ] {
                 assert_eq!(code(true, tree, operation), None, "the root admits {tree:?}");
             }
         }

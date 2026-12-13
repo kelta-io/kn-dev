@@ -319,7 +319,11 @@ fn reach_is_satisfied_by_a_scoped_image() {
     ];
     for reach in reaches {
         let scoped = [Condition::Reach(reach.clone())];
-        assert_eq!(crate::eval::matches_in_reach(&scoped, &image, Some(true)), Some(true), "{reach:?}");
+        assert_eq!(
+            crate::eval::matches_in_reach(&scoped, &image, Some(true)),
+            Some(true),
+            "{reach:?}"
+        );
         assert!(crate::scope::in_scope(&image, &scoped), "{reach:?}");
     }
 }
@@ -333,9 +337,18 @@ fn reach_without_an_answer_is_undecidable() {
     let reach = Condition::Reach(crate::grammar::Reach::Nodes(vec![Uuid::now_v7()].into()));
     assert_eq!(condition(&reach, &image), None);
     assert_eq!(matches(std::slice::from_ref(&reach), &image), None);
-    assert_eq!(crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, None), None);
-    assert_eq!(crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, Some(false)), Some(false));
-    assert_eq!(crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, Some(true)), Some(true));
+    assert_eq!(
+        crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, None),
+        None
+    );
+    assert_eq!(
+        crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, Some(false)),
+        Some(false)
+    );
+    assert_eq!(
+        crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, Some(true)),
+        Some(true)
+    );
     // In reach and the rest, three-valued.
     use crate::eval::in_reach_and;
     assert_eq!(in_reach_and(None, Some(true)), None);

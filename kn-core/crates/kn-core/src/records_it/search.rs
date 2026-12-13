@@ -1481,3 +1481,72 @@ async fn other_config_runs_once_per_pass(pool: PgPoolOptions, connect: PgConnect
         1
     );
 }
+
+// --- Kn-dev spec p9/05 R5–R7, C1: search at an org node -----------------------------------
+
+/// `tickets` at the nodes of [`super::tree::Tree`], indexed: one per node, subject `delta <name>`.
+async fn tickets_at_nodes(h: &Harness) -> (super::tree::Tree, BTreeMap<&'static str, Uuid>) {
+    tickets(h).await;
+    let t = h.tree().await;
+    let mut ids = BTreeMap::new();
+    for (name, node) in [("r", t.root), ("a", t.a), ("a1", t.a1), ("b", t.b)] {
+        let id = h.at("tickets", node, json!({"subject": format!("delta {name}")})).await;
+        let id = Uuid::try_parse(&id).unwrap();
+        index(h, id).await;
+        ids.insert(name, id);
+    }
+    (t, ids)
+}
+
+/// R5, R6: at a node each branch keeps only the reach, inside the statement, so a hit out of
+/// reach never takes a readable one's place on the page.
+#[sqlx::test(migrations = false)]
+async fn reach_is_inside_the_statement(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (t, ids) = tickets_at_nodes(&h).await;
+    for _ in 0..12 {
+        let id = h
+            .at(
+                "tickets",
+                t.b,
+                json!({"subject": "delta delta delta", "body": "delta delta"}),
+            )
+            .await;
+        index(&h, Uuid::try_parse(&id).unwrap()).await;
+    }
+    let (server, _) = search_server(&h).await;
+    let (_, body) = search(&h, &server, "delta").await;
+    assert!(hit_ids(&body).len() > 4, "the root finds every ticket: {body}");
+    h.bind(Some(t.a));
+    let url = search_url(&server, &[("filter[text]", "delta"), ("page[size]", "2")]);
+    let (status, body) = read(h.http.get(url).send().await.unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut found = hit_ids(&body);
+    found.sort();
+    let mut expected = vec![ids["a"].to_string(), ids["a1"].to_string()];
+    expected.sort();
+    assert_eq!(found, expected, "{body}");
+    h.bind(Some(t.a1));
+    let (_, body) = search(&h, &server, "delta").await;
+    assert_eq!(hit_ids(&body), vec![ids["a1"].to_string()], "{body}");
+}
+
+/// C1: `search_document` carries no node, so a node's move changes what a binding finds at the
+/// next request, with no reindex.
+#[sqlx::test(migrations = false)]
+async fn a_move_needs_no_reindex(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (t, ids) = tickets_at_nodes(&h).await;
+    let (server, _) = search_server(&h).await;
+    h.bind(Some(t.b));
+    let (_, body) = search(&h, &server, "delta").await;
+    assert_eq!(hit_ids(&body), vec![ids["b"].to_string()], "{body}");
+    h.system_update(core_org_tree::NODES, t.a1, json!({"parent": t.b.to_string()}), false)
+        .await;
+    let (_, body) = search(&h, &server, "delta").await;
+    let mut found = hit_ids(&body);
+    found.sort();
+    let mut expected = vec![ids["b"].to_string(), ids["a1"].to_string()];
+    expected.sort();
+    assert_eq!(found, expected, "{body}");
+}

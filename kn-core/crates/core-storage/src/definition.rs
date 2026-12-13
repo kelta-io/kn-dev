@@ -314,7 +314,7 @@ impl UserCollection {
             read_only: false,
             module_write: None,
             writable_by: None,
-        tree_scope: None,
+            tree_scope: None,
             native_write: None,
             field_grants: true,
             tenancy: Tenancy::Tenant,

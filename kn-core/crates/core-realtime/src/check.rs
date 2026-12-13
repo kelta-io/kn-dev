@@ -282,12 +282,7 @@ mod tests {
         // The closure rows a probe for targets {A, A1} and events {A, A1, B, root} returns.
         let pairs = core_org_tree::ReachPairs::new([(a, a), (a, a1), (a1, a1), (root, a), (root, a1)]);
         let images = imgs;
-        let (in_a1, in_a, in_b, in_root) = (
-            at(ME, Some(a1)),
-            at(ME, Some(a)),
-            at(ME, Some(b)),
-            at(ME, Some(root)),
-        );
+        let (in_a1, in_a, in_b, in_root) = (at(ME, Some(a1)), at(ME, Some(a)), at(ME, Some(b)), at(ME, Some(root)));
         let answer = |target, up, data: &Image| InReach::of(&pairs, target, up, images(data, None)).data;
         assert_eq!(answer(a, false, &in_a1), Some(true), "a descendant's row");
         assert_eq!(answer(a, false, &in_a), Some(true), "its own node's row");
@@ -297,7 +292,13 @@ mod tests {
         assert_eq!(answer(a, true, &in_b), Some(false), "a sibling's row, either way");
         assert_eq!(answer(a, false, &image(ME)), None, "no orgNode: no answer");
         let moved = InReach::of(&pairs, a1, false, images(&in_b, Some(&in_a1)));
-        assert_eq!(moved, InReach { data: Some(false), previous: Some(true) });
+        assert_eq!(
+            moved,
+            InReach {
+                data: Some(false),
+                previous: Some(true)
+            }
+        );
         assert_eq!(event_nodes(images(&in_b, Some(&in_a1))), {
             let mut nodes = vec![b, a1];
             nodes.sort_unstable();
@@ -306,19 +307,48 @@ mod tests {
         // A scope held without its reach: in reach and the rest, or nothing.
         let held = ReadScope::testing_rows(Vec::new());
         let reach = |data| Some(InReach { data, previous: None });
-        assert_eq!(check(&held, reach(Some(true)), Change::Created, images(&in_a1, None)), Verdict::Deliver);
-        assert_eq!(check(&held, reach(Some(false)), Change::Created, images(&in_a1, None)), Verdict::NoAccess);
-        assert_eq!(check(&held, reach(None), Change::Created, images(&in_a1, None)), Verdict::Undecidable);
-        assert_eq!(check(&held, reach(Some(false)), Change::Deleted, images(&in_a1, None)), Verdict::NoAccess);
+        assert_eq!(
+            check(&held, reach(Some(true)), Change::Created, images(&in_a1, None)),
+            Verdict::Deliver
+        );
+        assert_eq!(
+            check(&held, reach(Some(false)), Change::Created, images(&in_a1, None)),
+            Verdict::NoAccess
+        );
+        assert_eq!(
+            check(&held, reach(None), Change::Created, images(&in_a1, None)),
+            Verdict::Undecidable
+        );
+        assert_eq!(
+            check(&held, reach(Some(false)), Change::Deleted, images(&in_a1, None)),
+            Verdict::NoAccess
+        );
         // In reach but outside the owner scope admits nothing.
         let other = at(OTHER, Some(a1));
-        assert_eq!(check(&mine(), reach(Some(true)), Change::Created, images(&other, None)), Verdict::NoAccess);
+        assert_eq!(
+            check(&mine(), reach(Some(true)), Change::Created, images(&other, None)),
+            Verdict::NoAccess
+        );
         // A false reach decides even when the image cannot answer the rest.
         let bare = without_owner();
-        assert_eq!(check(&mine(), reach(Some(false)), Change::Created, images(&bare, None)), Verdict::NoAccess);
-        assert_eq!(check(&mine(), reach(Some(true)), Change::Created, images(&bare, None)), Verdict::Undecidable);
+        assert_eq!(
+            check(&mine(), reach(Some(false)), Change::Created, images(&bare, None)),
+            Verdict::NoAccess
+        );
+        assert_eq!(
+            check(&mine(), reach(Some(true)), Change::Created, images(&bare, None)),
+            Verdict::Undecidable
+        );
         // An all-row scope that held a reach still waits for the reach's answer.
-        assert_eq!(check(&ReadScope::testing_all(), reach(None), Change::Created, images(&in_a1, None)), Verdict::Undecidable);
+        assert_eq!(
+            check(
+                &ReadScope::testing_all(),
+                reach(None),
+                Change::Created,
+                images(&in_a1, None)
+            ),
+            Verdict::Undecidable
+        );
     }
 
     /// Kn-dev spec p9/05 R19, R21 (e): an `UPDATED` is delivered when `(reach(previous) ∧

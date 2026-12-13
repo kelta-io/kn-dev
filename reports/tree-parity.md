@@ -14,42 +14,22 @@ Owners that enforce the reach themselves: `core`.
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 5 | 28 | 0 | 185 | 3 | 221 |
+| core | 13 | 33 | 0 | 172 | 3 | 221 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 15 | 0 | 13 | 27 | 55 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 0 | 0 | 0 | 7 | 0 | 7 |
 | module:kn-mcp | 0 | 0 | 0 | 2 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **5** | **46** | **0** | **220** | **35** | **306** |
+| **All** | **13** | **51** | **0** | **207** | **35** | **306** |
 
 ## What a non-root binding reaches today
 
-5 `reach` operations (on collections whose `treeScope` is not `root`: 0 of 65 system collections, and every user collection), 46 `self` operations and 0 `subtree-admin` operations.
+13 `reach` operations (on collections whose `treeScope` is not `root`: 1 of 65 system collections, and every user collection), 51 `self` operations and 0 `subtree-admin` operations.
 
 ## Pending, by slice
 
 The operations each slice is to open. A slice that opens none of them retags each with its reason.
-
-### p9/05 (15)
-
-| Owner | Method | Path | Operation |
-|---|---|---|---|
-| core | GET | `/{slug}/ws/realtime` | realtimeSocket |
-| core | GET | `/{slug}/api/collection-definitions` | listCollectionDefinitions |
-| core | GET | `/{slug}/api/collection-definitions/{name}` | getCollectionDefinition |
-| core | GET | `/{slug}/api/metric-definitions` | listMetricDefinitions |
-| core | GET | `/{slug}/api/metric-definitions/{name}` | getMetricDefinition |
-| core | GET | `/{slug}/api/metric-definitions/{name}/drivers` | listMetricDrivers |
-| core | GET | `/{slug}/api/metric-definitions/{name}/results` | getMetricResults |
-| core | GET | `/{slug}/api/{collection}/_aggregate` | aggregateRecords |
-| core | GET | `/{slug}/api/{collection}/_history` | listCollectionVersions |
-| core | GET | `/{slug}/api/{collection}/{id}/_diff` | diffRecordVersions |
-| core | GET | `/{slug}/api/{collection}/{id}/_history` | listRecordVersions |
-| core | GET | `/{slug}/api/{collection}/{id}/_history/{version}` | getRecordVersion |
-| core | POST | `/{slug}/api/{collection}/{id}/_revert` | revertRecord |
-| core | GET | `/{slug}/api/_search` | search |
-| core | GET | `/{slug}/api/ui-views/{name}/render` | renderUiView |
 
 ### p9/06 (50)
 
@@ -135,7 +115,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/ws/realtime` | realtimeSocket | root-only | p9/05 |
+| GET | `/{slug}/ws/realtime` | realtimeSocket | reach |  |
 
 #### `openapi/core/agent-views.yaml`
 
@@ -176,9 +156,9 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/collection-definitions` | listCollectionDefinitions | root-only | p9/05 |
+| GET | `/{slug}/api/collection-definitions` | listCollectionDefinitions | self |  |
 | POST | `/{slug}/api/collection-definitions` | createCollectionDefinition | root-only |  |
-| GET | `/{slug}/api/collection-definitions/{name}` | getCollectionDefinition | root-only | p9/05 |
+| GET | `/{slug}/api/collection-definitions/{name}` | getCollectionDefinition | self |  |
 
 #### `openapi/core/config-audit.yaml`
 
@@ -296,10 +276,10 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/metric-definitions` | listMetricDefinitions | root-only | p9/05 |
-| GET | `/{slug}/api/metric-definitions/{name}` | getMetricDefinition | root-only | p9/05 |
-| GET | `/{slug}/api/metric-definitions/{name}/drivers` | listMetricDrivers | root-only | p9/05 |
-| GET | `/{slug}/api/metric-definitions/{name}/results` | getMetricResults | root-only | p9/05 |
+| GET | `/{slug}/api/metric-definitions` | listMetricDefinitions | self |  |
+| GET | `/{slug}/api/metric-definitions/{name}` | getMetricDefinition | self |  |
+| GET | `/{slug}/api/metric-definitions/{name}/drivers` | listMetricDrivers | reach |  |
+| GET | `/{slug}/api/metric-definitions/{name}/results` | getMetricResults | reach |  |
 
 #### `openapi/core/module-action-calls.yaml`
 
@@ -419,15 +399,15 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | GET | `/{slug}/api/{collection}` | listRecords | reach |  |
 | POST | `/{slug}/api/{collection}` | createRecord | reach |  |
-| GET | `/{slug}/api/{collection}/_aggregate` | aggregateRecords | root-only | p9/05 |
-| GET | `/{slug}/api/{collection}/_history` | listCollectionVersions | root-only | p9/05 |
+| GET | `/{slug}/api/{collection}/_aggregate` | aggregateRecords | reach |  |
+| GET | `/{slug}/api/{collection}/_history` | listCollectionVersions | root-only |  |
 | GET | `/{slug}/api/{collection}/{id}` | getRecord | reach |  |
 | PATCH | `/{slug}/api/{collection}/{id}` | patchRecord | reach |  |
 | DELETE | `/{slug}/api/{collection}/{id}` | deleteRecord | reach |  |
-| GET | `/{slug}/api/{collection}/{id}/_diff` | diffRecordVersions | root-only | p9/05 |
-| GET | `/{slug}/api/{collection}/{id}/_history` | listRecordVersions | root-only | p9/05 |
-| GET | `/{slug}/api/{collection}/{id}/_history/{version}` | getRecordVersion | root-only | p9/05 |
-| POST | `/{slug}/api/{collection}/{id}/_revert` | revertRecord | root-only | p9/05 |
+| GET | `/{slug}/api/{collection}/{id}/_diff` | diffRecordVersions | reach |  |
+| GET | `/{slug}/api/{collection}/{id}/_history` | listRecordVersions | reach |  |
+| GET | `/{slug}/api/{collection}/{id}/_history/{version}` | getRecordVersion | reach |  |
+| POST | `/{slug}/api/{collection}/{id}/_revert` | revertRecord | root-only |  |
 
 #### `openapi/core/sandboxes.yaml`
 
@@ -446,7 +426,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
-| GET | `/{slug}/api/_search` | search | root-only | p9/05 |
+| GET | `/{slug}/api/_search` | search | reach |  |
 | GET | `/{slug}/api/admin/search-indexes` | listSearchIndexes | root-only |  |
 | POST | `/{slug}/api/admin/search-reindexes` | startSearchReindex | root-only |  |
 | GET | `/{slug}/api/admin/search-reindexes/{id}` | getSearchReindex | root-only |  |
@@ -554,7 +534,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
 | POST | `/{slug}/api/ui-view-validations` | createUiViewValidation | root-only |  |
-| GET | `/{slug}/api/ui-views/{name}/render` | renderUiView | root-only | p9/05 |
+| GET | `/{slug}/api/ui-views/{name}/render` | renderUiView | self |  |
 
 #### `openapi/core/webhooks.yaml`
 
@@ -777,7 +757,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | global-picklists | root |  |
 | job-runs | root |  |
 | job-types | root |  |
-| list-views | root |  |
+| list-views | root-write |  |
 | member-quotas | root |  |
 | message-templates | root |  |
 | metrics | root |  |

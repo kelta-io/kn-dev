@@ -210,3 +210,260 @@ async fn a_move_is_seen_by_the_next_request(pool: PgPoolOptions, connect: PgConn
     assert_eq!(h.names("gadgets").await, set(["b", "a1"]));
     h.stop().await;
 }
+
+/// Kn-dev spec p9/05 R9, R12, R13, R15: at a node, `_aggregate` counts only the reach, a
+/// record's history, version and diff answer only in the reach (one out of it is `404`, as a
+/// missing one), and the collection's history is never all-row.
+#[sqlx::test(migrations = false)]
+async fn surfaces_read_only_the_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.system_update(core_model::kernel::COLLECTIONS, id, json!({"trackHistory": true}), true)
+        .await;
+    let t = h.tree().await;
+    for (name, node) in [("r", t.root), ("a", t.a), ("a1", t.a1), ("b", t.b)] {
+        h.at("gadgets", node, json!({"name": name})).await;
+    }
+    let (_, body) = h.call(Method::GET, "gadgets?filter[name]=b", None).await;
+    let b = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let (_, body) = h.call(Method::GET, "gadgets?filter[name]=a1", None).await;
+    let a1 = body["data"][0]["id"].as_str().unwrap().to_owned();
+    for (id, size) in [(&b, 2), (&a1, 3)] {
+        let (status, body) = h
+            .call(
+                Method::PATCH,
+                &format!("gadgets/{id}"),
+                Some(document(json!({"size": size}))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let total = |body: &Value| -> Vec<(String, i64)> {
+        body["data"]["attributes"]["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| {
+                (
+                    g["key"]["name"].as_str().unwrap().to_owned(),
+                    g["count"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let (status, body) = h.call(Method::GET, "gadgets/_aggregate?groupBy=name", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(total(&body).len(), 4, "the root counts every record: {body}");
+
+    h.bind(Some(t.a));
+    let (status, body) = h.call(Method::GET, "gadgets/_aggregate?groupBy=name", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut groups = total(&body);
+    groups.sort();
+    assert_eq!(groups, [("a".to_owned(), 1), ("a1".to_owned(), 1)], "{body}");
+    let (status, body) = h.call(Method::GET, "gadgets/_aggregate", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["groups"][0]["count"], 2, "{body}");
+
+    for path in [
+        format!("gadgets/{a1}/_history"),
+        format!("gadgets/{a1}/_history/1"),
+        format!("gadgets/{a1}/_diff?fromVersion=1&toVersion=current"),
+    ] {
+        let (status, body) = h.call(Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    }
+    for path in [
+        format!("gadgets/{b}/_history"),
+        format!("gadgets/{b}/_history/1"),
+        format!("gadgets/{b}/_diff?fromVersion=1&toVersion=current"),
+    ] {
+        let (status, body) = h.call(Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+    }
+    // R13: a node's scope is never all-row (the gate refuses it first in the stack).
+    let (status, body) = h.call(Method::GET, "gadgets/_history", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    h.stop().await;
+}
+
+/// Kn-dev spec p9/05 R1, R9, R12: with row-level security off, the statements alone keep a
+/// node's `_aggregate` and record history to its reach.
+#[sqlx::test(migrations = false)]
+async fn surfaces_isolate_under_predicate_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = gadgets(&h).await;
+    let (_, body) = h.call(Method::GET, "gadgets?filter[name]=b", None).await;
+    let b = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let (_, body) = h.call(Method::GET, "gadgets?filter[name]=a", None).await;
+    let a = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let mut tx = kn_db::testing::predicate_only_tx(&h.db, &h.scope, kn_db::NodeBinding::node(t.a))
+        .await
+        .unwrap();
+    let gadgets = h
+        .engine
+        .resolve(&mut tx, "gadgets", Fresh::Registry)
+        .await
+        .unwrap()
+        .collection;
+    let scope = ReadScope::testing_all().with_reach(Reach::Nodes(vec![t.a, t.a1].into()));
+    let query = core_query::aggregate::AggregateQuery {
+        filters: Vec::new(),
+        group_by: Vec::new(),
+        measures: Vec::new(),
+        canonical: Vec::new(),
+        bucket: None,
+    };
+    let groups = h
+        .engine
+        .aggregate(&mut tx, &gadgets, &query, &scope, 100, 2)
+        .await
+        .unwrap();
+    assert_eq!(groups.iter().map(|g| g.count).sum::<u64>(), 2);
+    let page = Page {
+        number: 1,
+        size: 10,
+        requested: None,
+    };
+    assert!(h.engine.history(&mut tx, &gadgets, &a, &page, &scope).await.is_ok());
+    assert!(
+        h.engine.history(&mut tx, &gadgets, &b, &page, &scope).await.is_err(),
+        "history out of reach"
+    );
+    tx.rollback().await.unwrap();
+    h.stop().await;
+}
+
+/// Kn-dev spec p9/05 R26: `list_view` is `root-write`: a binding below the root writes only
+/// personal rows (`owner_id` set), whatever the application asks; the root writes shared ones.
+#[sqlx::test(migrations = false)]
+async fn root_write_refuses_a_node_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = gadgets(&h).await;
+    let tenant = h.scope.id().as_uuid();
+    let collection: Uuid = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+            .bind(tenant)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    let insert = |owner: Option<Uuid>, name: &'static str| {
+        sqlx::query(
+            "INSERT INTO list_view (id, tenant_id, collection_id, name, display_name, columns, owner_id, updated_at) \
+             VALUES (gen_random_uuid(), $1, $2, $3, $3, '[]', $4, now())",
+        )
+        .bind(tenant)
+        .bind(collection)
+        .bind(name)
+        .bind(owner)
+    };
+    // A node writes no shared row, through any statement.
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    let refused = insert(None, "shared-at-node").execute(tx.conn()).await.unwrap_err();
+    assert!(refused.to_string().contains("row-level security"), "{refused}");
+    tx.rollback().await.unwrap();
+    // The root does.
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    insert(None, "shared").execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+    // A node reads the shared row, and may neither change nor delete it.
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    let read: i64 = sqlx::query_scalar("SELECT count(*) FROM list_view WHERE owner_id IS NULL")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(read, 1, "reads are not restricted");
+    let updated = sqlx::query("UPDATE list_view SET display_name = 'x' WHERE owner_id IS NULL")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(updated.rows_affected(), 0, "update");
+    let deleted = sqlx::query("DELETE FROM list_view WHERE owner_id IS NULL")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(deleted.rows_affected(), 0, "delete");
+    tx.rollback().await.unwrap();
+    h.stop().await;
+}
+
+/// Kn-dev spec p9/05 R26: a binding below the root still writes its own personal rows.
+#[sqlx::test(migrations = false)]
+async fn root_write_admits_personal_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let t = gadgets(&h).await;
+    let tenant = h.scope.id().as_uuid();
+    let mut admin = h.tdb.admin().await;
+    let collection: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+        .bind(tenant)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let owner: Uuid = sqlx::query_scalar("SELECT id FROM platform_user WHERE tenant_id = $1 LIMIT 1")
+        .bind(tenant)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO list_view (id, tenant_id, collection_id, name, display_name, columns, owner_id, updated_at) \
+         VALUES (gen_random_uuid(), $1, $2, 'mine', 'Mine', '[]', $3, now()) RETURNING id",
+    )
+    .bind(tenant)
+    .bind(collection)
+    .bind(owner)
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    let updated = sqlx::query("UPDATE list_view SET display_name = 'Mine too' WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+    // Turning a personal row shared is refused.
+    let shared = sqlx::query("UPDATE list_view SET owner_id = NULL WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await;
+    assert!(shared.is_err(), "a personal row made shared");
+    tx.rollback().await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO list_view (id, tenant_id, collection_id, name, display_name, columns, owner_id, updated_at) \
+         VALUES ($1, $2, $3, 'mine', 'Mine', '[]', $4, now())",
+    )
+    .bind(id)
+    .bind(tenant)
+    .bind(collection)
+    .bind(owner)
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    let deleted = sqlx::query("DELETE FROM list_view WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(deleted.rows_affected(), 1, "a node deletes its own row");
+    tx.rollback().await.unwrap();
+    h.stop().await;
+}

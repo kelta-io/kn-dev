@@ -1572,13 +1572,8 @@ async fn a_suspended_assignment_closes_the_socket(pool: PgPoolOptions, connect: 
     assert_eq!(change(&mut admin).await, ("CREATED".to_owned(), id));
 }
 
-/// Kn-dev spec p9/02 R32: `kn.inval.org-node.<id>` recomputes the tenant's sockets. Since kn-dev
-/// spec p9/03 R35 a socket bound below the root is refused at the handshake (realtime's reach is
-/// slice 05's), so the node's suspension leaves the root socket open and nothing else.
-#[sqlx::test(migrations = false)]
-async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
-    let tenant = &h.a;
+/// A region `North` under `tenant`'s root, and `member`'s assignment there with their profile.
+async fn north_assignment(h: &Harness, tenant: &T, member: Uuid) -> (Uuid, Uuid) {
     let admin_actor = Actor::User {
         tenant_id: tenant.id,
         user_id: tenant.admin,
@@ -1602,7 +1597,6 @@ async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions)
         )
         .await,
     );
-    let member = h.reader_user(tenant, "member@acme.example.test").await;
     let assignment = Uuid::now_v7();
     let mut db = h.tdb.admin().await;
     sqlx::query(
@@ -1616,11 +1610,13 @@ async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions)
     .execute(&mut db)
     .await
     .unwrap();
+    (north, assignment)
+}
+
+/// `member`'s socket bound to `(node, assignment)`.
+async fn node_socket(h: &Harness, tenant: &T, member: Uuid, node: Uuid, assignment: Uuid) -> Ws {
     let path = tenant.socket_path();
-    let binding = kn_service::assertion::Binding {
-        node: north,
-        assignment,
-    };
+    let binding = kn_service::assertion::Binding { node, assignment };
     let assertion = h.running.signer.bound(binding).for_socket(
         crate::AUDIENCE,
         tenant.uuid(),
@@ -1629,13 +1625,154 @@ async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions)
         epoch_seconds() + 3600,
         &Uuid::now_v7().to_string(),
     );
-    let refused = handshake(h.running.addr, &path, &assertion, true).await.unwrap_err();
-    let tungstenite::Error::Http(response) = refused else {
-        panic!("not an HTTP refusal: {refused:?}")
+    handshake(h.running.addr, &path, &assertion, true).await.unwrap()
+}
+
+/// A `gadgets` record placed at `node` by the admin.
+async fn create_at(h: &Harness, tenant: &T, node: Uuid, attributes: Value) -> String {
+    let path = format!("/{}/api/gadgets", tenant.slug);
+    let body = json!({"data": {
+        "type": "gadgets",
+        "attributes": attributes,
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": node.to_string()}}},
+    }});
+    let (status, body) = h
+        .call(&h.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_owned()
+}
+
+/// Kn-dev spec p9/05 R17–R19: a binding below the root opens a socket, and one user's two
+/// bindings are decided apart: the root socket gets every record, the node socket only those in
+/// its reach (the probe). Kn-dev spec p9/02 R32: `kn.inval.org-node.<id>` recomputes the tenant's
+/// sockets, so the node's suspension closes the node socket and leaves the root one open.
+#[sqlx::test(migrations = false)]
+async fn one_user_two_bindings_decided_apart(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let (north, assignment) = north_assignment(&h, tenant, member).await;
+    let mut node = node_socket(&h, tenant, member, north, assignment).await;
+    subscribed(&mut node, "gadgets").await;
+    let mut root = h.socket(&h.running, tenant, member).await;
+    subscribed(&mut root, "gadgets").await;
+    // The node's creation recomputes the tenant's sockets (its `kn.inval.org-node`), which may
+    // answer with a `resync`: wait until both sockets hear a record at North.
+    // A `resync` may stand for the warm-up record itself, so each one is answered with another.
+    for n in 0.. {
+        assert!(n < 5, "the sockets never settled");
+        let warm = create_at(&h, tenant, north, json!({"name": format!("warm {n}")})).await;
+        let mut settled = true;
+        for ws in [&mut node, &mut root] {
+            loop {
+                let message = next(ws).await;
+                if message["type"] == "resync" {
+                    settled = false;
+                }
+                if message["type"] == "record.changed" && message["recordId"] == json!(warm) {
+                    break;
+                }
+                if message["type"] == "resync" {
+                    break;
+                }
+            }
+        }
+        if settled {
+            break;
+        }
+    }
+
+    let at_root = h.create(tenant, json!({"name": "at the root"})).await;
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), at_root.clone()));
+    let at_north = create_at(&h, tenant, north, json!({"name": "at north"})).await;
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), at_north.clone()));
+    // The root's record never reached the node socket: its first change is North's.
+    assert_eq!(change(&mut node).await, ("CREATED".to_owned(), at_north.clone()));
+    // An update of the root's record is not delivered at the node either.
+    h.update(tenant, &at_root, json!({"name": "still at the root"})).await;
+    h.update(tenant, &at_north, json!({"name": "north again"})).await;
+    assert_eq!(change(&mut node).await, ("UPDATED".to_owned(), at_north));
+
+    let admin_actor = Actor::User {
+        tenant_id: tenant.id,
+        user_id: tenant.admin,
+        via: None,
     };
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    let body: Value = serde_json::from_slice(response.body().as_deref().unwrap()).unwrap();
-    assert_eq!(body["errors"][0]["code"], "ORG_NODE_NOT_ENFORCED");
+    h.write(
+        tenant,
+        &admin_actor,
+        core_org_tree::NODES,
+        Some(north),
+        json!({"status": "SUSPENDED"}),
+    )
+    .await;
+    assert_eq!(close_code(&mut node).await, 4001);
+    let id = h.create(tenant, json!({"name": "the root socket stays"})).await;
+    loop {
+        let message = next(&mut root).await;
+        if message["type"] == "resync" {
+            // The create raced the recompute, which holds the tenant's events and answers them
+            // with one `resync`; once it is sent, the socket is live again.
+            let again = h.create(tenant, json!({"name": "after the recompute"})).await;
+            assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+            break;
+        }
+        assert_eq!(message["type"], "record.changed", "{message}");
+        if message["recordId"] == json!(id) {
+            break;
+        }
+    }
+}
+
+/// Kn-dev spec p9/05 R21 (b), p9/02 R32 (the coverage p9/03 C12 held back until realtime opened
+/// below the root): a socket bound below a node closes `4001` when that node is suspended, and a
+/// socket of the same user at the root stays open.
+#[sqlx::test(migrations = false)]
+async fn a_suspended_ancestor_closes_a_socket_below_it(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let admin_actor = Actor::User {
+        tenant_id: tenant.id,
+        user_id: tenant.admin,
+        via: None,
+    };
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let (north, _) = north_assignment(&h, tenant, member).await;
+    h.write(
+        tenant,
+        &admin_actor,
+        core_org_tree::TYPES,
+        None,
+        json!({"name": "team", "displayName": "Team", "allowedParents": ["region"]}),
+    )
+    .await;
+    let team = id_of(
+        &h.write(
+            tenant,
+            &admin_actor,
+            core_org_tree::NODES,
+            None,
+            json!({"name": "North team", "nodeType": "team", "parent": north.to_string()}),
+        )
+        .await,
+    );
+    let assignment = Uuid::now_v7();
+    let mut db = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id) \
+         SELECT $1, $2, $3, $4, profile_id FROM platform_user WHERE tenant_id = $2 AND id = $3",
+    )
+    .bind(assignment)
+    .bind(tenant.uuid())
+    .bind(member)
+    .bind(team)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    drop(db);
+    let mut below = node_socket(&h, tenant, member, team, assignment).await;
+    subscribed(&mut below, "gadgets").await;
     let mut root = h.socket(&h.running, tenant, member).await;
     subscribed(&mut root, "gadgets").await;
     h.write(
@@ -1646,15 +1783,18 @@ async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions)
         json!({"status": "SUSPENDED"}),
     )
     .await;
+    assert_eq!(close_code(&mut below).await, 4001);
     let id = h.create(tenant, json!({"name": "the root socket stays"})).await;
-    let first = next(&mut root).await;
-    if first["type"] == "resync" {
-        // The create raced the recompute, which holds the tenant's events and answers them with
-        // one `resync`; once it is sent, the socket is live again.
-        let again = h.create(tenant, json!({"name": "after the recompute"})).await;
-        assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
-    } else {
-        assert_eq!(first["type"], "record.changed", "{first}");
-        assert_eq!(first["recordId"], json!(id), "{first}");
+    loop {
+        let message = next(&mut root).await;
+        if message["type"] == "resync" {
+            let again = h.create(tenant, json!({"name": "after the recompute"})).await;
+            assert_eq!(change(&mut root).await, ("CREATED".to_owned(), again));
+            break;
+        }
+        assert_eq!(message["type"], "record.changed", "{message}");
+        if message["recordId"] == json!(id) {
+            break;
+        }
     }
 }

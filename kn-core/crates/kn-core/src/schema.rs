@@ -292,7 +292,7 @@ mod tests {
         .await
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
-        let expected: Vec<(String, String)> = [
+        let mut expected: Vec<(String, String)> = [
             "activity_source",
             "api",
             "api_call_budget",
@@ -419,8 +419,18 @@ mod tests {
         ]
         .iter()
         .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        // Kn-dev spec p9/05 R26: the `root-write` table's three restrictive write policies.
+        .chain(
+            kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                .iter()
+                .map(|name| ("list_view".to_owned(), (*name).to_owned())),
+        )
         .collect();
-        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+        expected.sort();
+        assert_eq!(
+            policies, expected,
+            "tenant_isolation only, on the tenant tables, and the root-write set"
+        );
     }
 
     /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,

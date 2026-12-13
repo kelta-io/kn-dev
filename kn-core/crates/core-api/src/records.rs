@@ -657,9 +657,7 @@ fn refused_off_root(at_root: bool, op: &Op, tree: Option<core_model::TreeScope>)
     if at_root {
         return None;
     }
-    let not_enforced = op.unscoped()
-        || tree == Some(TreeScope::Root)
-        || (tree.is_some() && op.history());
+    let not_enforced = op.unscoped() || tree == Some(TreeScope::Root) || (tree.is_some() && op.history());
     if not_enforced {
         return Some(ApiError::org_node_not_enforced());
     }
@@ -3254,7 +3252,11 @@ mod tests {
                     Some("ORG_NODE_NOT_ENFORCED"),
                     "{form} of {name} admitted below the root"
                 );
-                assert_eq!(code(true, op, Some(TreeScope::Root)), None, "{form} of {name} refused at the root");
+                assert_eq!(
+                    code(true, op, Some(TreeScope::Root)),
+                    None,
+                    "{form} of {name} refused at the root"
+                );
             }
         }
 
@@ -3264,10 +3266,18 @@ mod tests {
         let tree = Some(TreeScope::RootWrite);
         for (form, op) in &records {
             let expected = op.operation().is_write().then_some("ORG_NODE_READ_ONLY");
-            assert_eq!(code(false, op, tree).as_deref(), expected, "{form} of list-views below the root");
+            assert_eq!(
+                code(false, op, tree).as_deref(),
+                expected,
+                "{form} of list-views below the root"
+            );
             assert_eq!(code(true, op, tree), None, "{form} of list-views at the root");
         }
-        assert_eq!(code(false, &Op::Aggregate, tree), None, "_aggregate of list-views below the root");
+        assert_eq!(
+            code(false, &Op::Aggregate, tree),
+            None,
+            "_aggregate of list-views below the root"
+        );
 
         let refused = ApiError::org_node_not_enforced();
         assert_eq!(refused.status(), StatusCode::FORBIDDEN);
@@ -3296,11 +3306,17 @@ mod tests {
             for tree in [TreeScope::Root, TreeScope::RootWrite] {
                 let refused = refused_off_root(false, op, Some(tree)).expect("a system history form below the root");
                 assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED", "{tree:?}");
-                assert!(refused_off_root(true, op, Some(tree)).is_none(), "the root reads it (R28)");
+                assert!(
+                    refused_off_root(true, op, Some(tree)).is_none(),
+                    "the root reads it (R28)"
+                );
             }
         }
         for op in &history[..3] {
-            assert!(refused_off_root(false, op, None).is_none(), "a user record's history is reach-scoped");
+            assert!(
+                refused_off_root(false, op, None).is_none(),
+                "a user record's history is reach-scoped"
+            );
         }
     }
 }

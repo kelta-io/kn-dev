@@ -742,7 +742,12 @@ where
         let pairs = if probed.is_empty() {
             None
         } else {
-            Some(self.probe(&by_binding, &probed, images, &event.collection).await)
+            // Any target's identity names the tenant the probe reads in.
+            let identity = by_binding.values().flatten().next().map(|target| &target.identity);
+            match identity {
+                Some(identity) => Some(self.probe(identity, &probed, images, &event.collection).await),
+                None => None,
+            }
         };
         let mut deliver = Vec::new();
         let mut reread = Vec::new();
@@ -853,7 +858,7 @@ where
     /// name no node reads nothing, and its reach has no answer (re-read, R20).
     async fn probe(
         &self,
-        groups: &BTreeMap<(Uuid, Option<Uuid>), Vec<crate::registry::Target<G::Identity>>>,
+        identity: &G::Identity,
         targets: &[Uuid],
         images: Images<'_>,
         collection: &str,
@@ -863,7 +868,6 @@ where
         if events.is_empty() {
             return Some(core_org_tree::ReachPairs::default());
         }
-        let identity = &groups.values().next()?[0].identity;
         let _permit = inner
             .reads
             .acquire(keys::max_concurrent_reads(&inner.settings.platform()))

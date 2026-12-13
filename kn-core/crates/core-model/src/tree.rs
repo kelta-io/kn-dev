@@ -48,7 +48,12 @@ pub enum TreeScope {
 
 impl TreeScope {
     /// Every value, in the contract's order.
-    pub const ALL: [TreeScope; 4] = [TreeScope::Node, TreeScope::Tenant, TreeScope::Root, TreeScope::RootWrite];
+    pub const ALL: [TreeScope; 4] = [
+        TreeScope::Node,
+        TreeScope::Tenant,
+        TreeScope::Root,
+        TreeScope::RootWrite,
+    ];
 
     /// The stored and served value.
     pub fn as_str(self) -> &'static str {

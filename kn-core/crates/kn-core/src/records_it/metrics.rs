@@ -191,3 +191,41 @@ async fn drivers_rank_what_moved(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(first["key"], "open", "{body}");
     assert_eq!(first["delta"], "6", "{body}");
 }
+
+/// Kn-dev spec p9/05 R10: at an org node a metric's results and drivers count only the records
+/// in the binding's reach; the root counts every one.
+#[sqlx::test(migrations = false)]
+async fn drivers_count_only_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    deals(&h).await;
+    let t = h.tree().await;
+    for (name, amount, node) in [("at-a", 100, t.a), ("at-a1", 20, t.a1), ("at-b", 1000, t.b)] {
+        h.at(
+            "deals",
+            node,
+            json!({"name": name, "amount": amount, "stage": "open", "won": true, "closed": "2026-01-15T00:00:00Z"}),
+        )
+        .await;
+    }
+    let results = format!("metric-definitions/deal-amount/results?{JANUARY}");
+    let drivers = format!("metric-definitions/deal-amount/drivers?{JANUARY}");
+    let (status, body) = h.call(Method::GET, &results, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["total"]["value"], "1135", "{body}");
+    h.bind(Some(t.a));
+    let (status, body) = h.call(Method::GET, &results, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["total"]["value"], "120", "{body}");
+    let (status, body) = h.call(Method::GET, &drivers, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The root's December deal is out of reach: nothing to compare with.
+    assert_eq!(body["data"]["attributes"]["total"]["value"], "120", "{body}");
+    assert_eq!(body["data"]["attributes"]["total"]["previous"], Value::Null, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["dimensions"][0]["values"][0]["value"], "120",
+        "{body}"
+    );
+    h.bind(Some(t.b));
+    let (_, body) = h.call(Method::GET, &results, None).await;
+    assert_eq!(body["data"]["attributes"]["total"]["value"], "1000", "{body}");
+}

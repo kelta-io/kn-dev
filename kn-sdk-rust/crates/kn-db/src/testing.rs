@@ -1016,7 +1016,10 @@ fn check_root_write(
                 && app_roles.as_ref() == Some(&p.roles)
                 && p.using.is_some() == using
                 && p.check.is_some() == check
-                && [&p.using, &p.check].into_iter().flatten().all(|e| Some(e) == rule.as_ref())
+                && [&p.using, &p.check]
+                    .into_iter()
+                    .flatten()
+                    .all(|e| Some(e) == rule.as_ref())
         });
     if !shaped {
         violation(
@@ -1041,15 +1044,11 @@ fn check_policy(
     };
     // Kn-dev spec p9/03 C11: the tree policies sit beside tenant_isolation; convention 8 judges
     // them.
-    for other in table
-        .policies
-        .iter()
-        .filter(|p| {
-            p.name != "tenant_isolation"
-                && !crate::policy::TREE_POLICY_NAMES.contains(&p.name.as_str())
-                && !crate::policy::ROOT_WRITE_POLICY_NAMES.contains(&p.name.as_str())
-        })
-    {
+    for other in table.policies.iter().filter(|p| {
+        p.name != "tenant_isolation"
+            && !crate::policy::TREE_POLICY_NAMES.contains(&p.name.as_str())
+            && !crate::policy::ROOT_WRITE_POLICY_NAMES.contains(&p.name.as_str())
+    }) {
         violation(
             Convention::OnePolicyForm,
             format!("has policy {}; a tenant table has only tenant_isolation", other.name),

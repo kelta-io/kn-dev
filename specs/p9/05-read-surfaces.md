@@ -1,7 +1,9 @@
 # P9.05 — Read surfaces
 
-> **Status:** 🟡 Spec reviewed. §5 Q1–Q2 decided by Craig on 2026-12-13, as recommended; the
-> reviewer bot's 22 findings are answered in §9. No code, no contract and no passing test exists.
+> **Status:** ✅ Built (implementation PR stacked on #1050 and #1048). §5 Q1–Q2 decided by Craig
+> on 2026-12-13, as recommended; the reviewer bot's 22 findings are answered in §9. The tags,
+> `root-write`, the probe and the surfaces are in kn-core and kn-protocol; §6's DB tests that are
+> not yet written are named in the PR body.
 > **Security slice:** it opens search, realtime, `_aggregate`, metrics, record history, collection
 > definitions, view renders and shared list views to a caller bound below the root. Each decides
 > what a provider's customer sees of another customer's data (CLAUDE.md rule 10; §8 lists the new

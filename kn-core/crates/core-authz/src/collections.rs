@@ -981,8 +981,14 @@ mod tests {
             assert!(!defined_at(false, &registry, name), "{name} served below the root");
             assert!(defined_at(true, &registry, name), "{name} not served at the root");
         }
-        assert!(defined_at(false, &registry, "list-views"), "a root-write collection is served");
-        assert!(defined_at(false, &registry, "customer_orders"), "a user collection is served");
+        assert!(
+            defined_at(false, &registry, "list-views"),
+            "a root-write collection is served"
+        );
+        assert!(
+            defined_at(false, &registry, "customer_orders"),
+            "a user collection is served"
+        );
         assert!(defined_at(true, &registry, "customer_orders"));
     }
 }

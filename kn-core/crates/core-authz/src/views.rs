@@ -887,7 +887,10 @@ impl Views {
         )
         .await?;
         let ticket = self.check(subject, &proof)?;
-        let Some(header) = proof.visible(observation.granted).filter(|header| admitted_at(subject, header)) else {
+        let Some(header) = proof
+            .visible(observation.granted)
+            .filter(|header| admitted_at(subject, header))
+        else {
             return Err(not_found());
         };
         let bounds = effective(&observation.ceilings, &proof.requests).map_err(|e| broken(&e))?;
@@ -933,7 +936,10 @@ impl Views {
         )
         .await?;
         let ticket = self.check(subject, &proof)?;
-        let Some(header) = proof.visible(observation.granted).filter(|header| admitted_at(subject, header)) else {
+        let Some(header) = proof
+            .visible(observation.granted)
+            .filter(|header| admitted_at(subject, header))
+        else {
             return Err(not_found());
         };
         let admission = WatchAdmission {

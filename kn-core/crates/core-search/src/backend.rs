@@ -217,11 +217,7 @@ fn branch_select(
         .from_as((Alias::new("kn_data"), Alias::new("search_document")), Alias::new(D))
         .and_where(doc("tenant_id").eq(tenant))
         .and_where(doc("collection_id").eq(collection))
-        .and_where(
-            doc("field_id").eq(sea_query::extension::postgres::PgFunc::any(Expr::val(
-                fields.to_vec(),
-            ))),
-        )
+        .and_where(doc("field_id").eq(sea_query::extension::postgres::PgFunc::any(Expr::val(fields.to_vec()))))
         .and_where(doc("tsv").matches(q()));
     if let (false, Some(source)) = (scope.is_all(), source) {
         // The scope's conditions on the live table: rows the caller cannot read are never in
@@ -373,10 +369,16 @@ mod tests {
         let (text, _) = branch_select(tenant, &plan, Uuid::now_v7(), &[], &at_node, Some(&source), 10)
             .build_sqlx(PostgresQueryBuilder);
         assert!(str::contains(&text, r#""record_id" IN (SELECT"#), "{text}");
-        assert!(str::contains(&text, r#""org_node_id" = ANY("#), "the reach is in the restriction: {text}");
+        assert!(
+            str::contains(&text, r#""org_node_id" = ANY("#),
+            "the reach is in the restriction: {text}"
+        );
         let root = ReadScope::testing_all();
-        let (text, _) =
-            branch_select(tenant, &plan, Uuid::now_v7(), &[], &root, Some(&source), 10).build_sqlx(PostgresQueryBuilder);
-        assert!(!str::contains(&text, "IN (SELECT"), "the root reads every document: {text}");
+        let (text, _) = branch_select(tenant, &plan, Uuid::now_v7(), &[], &root, Some(&source), 10)
+            .build_sqlx(PostgresQueryBuilder);
+        assert!(
+            !str::contains(&text, "IN (SELECT"),
+            "the root reads every document: {text}"
+        );
     }
 }

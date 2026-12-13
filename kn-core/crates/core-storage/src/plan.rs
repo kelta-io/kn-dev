@@ -143,7 +143,8 @@ pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
 }
 
 /// The table policy set of a user collection's tree settings (kn-dev spec p9/03 R7–R10). A user
-/// collection is never `root` (R13); one that reads so is treated as `tenant`, the narrower write.
+/// collection is never `root` or `root-write` (R13, p9/05 R25); one that reads so is treated as
+/// `tenant`, the narrower write. A system `root-write` table's policies are its migration's.
 pub fn tree_policies(tree: Tree) -> kn_db::TreeScope {
     match tree.scope {
         TreeScope::Node => kn_db::TreeScope::Node { up: tree.up() },
