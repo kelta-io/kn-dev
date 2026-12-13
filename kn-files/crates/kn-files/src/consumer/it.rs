@@ -107,3 +107,117 @@ async fn other_changes_touch_no_table(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(counts(&s).await, before);
     assert_eq!(s.status(row.id).await.as_deref(), Some("STORED"));
 }
+
+fn records_message(kind: &str, tenant: Uuid, collection: &str, ids: &[&str]) -> WorkMessage {
+    let event = Uuid::now_v7();
+    WorkMessage {
+        subject: format!("kelta.record.{kind}.{tenant}.{collection}"),
+        headers: vec![(TENANT_ID.to_owned(), tenant.to_string())],
+        payload: Bytes::from(
+            serde_json::to_vec(&json!({
+                "eventId": event,
+                "eventType": format!("records.{kind}"),
+                "tenantId": tenant,
+                "orgNodeId": tenant,
+                "occurredAt": "2026-12-13T00:00:00Z",
+                "payload": {"collection": collection, "ids": ids, "offboarding": Uuid::now_v7()},
+            }))
+            .unwrap(),
+        ),
+        message_id: Some(event),
+        stream_seq: 1,
+        deliveries: 1,
+    }
+}
+
+/// p9/12 R47: a `records.erased` with two ids of one collection moves both parents' rows to
+/// `DELETING` with an event each, as a `DELETED` change of each would, and nothing else; a
+/// redelivery finds nothing left to change.
+#[sqlx::test(migrations = false)]
+async fn records_erased_deletes_each_parent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = Stack::new(pool, connect).await;
+    let (r1, r2, r3) = (
+        Uuid::now_v7().to_string(),
+        Uuid::now_v7().to_string(),
+        Uuid::now_v7().to_string(),
+    );
+    let a = s.stored("cases", &r1, PDF).await;
+    let b = s.create("cases", &r1, PDF).await;
+    let c = s.stored("cases", &r2, PDF).await;
+    let kept = s.stored("cases", &r3, PDF).await;
+    let elsewhere = s.stored("notes", &r1, PDF).await;
+    let handler = RecordDeletes::new(s.files.clone());
+    let (_, before) = counts(&s).await;
+    let message = records_message("erased", s.tenant.as_uuid(), "cases", &[&r1, &r2]);
+    let mut ids = handler.handle_one(&message).await.unwrap();
+    ids.sort();
+    let mut expected = vec![a.id, b.id, c.id];
+    expected.sort();
+    assert_eq!(ids, expected);
+    for id in [a.id, b.id, c.id] {
+        assert_eq!(s.status(id).await.as_deref(), Some("DELETING"));
+    }
+    for id in [kept.id, elsewhere.id] {
+        assert_eq!(s.status(id).await.as_deref(), Some("STORED"));
+    }
+    let mut admin = s.tdb.admin().await;
+    let reasons: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT delete_reason FROM files.attachment WHERE status = 'DELETING'",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(reasons, ["parent-deleted"]);
+    let (deleting, after) = counts(&s).await;
+    assert_eq!((deleting, after - before), (3, 3));
+    let again = WorkMessage {
+        deliveries: 2,
+        ..message
+    };
+    assert!(handler.handle_one(&again).await.unwrap().is_empty());
+    assert_eq!(counts(&s).await, (3, after));
+    // Another tenant's erasure of the same ids changes nothing here.
+    let foreign = records_message("erased", s.other.as_uuid(), "cases", &[&r3]);
+    assert!(handler.handle_one(&foreign).await.unwrap().is_empty());
+    assert_eq!(s.status(kept.id).await.as_deref(), Some("STORED"));
+}
+
+/// p9/12 R47: the durable's filter subjects are `changed` and `erased`, never `purged`, so the
+/// broker never delivers a `records.purged`; and one handed to the handler anyway is acked with
+/// no table touched.
+#[sqlx::test(migrations = false)]
+async fn records_purged_is_not_subscribed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use kn_nats::streams::{KELTA_RECORDS, subject_matches};
+    let filters = super::SUBSCRIPTION.filter_subjects;
+    assert_eq!(filters, ["kelta.record.changed.>", "kelta.record.erased.>"]);
+    let tenant = Uuid::now_v7();
+    let purged = format!("kelta.record.purged.{tenant}.cases");
+    assert!(
+        !filters
+            .iter()
+            .any(|filter| subject_matches(filter, &purged))
+    );
+    for subject in [
+        format!("kelta.record.changed.{tenant}.cases"),
+        format!("kelta.record.erased.{tenant}.cases"),
+    ] {
+        assert!(
+            filters
+                .iter()
+                .any(|filter| subject_matches(filter, &subject))
+        );
+    }
+    for filter in filters {
+        assert!(KELTA_RECORDS.subjects.contains(filter), "{filter}");
+    }
+
+    let s = Stack::new(pool, connect).await;
+    let r1 = Uuid::now_v7().to_string();
+    let row = s.stored("cases", &r1, PDF).await;
+    let handler = RecordDeletes::new(s.files.clone());
+    let before = counts(&s).await;
+    let message = records_message("purged", s.tenant.as_uuid(), "cases", &[&r1]);
+    assert!(handler.handle_one(&message).await.unwrap().is_empty());
+    assert_eq!(counts(&s).await, before);
+    assert_eq!(s.status(row.id).await.as_deref(), Some("STORED"));
+}

@@ -73,7 +73,12 @@ whose size differs from its row's is `424 FILES_STORE_UNAVAILABLE`. Each downloa
 
 - **Record deletes (C11).** The durable consumer `kn-files-record-deletes` on `KELTA_RECORDS`
   (created by `kn migrate` / `kn-files migrate`, step `provision-files-consumer`) moves a deleted
-  record's attachments to `DELETING`. After 10 deliveries a message is dropped with a warning;
+  record's attachments to `DELETING`. It filters `kelta.record.changed.>` and
+  `kelta.record.erased.>`: an offboarding's erasure (kn-dev spec p9/12 R47, `records.erased`, up to
+  500 ids of one collection) moves each named record's attachments to `DELETING` the same way.
+  `kelta.record.purged.>` is not taken: a purged record's attachments are held for the export
+  until the erasure. A migrate after an upgrade updates the existing durable's filters in place
+  (`nats consumer info KELTA_RECORDS kn-files-record-deletes` shows both). After 10 deliveries a message is dropped with a warning;
   the sweep's parent check finds what it missed.
 - **The sweep (C12).** The job `kn-files.sweep` runs every 15 minutes per tenant. It checks up to
   500 parents (gone record or collection: `parent-gone`), expires `PENDING` rows older than the

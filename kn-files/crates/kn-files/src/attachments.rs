@@ -390,25 +390,26 @@ pub async fn mark_deleting(
     updated.as_ref().map(row).transpose()
 }
 
-/// Every row of a parent → `DELETING` (C11, C12 step 1); a repeat changes nothing.
+/// Every row of each parent in `records` of `collection` → `DELETING` (C11, C12 step 1,
+/// p9/12 R47); a repeat changes nothing.
 ///
 /// # Errors
 /// A database error.
-pub async fn mark_parent_deleting(
+pub async fn mark_parents_deleting(
     tx: &mut TenantTx<'_>,
     collection: &str,
-    record: &str,
+    records: &[String],
     reason: Reason,
 ) -> Result<Vec<Attachment>, sqlx::Error> {
     let id = tenant(tx);
     let rows = sqlx::query(concat!(
         "UPDATE files.attachment SET status = 'DELETING', deleting_at = now(), delete_reason = $4 \
-         WHERE tenant_id = $1 AND collection = $2 AND record = $3 AND status <> 'DELETING' RETURNING ",
+         WHERE tenant_id = $1 AND collection = $2 AND record = ANY($3) AND status <> 'DELETING' RETURNING ",
         columns!()
     ))
     .bind(id)
     .bind(collection)
-    .bind(record)
+    .bind(records)
     .bind(reason.as_str())
     .fetch_all(tx.conn())
     .await?;

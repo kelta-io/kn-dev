@@ -28,14 +28,14 @@ A PR that touches either waits for Craig's review.
 | `src/config.rs` | `VARS` (`KN_CORE_INTERNAL_URL`, the probe listener and the `kn-module` variables; any other `KN_FILES_*` is refused), `Config`, `Topology`, the native `ModuleConfig` | C1 |
 | `src/api.rs` | the five routes (`attachments`, `attachment`, `completions`, `download-links`, `content`): JSON:API bodies and errors, `Cache-Control: no-store`; a call with no member is `403`. The list answers `meta.editable` (core's record-access `update` on the parent: the view shows upload and delete only then); `content` streams a stored attachment (`responseMode: stream`, `Content-Length`, `Content-Disposition: attachment`) after the read check | §1, C2; p4/16 C9 |
 | `src/ports.rs` | the port's six operations; the principal is the signed `caller.sub` of a `SERVICE` caller (`Creator::Module`), never the body's `tenantModule`; `port_error` maps every `FilesError` to a `Files.*` name | C9 |
-| `src/ops.rs` | `Files`: create, complete, get, list, `editable`, download link, `content` (the row's read check, then the store's stream; a size that differs from the row's is `FILES_STORE_UNAVAILABLE`), delete, `finish` (object, then row), `parent_gone`; `FilesError` | §1 |
+| `src/ops.rs` | `Files`: create, complete, get, list, `editable`, download link, `content` (the row's read check, then the store's stream; a size that differs from the row's is `FILES_STORE_UNAVAILABLE`), delete, `finish` (object, then row), `parent_gone` / `parents_gone` (many parents of one collection, one transaction); `FilesError` | §1 |
 | `src/attachments.rs` | the `files.attachment` SQL, every statement in a `TenantTx` | §2 |
 | `src/core.rs` | `Core`: core's internal API with a deadline on every call (record access, `exists`, tenants, receipt lookup, the store credential read) | C6, rule 8 |
 | `src/store.rs`, `store/s3.rs`, `store/sigv4.rs` | `ObjectStore` (the port; `get_stream`, an `ObjectStream` read chunk by chunk under a read timeout, no total one), the one S3 adapter that signs SigV4 itself, `ObjectKey` (`t/<tenant>/a/<attachment>`, ids only) | C3, C5, C8 |
 | `src/store/selftest.rs`, `store/slot.rs` | the self-test (checksum, conditional `PUT`, `404` on a missing key) and `StoreSlot`, rebuilt only from a `ConfigChanged` delivery | C3, C4 |
 | `src/settings.rs` | the `files.*` settings and their readers; the site check of the public endpoint against every platform origin | C3, C4 |
 | `src/sniff.rs`, `src/names.rs` | content sniffing and the allow-list; file-name cleaning and `Content-Disposition` | C10 |
-| `src/consumer.rs` | the durable `kn-files-record-deletes` on `KELTA_RECORDS`: a `DELETED` change moves its parent's rows to `DELETING` | C11 |
+| `src/consumer.rs` | the durable `kn-files-record-deletes` on `KELTA_RECORDS`, filters `kelta.record.changed.>` and `kelta.record.erased.>` (never `kelta.record.purged.>`): a `DELETED` change moves its parent's rows to `DELETING`; a `records.erased` (kn-dev spec p9/12 R47: an offboarding's erasure of 1–500 purged records of one collection) does the same for each id, in one `TenantTx`, reason `parent-deleted`. Subject, `Kn-Tenant-Id` and envelope must name one tenant, else acked unread. Tests: `consumer::it::{records_erased_deletes_each_parent, records_purged_is_not_subscribed}` | C11; p9/12 R47 |
 | `src/sweep.rs` | the per-tenant job `sweep`: parents, expiry, finish, compare, each bounded, under a budget that ends before the assertion | C12 |
 | `src/audit.rs` | the audit queue in schema `files` (outbox, partitions, pending pass): no name, digest, key or link in any event | Events |
 | `src/wiring.rs` | `BASE_PATH` (`/modules/kn-files`), the router, the config task, the module task, `CoreTenants`, the relay, the pending pass, the consumer task, health | C1, C4 |
@@ -75,6 +75,13 @@ A PR that touches either waits for Craig's review.
   rebuilds the store slot if what it is built from changed. A refusal logs its warning on the first
   rebuild and on each change of state, not on every rebuild (`store::slot::tests::a_refusal_warns_once_per_change`,
   `settings::it::a_setting_change_applies_from_config_changed`).
+- **A purged record's files are held, an erased one's go** (kn-dev spec p9/12 R36, R47). An
+  offboarding's purge (`records.purged`) is not subscribed: core's record-access answers for a
+  purged record from its ledger, so the requester still reads its attachments and the sweep does
+  not mark them `parent-gone`. Its erasure (`records.erased`, R37) deletes them as a record delete
+  would. A changed filter list updates the existing durable in place on the next
+  `provision-files-consumer` (`Work::durable` is create-or-update; kn-nats
+  `work::it::durable_filter_change_updates_in_place`).
 
 ## Tests
 
