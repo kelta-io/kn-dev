@@ -986,8 +986,9 @@ async fn migrate_grant_type_backfill(pool: PgPoolOptions, connect: PgConnectOpti
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-             created_at, updated_at, code_hash) VALUES ($1, $2, $3, $4, ARRAY['openid'], now(), \
-             now() + interval '1 day', now(), now(), CASE WHEN $5 THEN decode(repeat('ab', 32), 'hex') END)",
+             created_at, updated_at, code_hash, org_assignment_id, org_node_id) VALUES ($1, $2, $3, $4, \
+             ARRAY['openid'], now(), now() + interval '1 day', now(), now(), \
+             CASE WHEN $5 THEN decode(repeat('ab', 32), 'hex') END, gen_random_uuid(), $2)",
         )
         .bind(id)
         .bind(s.tenant)
@@ -1157,4 +1158,24 @@ async fn refresh_rechecks_scope_and_app(pool: PgPoolOptions, connect: PgConnectO
     let refused = s.refresh_body(&app.client_id, &second.refresh.unwrap(), None).await;
     assert_eq!(refused.status, 401, "{}", refused.body);
     assert!(refused.body.contains("invalid_client"), "{}", refused.body);
+}
+
+/// Kn-dev spec p9/02 R18: a machine token is bound to the app principal's root assignment; with
+/// it suspended no token is issued.
+#[sqlx::test(migrations = false)]
+async fn machine_token_carries_the_root_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let admin = apps_admin(&s).await;
+    let app = machine_app(&s, &client_id(0)).await;
+    let principal = app.principal_id.unwrap();
+    let (_, value) = s.secret_of(admin.user_id, app.app_id).await;
+    let issued = s.machine_token(&app.client_id, &value, None).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    let claims = claims_of(issued.json()["access_token"].as_str().unwrap());
+    let root = crate::testing::root_assignment(s.tenant, principal);
+    assert_eq!(claims["org_assignment"], json!(root));
+    assert_eq!(claims["org_node"], json!(s.tenant));
+    s.h.core.suspend_assignment(root, Timestamp::now());
+    let refused = s.machine_token(&app.client_id, &value, None).await;
+    assert_ne!(refused.status, 200, "{}", refused.body);
 }

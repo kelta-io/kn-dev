@@ -255,10 +255,29 @@ pub async fn commit_user_issue_with(
     client: &crate::clients::Client,
     issue: &UserIssue<'_>,
     window: Duration,
-    mut staged: Staged,
+    staged: Staged,
 ) -> Result<(), CommitError> {
+    let staged = stage_user_issue(queue, &mut tx, client, issue, window, staged).await?;
+    staged.commit(queue, tx).await.map_err(CommitError::Outbox)
+}
+
+/// [`commit_user_issue_with`]'s staging without the commit, for a transaction that commits
+/// through [`crate::store::revoke::Revocations::commit_audited`] (a switch revokes tokens in the
+/// same transaction, kn-dev spec p9/02 R21).
+///
+/// # Errors
+///
+/// As [`commit_user_issue`].
+pub async fn stage_user_issue(
+    queue: &AuditQueue,
+    tx: &mut TenantTx<'_>,
+    client: &crate::clients::Client,
+    issue: &UserIssue<'_>,
+    window: Duration,
+    mut staged: Staged,
+) -> Result<Staged, CommitError> {
     let Some(app) = &client.app else {
-        return staged.commit(queue, tx).await.map_err(CommitError::Outbox);
+        return Ok(staged);
     };
     let issued = Issued {
         app_id: app.app_id,
@@ -271,10 +290,10 @@ pub async fn commit_user_issue_with(
         exp: issue.exp,
         subject: issue.subject,
     };
-    observe_issued(queue, &mut tx, &mut staged, &issued, window)
+    observe_issued(queue, tx, &mut staged, &issued, window)
         .await
         .map_err(CommitError::Audit)?;
-    staged.commit(queue, tx).await.map_err(CommitError::Outbox)
+    Ok(staged)
 }
 
 /// Why [`commit_user_issue`] committed nothing.

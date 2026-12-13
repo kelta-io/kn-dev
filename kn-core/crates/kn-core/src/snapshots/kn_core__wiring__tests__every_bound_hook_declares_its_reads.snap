@@ -696,6 +696,13 @@ org-nodes on AnyUpdate: org-node-types.allowedParents
 org-nodes on AnyUpdate: org-nodes.nodeType
 org-nodes on AnyUpdate: org-nodes.parent
 org-nodes on Delete: org-nodes.parent
+org-assignments on AnyUpdate: org-assignments.orgNode
+org-assignments on AnyUpdate: org-assignments.profile
+org-assignments on AnyUpdate: org-assignments.user
+org-assignments on Delete: org-assignments.orgNode
+org-assignments on Delete: org-assignments.profile
+org-assignments on Delete: org-assignments.status
+org-assignments on Delete: org-assignments.user
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write locale: ui-messages.key

@@ -20,7 +20,7 @@ use crate::audit::attempt::Attempt;
 use crate::audit::{Staged, events};
 use crate::core_client::provisioning::{Mode, Outcome, Provisioned};
 use crate::core_client::sign_in::{OidcProvider, SignInMethod};
-use crate::core_client::{CoreError, LoginMatch, Principal};
+use crate::core_client::{CoreError, LiveAssignment, LoginMatch, Principal};
 use crate::store::sql::UserLock;
 use crate::store::sql::federation::{self as links, VIA_CONFIRM_PASSWORD, VIA_VERIFIED_EMAIL};
 use crate::web::{Identity, TenantCtx};
@@ -112,11 +112,14 @@ pub fn match_of(p: &Principal) -> LoginMatch {
         updated_at: None,
         status_changed_at: p.status_changed_at,
         email_verified: p.email_verified,
+        // Read by the offer check (kn-dev spec p9/02 R11, R33).
+        assignments: Vec::new(),
     }
 }
 
 /// The user checks of C11, C13 and the offer check, on the current principal: `ACTIVE`, no
-/// platform-admin grant now, offered the method.
+/// platform-admin grant now, offered the method (it allows one of the user's live assignments,
+/// kn-dev spec p9/02 R33). Answers the principal and those assignments.
 ///
 /// # Errors
 ///
@@ -126,12 +129,20 @@ pub async fn admit_user(
     ctx: &TenantCtx,
     method: &SignInMethod,
     user: Uuid,
-) -> Result<Principal, Stop> {
+) -> Result<(Principal, Vec<LiveAssignment>), Stop> {
     let principal = check_user(state, ctx, user).await?;
-    if !method.offers(&principal.user_type, principal.profile_name.as_deref()) {
+    let live = live_of(state, ctx, &principal).await?;
+    if !crate::assignments::allows_any(method, &principal.user_type, &live) {
         return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)));
     }
-    Ok(principal)
+    Ok((principal, live))
+}
+
+/// `user`'s live assignments (kn-dev spec p9/02 R33), through core's lookup by its address.
+async fn live_of(state: &Identity, ctx: &TenantCtx, principal: &Principal) -> Result<Vec<LiveAssignment>, Stop> {
+    crate::assignments::live_of(state, ctx.id(), principal.user_id, principal.email.as_deref())
+        .await
+        .map_err(|_| Stop::Unavailable)
 }
 
 /// The user check of C11 and C13 without the offer check: `ACTIVE` (a `PENDING_ACTIVATION` user
@@ -141,7 +152,12 @@ pub async fn admit_user(
 ///
 /// The refusal, or [`Stop::Unavailable`].
 pub async fn check_user(state: &Identity, ctx: &TenantCtx, user: Uuid) -> Result<Principal, Stop> {
-    let principal = match state.core.principal(ctx.id(), user).await {
+    // Kn-dev spec p9/02 C14: the platform-admin flag needs the root read.
+    let principal = match state
+        .core
+        .principal_at(ctx.id(), user, crate::core_client::At::Root)
+        .await
+    {
         Ok(p) if p.tenant_id == ctx.id() && p.user_id == user => p,
         Ok(_) | Err(CoreError::NotFound) => return Err(Stop::Refused(reasons::USER_NOT_ACTIVE, Some(user))),
         Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable),
@@ -232,11 +248,12 @@ pub async fn resolve(
         let (user, provisioned) = reapply_and_offer(state, ctx, method, provider, claimed, user).await?;
         return Ok(Resolved::Link { user, provisioned });
     }
-    let principal = admit_user(state, ctx, method, found.user_id).await?;
+    let (principal, assignments) = admit_user(state, ctx, method, found.user_id).await?;
     let user = LoginMatch {
         profile_id: principal.profile_id,
         profile_name: principal.profile_name.clone(),
         user_type: principal.user_type.clone(),
+        assignments,
         ..found
     };
     Ok(Resolved::Confirm { user })
@@ -297,7 +314,11 @@ async fn reapply_and_offer(
             ..found
         };
     }
-    if !method.offers(&found.user_type, found.profile_name.as_deref()) {
+    // Kn-dev spec p9/02 R33: the live assignments after the reapply, which may have changed them.
+    found.assignments = crate::assignments::live_of(state, ctx.id(), user, Some(found.email.as_str()))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
+    if !crate::assignments::allows_any(method, &found.user_type, &found.assignments) {
         return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)).into());
     }
     Ok((found, provisioned))

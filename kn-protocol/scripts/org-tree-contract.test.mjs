@@ -62,3 +62,37 @@ test('the codes and constraints a node or type write answers (R9–R16)', () => 
   }
   for (const key of ['children', 'parentType', 'child']) assert.ok(errors.meta.find((m) => m.key === key), key)
 })
+
+// Kn-dev spec p9/02: the assignments' audit types, the switch's, and the codes they answer.
+const ASSIGNMENT_AUDITS = ['org-assignment.created', 'org-assignment.updated', 'org-assignment.deleted', 'session.assignment-switched']
+
+test('assignment audit types name ids, never names (p9/02 R9, R22)', () => {
+  for (const name of ASSIGNMENT_AUDITS) {
+    const entry = events.eventTypes.find((e) => e.eventType === name)
+    assert.ok(entry, name)
+    assert.equal(entry.scope, 'tenant', name)
+    assert.equal(entry.since, 'p9/02', name)
+    const details = ajv.compile(entry.detailsSchema)
+    for (const path of entry.examples) {
+      const example = read(`schemas/events/${path}`)
+      assert.equal(example.eventType, name)
+      assert.equal(example.payload.target.type, name.startsWith('session.') ? 'grant' : 'org-assignment')
+      assert.ok(details(example.payload.details), `${name}: ${JSON.stringify(details.errors)}`)
+      for (const member of Object.keys(example.payload.details)) {
+        assert.ok(!/name/i.test(member), `${name} carries no ${member}`)
+      }
+    }
+  }
+  const updated = events.eventTypes.find((e) => e.eventType === 'org-assignment.updated')
+  assert.deepEqual(updated.detailsSchema.properties.fields.items.enum, ['profile', 'status'])
+})
+
+test('the codes an assignment write and a non-root binding answer (p9/02 R2, R6, R28)', () => {
+  const code = (c) => errors.codes.find((e) => e.code === c)
+  assert.equal(code('ORG_NODE_NOT_ENFORCED').status, 403)
+  assert.match(code('IN_USE').description, /org-assignments/)
+  const constraint = (c) => errors.constraints.find((e) => e.code === c)
+  for (const c of ['delegationProfileNotAssignable', 'servicePrincipalAssignment', 'reference', 'immutable']) {
+    assert.ok(constraint(c), c)
+  }
+})

@@ -1684,9 +1684,31 @@ impl Pipeline {
             let context = self.context(collection, request);
             stored_first.extend(hook.before_store(context, tx, None, &mut body).await?);
         }
+        // Kn-dev spec p9/02 C2: the values a hook stores once the row exists.
+        let mut withheld = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_store {
+            let values: Record = hook
+                .withholds()
+                .iter()
+                .filter_map(|field| body.remove(*field).map(|value| ((*field).to_owned(), value)))
+                .collect();
+            if !values.is_empty() {
+                withheld.push((hook.clone(), values));
+            }
+        }
         // 10.
         let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
-        let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
+        let mut stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
+        // 10a.
+        if !withheld.is_empty() {
+            for (hook, values) in &withheld {
+                let context = self.context(collection, request);
+                stored_first.extend(hook.after_insert(context, tx, &stored, values).await?);
+            }
+            stored = store::find(tx, collection, id, false)
+                .await?
+                .ok_or(WriteError::NotFound)?;
+        }
         // 10b.
         let own = effects;
         let mut effects = stored_first;

@@ -57,6 +57,26 @@ public protocol WebAuthenticator: Sendable {
     func authenticate(url: URL, callbackScheme: String) async throws(WebAuthenticatorError) -> URL
 }
 
+/// The authorization request's `prompt` (OIDC Core §3.1.2.1).
+public enum SignInPrompt: Sendable, Equatable {
+    /// No `prompt`: an existing browser session signs in without a form.
+    case standard
+    /// "Sign in as someone else" (`prompt=login`, R28).
+    case login
+    /// `shell.switch-assignment` (kn-dev spec p9/02 R11, C16): kn-identity's assignment picker
+    /// chooses where the user works (`prompt=select_account`).
+    case selectAccount
+
+    /// The parameter's value; `nil` sends none.
+    var value: String? {
+        switch self {
+        case .standard: nil
+        case .login: "login"
+        case .selectAccount: "select_account"
+        }
+    }
+}
+
 /// One workspace's sign-in facts, after discovery.
 public struct SignInContext: Sendable, Equatable {
     public let workspace: WorkspaceURL
@@ -138,7 +158,7 @@ struct SignInAttempt: Sendable {
     }
 
     /// R27, R28: the authorization request.
-    func authorizeURL(_ context: SignInContext, switchUser: Bool) -> URL? {
+    func authorizeURL(_ context: SignInContext, prompt: SignInPrompt) -> URL? {
         guard var components = URLComponents(url: context.metadata.authorizationEndpoint, resolvingAgainstBaseURL: false) else {
             return nil
         }
@@ -154,7 +174,7 @@ struct SignInAttempt: Sendable {
             URLQueryItem(name: "nonce", value: nonce),
             URLQueryItem(name: "dpop_jkt", value: signer.jkt),
         ]
-        if switchUser { items.append(URLQueryItem(name: "prompt", value: "login")) }
+        if let prompt = prompt.value { items.append(URLQueryItem(name: "prompt", value: prompt)) }
         components.queryItems = items
         // `+` is literal in a query value; servers read it as a space.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
@@ -197,8 +217,9 @@ public struct SignIn: Sendable {
     }
 
     /// The browser part, the code redemption and the ID token checks. The caller stores the record.
-    /// - Parameter switchUser: "Sign in as someone else" (`prompt=login`, R28).
-    public func run(with browser: any WebAuthenticator, switchUser: Bool = false) async throws(SignInError) -> SignedIn {
+    /// - Parameter prompt: `.login` for "Sign in as someone else" (R28), `.selectAccount` for
+    ///   `shell.switch-assignment` (kn-dev spec p9/02 C16).
+    public func run(with browser: any WebAuthenticator, prompt: SignInPrompt = .standard) async throws(SignInError) -> SignedIn {
         let key: any DPoPKey
         do {
             key = try keys.make()
@@ -208,7 +229,7 @@ public struct SignIn: Sendable {
             throw .failed
         }
         let signer = DPoPSigner(key: key, now: now)
-        guard let attempt = SignInAttempt(signer: signer), let url = attempt.authorizeURL(context, switchUser: switchUser) else {
+        guard let attempt = SignInAttempt(signer: signer), let url = attempt.authorizeURL(context, prompt: prompt) else {
             throw .failed
         }
         let callback: URL

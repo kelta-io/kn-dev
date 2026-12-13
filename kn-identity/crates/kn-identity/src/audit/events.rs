@@ -5,8 +5,8 @@ use kn_audit::details::{
     DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved, DeviceAuthorizationDenied,
     DeviceSessionRevoked, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
     FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed, PasswordChanged,
-    PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
-    TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
+    PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched, SessionEnded, SignInFailed,
+    SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -355,6 +355,20 @@ pub fn token_reuse(user: Uuid, grant: Uuid, client_id: &str, grants_revoked: u32
         .details(&TokenReuseDetected {
             client_id: client_id.to_owned(),
             grants_revoked,
+        })
+}
+
+/// `session.assignment-switched` (kn-dev spec p9/02 R22): the user switched the grant's
+/// assignment; the target is the grant.
+pub fn assignment_switched(user: Uuid, grant: Uuid, client_id: &str, from: Uuid, to: Uuid) -> AuditEventBuilder {
+    AuditEvent::builder("session.assignment-switched")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(Target::new("grant", grant.to_string(), None)))
+        .details(&SessionAssignmentSwitched {
+            client_id: client_id.to_owned(),
+            from_assignment: from,
+            to_assignment: to,
         })
 }
 

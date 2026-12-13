@@ -5,7 +5,8 @@
 //! `aws-lc-rs`: header `{"alg": "ES256", "typ": "JWT", "kid"}` with `kid` the RFC 7638 thumbprint
 //! of the signing key's public key (the same `kid` as `kn_service::assertion::thumbprint`);
 //! claims `iss` `kn-edge`, `aud` the route's service, `iat` now, `exp` = `iat` + 30 s, `tid`,
-//! `sub` and `amr` when a credential was verified, `htm` the method and `htu` the path and query
+//! `sub` and `amr` when a credential was verified, with `nid` and `aid`, the org node and the
+//! assignment the credential is bound to (kn-dev spec p9/02 R26, C13), `htm` the method and `htu` the path and query
 //! as forwarded, `cip` the client address the edge resolved (kn-dev spec p2/11 C16; canonical, so
 //! an IPv4-mapped address reads as IPv4). On a `ws` or `sse` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
 //! the service can end the socket at expiry and on revocation without seeing the token (kn-dev
@@ -23,6 +24,7 @@ use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPai
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use kn_config::Secret;
+use kn_service::assertion::Binding;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -79,6 +81,9 @@ pub struct Claims<'a> {
     pub tenant: Uuid,
     /// `sub`, with `amr`: the verified user, `None` for an anonymous request.
     pub subject: Option<Uuid>,
+    /// `nid` and `aid`, exactly with `subject` (kn-dev spec p9/02 R26, C13): the org node and the
+    /// assignment the credential is bound to. A subject without one is never signed.
+    pub binding: Option<Binding>,
     /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`], [`AMR_PAT`],
     /// [`AMR_SERVICE`] or [`AMR_DELEGATED`].
     pub amr: &'a str,
@@ -173,9 +178,12 @@ impl Signer {
         )
     }
 
-    /// A fresh assertion. `None` only if the signing primitive fails, which the caller answers
-    /// with `503`.
+    /// A fresh assertion. `None` if the signing primitive fails, or for a subject without a
+    /// binding (or a binding without a subject), which the caller answers with `503`.
     pub fn sign(&self, claims: &Claims<'_>) -> Option<String> {
+        if claims.subject.is_some() != claims.binding.is_some() {
+            return None;
+        }
         let mut body = json!({
             "iss": kn_service::assertion::ISSUER,
             "aud": claims.audience,
@@ -186,9 +194,11 @@ impl Signer {
             "htu": claims.target,
             "cip": crate::client_ip::canonical(claims.client).to_string(),
         });
-        if let Some(subject) = claims.subject {
+        if let (Some(subject), Some(binding)) = (claims.subject, claims.binding) {
             body["sub"] = json!(subject.to_string());
             body["amr"] = json!(claims.amr);
+            body["nid"] = json!(binding.node.to_string());
+            body["aid"] = json!(binding.assignment.to_string());
             if let Some(actor) = claims.actor {
                 body["act"] = json!(actor.to_string());
             }
@@ -267,6 +277,7 @@ mod tests {
             audience: "kn-core",
             tenant,
             subject,
+            binding: subject.map(|subject| kn_service::assertion::testing::default_binding(tenant, subject)),
             method: "GET",
             target: "/acme/api/users?sort=-id",
             client: "203.0.113.7".parse().unwrap(),
@@ -294,6 +305,30 @@ mod tests {
         assert_eq!(body["tid"], tenant.to_string());
         assert_eq!(body["sub"], user.to_string());
         assert_eq!(body["amr"], "oidc");
+        // Kn-dev spec p9/02 R26: the binding goes with `sub`, and never without it.
+        let binding = kn_service::assertion::testing::default_binding(tenant, user);
+        assert_eq!(body["nid"], binding.node.to_string());
+        assert_eq!(body["aid"], binding.assignment.to_string());
+        let unbound = Claims {
+            binding: None,
+            ..claims(tenant, Some(user))
+        };
+        assert_eq!(
+            signer.sign(&unbound),
+            None,
+            "a subject is never signed without its binding"
+        );
+        let anonymous = Claims {
+            binding: Some(binding),
+            ..claims(tenant, None)
+        };
+        assert_eq!(
+            signer.sign(&anonymous),
+            None,
+            "a binding is never signed without a subject"
+        );
+        let (_, body) = decode(&signer.sign(&claims(tenant, None)).unwrap());
+        assert!(body.get("nid").is_none() && body.get("aid").is_none());
         // kn-service's verifier accepts it, within its lifetime only.
         assert!(verify(
             &signer,
@@ -403,6 +438,10 @@ mod tests {
             audience: "kn-identity",
             tenant: Uuid::now_v7(),
             subject: Some(Uuid::now_v7()),
+            binding: Some(Binding {
+                node: Uuid::now_v7(),
+                assignment: Uuid::now_v7(),
+            }),
             method: "OPTIONS",
             target: &target,
             client: "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap(),

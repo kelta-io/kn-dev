@@ -141,8 +141,9 @@ impl Fixture {
         );
         let a = provision(&setup, &provisioner, &first.emitter, "tenant-a").await;
         let b = provision(&setup, &provisioner, &first.emitter, "tenant-b").await;
-        // Each root's `org-node.created` (spec p9/01 R7): the cases count their own events.
-        assert_eq!(crate::testing::drop_root_audits(&tdb).await, 2);
+        // Each root's `org-node.created` (spec p9/01 R7) and each admin's root assignment's
+        // `org-assignment.created` (spec p9/02 R9): the cases count their own events.
+        assert_eq!(crate::testing::drop_root_audits(&tdb).await, 4);
         let Stack {
             tenants,
             settings,
@@ -409,6 +410,7 @@ async fn capacity_unavailable_before_lookup_has_uniform_503(pool: PgPoolOptions,
         },
         &attributes("closed"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     tx.rollback().await.unwrap();
@@ -433,6 +435,7 @@ async fn audit_persistence_failure_rolls_back_action(pool: PgPoolOptions, connec
         },
         &attributes("gone"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     assert!(refused.is_err());
@@ -555,6 +558,7 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
         &actor,
         &attributes("first"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await
     .unwrap();
@@ -567,6 +571,7 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
         &actor,
         &attributes("second"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     tx.rollback().await.unwrap();

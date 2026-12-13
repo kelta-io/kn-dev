@@ -1360,3 +1360,26 @@ mod url_clients {
         }
     }
 }
+
+/// Kn-dev spec p9/02 R11: the pick comes before consent: a user with two live assignments sees
+/// the picker first, then the consent page; the approved code is bound to the pick.
+#[sqlx::test(migrations = false)]
+async fn the_pick_comes_before_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    web_app(&s, APP).await;
+    let (_, team, node) = s.ada_with_two().await;
+    let mut jar = Jar::default();
+    let posted = s.app_sign_in(&mut jar, EMAIL, APP, "openid email", &[]).await;
+    assert_eq!(posted.status, 303, "{}", posted.body);
+    assert!(request_of(&posted).is_none(), "no consent before the pick");
+    let picker = crate::it::picker::picker_of(&posted).expect("the picker first");
+    let picked = s.pick(&mut jar, &picker, team).await;
+    let request = request_of(&picked).unwrap_or_else(|| panic!("then consent: {}", picked.location()));
+    let approved = s.decide(&jar, &request, "approve").await;
+    let code = code_of(&approved).unwrap_or_else(|| panic!("no code: {}", approved.location()));
+    let answer = s.redeem_app(APP, &code).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let access = claims_of(answer.json()["access_token"].as_str().unwrap());
+    assert_eq!(access["org_assignment"], json!(team));
+    assert_eq!(access["org_node"], json!(node));
+}

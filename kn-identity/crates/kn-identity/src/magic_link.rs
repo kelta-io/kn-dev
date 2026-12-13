@@ -377,7 +377,11 @@ impl Request<'_> {
         if status != "ACTIVE" {
             return Ok(Requested::Refused(Some(user), Reason::InactiveUser));
         }
-        if !self.method.offers(&found.user_type, found.profile_name.as_deref()) {
+        // Kn-dev spec p9/02 R33: the method allows at least one of the user's live assignments.
+        let live = crate::assignments::live_of(self.state, self.tenant.as_uuid(), user, Some(self.email))
+            .await
+            .map_err(|_| Unavailable)?;
+        if !crate::assignments::allows_any(self.method, &found.user_type, &live) {
             return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
         }
         loop {
@@ -418,11 +422,12 @@ impl Request<'_> {
                 tx.rollback().await?;
                 return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
             }
-            // The offer again, on the locked row: the type or profile may have changed.
+            // The offer again, on the locked row: the type may have changed (the assignments are
+            // the ones read above; a later change reaches the grant through the sweeps, R29, R30).
             let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
             let offered = fresh
                 .as_ref()
-                .is_some_and(|(row, _)| self.method.offers(&row.user_type, row.profile_name.as_deref()));
+                .is_some_and(|(row, _)| crate::assignments::allows_any(self.method, &row.user_type, &live));
             if !offered {
                 tx.rollback().await?;
                 return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
@@ -896,6 +901,12 @@ impl Redemption<'_> {
         let user = self.link.user_id;
         let scope = crate::store::scope(self.tenant);
         let generation = self.link.subject_generation.as_deref().ok_or(Unavailable)?;
+        // Kn-dev spec p9/02 R33: the user's live assignments, read before the lock (no core call
+        // under it); the method must allow one, and MFA is judged on the one the grant will bind.
+        let live = crate::assignments::live_of(self.state, self.tenant.as_uuid(), user, Some(self.link.login.as_str()))
+            .await
+            .map_err(|_| Unavailable)?;
+        let profiles = || live.iter().map(|a| a.profile_name.as_str());
         loop {
             let observation = match self
                 .state
@@ -942,12 +953,7 @@ impl Redemption<'_> {
                         || current.recipient() != Some(self.link.login.as_str())
                     {
                         Some(Reason::InactiveUser)
-                    } else if current.protected
-                        || self
-                            .data
-                            .magic_link_offered(&row.user_type, row.profile_name.as_deref())
-                            .is_none()
-                    {
+                    } else if current.protected || self.data.magic_link_allowing(&row.user_type, profiles()).is_none() {
                         Some(Reason::MethodNotOffered)
                     } else {
                         None
@@ -975,16 +981,21 @@ impl Redemption<'_> {
             let (Some(current), Some((row, _))) = (current, fresh) else {
                 return Err(Unavailable);
             };
-            let Some(method) = self
-                .data
-                .magic_link_offered(&row.user_type, row.profile_name.as_deref())
-            else {
+            let Some(method) = self.data.magic_link_allowing(&row.user_type, profiles()) else {
                 return Err(Unavailable);
             };
+            let profile = crate::assignments::mfa_profile(
+                method,
+                &row.user_type,
+                &live,
+                self.resumed.and_then(|pending| pending.org_assignment),
+                true,
+                row.profile_name.as_deref(),
+            );
             // kn-dev spec p5/05 C1: the second factor follows a magic link too. A `magic-link` row
             // serves only the rule `never`, so only an enrolled user has a step; this landing has no
             // page for it yet, so it fails closed: nothing is redeemed or started (spec §10).
-            let done = match crate::mfa::decide(&mut tx, &lock, method, row.profile_name.as_deref(), None).await? {
+            let done = match crate::mfa::decide(&mut tx, &lock, method, profile, None).await? {
                 crate::mfa::Decision::Done(done) => done,
                 crate::mfa::Decision::Step(_) => {
                     tx.rollback().await?;

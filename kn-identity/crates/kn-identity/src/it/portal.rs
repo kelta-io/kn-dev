@@ -631,3 +631,40 @@ async fn the_step_follows_a_magic_link(pool: PgPoolOptions, connect: PgConnectOp
         "the link is left open"
     );
 }
+
+/// Kn-dev spec p9/02 R33: the magic link's method is judged on the user's live assignments, not
+/// the root profile. A method limited to the profile "Portal Team": a user holding it only at a
+/// node (no root assignment) gets a link, redeems it, and the code binds that assignment; a user
+/// with only a root assignment of another profile gets none.
+#[sqlx::test(migrations = false)]
+async fn a_non_root_assignment_signs_in_by_link(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(pool, connect, fast(), false).await;
+    let mut methods = portal_methods();
+    methods["methods"][1]["profiles"] = json!(["Portal Team"]);
+    s.h.core.set_sign_in(SignInStub::Data(methods));
+    let user = s.user_with_kind(PORTAL_EMAIL, "PORTAL").await;
+    s.h.core
+        .remove_assignment(crate::testing::root_assignment(s.tenant, user.user_id));
+    let node = s.h.core.add_node("Partners", None);
+    let team =
+        s.h.core
+            .add_assignment(s.tenant, user.user_id, node, "Portal Team", &[]);
+
+    let (mut jar, token) = link_for(&s, &user).await;
+    let (_, csrf) = land(&s, &mut jar).await;
+    let redeemed = redeem(&s, &mut jar, &token, &csrf, None).await;
+    assert_eq!(redeemed.status, 303, "{}", redeemed.body);
+    let answer = s.authorize(&mut jar).await;
+    assert_eq!(answer.status, 302, "{}", answer.body);
+    let code = answer.location_query()["code"].clone();
+    let issued = s.redeem(&code).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    let claims = super::oauth_resources::claims_of(issued.json()["access_token"].as_str().unwrap());
+    assert_eq!(claims["org_assignment"], json!(team));
+
+    // The root profile alone does not pass.
+    let other = s.user_with_kind("root-only@example.test", "PORTAL").await;
+    let (_, asked) = request(&s, "root-only@example.test").await;
+    assert_eq!(asked.status, 200, "{}", asked.body);
+    assert!(links(&s, other.user_id).await.is_empty(), "no link");
+}

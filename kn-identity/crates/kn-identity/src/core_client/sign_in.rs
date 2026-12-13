@@ -191,12 +191,17 @@ impl SignInData {
             .find(|m| m.name == name && m.kind == MAGIC_LINK_KIND)
     }
 
-    /// The enabled `magic-link` method offered to a user of `user_type` and `profile`, if any (kn-dev
-    /// spec p5/10 → Terms, offered). A tenant has at most one.
-    pub fn magic_link_offered(&self, user_type: &str, profile: Option<&str>) -> Option<&SignInMethod> {
+    /// The enabled `magic-link` method offered to a user of `user_type` holding assignments of
+    /// these `profiles`, if any (kn-dev spec p5/10 → Terms, offered; spec p9/02 R33: it allows at
+    /// least one, [`crate::assignments::method_allows`]). A tenant has at most one.
+    pub fn magic_link_allowing<'p>(
+        &self,
+        user_type: &str,
+        profiles: impl IntoIterator<Item = &'p str> + Clone,
+    ) -> Option<&SignInMethod> {
         self.methods
             .iter()
-            .find(|m| m.kind == MAGIC_LINK_KIND && m.offers(user_type, profile))
+            .find(|m| m.kind == MAGIC_LINK_KIND && crate::assignments::method_allows(m, user_type, profiles.clone()))
     }
 
     /// The enabled `oidc` method `name` offered to `INTERNAL` users, with its ready provider

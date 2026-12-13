@@ -68,8 +68,16 @@ pub trait CoreApi: Send + Sync {
             ))
         })
     }
-    /// `GET /internal/principals/{tenantId}/{userId}`.
-    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>>;
+    /// `GET /internal/principals/{tenantId}/{userId}`, with `?orgAssignment=<id>` when
+    /// `assignment` is set (kn-dev spec p9/02 C14): the answer's profile, permissions and
+    /// platform-admin flag are that assignment's, and `assignment` describes it. Without it core
+    /// answers the status fields only (a delegated token's acting principal).
+    fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        assignment: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<Principal, CallError>>;
     /// `GET /internal/pats/{tenantId}/{sha256}`: the live token of that hash in that tenant.
     fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>>;
     /// `POST /internal/pats/last-used`: one batch of admitted tokens.
@@ -410,8 +418,19 @@ impl CoreApi for CoreClient {
         })
     }
 
-    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
-        Box::pin(async move { self.0.get_json(&format!("/internal/principals/{tenant}/{user}")).await })
+    fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        assignment: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<Principal, CallError>> {
+        Box::pin(async move {
+            let path = match assignment {
+                Some(assignment) => format!("/internal/principals/{tenant}/{user}?orgAssignment={assignment}"),
+                None => format!("/internal/principals/{tenant}/{user}"),
+            };
+            self.0.get_json(&path).await
+        })
     }
 
     fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>> {

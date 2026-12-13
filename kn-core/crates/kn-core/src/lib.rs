@@ -66,6 +66,8 @@ mod plans_it;
 #[cfg(test)]
 mod records_it;
 #[cfg(test)]
+mod scans;
+#[cfg(test)]
 mod telemetry_it;
 #[cfg(test)]
 mod testing;
@@ -751,6 +753,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
                 (federation::DISCOVERY_KIND, federation.handler()),
+                // Kn-dev spec p9/02 C7: a suspended subtree's PATs, in batches.
+                (
+                    core_org_tree::node_events::PAT_REVOKE_KIND,
+                    Arc::new(core_org_tree::node_events::PatRevoke::new(
+                        records.db().clone(),
+                        documents_emitter.clone(),
+                    )),
+                ),
                 // Kn-dev spec p6/09 C9–C11: one batch of a bulk job per queue job.
                 (
                     bulk_jobs::BATCH_KIND,

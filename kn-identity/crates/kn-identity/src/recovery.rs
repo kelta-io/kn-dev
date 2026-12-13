@@ -82,12 +82,13 @@ pub fn shell_tokens(values: &Values, slug: &str) -> Option<String> {
     values.ui_base_url().map(|base| format!("{base}/{slug}/account/tokens"))
 }
 
-/// The `password` method is offered to an `INTERNAL` user of this profile (Terms: recoverable).
-pub fn offers_password(data: &SignInData, user_type: &str, profile: Option<&str>) -> bool {
+/// The `password` method is offered to an `INTERNAL` user holding these live assignments (Terms:
+/// recoverable): it allows at least one of them (kn-dev spec p9/02 R33).
+pub fn offers_password(data: &SignInData, user_type: &str, live: &[crate::core_client::LiveAssignment]) -> bool {
     user_type == "INTERNAL"
         && data
             .password_method()
-            .is_some_and(|method| method.offers(user_type, profile))
+            .is_some_and(|method| crate::assignments::allows_any(method, user_type, live))
 }
 
 /// Reset step 3's facts that live outside kn-identity's tables: the switch, the user's type and
@@ -105,7 +106,13 @@ pub async fn unrecoverable(state: &Identity, tenant: TenantId, user: Uuid) -> Re
     if !values.recovery().enabled {
         return Ok(Some(NOT_RECOVERABLE));
     }
-    let principal = match state.core.principal(tenant.as_uuid(), user).await {
+    // Kn-dev spec p9/02 C14: the platform-admin flag needs the root read; R33: the method is judged
+    // on the live assignments.
+    let principal = match state
+        .core
+        .principal_at(tenant.as_uuid(), user, crate::core_client::At::Root)
+        .await
+    {
         Ok(principal) => principal,
         Err(CoreError::NotFound) => return Ok(Some("user-changed")),
         Err(error) => return Err(error),
@@ -115,8 +122,8 @@ pub async fn unrecoverable(state: &Identity, tenant: TenantId, user: Uuid) -> Re
         .sign_in_data(tenant.as_uuid(), &[])
         .await
         .map_err(|_| CoreError::Unavailable("sign-in data".to_owned()))?;
-    let recoverable =
-        !principal.platform_admin && offers_password(&data, &principal.user_type, principal.profile_name.as_deref());
+    let live = crate::assignments::live_of(state, tenant.as_uuid(), user, principal.email.as_deref()).await?;
+    let recoverable = !principal.platform_admin && offers_password(&data, &principal.user_type, &live);
     Ok((!recoverable).then_some(NOT_RECOVERABLE))
 }
 
@@ -519,11 +526,7 @@ impl Request<'_> {
         if found.status != "ACTIVE" {
             return self.refuse_alone(INACTIVE_USER, Some(user)).await;
         }
-        if !offers_password(
-            self.data,
-            &found.matched.user_type,
-            found.matched.profile_name.as_deref(),
-        ) {
+        if !offers_password(self.data, &found.matched.user_type, &found.matched.assignments) {
             return self.refuse_alone(NOT_RECOVERABLE, Some(user)).await;
         }
         let scope = crate::store::scope(self.tenant);

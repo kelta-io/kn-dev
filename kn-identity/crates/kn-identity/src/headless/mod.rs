@@ -510,10 +510,12 @@ async fn sign_in_run(
     let data = crate::pages::read::sign_in_data(state, ctx, &[])
         .await
         .map_err(|_| Unavailable)?;
-    let Some(method) = data
-        .magic_link_offered(&found.user_type, found.profile_name.as_deref())
-        .cloned()
-    else {
+    // Kn-dev spec p9/02 R33: the method allows one of the user's live assignments.
+    let live = crate::assignments::live_of(state, tenant.as_uuid(), user, Some(email))
+        .await
+        .map_err(|_| Unavailable)?;
+    let profiles = || live.iter().map(|a| a.profile_name.as_str());
+    let Some(method) = data.magic_link_allowing(&found.user_type, profiles()).cloned() else {
         return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered, None));
     };
     let refused = |reason| Ok(Requested::Refused(Some(user), reason, Some(method.name.clone())));
@@ -549,20 +551,20 @@ async fn sign_in_run(
             tx.rollback().await?;
             return refused(Reason::MethodNotOffered);
         }
-        // The offer again, on the locked row: the type or profile may have changed.
+        // The offer again, on the locked row: the type may have changed.
         let fresh = core_identity_data::signin::by_id(&mut tx, user).await?;
-        let Some(method) = fresh
+        let Some((row, method)) = fresh
             .as_ref()
-            .and_then(|(row, _)| data.magic_link_offered(&row.user_type, row.profile_name.as_deref()))
+            .and_then(|(row, _)| Some((row, data.magic_link_allowing(&row.user_type, profiles())?)))
         else {
             tx.rollback().await?;
             return refused(Reason::MethodNotOffered);
         };
-        let profile = fresh.as_ref().and_then(|(row, _)| row.profile_name.clone());
-        // Headless sign-in has no MFA step: a user whose rule asks for a factor gets nothing.
-        if let crate::mfa::Decision::Step(_) =
-            crate::mfa::decide(&mut tx, &lock, method, profile.as_deref(), None).await?
-        {
+        // Headless sign-in has no MFA step: a user whose rule asks for a factor gets nothing. The
+        // rule is judged on the assignment the link code will bind (R15's non-interactive pick).
+        let profile =
+            crate::assignments::mfa_profile(method, &row.user_type, &live, None, false, row.profile_name.as_deref());
+        if let crate::mfa::Decision::Step(_) = crate::mfa::decide(&mut tx, &lock, method, profile, None).await? {
             tx.rollback().await?;
             return refused(Reason::MfaRequired);
         }

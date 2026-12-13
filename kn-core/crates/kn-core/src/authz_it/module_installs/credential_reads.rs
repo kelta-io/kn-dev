@@ -118,7 +118,7 @@ impl Fixture {
     async fn read_document(&self, user: Uuid, amr: &str, document: &Value) -> Answered {
         let path = api_path(&self.h.b, READS);
         let now = jiff::Timestamp::now().as_second();
-        let assertion = self.h.running.signer.sign_claims(&json!({
+        let assertion = self.h.running.sign_bound(&json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
             "tid": self.h.b.uuid(), "sub": user, "amr": amr, "htm": "POST", "htu": path,
         }));

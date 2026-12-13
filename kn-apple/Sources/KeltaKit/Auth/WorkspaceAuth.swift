@@ -115,7 +115,11 @@ public actor WorkspaceAuth: AuthPort {
         return .signedIn
     }
 
-    /// Stores a sign-in's record and takes its first token. A failed write revokes the new grant.
+    /// Stores a sign-in's record and takes its first token. A failed write revokes the new grant
+    /// and keeps the old session. A session this one replaces (`shell.switch-assignment`, kn-dev
+    /// spec p9/02 C16) has its grant revoked once the new record is stored, as sign-out does: a
+    /// revocation that did not reach the issuer is kept as the `revoke-pending` item (R34), so no
+    /// refresh family is left live.
     public func adopt(_ signedIn: SignedIn) async throws(SignInError) {
         do {
             try store.write(signedIn.record, for: workspace)
@@ -123,9 +127,21 @@ public actor WorkspaceAuth: AuthPort {
             await revoke(signedIn.record.refreshToken)
             throw .storeFailed
         }
+        let replaced = record
+        // A refresh of the old grant still running: its answer is dropped (`performRefresh`).
+        inFlight?.cancel()
         record = signedIn.record
         signer = DPoPSigner(key: signedIn.key, now: now)
         access = (signedIn.accessToken, signedIn.accessExpiresAt, signedIn.accessExpiresAt.timeIntervalSince(signedIn.issuedAt))
+        if let replaced, replaced.refreshToken != signedIn.record.refreshToken {
+            let sent = await revoke(replaced.refreshToken)
+            if !sent {
+                try? store.addPendingRevocation(
+                    PendingRevocation(issuer: replaced.issuer, clientId: replaced.clientId, refreshToken: replaced.refreshToken),
+                    for: workspace
+                )
+            }
+        }
     }
 
     public var isSignedIn: Bool { record != nil }

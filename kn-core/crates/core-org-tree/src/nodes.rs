@@ -241,7 +241,9 @@ impl NodeHooks {
     ) -> Result<Vec<PendingReceipt>, WriteError> {
         let id = record_id(stored)?;
         let mut pending = Vec::new();
-        if stored.get(PARENT) != previous.get(PARENT) {
+        let moved = stored.get(PARENT) != previous.get(PARENT);
+        let status_changed = text(previous, STATUS) != text(stored, STATUS);
+        if moved {
             let (Some(old_parent), Some(new_parent)) = (id_of(previous, PARENT), id_of(stored, PARENT)) else {
                 return Err(WriteError::Internal("an org node moved without a parent".into()));
             };
@@ -278,6 +280,11 @@ impl NodeHooks {
             .collect();
         if !fields.is_empty() {
             pending.push(audit::record(context, tx, UPDATED, id, &OrgNodeUpdated { fields }).await?);
+        }
+        if moved || status_changed {
+            // Kn-dev spec p9/02 R30, R34, C7.
+            let suspended = status_changed && text(stored, STATUS) == Some(SUSPENDED);
+            pending.extend(crate::node_events::changed(context, tx, id, suspended, moved).await?);
         }
         Ok(pending)
     }

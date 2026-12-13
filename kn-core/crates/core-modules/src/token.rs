@@ -157,6 +157,9 @@ pub struct DelegatedFor<'a> {
     /// The resource URI of a resource-token source (kn-dev spec p8/07 C6): the grant request's
     /// `claims.resource`, present exactly when the source is a resource token.
     pub resource: Option<&'a str>,
+    /// The source's org assignment (kn-dev spec p9/02 R18): the grant request's
+    /// `claims.org_assignment`. kn-identity mints only when it is the source's own binding.
+    pub assignment: Uuid,
 }
 
 /// Why no token: the module call fails with [`TokenError::code`] and is never sent.
@@ -599,6 +602,7 @@ impl TokenClient {
         let principal = who.install.principal.to_string();
         let tenant = who.install.tenant_id.to_string();
         let install = who.install.install.to_string();
+        let assignment = who.assignment.to_string();
         let aud = audience(&self.inner.issuer_base, who.install.tenant_slug);
         let claims = DelegationClaims::new(
             DelegationRequest {
@@ -608,6 +612,7 @@ impl TokenClient {
                 tenant_module_id: &install,
                 audience: &aud,
                 source: who.source.grant(),
+                org_assignment: &assignment,
                 min_lifetime: min_lifetime(who.timeout),
                 resource: who.resource,
             },

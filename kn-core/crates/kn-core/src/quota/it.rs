@@ -163,6 +163,19 @@ impl Fixture {
         let loader = Loader::new(self.registry.clone(), self.emitter.clone());
         let mut tx = self.db.begin_platform("package-install").await.unwrap();
         let pending = loader.install(&mut tx, id, &mut Vec::new()).await.unwrap();
+        // Its root (kn-dev spec p9/01), as provisioning makes it: a user's profile is its root
+        // assignment's (p9/02 R3).
+        for statement in [
+            "INSERT INTO org_node (id, tenant_id, parent_id, name, node_type, status) \
+             VALUES ($1, $1, NULL, 'Root', 'root', 'ACTIVE')",
+            "INSERT INTO org_node_closure (tenant_id, ancestor_id, descendant_id, depth) VALUES ($1, $1, $1, 0)",
+        ] {
+            sqlx::query(statement)
+                .bind(id.as_uuid())
+                .execute(tx.conn())
+                .await
+                .unwrap();
+        }
         self.emitter.outbox().commit_platform(tx, pending).await.unwrap();
         TenantScope::new(id, SchemaName::parse(&schema).unwrap())
     }

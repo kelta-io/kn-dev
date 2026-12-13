@@ -236,6 +236,7 @@ pub(crate) async fn reset_tenant(
                 scope: caller.tenant.scope(),
                 slug: caller.tenant.slug.clone(),
                 user: caller.principal.user_id,
+                assignment: Some(caller.binding.assignment),
             };
             let session = views.begin_write(&subject).await?;
             let evidence = crate::records::reset_evidence(

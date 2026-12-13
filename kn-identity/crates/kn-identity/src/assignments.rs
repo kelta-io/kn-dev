@@ -1,0 +1,363 @@
+//! The org assignment a grant is bound to (kn-dev spec p9/02 R11 to R23, R29, R30, R33, R34).
+//!
+//! - [`Bound`]: the assignment and its node, as a grant row stores them (C4); [`Pick`] adds the
+//!   time it was picked, which a code carries to its redemption (R17).
+//! - [`judge`]: whether a credential bound at a time still stands for an assignment as core reads
+//!   it (`principal.v1` `assignment`): live (`ACTIVE`, its node not effectively suspended) and
+//!   bound after its cutoff, in whole seconds, equal counting as before (R34). Every re-check
+//!   (redemption, refresh, switch, device redemption, the user rule) goes through it.
+//! - [`default_pick`]: R11 (b) and (c), and for a non-interactive grant R15's last rule.
+//! - [`method_allows`] (with [`allowed`], [`allows_any`]), [`mfa_profile`] and [`needs_step_up`]:
+//!   R33, the sign-in method's `profiles` and the MFA rule judged on the user's live assignments
+//!   and the picked one's profile, the same on every authentication path.
+//! - [`record_use`]: R16, core's `lastUsedAt` after the binding's commit; a failure is logged and
+//!   decides nothing.
+//! - [`picker`]: the picker page and its post (R12).
+
+pub mod picker;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::core_client::sign_in::SignInMethod;
+use crate::core_client::{AssignmentState, LiveAssignment, Principal};
+use crate::store::revoke::Reason;
+use crate::web::Identity;
+
+/// The org assignment a grant is bound to, and its node (C4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bound {
+    /// `org_assignment`.
+    pub assignment: Uuid,
+    /// `org_node`.
+    pub node: Uuid,
+}
+
+/// A binding and when it was made: a code's subject carries it to the redemption (R17).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pick {
+    /// The assignment.
+    pub assignment: Uuid,
+    /// Its node.
+    pub node: Uuid,
+    /// When the assignment was last read live (R34 compares the cutoff with it).
+    pub at: Timestamp,
+}
+
+impl Pick {
+    /// The binding.
+    pub fn bound(&self) -> Bound {
+        Bound {
+            assignment: self.assignment,
+            node: self.node,
+        }
+    }
+
+    /// The pick of `assignment`, read live at `at`.
+    pub fn of(assignment: &LiveAssignment, at: Timestamp) -> Self {
+        Self {
+            assignment: assignment.id,
+            node: assignment.org_node_id,
+            at,
+        }
+    }
+
+    /// The pick of the assignment a principal read answered, read live at `at`.
+    pub fn of_state(assignment: &AssignmentState, at: Timestamp) -> Self {
+        Self {
+            assignment: assignment.id,
+            node: assignment.org_node_id,
+            at,
+        }
+    }
+}
+
+/// The assignment a code will be bound to, with the profile its token names (R11, R18).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chosen {
+    /// The binding and when it was read live.
+    pub pick: Pick,
+    /// The assignment's profile.
+    pub profile_id: Uuid,
+    /// Its name.
+    pub profile_name: String,
+}
+
+impl Chosen {
+    /// The choice of `assignment`, read live at `at`.
+    pub fn of(assignment: &LiveAssignment, at: Timestamp) -> Self {
+        Self {
+            pick: Pick::of(assignment, at),
+            profile_id: assignment.profile_id,
+            profile_name: assignment.profile_name.clone(),
+        }
+    }
+}
+
+/// R34: a credential bound at `bound` is dead under `cutoff` when it was bound at or before it,
+/// in whole Unix seconds (equal counts as before, so it fails closed).
+pub fn dead(bound: Timestamp, cutoff: Option<Timestamp>) -> bool {
+    cutoff.is_some_and(|cutoff| bound.as_second() <= cutoff.as_second())
+}
+
+/// Whether a credential bound to `bound` at `at` still stands for the assignment core read
+/// (`None`: missing, or another user's). The reason a revoke records when it does not: a missing
+/// assignment (or one at another node) is `assignment-removed`, a node suspended now is
+/// `node-suspended`, anything else (suspended now, or a cutoff the binding is not after) is
+/// `assignment-suspended`.
+///
+/// # Errors
+///
+/// The [`Reason`] it ended for.
+pub fn judge(read: Option<&AssignmentState>, bound: Bound, at: Timestamp) -> Result<(), Reason> {
+    let Some(read) = read else {
+        return Err(Reason::AssignmentRemoved);
+    };
+    if read.id != bound.assignment || read.org_node_id != bound.node {
+        return Err(Reason::AssignmentRemoved);
+    }
+    if read.effectively_suspended {
+        return Err(Reason::NodeSuspended);
+    }
+    if read.status != "ACTIVE" || dead(at, read.access_cutoff_at) {
+        return Err(Reason::AssignmentSuspended);
+    }
+    Ok(())
+}
+
+/// [`judge`] of a principal read with `orgAssignment`.
+///
+/// # Errors
+///
+/// The [`Reason`] it ended for.
+pub fn judge_principal(principal: &Principal, bound: Bound, at: Timestamp) -> Result<(), Reason> {
+    judge(principal.assignment.as_ref(), bound, at)
+}
+
+/// R33, the one method check every authentication path takes: whether `method` allows a user of
+/// `user_type` holding assignments of these `profiles`. It passes when it allows at least one of
+/// them; the root profile counts only as the root assignment's, so a user without a live root
+/// assignment signs in by any method that allows one of theirs. [`allowed`], [`allows_any`] and
+/// `SignInData::magic_link_allowing` are this function.
+pub fn method_allows<'p>(method: &SignInMethod, user_type: &str, profiles: impl IntoIterator<Item = &'p str>) -> bool {
+    profiles
+        .into_iter()
+        .any(|profile| method.offers(user_type, Some(profile)))
+}
+
+/// R33: whether `method` allows `assignment`'s profile for a user of `user_type`.
+pub fn allowed(method: &SignInMethod, user_type: &str, assignment: &LiveAssignment) -> bool {
+    method_allows(method, user_type, [assignment.profile_name.as_str()])
+}
+
+/// R33: whether `method` allows at least one of `live` (authentication passes the method check).
+pub fn allows_any(method: &SignInMethod, user_type: &str, live: &[LiveAssignment]) -> bool {
+    method_allows(method, user_type, live.iter().map(|a| a.profile_name.as_str()))
+}
+
+/// R33: the profile a sign-in's MFA rule is judged on: the assignment the grant will be bound to.
+/// That is `preselected` (a step-up sign-in for it) when `method` allows it, else R11's default
+/// pick among the ones `method` allows (`interactive` as [`default_pick`] takes it), else `root`
+/// (the root profile). A path that cannot know the pick yet (the picker comes after the session)
+/// judges the default pick, as the password form does (`.claude/docs/oidc.md` → The assignment
+/// pick).
+pub fn mfa_profile<'a>(
+    method: &SignInMethod,
+    user_type: &str,
+    live: &'a [LiveAssignment],
+    preselected: Option<Uuid>,
+    interactive: bool,
+    root: Option<&'a str>,
+) -> Option<&'a str> {
+    let allows = |a: &LiveAssignment| allowed(method, user_type, a);
+    let picked = match preselected {
+        Some(id) => live.iter().find(|a| a.id == id && allows(a)),
+        None => default_pick(live, allows, interactive),
+    };
+    picked.map_or(root, |a| Some(a.profile_name.as_str()))
+}
+
+/// The live assignments of `user`, through core's lookup by `email` (`user-lookup.v1`'s
+/// `assignments`). Empty when the lookup finds no active user, or another one.
+///
+/// # Errors
+///
+/// Core was unavailable.
+pub async fn live_of(
+    state: &Identity,
+    tenant: Uuid,
+    user: Uuid,
+    email: Option<&str>,
+) -> Result<Vec<LiveAssignment>, crate::core_client::CoreError> {
+    use crate::core_client::CoreError;
+    let Some(email) = email.filter(|e| !e.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    match state.core.lookup(tenant, email).await {
+        Ok(found) if found.user_id == user => Ok(found.assignments),
+        Ok(_) | Err(CoreError::NotFound) => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// [`live_of`] for a user known by id: its email from core's unbound principal read first.
+///
+/// # Errors
+///
+/// Core was unavailable.
+pub async fn live_of_user(
+    state: &Identity,
+    tenant: Uuid,
+    user: Uuid,
+) -> Result<Vec<LiveAssignment>, crate::core_client::CoreError> {
+    use crate::core_client::CoreError;
+    match state.core.principal(tenant, user).await {
+        Ok(principal) => live_of(state, tenant, user, principal.email.as_deref()).await,
+        Err(CoreError::NotFound) => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// R33: whether binding a grant to a profile needs a second factor the session's `amr` lacks: the
+/// method's MFA rule asks one for `profile` and the session completed none.
+pub fn needs_step_up(method: &SignInMethod, profile: &str, amr: &[String]) -> bool {
+    if amr.iter().any(|v| v == "mfa") {
+        return false;
+    }
+    !matches!(
+        crate::mfa::rule::decide(method, Some(profile), false, None),
+        crate::mfa::rule::Step::Nothing { .. }
+    )
+}
+
+/// R11 (b), (c), and for a non-interactive grant (R15) the live assignment created first: the
+/// assignment to bind without a picker, `None` when the picker decides. `live` is core's order
+/// (`lastUsedAt` most recent first); `allows` is R33's method check.
+pub fn default_pick(
+    live: &[LiveAssignment],
+    allows: impl Fn(&LiveAssignment) -> bool,
+    interactive: bool,
+) -> Option<&LiveAssignment> {
+    // (b) the one used last, when the method allows it.
+    if let Some(last) = live
+        .iter()
+        .filter(|a| a.last_used_at.is_some())
+        .max_by_key(|a| a.last_used_at)
+        && allows(last)
+    {
+        return Some(last);
+    }
+    // (c) exactly one the method allows.
+    let mut allowed = live.iter().filter(|a| allows(a));
+    let first = allowed.next();
+    if first.is_some() && allowed.next().is_none() {
+        return first;
+    }
+    if interactive {
+        return None;
+    }
+    // R15: the live assignment created first that the method allows.
+    live.iter()
+        .filter(|a| allows(a))
+        .min_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)))
+}
+
+/// R15: the assignment a non-interactive grant (the headless link code, direct login) binds for
+/// the user `found` names, signed in with `method`: [`default_pick`] without a picker. `None` when
+/// the method allows none of the live assignments.
+pub fn non_interactive(found: &crate::core_client::LoginMatch, method: &SignInMethod, at: Timestamp) -> Option<Chosen> {
+    default_pick(&found.assignments, |a| allowed(method, &found.user_type, a), false).map(|a| Chosen::of(a, at))
+}
+
+/// R16: records `assignment`'s use with core, after the binding's commit. A failure is logged and
+/// decides nothing: `lastUsedAt` only orders the picker and R11 (b).
+pub async fn record_use(state: &Identity, tenant: Uuid, assignment: Uuid) {
+    if let Err(error) = state.core.record_assignment_use(tenant, assignment).await {
+        tracing::warn!(
+            tenant_id = %tenant,
+            org_assignment_id = %assignment,
+            %error,
+            "assignment use not recorded"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn live(n: u128, last: Option<i64>, created: i64, profile: &str) -> LiveAssignment {
+        LiveAssignment {
+            id: Uuid::from_u128(n),
+            org_node_id: Uuid::from_u128(100 + n),
+            org_node_name: format!("node {n}"),
+            org_node_type_display_name: "Team".to_owned(),
+            profile_id: Uuid::from_u128(200 + n),
+            profile_name: profile.to_owned(),
+            last_used_at: last.map(|s| Timestamp::from_second(s).unwrap()),
+            created_at: Timestamp::from_second(created).unwrap(),
+        }
+    }
+
+    #[test]
+    fn equal_seconds_count_as_before() {
+        let at = Timestamp::from_second(100).unwrap();
+        assert!(dead(at, Some(at)));
+        assert!(dead(at + jiff::SignedDuration::from_millis(900), Some(at)));
+        assert!(!dead(at + jiff::SignedDuration::from_secs(1), Some(at)));
+        assert!(!dead(at, None));
+    }
+
+    #[test]
+    fn the_default_rule() {
+        let all = |_: &LiveAssignment| true;
+        // (b) the last used.
+        let list = [live(1, Some(50), 1, "A"), live(2, None, 0, "B")];
+        assert_eq!(default_pick(&list, all, true).unwrap().id, Uuid::from_u128(1));
+        // (b) not allowed, (c) one allowed.
+        let only_b = |a: &LiveAssignment| a.profile_name == "B";
+        assert_eq!(default_pick(&list, only_b, true).unwrap().id, Uuid::from_u128(2));
+        // Two, none used: the picker, or (R15) the first created.
+        let list = [live(1, None, 5, "A"), live(2, None, 3, "B")];
+        assert!(default_pick(&list, all, true).is_none());
+        assert_eq!(default_pick(&list, all, false).unwrap().id, Uuid::from_u128(2));
+        assert!(default_pick(&[], all, false).is_none());
+    }
+
+    #[test]
+    fn judge_names_the_reason() {
+        let bound = Bound {
+            assignment: Uuid::from_u128(1),
+            node: Uuid::from_u128(2),
+        };
+        let at = Timestamp::from_second(100).unwrap();
+        let read = AssignmentState {
+            id: bound.assignment,
+            org_node_id: bound.node,
+            status: "ACTIVE".to_owned(),
+            effectively_suspended: false,
+            access_cutoff_at: None,
+        };
+        assert_eq!(judge(Some(&read), bound, at), Ok(()));
+        assert_eq!(judge(None, bound, at), Err(Reason::AssignmentRemoved));
+        let mut other = read.clone();
+        other.org_node_id = Uuid::from_u128(3);
+        assert_eq!(judge(Some(&other), bound, at), Err(Reason::AssignmentRemoved));
+        let mut node = read.clone();
+        node.effectively_suspended = true;
+        assert_eq!(judge(Some(&node), bound, at), Err(Reason::NodeSuspended));
+        let mut cut = read.clone();
+        cut.access_cutoff_at = Some(at);
+        assert_eq!(judge(Some(&cut), bound, at), Err(Reason::AssignmentSuspended));
+        assert_eq!(
+            judge(Some(&cut), bound, at + jiff::SignedDuration::from_secs(1)),
+            Ok(())
+        );
+    }
+}

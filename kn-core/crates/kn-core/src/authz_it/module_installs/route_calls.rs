@@ -218,7 +218,7 @@ impl Proxy {
         if let Some(resource) = &call.resource {
             object.insert("rsrc".into(), json!(resource));
         }
-        self.f.h.running.signer.sign_claims(&claims)
+        self.f.h.running.sign_bound(&claims)
     }
 
     async fn send(&self, call: Call<'_>) -> reqwest::Response {

@@ -85,6 +85,8 @@ struct Request<'a> {
     actor: Uuid,
     install: Uuid,
     source: Source,
+    /// The source's assignment, the request's `org_assignment` (kn-dev spec p9/02 R18).
+    assignment: Uuid,
     /// The request's `claims.resource` (kn-dev spec p8/07 C6, C21).
     resource: Option<String>,
     min_lifetime: i64,
@@ -128,13 +130,14 @@ pub(crate) async fn grant(
         return Err(Refusal::InvalidGrant("min_lifetime"));
     }
     let source = Source::of(&claims.source)?;
+    let assignment = uuid(&claims.org_assignment, "org_assignment")?;
     // (9) The acting principal, the install's.
     acting_principal(state, tenant.id, actor, install).await?;
     // (10) The caller: a person, not the principal.
     if actor == caller {
         return Err(Refusal::InvalidGrant("act_is_sub"));
     }
-    subject(state, tenant.id, caller).await?;
+    subject(state, tenant.id, caller, assignment, state.clock.now()).await?;
     // (11) and (12), under both users' locks.
     mint(
         state,
@@ -144,6 +147,7 @@ pub(crate) async fn grant(
             actor,
             install,
             source,
+            assignment,
             resource: claims.resource.clone(),
             min_lifetime: claims.min_lifetime,
             assertion_jti,
@@ -220,10 +224,32 @@ async fn acting_principal(state: &Identity, tenant: Uuid, actor: Uuid, install: 
     }
 }
 
-/// (10), and again under the locks: core's `INTERNAL` or `PORTAL` user, `ACTIVE`.
-async fn subject(state: &Identity, tenant: Uuid, caller: Uuid) -> Result<Principal, Refusal> {
-    match state.core.principal(tenant, caller).await {
-        Ok(found) if found.user_id == caller && found.tenant_id == tenant && found.is_active_person() => Ok(found),
+/// (10), and again under the locks: core's `INTERNAL` or `PORTAL` user, `ACTIVE`, read with the
+/// source's assignment, which is live at `at` (kn-dev spec p9/02 R18).
+async fn subject(
+    state: &Identity,
+    tenant: Uuid,
+    caller: Uuid,
+    assignment: Uuid,
+    at: jiff::Timestamp,
+) -> Result<Principal, Refusal> {
+    match state
+        .core
+        .principal_at(tenant, caller, crate::core_client::At::Assignment(assignment))
+        .await
+    {
+        Ok(found) if found.user_id == caller && found.tenant_id == tenant && found.is_active_person() => {
+            let read = found
+                .assignment
+                .as_ref()
+                .ok_or(Refusal::InvalidGrant("source_assignment"))?;
+            let bound = crate::assignments::Bound {
+                assignment,
+                node: read.org_node_id,
+            };
+            crate::assignments::judge(Some(read), bound, at).map_err(|_| Refusal::InvalidGrant("source_assignment"))?;
+            Ok(found)
+        }
         Ok(_) => Err(Refusal::InvalidGrant("subject_inactive")),
         Err(CoreError::NotFound) => Err(Refusal::InvalidGrant("subject_unknown")),
         Err(CoreError::Unavailable(_)) => Err(Refusal::Unavailable("core_unavailable")),
@@ -236,6 +262,7 @@ async fn access_token_source(
     tx: &mut kn_db::TenantTx<'_>,
     lock: &UserLock,
     request: &Request<'_>,
+    caller_cutoff: Option<jiff::Timestamp>,
 ) -> Result<i64, Refusal> {
     let source = &request.source;
     let found = sql::live_source_token(tx, lock, source.id)
@@ -247,6 +274,16 @@ async fn access_token_source(
     }
     if found.delegated || found.client_id.eq_ignore_ascii_case(MODULE_HOST_CLIENT) {
         return Err(Refusal::InvalidGrant("source_module_host"));
+    }
+    // Kn-dev spec p9/02 R18: the request names the source grant's assignment, and the grant was
+    // bound after its cutoff (R34).
+    if found.assignment != request.assignment {
+        return Err(Refusal::InvalidGrant("source_assignment"));
+    }
+    if let Some(cutoff) = caller_cutoff
+        && crate::assignments::dead(found.bound_at, Some(cutoff))
+    {
+        return Err(Refusal::InvalidGrant("source_assignment"));
     }
     // Kn-dev spec p8/07 C21: a resource token is admitted only for the install its resource names.
     if let Some(resource) = resource_binding(found.resource.as_deref(), request.resource.as_deref())? {
@@ -289,14 +326,18 @@ async fn mint(state: &Identity, request: &Request<'_>) -> Result<ServiceIssued, 
     // Both users again, now that no revoke of either can run: a revoke that ran first set its user
     // `INACTIVE`, and a later one waits for this transaction and finds its token.
     let principal = acting_principal(state, tenant.id, request.actor, request.install).await?;
-    let caller = subject(state, tenant.id, request.caller).await?;
     let at = sql::fresh_now(&mut tx).await.map_err(storage)?;
+    let caller = subject(state, tenant.id, request.caller, request.assignment, at).await?;
+    let read = caller
+        .assignment
+        .clone()
+        .ok_or(Refusal::InvalidGrant("source_assignment"))?;
     if at < principal.status_changed_at || at < caller.status_changed_at {
         return Err(Refusal::Unavailable("clock"));
     }
     // (11) The source, under the caller's lock: a revoke of it waits for this mint, or ran first.
     let source_exp = if request.source.kind == SOURCE_ACCESS_TOKEN {
-        access_token_source(state, &mut tx, lock, request).await?
+        access_token_source(state, &mut tx, lock, request, read.access_cutoff_at).await?
     } else if request.resource.is_some() {
         // Kn-dev spec p8/07 C21: a resource claim for a PAT source.
         return Err(Refusal::InvalidGrant("source_resource_claim"));
@@ -319,6 +360,11 @@ async fn mint(state: &Identity, request: &Request<'_>) -> Result<ServiceIssued, 
         user_type: caller.user_type.clone(),
         display_name: caller.name().to_owned(),
         email_verified: caller.email_verified,
+        binding: Some(crate::assignments::Pick::of_state(&read, at)),
+    };
+    let binding = crate::assignments::Bound {
+        assignment: read.id,
+        node: read.org_node_id,
     };
     let reference = request.source.reference();
     let source = if request.source.kind == SOURCE_ACCESS_TOKEN {
@@ -351,16 +397,22 @@ async fn mint(state: &Identity, request: &Request<'_>) -> Result<ServiceIssued, 
         .await
         .map_err(storage)?
     {
-        Some((id, created)) if created >= principal.status_changed_at && created >= caller.status_changed_at => id,
+        Some((id, created, assignment))
+            if created >= principal.status_changed_at
+                && created >= caller.status_changed_at
+                && assignment == binding.assignment =>
+        {
+            id
+        }
         stale => {
-            if let Some((id, _)) = stale {
+            if let Some((id, _, _)) = stale {
                 revocations
                     .revoke(&state.outbox, &mut tx, lock, Selector::Grant(id), Reason::UserInactive)
                     .await
                     .map_err(|_| Refusal::Unavailable("storage"))?;
             }
             let id = Uuid::now_v7();
-            sql::insert_delegated_grant(&mut tx, lock, id, delegation, at, issued.access_expires_at)
+            sql::insert_delegated_grant(&mut tx, lock, id, delegation, at, issued.access_expires_at, binding)
                 .await
                 .map_err(storage)?;
             id

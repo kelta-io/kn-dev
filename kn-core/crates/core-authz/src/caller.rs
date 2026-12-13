@@ -23,6 +23,8 @@ use futures::future::BoxFuture;
 use kn_db::Db;
 use kn_service::assertion::{Assertion, Verifier};
 
+use core_identity_data::assignments::Bound;
+
 use crate::principal;
 
 /// The status of a user who may call.
@@ -40,6 +42,9 @@ pub struct Caller {
     /// The request's client for an audit event: the signed address and the `User-Agent` (spec
     /// p2/11); `None` with no address and no agent.
     pub client: Option<kn_audit::Client>,
+    /// The bound node and assignment (kn-dev spec p9/02 R26): the assertion's `nid` and `aid`,
+    /// checked live in the request's transaction.
+    pub binding: kn_service::assertion::Binding,
 }
 
 /// The audit `client` of a request: `ip` from the verified assertion, never from a header.
@@ -153,6 +158,9 @@ impl Authenticator {
         let request_head = head;
         let (tenant, assertion) = self.tenant(head)?;
         let user = assertion.subject.ok_or(Refusal::NoCredential)?;
+        // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid` (the verifier refuses one without
+        // both; this keeps it closed).
+        let binding = assertion.binding.ok_or(Refusal::Unauthorized)?;
         if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
             let wait = settings
                 .platform()
@@ -162,17 +170,19 @@ impl Authenticator {
                 authorization.settled(tenant.id, wait).await;
             }
         }
-        let platform_admin = principal::grant_held(&self.db, tenant.id, user)
-            .await
-            .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        let platform_admin = binding.is_root(tenant.id.as_uuid())
+            && principal::grant_held(&self.db, tenant.id, user)
+                .await
+                .map_err(|e| Refusal::Unavailable(e.to_string()))?;
         let mut tx = self
             .db
             .begin_tenant(&tenant.scope())
             .await
             .map_err(|e| Refusal::Unavailable(e.to_string()))?;
-        let read = principal::read(&mut tx, user, platform_admin)
+        let read = principal::read_bound(&mut tx, user, platform_admin, Bound::Assignment(binding.assignment))
             .await
-            .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+            .map_err(|e| Refusal::Unavailable(e.to_string()))?
+            .filter(|principal| bound_live(principal, &binding));
         // Kn-dev spec p5/01 C11: a delegated request's principal is built here, once, with the
         // intersected grant set; every later reader of held grants sees only that set.
         let read = match (read, delegated_via(&assertion)?) {
@@ -222,11 +232,23 @@ impl Authenticator {
                     principal,
                     amr: assertion.amr,
                     client: audit_client(assertion.client_ip, request_head),
+                    binding,
                 })
             }
             _ => Err(Refusal::Unauthorized),
         }
     }
+}
+
+/// Kn-dev spec p9/02 R26: the principal's assignment is the one `binding` names (the read
+/// already took it by `aid` among the user's own), at `nid`, `ACTIVE` and at a node that is not
+/// effectively suspended. A re-created assignment has another id, so it never passes for a
+/// removed one.
+pub fn bound_live(principal: &core_identity_data::me::Principal, binding: &kn_service::assertion::Binding) -> bool {
+    principal
+        .assignment
+        .as_ref()
+        .is_some_and(|a| a.id == binding.assignment && a.org_node_id == binding.node && a.live())
 }
 
 /// The install principal a verified assertion acts through: the `act` claim of an `amr`

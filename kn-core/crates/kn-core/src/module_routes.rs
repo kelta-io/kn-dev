@@ -784,20 +784,28 @@ impl ModuleRoutes {
         if !source.outlives(jiff::Timestamp::now().as_second(), timeout_of(route)) {
             return Err(Refusal::source_expiring());
         }
+        // Kn-dev spec p9/02 R18: the grant request names the source's assignment, a PAT's from
+        // its row, an access token's from the assertion's `aid`.
+        let mut assignment = identity.assertion_binding().map(|binding| binding.assignment);
         if let Source::Pat { id, .. } = &source {
-            let live = core_identity_data::pats::get(tx, user, *id)
+            let token = core_identity_data::pats::get(tx, user, *id)
                 .await
                 .map_err(|e| ApiError::busy(&e.to_string()))?
-                .is_some_and(|token| token.expires_at > jiff::Timestamp::now());
-            if !live {
+                .filter(|token| token.expires_at > jiff::Timestamp::now());
+            let Some(token) = token else {
                 return Err(ApiError::unauthorized().into());
-            }
+            };
+            assignment = token.org_assignment_id;
         }
+        let Some(assignment) = assignment else {
+            return Err(ApiError::unauthorized().into());
+        };
         Ok(Delegation {
             caller: user,
             source,
             timeout: timeout_of(route),
             resource,
+            assignment,
         })
     }
 

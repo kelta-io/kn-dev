@@ -91,7 +91,10 @@ const APPLY_REQUIRED: &str = "Applying the config needs the VIEW_SETUP and CUSTO
 
 pub(crate) const INSTALLS: &str =
     "SELECT package_key, version, package_hash FROM package_install WHERE tenant_id = $1 ORDER BY package_key";
-const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.status FROM platform_user u \
+/// The apply's actor; its profile is its bound assignment's `$3` (kn-dev spec p9/02 R26), live.
+const ACTOR: &str = "SELECT u.status, u.user_type, \
+     (SELECT oa.profile_id FROM org_assignment oa WHERE oa.tenant_id = u.tenant_id AND oa.user_id = u.id \
+       AND oa.id = $3 AND oa.status = 'ACTIVE'), a.revision, t.status FROM platform_user u \
      JOIN authz_revision a ON a.tenant_id = u.tenant_id JOIN tenant t ON t.id = u.tenant_id \
      WHERE u.tenant_id = $1 AND u.id = $2";
 const INSERT_APPLY: &str = "INSERT INTO config_apply (id, tenant_id, environment, mode, tree_digest, plan_digest, \
@@ -1511,10 +1514,16 @@ pub(crate) async fn active_principal(
     platform_admin: bool,
 ) -> Result<Principal, ApiError> {
     // Kn-dev spec p5/01 C11: a delegated caller is read two-sided again, never raw.
-    principal::read_caller(tx, caller.principal.user_id, platform_admin, caller.principal.via())
-        .await?
-        .filter(|p| p.status == "ACTIVE")
-        .ok_or_else(ApiError::unauthorized)
+    principal::read_caller(
+        tx,
+        caller.principal.user_id,
+        platform_admin,
+        caller.principal.via(),
+        crate::records::Bound::Assignment(caller.binding.assignment),
+    )
+    .await?
+    .filter(|p| p.status == "ACTIVE" && crate::caller::bound_live(p, &caller.binding))
+    .ok_or_else(ApiError::unauthorized)
 }
 
 pub(crate) fn bounds(state: &AuthzState) -> Result<(Duration, Duration), ApiError> {
@@ -2499,6 +2508,7 @@ async fn admit_once<'db>(
     let actor: Option<(String, String, Option<Uuid>, i64, String)> = sqlx::query_as(ACTOR)
         .bind(tenant.as_uuid())
         .bind(user)
+        .bind(caller.binding.assignment)
         .fetch_optional(preparing.conn())
         .await?;
     let Some((status, kind, Some(profile), head_revision, tenant_status)) = actor else {

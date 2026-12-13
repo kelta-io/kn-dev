@@ -97,7 +97,9 @@ fn platform_writers_are_used_only_by_their_owners() {
         ),
         (
             concat!("PlatformWriter::", "GRANT_CLEANUP"),
-            &["core-authz/src/profiles.rs"],
+            // Kn-dev spec p9/02 R34: the node suspension's PAT revocations when no writer is
+            // known.
+            &["core-authz/src/profiles.rs", "core-org-tree/src/node_events.rs"],
         ),
         (concat!("PlatformWriter::", "BOOTSTRAP"), &["core-authz/src/grant.rs"]),
         (
@@ -463,6 +465,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // served.
             "core-flow-runs/src/records.rs",
             "core-flow-runs/src/store.rs",
+            // Kn-dev spec p9/02: a user's live assignments (`/api/me/org-assignments` serves the
+            // caller's own, ids and names only) and the binding's liveness checks.
+            "core-identity-data/src/assignments.rs",
             // Kn-dev spec p5/11: whether a named profile may be a signup profile (its id only);
             // nothing is served.
             "core-identity-data/src/connected_apps.rs",
@@ -550,7 +555,13 @@ fn raw_sql_reads_are_the_checked_list() {
             // read for a cycle, the depth cap and `effectively_suspended`) and the root's insert;
             // `/api` serves nodes only as `org-nodes` records, and `org_node_closure` is no
             // collection.
+            // Kn-dev spec p9/02: the `org-assignments` hooks' own rows (the user's status, the
+            // node's liveness, the PATs a suspend or delete revokes, the root writer) and the node
+            // events' cutoff stamp and PAT batches; `/api` serves assignments only as
+            // `org-assignments` records.
+            "core-org-tree/src/assignments.rs",
             "core-org-tree/src/closure.rs",
+            "core-org-tree/src/node_events.rs",
             "core-org-tree/src/root.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",
@@ -615,6 +626,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user by email and the user's last version; the routes answer ids and the subject
             // generation only.
             "kn-core/src/internal/portal_signups.rs",
+            // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
+            // and its unbound PATs; it serves no record field.
+            "kn-core/src/migrate/org_tree.rs",
             // Kn-dev spec p4/16 C7, C8: migrate's rewrite of retired module placements and its
             // delete of a module's `components` rows, per tenant; it serves no record field.
             "kn-core/src/migrate/retired_module_ui.rs",
@@ -687,7 +701,6 @@ fn apply_hooks_on_opened_types_read_the_pinned_principal() {
         users_of(&["= u.profile_id"]),
         set(&[
             "core-authz/src/author.rs",
-            "core-authz/src/principal.rs",
             "core-authz/src/records.rs",
             "core-authz/src/views.rs",
             "core-identity-data/src/signin.rs",

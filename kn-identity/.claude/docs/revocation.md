@@ -47,6 +47,17 @@ nothing (spec 05 C1).
 `TenantTx` of its own under `user`'s lock. The refresh grant, code reuse and the revocation
 endpoint use it.
 
+### Assignment selectors and reasons (kn-dev spec p9/02)
+
+`Selector::Assignment { id, cutoff }` revokes a user's live grants bound to `id` (all of them
+without a cutoff, else those bound at or before it, whole seconds); `Selector::Nodes` those bound
+at one of the nodes at or before its cutoff. The reasons `assignment-removed`,
+`assignment-suspended`, `node-suspended`, `binding-missing` (migration `0019`: every grant live
+before it) and `assignment-switch` (a delegated grant whose source token a switch revoked).
+`Revocations::revoke_tokens` revokes a grant's live access tokens by token
+(`grant_token.revoked_at`, `revoke_reason`), with their markers and the delegated cascade, and
+leaves the grant live (the switch).
+
 ## The revocation endpoint (`POST I/oauth2/revoke`)
 
 RFC 7009. Form `token` and an optional `token_type_hint`, which is ignored: a value of three

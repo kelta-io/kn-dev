@@ -1545,9 +1545,9 @@
   area: core.authz
   decision: change
   decisionSource: reviewed
-  why: "Kelta Next only (Craig, 2026-12-11): one person, one sign-in, many customers: the token carries the active assignment's node and profile, and a switch is a token exchange"
+  why: "Kelta Next only (Craig, 2026-12-11): one person, one sign-in, many customers: the token carries the active assignment's node and profile, and a switch rebinds the session's refresh grant (spec p9/02 Q5)"
   target: { repo: kn-core, phase: 9 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p9/README.md"
@@ -1558,7 +1558,8 @@
     - "kn-dev:acceptance/org-tree/tests/sign-in.spec.ts"
     - "kn-dev:acceptance/org-tree/tests/switch.spec.ts"
   notes: |
-    planned: slice p9/02 (spec reviewed 2026-12-12, §5 Q1–Q5 decided as recommended, the reviewer bot's findings answered; the implementer starts once p9/01 merges; black-box cases in acceptance/org-tree/, tagged @p9-02)
+    planned: slice p9/02 (built 2026-12-12: the org-assignments collection, migration 0130 in kn-core and 0019 in kn-identity, the org_node and org_assignment claims, nid and aid in Kn-Assertion, the picker and the refresh-based switch; black-box cases in acceptance/org-tree/, tagged @p9-02; kn-core tests authz_it::org_assignments, org_tree_it::assignments)
+    deferred: a non-root binding reaches only kn-edge's NON_ROOT_ROUTES until slices p9/03–07 scope each surface (spec p9/02 R28); Apple's in-app switcher (slice p9/13)
 
 - id: core.authz.org-reach
   name: "Org reach: RLS and read scope limit every surface to the active node's subtree"

@@ -121,6 +121,21 @@
       "responseHeaders": "api"
     },
     {
+      "id": "core.me.org-assignments",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/me/org-assignments",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
       "id": "core.api.me.tokens.mint",
       "base": "root",
       "tenant": true,

@@ -1,6 +1,7 @@
 // The access-denied page (`shell.access-denied`; spec p1/11 R4, C6): "Access Denied", who is
 // signed in, "Go to Dashboard" (the `core.root` route), "Go Back" (history back) and Sign out.
-// The boot 403 page uses the same body without the router or the app chrome.
+// The boot 403 page uses the same body without the router or the app chrome; when the edge
+// refused the sign-in's binding it also offers "Choose where to work" (kn-dev spec p9/02 C16).
 import { Button, Page, PageHeader, Stack, useT } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
@@ -13,15 +14,22 @@ export interface AccessDeniedProps {
   readonly onDashboard: () => void;
   readonly onBack: () => void;
   readonly onSignOut: () => void;
+  /** A sign-in with `prompt=select_account`; shown only when given. */
+  readonly onChooseWhere?: () => void;
 }
 
-export function AccessDenied({ email, onDashboard, onBack, onSignOut }: AccessDeniedProps): ReactNode {
+export function AccessDenied({ email, onDashboard, onBack, onSignOut, onChooseWhere }: AccessDeniedProps): ReactNode {
   const t = useT();
   return (
     <Page testId="unauthorized-page">
       <PageHeader title={t('shell.denied.title')} description={t('shell.denied.description')} />
       {email === null ? null : <p className="text-sm">{t('auth.loggedInAs', { email })}</p>}
       <Stack direction="row" gap={2}>
+        {onChooseWhere === undefined ? null : (
+          <Button onClick={onChooseWhere} testId="choose-where-to-work">
+            {t('shell.denied.chooseWhere')}
+          </Button>
+        )}
         <Button onClick={onDashboard}>{t('shell.denied.dashboard')}</Button>
         <Button variant="secondary" onClick={onBack}>
           {t('shell.denied.back')}

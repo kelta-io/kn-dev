@@ -29,6 +29,7 @@ use kn_config::Secret;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDispatcher;
 use kn_routes::{Auth, Base, Cors, Handler, Kind, Method, Route, Service, Target};
+use kn_service::assertion::Binding;
 use kn_service::{REQUEST_ID_HEADER, RequestId};
 use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use tracing::Instrument as _;
@@ -54,7 +55,7 @@ use crate::metrics::{
     DELEGATED_ACTOR_INACTIVE, DELEGATED_SUBJECT_INACTIVE, MODULE_ROUTE_LABEL, PRM_NOT_FOUND, PRM_OK, metrics,
 };
 use crate::pat::{self, Pats};
-use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
+use crate::principal::{BindingRefusal, PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principal, Principals};
 use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
 use crate::resource;
 use crate::revocation::Revocations;
@@ -520,9 +521,14 @@ fn relative_path(rest: &[&str]) -> String {
     format!("/{}", rest.join("/"))
 }
 
-/// What a denial records of the request, beyond the route check's answer.
+/// What a denial records of the request, beyond the route check's answer, and what the org-tree
+/// guard reads of it (kn-dev spec p9/02 R28).
 struct Caller<'a> {
     method: &'a str,
+    /// The parsed method.
+    verb: Method,
+    /// The segments after the base and the slug.
+    rest: &'a [&'a str],
     client: IpAddr,
     user_agent: Option<&'a [u8]>,
     request_id: &'a str,
@@ -567,6 +573,9 @@ fn header(value: &str) -> HeaderValue {
 /// token, and what the assertion may name of it (`cexp` with `cjti` or `cpid`).
 struct Verified {
     user: Uuid,
+    /// The assignment the credential is bound to (kn-dev spec p9/02 R25): the assertion's `nid`
+    /// and `aid`.
+    binding: Binding,
     /// `oidc` (a sign-in's access token), `service` (a service principal's), `delegated` (a
     /// module's install acting for `user`, kn-dev spec p5/01) or `pat`.
     amr: &'static str,
@@ -1296,6 +1305,8 @@ impl Edge {
             answer.challenge = self.module_challenge(tenant, &rest, method, &platform);
             let caller = Caller {
                 method: &head.method,
+                verb: method,
+                rest: &rest,
                 client,
                 user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
                 request_id: &answer.request_id,
@@ -1418,6 +1429,8 @@ impl Edge {
         } else {
             let caller = Caller {
                 method: &head.method,
+                verb: method,
+                rest: &rest,
                 client,
                 user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
                 request_id: &answer.request_id,
@@ -1522,6 +1535,7 @@ impl Edge {
                 audience: service.as_str(),
                 tenant: doc.id,
                 subject: verified.as_ref().map(|v| v.user),
+                binding: verified.as_ref().map(|v| v.binding),
                 amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
                 actor: verified.as_ref().and_then(|v| v.actor),
                 method: &head.method,
@@ -2057,7 +2071,9 @@ impl Edge {
             metrics().delegated_refused(reason);
             error
         };
-        self.authorize_confirmed_as(doc.id, token.user, actor, platform, |principal, acting| {
+        let binding = token.binding;
+        let assignment = Some(binding.assignment);
+        self.authorize_confirmed_as(doc.id, token.user, assignment, actor, platform, |principal, acting| {
             // Status freshness and route admission use the same authenticated binding epoch.
             if token.issued_at < principal.status_changed_at.as_second() {
                 let error = refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt);
@@ -2072,6 +2088,20 @@ impl Edge {
             if !auth_method.admits(&principal.user_type) {
                 let error = refused(Refusal::AuthMethod.reason(), EdgeError::InvalidJwt);
                 return Err(if actor.is_some() {
+                    delegated(DELEGATED_SUBJECT_INACTIVE, error)
+                } else {
+                    error
+                });
+            }
+            // Kn-dev spec p9/02 R25, R34: the token's assignment is live, at its `org_node`, and
+            // the token was issued after its cutoff; a delegated token's caller side the same way.
+            // Then the interim guard (R28), before the route check.
+            if let Err(refusal) = bound(principal, binding, token.issued_at, doc.id, route, caller) {
+                let error = match refusal {
+                    Bound::Revoked => refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt),
+                    Bound::NotEnforced => refused(TREE_GUARD_REASON, EdgeError::OrgNodeNotEnforced),
+                };
+                return Err(if actor.is_some() && matches!(refusal, Bound::Revoked) {
                     delegated(DELEGATED_SUBJECT_INACTIVE, error)
                 } else {
                     error
@@ -2125,6 +2155,7 @@ impl Edge {
         })?;
         Ok(Some(Verified {
             user: token.user,
+            binding,
             amr,
             actor,
             // A resource token is named by its `exp` and `jti` beside `rsrc` (kn-dev spec p8/07
@@ -2341,19 +2372,24 @@ impl Edge {
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         platform: &Values,
         mut check: impl FnMut(&crate::principal::Principal) -> Result<(), EdgeError>,
     ) -> Result<(), EdgeError> {
-        self.authorize_confirmed_as(tenant, user, None, platform, |principal, _| check(principal))
-            .await
+        self.authorize_confirmed_as(tenant, user, assignment, None, platform, |principal, _| {
+            check(principal)
+        })
+        .await
     }
 
-    /// The principals' decision: `user` alone, or with a delegated token's `actor`, each through
-    /// the principal cache under its own invalidation epoch ([`Principals::authorize_pair`]).
+    /// The principals' decision: `user` (read with its credential's `assignment`) alone, or with a
+    /// delegated token's `actor`, each through the principal cache under its own invalidation
+    /// epoch ([`Principals::authorize_pair`]).
     async fn principal_decision(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         actor: Option<Uuid>,
         platform: &Values,
         check: &mut impl FnMut(
@@ -2363,10 +2399,16 @@ impl Edge {
     ) -> Result<(), EdgeError> {
         let principals = &self.inner.principals;
         match actor {
-            None => principals.authorize(tenant, user, platform, |p| check(p, None)).await,
+            None => {
+                principals
+                    .authorize(tenant, user, assignment, platform, |p| check(p, None))
+                    .await
+            }
             Some(actor) => {
                 principals
-                    .authorize_pair(tenant, user, actor, platform, |p, acting| check(p, Some(acting)))
+                    .authorize_pair(tenant, user, assignment, actor, platform, |p, acting| {
+                        check(p, Some(acting))
+                    })
                     .await
             }
         }
@@ -2378,6 +2420,7 @@ impl Edge {
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         actor: Option<Uuid>,
         platform: &Values,
         mut check: impl FnMut(
@@ -2393,7 +2436,9 @@ impl Edge {
             )
         };
         let policies = &self.inner.tenant_policies;
-        let mut first = self.principal_decision(tenant, user, actor, platform, &mut check).await;
+        let mut first = self
+            .principal_decision(tenant, user, assignment, actor, platform, &mut check)
+            .await;
         // A config event can close the snapshot again between the wait and the check: an answer
         // taken while a refresh is pending is not a decision, so wait and decide anew. An
         // undecided answer with nothing pending may be a snapshot that published during the
@@ -2415,11 +2460,15 @@ impl Edge {
             } else {
                 rechecked = true;
             }
-            first = self.principal_decision(tenant, user, actor, platform, &mut check).await;
+            first = self
+                .principal_decision(tenant, user, assignment, actor, platform, &mut check)
+                .await;
         }
         if denied(&first) && policies.confirm_behind(tenant).await {
             policies.settled(tenant, wait).await?;
-            return self.principal_decision(tenant, user, actor, platform, &mut check).await;
+            return self
+                .principal_decision(tenant, user, assignment, actor, platform, &mut check)
+                .await;
         }
         first
     }
@@ -2465,11 +2514,30 @@ impl Edge {
             .tenant_policies
             .settled(tenant.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
             .await?;
-        self.authorize_confirmed(tenant.id, doc.user_id, platform, |principal| {
-            self.inner
-                .tenant_policies
-                .check(&self.inner.policies, route, principal, AMR_PAT)
-        })
+        // Kn-dev spec p9/02 R24, R25, R34: the PAT acts as its bound assignment, which must be
+        // live and at its node, and the PAT created after its cutoff; then the guard (R28).
+        let binding = doc.binding();
+        let created = doc.created_at.as_second();
+        self.authorize_confirmed(
+            tenant.id,
+            doc.user_id,
+            Some(binding.assignment),
+            platform,
+            |principal| {
+                match bound(principal, binding, created, tenant.id, route, caller) {
+                    Ok(()) => {}
+                    Err(Bound::Revoked) => return Err(refused(pat::Refusal::Revoked, EdgeError::TokenRevoked)),
+                    Err(Bound::NotEnforced) => {
+                        metrics().auth_refused(TREE_GUARD_REASON);
+                        audit::auth_refused(TREE_GUARD_REASON, &route.id, Some(tenant.id));
+                        return Err(EdgeError::OrgNodeNotEnforced);
+                    }
+                }
+                self.inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, AMR_PAT)
+            },
+        )
         .await
         .map_err(|error| match error {
             EdgeError::UserNotActive => {
@@ -2485,6 +2553,7 @@ impl Edge {
         self.inner.pats.record_use(tenant.id, &sha256);
         Ok(Verified {
             user: doc.user_id,
+            binding,
             amr: AMR_PAT,
             actor: None,
             held: Held::Pat {
@@ -2536,6 +2605,43 @@ impl Edge {
 }
 
 /// Why step 7 found no derived module route.
+/// The reason an org-tree guard refusal is logged and counted with (kn-dev spec p9/02 R28).
+const TREE_GUARD_REASON: &str = "org-node-not-enforced";
+
+/// Why [`bound`] refused a credential.
+#[derive(Clone, Copy, Debug)]
+enum Bound {
+    /// `401` (`revoked`): the binding is no longer live (kn-dev spec p9/02 R25, R34).
+    Revoked,
+    /// `403 ORG_NODE_NOT_ENFORCED`: a non-root binding off the interim list (R28).
+    NotEnforced,
+}
+
+/// The binding checks of a verified credential, inside the principal's decision epoch and before
+/// the route check: the principal (read with the credential's assignment) holds a live
+/// assignment at `binding`'s node and the credential was issued after its cutoff, then the
+/// interim org-tree guard admits the request.
+fn bound(
+    principal: &Principal,
+    binding: Binding,
+    issued_at: i64,
+    tenant: Uuid,
+    route: &Route,
+    caller: &Caller<'_>,
+) -> Result<(), Bound> {
+    principal
+        .check_binding(binding, issued_at)
+        .map_err(|why: BindingRefusal| {
+            tracing::debug!(?why, "the credential's binding is not live");
+            Bound::Revoked
+        })?;
+    if crate::tree_guard::admits(binding, tenant, route.base, caller.verb, caller.rest) {
+        Ok(())
+    } else {
+        Err(Bound::NotEnforced)
+    }
+}
+
 enum ModuleMiss {
     /// `404 NOT_FOUND`.
     NotFound,
@@ -4441,7 +4547,11 @@ mod tests {
         let builder = EdgeBuilder::new();
         synthetic_route(&builder);
         let edge = builder.build_loaded().await;
-        let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+        let principal = builder
+            .core
+            .bound_principal(builder.tenant, builder.user)
+            .await
+            .unwrap();
         let profile = principal.profile_id.unwrap();
         let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
@@ -4677,13 +4787,19 @@ mod tests {
         let platform = edge.inner.settings.platform();
         let mut calls = 0;
         let answer = edge
-            .authorize_confirmed(builder.tenant, builder.user, &platform, |principal| {
-                calls += 1;
-                script(calls).unwrap_or_else(|| {
-                    edge.tenant_policies()
-                        .check(edge.policies(), &route, principal, AMR_OIDC)
-                })
-            })
+            .authorize_confirmed(
+                builder.tenant,
+                builder.user,
+                Some(builder.core.root_assignment(builder.user)),
+                &platform,
+                |principal| {
+                    calls += 1;
+                    script(calls).unwrap_or_else(|| {
+                        edge.tenant_policies()
+                            .check(edge.policies(), &route, principal, AMR_OIDC)
+                    })
+                },
+            )
             .await;
         (answer, calls)
     }
@@ -4749,7 +4865,7 @@ mod tests {
         let (tenant, user) = (builder.tenant, builder.user);
         let publish = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            let principal = core.principal(tenant, user).await.unwrap();
+            let principal = core.bound_principal(tenant, user).await.unwrap();
             core.set_tenant_policy_document(
                 tenant,
                 crate::tenant_policies::test_document(
@@ -4799,7 +4915,7 @@ mod tests {
                 std::collections::BTreeMap::from([(
                     builder
                         .core
-                        .principal(builder.tenant, builder.user)
+                        .bound_principal(builder.tenant, builder.user)
                         .await
                         .unwrap()
                         .profile_id
@@ -4884,7 +5000,11 @@ mod tests {
             let builder = EdgeBuilder::new();
             synthetic_route(&builder);
             let edge = builder.build_loaded().await;
-            let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+            let principal = builder
+                .core
+                .bound_principal(builder.tenant, builder.user)
+                .await
+                .unwrap();
             let old_profile = principal.profile_id.unwrap();
             let new_profile = Uuid::now_v7();
             builder.core.set_tenant_policy_document(
@@ -4923,6 +5043,239 @@ mod tests {
                 builder.core.principal_calls(),
                 before + 2,
                 "one bounded fresh binding read after the obsolete RPC"
+            );
+        }
+    }
+
+    // Kn-dev spec p9/02 R25, R34: the credential's binding.
+
+    fn inval(subject: &str, tenant: Option<Uuid>) -> kn_nats::Delivery {
+        kn_nats::Delivery::Message(kn_nats::Received {
+            subject: subject.to_owned(),
+            payload: Bytes::new(),
+            owner: tenant.map_or(kn_nats::Owner::Platform, |t| {
+                kn_nats::Owner::Tenant(TenantId::from_uuid(t).unwrap())
+            }),
+            message_id: None,
+            outbox_seq: None,
+            stream_seq: 1,
+        })
+    }
+
+    fn bearer_head(method: &str, target: &str, token: &str) -> RequestHead {
+        testing::head(method, target, &[("authorization", &format!("Bearer {token}"))])
+    }
+
+    /// The `401` of a refused credential, with the reason the audit and the metric name.
+    async fn refused_401(edge: &Edge, head: &RequestHead) {
+        let answer = reply(edge.decide(head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (401, "UNAUTHORIZED"),
+            "{head:?}"
+        );
+    }
+
+    /// R25: an access token without both `org_node` and `org_assignment` is `401` on every route
+    /// the edge verifies (`required`, `optional`, module routes), before any principal read.
+    #[tokio::test]
+    async fn a_token_without_binding_is_refused() {
+        let builder = EdgeBuilder::new();
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        let edge = builder.build_loaded().await;
+        for claim in ["org_node", "org_assignment"] {
+            let token = builder.token_with(|claims| {
+                claims.as_object_mut().unwrap().remove(claim);
+            });
+            for (method, target) in [
+                ("GET", "/acme/api/users"),
+                ("GET", "/acme/api/tenants"),
+                ("GET", "/acme/api/me"),
+                ("GET", "/acme/modules/acc-x/plans"),
+            ] {
+                refused_401(&edge, &bearer_head(method, target, &token)).await;
+            }
+        }
+        assert_eq!(builder.core.principal_calls(), 0, "refused before the principal");
+        // Bound, the same token passes, and the assertion carries the binding.
+        let forwarded = plan(
+            edge.decide(&bearer_head("GET", "/acme/api/users", &builder.token()), Phase::Ready)
+                .await,
+        );
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["nid"], builder.tenant.to_string());
+        assert_eq!(claims["aid"], builder.core.root_assignment(builder.user).to_string());
+    }
+
+    /// R25, R29, R30: an assignment that is not `ACTIVE`, or whose node is effectively suspended,
+    /// refuses its tokens once the user's (or the node's) invalidation lands.
+    #[tokio::test]
+    async fn a_suspended_assignment_is_revoked() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let root = builder.core.root_assignment(builder.user);
+        let head = bearer_head("GET", "/acme/api/users", &builder.token());
+        plan(edge.decide(&head, Phase::Ready).await);
+        builder
+            .core
+            .change_assignment(root, |a| "SUSPENDED".clone_into(&mut a.status));
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.principal.{}", builder.user),
+            Some(builder.tenant),
+        ));
+        refused_401(&edge, &head).await;
+        // A node suspended above it: the node event drops the tenant's principals.
+        builder.core.change_assignment(root, |a| {
+            "ACTIVE".clone_into(&mut a.status);
+            a.effectively_suspended = true;
+        });
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.org-node.{}", Uuid::now_v7()),
+            Some(builder.tenant),
+        ));
+        refused_401(&edge, &head).await;
+        builder
+            .core
+            .change_assignment(root, |a| a.effectively_suspended = false);
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.org-node.{}", Uuid::now_v7()),
+            Some(builder.tenant),
+        ));
+        plan(edge.decide(&head, Phase::Ready).await);
+    }
+
+    /// R25: a token naming another user's assignment, or one core does not know, is `401`.
+    #[tokio::test]
+    async fn another_users_assignment_is_revoked() {
+        let builder = EdgeBuilder::new();
+        let other = builder.core.add_principal(builder.tenant, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        for assignment in [builder.core.root_assignment(other), Uuid::now_v7()] {
+            let token = builder.token_at(Binding {
+                node: builder.tenant,
+                assignment,
+            });
+            refused_401(&edge, &bearer_head("GET", "/acme/api/users", &token)).await;
+        }
+        // The principal was read with the token's assignment, never without one.
+        assert!(builder.core.principal_assignments().iter().all(Option::is_some));
+    }
+
+    /// R25: a token whose `org_node` is not its assignment's node is `401`, the root included.
+    #[tokio::test]
+    async fn a_token_on_another_node_is_revoked() {
+        let builder = EdgeBuilder::new();
+        let node = Uuid::now_v7();
+        let assignment = builder.core.add_assignment(builder.user, node);
+        let edge = builder.build_loaded().await;
+        let at_root = builder.token_at(Binding {
+            node: builder.tenant,
+            assignment,
+        });
+        refused_401(&edge, &bearer_head("GET", "/acme/api/me", &at_root)).await;
+        let elsewhere = builder.token_at(Binding {
+            node: Uuid::now_v7(),
+            assignment,
+        });
+        refused_401(&edge, &bearer_head("GET", "/acme/api/me", &elsewhere)).await;
+        let right = builder.token_at(Binding { node, assignment });
+        plan(
+            edge.decide(&bearer_head("GET", "/acme/api/me", &right), Phase::Ready)
+                .await,
+        );
+    }
+
+    /// R25: the principal cache is keyed by `(tenant, user, assignment)`: each assignment reads
+    /// its own principal once; the user's invalidation drops every one, a node event the tenant's.
+    #[tokio::test]
+    async fn cache_is_keyed_by_assignment() {
+        let builder = EdgeBuilder::new();
+        let root = builder.core.root_assignment(builder.user);
+        let node = Uuid::now_v7();
+        let below = builder.core.add_assignment(builder.user, node);
+        let edge = builder.build_loaded().await;
+        let at_root = bearer_head("GET", "/acme/api/me", &builder.token());
+        let at_node = bearer_head(
+            "GET",
+            "/acme/api/me",
+            &builder.token_at(Binding {
+                node,
+                assignment: below,
+            }),
+        );
+        for _ in 0..3 {
+            plan(edge.decide(&at_root, Phase::Ready).await);
+            plan(edge.decide(&at_node, Phase::Ready).await);
+        }
+        assert_eq!(
+            builder.core.principal_assignments(),
+            [Some(root), Some(below)],
+            "one read per assignment"
+        );
+        assert_eq!(edge.principals().len(), 2);
+        edge.principals().on_inval(&inval(
+            &format!("kn.inval.principal.{}", builder.user),
+            Some(builder.tenant),
+        ));
+        assert!(edge.principals().is_empty(), "the user's every assignment");
+        plan(edge.decide(&at_root, Phase::Ready).await);
+        plan(edge.decide(&at_node, Phase::Ready).await);
+        assert_eq!(edge.principals().len(), 2);
+        // A node event of another tenant drops nothing; the tenant's drops every entry of it.
+        edge.principals()
+            .on_inval(&inval(&format!("kn.inval.org-node.{node}"), Some(Uuid::now_v7())));
+        assert_eq!(edge.principals().len(), 2);
+        edge.principals()
+            .on_inval(&inval(&format!("kn.inval.org-node.{node}"), Some(builder.tenant)));
+        assert!(edge.principals().is_empty());
+        // A node event without a tenant drops everything (fail safe).
+        plan(edge.decide(&at_root, Phase::Ready).await);
+        edge.principals()
+            .on_inval(&inval(&format!("kn.inval.org-node.{node}"), None));
+        assert!(edge.principals().is_empty());
+    }
+
+    /// R34: a credential issued at or before its assignment's cutoff is refused (whole seconds,
+    /// equal refused); one issued a second later passes. An access token by `iat`, a PAT by
+    /// `createdAt`.
+    #[tokio::test]
+    async fn a_credential_at_the_cutoff_is_refused() {
+        let builder = EdgeBuilder::new();
+        let root = builder.core.root_assignment(builder.user);
+        let iat = Timestamp::now().as_second() - 10;
+        builder.core.change_assignment(root, |a| {
+            a.access_cutoff_at = Some(Timestamp::from_second(iat).unwrap());
+        });
+        let expires = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let (pat, _, mut doc) = builder.core.add_pat(builder.tenant, builder.user, expires);
+        let edge = builder.build_loaded().await;
+        let at = |seconds: i64| builder.token_with(|claims| claims["iat"] = json!(seconds));
+        refused_401(&edge, &bearer_head("GET", "/acme/api/users", &at(iat))).await;
+        refused_401(&edge, &bearer_head("GET", "/acme/api/users", &at(iat - 1))).await;
+        plan(
+            edge.decide(&bearer_head("GET", "/acme/api/users", &at(iat + 1)), Phase::Ready)
+                .await,
+        );
+        // The PAT was created a minute ago, before the cutoff: revoked.
+        let answer = reply(
+            edge.decide(&bearer_head("GET", "/acme/api/users", &pat), Phase::Ready)
+                .await,
+        );
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(detail(&answer), "Token has been revoked");
+        // A PAT created in the cutoff's second is refused too; one created after it passes.
+        for (created, admitted) in [(iat, false), (iat + 1, true)] {
+            doc.created_at = Timestamp::from_second(created).unwrap();
+            let (pat, _, _) = builder.core.add_pat_doc(builder.tenant, doc.clone());
+            let decision = edge
+                .decide(&bearer_head("GET", "/acme/api/users", &pat), Phase::Ready)
+                .await;
+            assert_eq!(
+                matches!(decision, Decision::Forward(_)),
+                admitted,
+                "createdAt {created}"
             );
         }
     }

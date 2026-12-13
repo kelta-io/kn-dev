@@ -38,9 +38,10 @@ const MFA_CHALLENGE: &str = include_str!("../templates/mfa-challenge.html");
 const MFA_ENROL: &str = include_str!("../templates/mfa-enrol.html");
 const MFA_CODES: &str = include_str!("../templates/mfa-codes.html");
 const CONSENT: &str = include_str!("../templates/consent.html");
+const ASSIGNMENT_PICKER: &str = include_str!("../templates/assignment-picker.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 14] = [
+const TEMPLATES: [(&str, &str); 15] = [
     ("forgot.html", FORGOT),
     ("verify-email.html", VERIFY_EMAIL),
     ("signin.html", SIGNIN),
@@ -55,6 +56,7 @@ const TEMPLATES: [(&str, &str); 14] = [
     ("mfa-enrol.html", MFA_ENROL),
     ("mfa-codes.html", MFA_CODES),
     ("consent.html", CONSENT),
+    ("assignment-picker.html", ASSIGNMENT_PICKER),
 ];
 
 /// The sign-in error page's title.
@@ -293,6 +295,36 @@ pub struct ChangeForm<'a> {
     /// The password expired (kn-dev spec p5/04 C8): the notice says so instead of "You must
     /// change your password before continuing.".
     pub expired: bool,
+}
+
+/// The picker's values (kn-dev spec p9/02 R12).
+#[derive(Debug)]
+pub struct PickerForm<'a> {
+    /// `<path of I>/assignment-picker`.
+    pub action: &'a str,
+    /// The picker request id (`assignment_request`).
+    pub request: &'a str,
+    /// The signed-in user's email.
+    pub email: &'a str,
+    /// One row per live assignment, in core's order.
+    pub rows: &'a [PickerRow],
+    /// The `form-action` source of the grant's redirect URI: the post's `303` may go there.
+    pub redirect_target: &'a str,
+}
+
+/// One row of the picker: `<input type="radio" name="org_assignment" value="…">`.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PickerRow {
+    /// The assignment id.
+    pub id: String,
+    /// The node's name.
+    pub node: String,
+    /// The node type's `displayName`.
+    pub node_type: String,
+    /// The profile's name.
+    pub profile: String,
+    /// The sign-in method allows it (R33); else it is shown disabled.
+    pub allowed: bool,
 }
 
 /// The consent page's values (kn-dev spec p5/09 C7).
@@ -771,6 +803,29 @@ impl Pages {
             html,
             false,
             &FormAction::SelfAnd(redirect_target.to_owned()),
+        )
+    }
+
+    /// The picker (`200`; kn-dev spec p9/02 R12): one row per live assignment, the node, its
+    /// type and the profile; a row the sign-in method does not allow is disabled. Its one form,
+    /// `form#assignment-picker`, posts `org_assignment` and `assignment_request`; its
+    /// `form-action` is `'self'` and the redirect URI's origin.
+    pub fn assignment_picker(&self, form: &PickerForm<'_>) -> Response {
+        let html = self.render(
+            "assignment-picker.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                request => form.request,
+                email => form.email,
+                rows => form.rows,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(form.redirect_target.to_owned()),
         )
     }
 

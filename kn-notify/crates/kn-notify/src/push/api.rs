@@ -464,6 +464,7 @@ pub async fn send(
             .principal(
                 caller.tenant.id,
                 input.recipient,
+                None,
                 caller.values.core_timeout(),
             )
             .await

@@ -836,6 +836,17 @@
       "area": "core/me",
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/me/org-assignments",
+      "operationId": "listMyOrgAssignments",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "me"
+    },
+    {
+      "area": "core/me",
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/me/permissions",
       "operationId": "getMyPermissions",
       "expose": "tool",
@@ -3240,6 +3251,14 @@
       "read": true,
       "write": "plan",
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
+      "name": "org-assignments",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is."
     },
     {
       "name": "org-node-types",

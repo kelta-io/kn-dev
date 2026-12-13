@@ -236,10 +236,11 @@ impl Native {
         for (name, value) in extra.as_object().into_iter().flatten() {
             claims[name] = value.clone();
         }
-        let mut request = self.h.http.request(method, self.h.running.url(&path)).header(
-            kn_service::assertion::HEADER,
-            self.h.running.signer.sign_claims(&claims),
-        );
+        let mut request = self
+            .h
+            .http
+            .request(method, self.h.running.url(&path))
+            .header(kn_service::assertion::HEADER, self.h.running.sign_bound(&claims));
         if let Some(body) = body {
             request = request.header("content-type", "application/json").body(body.to_owned());
         }

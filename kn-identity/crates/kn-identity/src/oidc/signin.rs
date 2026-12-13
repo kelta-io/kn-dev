@@ -117,6 +117,9 @@ pub struct SignInHow<'a> {
     /// `method` `federation` with the oidc method and its provider, and a wrong password is
     /// `link-confirm-failed`.
     pub federation: Option<&'a crate::audit::outcome::Federation>,
+    /// The assignment the sign-in is for, picked before it (kn-dev spec p9/02 R33): its profile
+    /// decides the MFA step. `None`: the default pick's (R11 (b), (c)), else the root profile's.
+    pub assignment: Option<Uuid>,
 }
 
 /// The sign-in form's `method`.
@@ -277,9 +280,10 @@ pub async fn check_password<'a>(
     };
     // The type and profiles checks run right after the lookup, before every credential branch
     // (kn-dev spec p5/02 C12, p5/06 C15).
+    // Kn-dev spec p9/02 R33: the method allows at least one live assignment's profile.
     let offered = found
         .as_ref()
-        .is_none_or(|m| password_method.offers(&m.user_type, m.profile_name.as_deref()));
+        .is_none_or(|m| crate::assignments::allows_any(password_method, &m.user_type, &m.assignments));
     let checked = check_credential(
         attempt,
         decided,
@@ -339,7 +343,15 @@ pub async fn check_password<'a>(
     // kn-dev spec p5/05 C4, C6: the MFA step, before the forced or expired change (C6 → Order).
     // A federated confirmation decides it with the oidc method (`federation::flow`).
     let done = if how.federation.is_none() {
-        match crate::mfa::decide(&mut tx, &lock, password_method, found.profile_name.as_deref(), None).await {
+        let profile = crate::assignments::mfa_profile(
+            password_method,
+            &found.user_type,
+            &found.assignments,
+            how.assignment,
+            true,
+            found.profile_name.as_deref(),
+        );
+        match crate::mfa::decide(&mut tx, &lock, password_method, profile, None).await {
             Ok(Decision::Done(done)) => Some(done),
             Ok(Decision::Step(factor)) => {
                 let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {
@@ -480,6 +492,7 @@ pub fn subject_of_match(m: &LoginMatch) -> Subject {
         user_type: m.user_type.clone(),
         display_name: m.display_name.clone(),
         email_verified: m.email_verified,
+        binding: None,
     }
 }
 
@@ -697,6 +710,7 @@ async fn submit_attempt(
         method: PASSWORD,
         password_method: data.password_method(),
         federation: None,
+        assignment: pending.value.org_assignment,
     };
     let checked = check_password(&state, &attempt, &ctx, &tenant_values, &login, password, how).await;
     let render = |failed: bool| {
@@ -911,6 +925,9 @@ pub(crate) async fn finish_sign_in(
         session: &session,
         session_key: &key,
         cookie_value: &cookie_value,
+        select_account: pending.select_account,
+        pick: pending.org_assignment,
+        authorize_url: &pending.authorize_url,
     };
     let location = match crate::consent::step(state, ctx, subject_of_match(found), input).await {
         Ok(location) => location,

@@ -107,6 +107,7 @@ async fn attempt_login(
         method: DIRECT_LOGIN,
         password_method: data.password_method(),
         federation: None,
+        assignment: None,
     };
     let checked = check_password(
         &state,
@@ -159,7 +160,19 @@ async fn attempt_login(
         }
     };
     let scope: Vec<String> = SCOPE.iter().map(|s| (*s).to_owned()).collect();
-    let subject = subject_of_match(&found);
+    // Kn-dev spec p9/02 R15: the default rule, without a picker; R33: the password method's
+    // `profiles` and MFA rule judged on the pick.
+    let Some(method) = data.password_method() else {
+        return temporarily_unavailable();
+    };
+    let Some(chosen) = crate::assignments::non_interactive(&found, method, state.clock.now()) else {
+        return json_no_store(
+            StatusCode::FORBIDDEN,
+            &json!({ "error": "access_denied", "error_description": crate::assignments::picker::NO_ACTIVE_ASSIGNMENT }),
+        );
+    };
+    let subject =
+        subject_of_match(&found).bound(chosen.pick, Some(chosen.profile_id), Some(chosen.profile_name.clone()));
     // The grant under the lock of the transaction that proved the password (review finding 7).
     let Proven {
         mut tx,
@@ -172,6 +185,16 @@ async fn attempt_login(
     let Some(done) = done else {
         return temporarily_unavailable();
     };
+    if crate::assignments::needs_step_up(method, &chosen.profile_name, done.amr()) {
+        drop(tx);
+        return json_no_store(
+            StatusCode::UNAUTHORIZED,
+            &json!({
+                "error": "mfa_required",
+                "error_description": "This account requires multi-factor authentication; use the browser sign-in",
+            }),
+        );
+    }
     let recorded = async {
         let tokens = issue(
             &state.keys,
@@ -205,6 +228,8 @@ async fn attempt_login(
                 access_expires_at: tokens.access_expires_at,
                 device: Default::default(),
                 refresh: None,
+                binding: chosen.pick.bound(),
+                sign_in_method: None,
             },
         )
         .await
@@ -216,6 +241,7 @@ async fn attempt_login(
     let Some(tokens) = recorded else {
         return temporarily_unavailable();
     };
+    crate::assignments::record_use(&state, ctx.id(), chosen.pick.assignment).await;
     if let Err(error) = state.core.record_login(ctx.id(), found.user_id).await {
         tracing::warn!(%error, "recording the login failed; the sign-in stands");
     }

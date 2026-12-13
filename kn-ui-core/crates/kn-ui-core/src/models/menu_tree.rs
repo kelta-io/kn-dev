@@ -13,9 +13,10 @@ use crate::json::{object, str_of};
 
 const KINDS: [&str; 4] = ["link", "group", "source", "action"];
 pub(crate) const SOURCES: [&str; 2] = ["collections", "setup-categories"];
-pub(crate) const ACTIONS: [&str; 5] = [
+pub(crate) const ACTIONS: [&str; 6] = [
     "shell.sign-out",
     "shell.switch-workspace",
+    "shell.switch-assignment",
     "shell.theme-mode",
     "shell.density",
     "shell.api-tokens",

@@ -1304,6 +1304,57 @@ async fn a_new_provider_of_the_same_issuer_finds_the_links(pool: PgPoolOptions, 
     assert!(after[0].last_sign_in_at.is_some());
 }
 
+/// Kn-dev spec p9/02 R33: the oidc method is judged on the user's live assignments, not the root
+/// profile. A method limited to "Engineers": a user holding it only at a node (no root
+/// assignment) signs in and the code binds that assignment; a user whose one live assignment is
+/// the root of another profile is `method-not-offered`.
+#[sqlx::test(migrations = false)]
+async fn a_non_root_assignment_signs_in_by_federation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fed(pool, connect).await;
+    f.set_method(|m| m["profiles"] = json!(["Engineers"]));
+    let ada = f.s.user("ada@example.test").await;
+    let mut jar = Jar::default();
+    let refused = f.sign_in(&mut jar, |c| c).await;
+    assert_eq!(refused_with(&f, &refused).await["reason"], "method-not-offered");
+
+    f.s.h
+        .core
+        .remove_assignment(crate::testing::root_assignment(f.s.tenant, ada.user_id));
+    let node = f.s.h.core.add_node("Engineering", None);
+    let team =
+        f.s.h
+            .core
+            .add_assignment(f.s.tenant, ada.user_id, node, "Engineers", &[]);
+    let mut jar = Jar::default();
+    let answer = f.sign_in(&mut jar, |c| c).await;
+    signed_in(&answer);
+    let issued = f.s.redeem(&answer.location_query()["code"]).await;
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    let claims = super::oauth_resources::claims_of(issued.json()["access_token"].as_str().unwrap());
+    assert_eq!(claims["org_assignment"], json!(team));
+}
+
+/// Kn-dev spec p9/02 R33: a federated sign-in's MFA rule is the profile of the assignment the
+/// grant will bind, not the root's: a rule that asks a factor of "Engineers" only enrols a user
+/// whose one live assignment holds it, though the root profile would not.
+#[sqlx::test(migrations = false)]
+async fn the_step_is_judged_on_the_bound_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fed(pool, connect).await;
+    f.set_method(|m| m["mfa"] = json!({"required": "profiles", "profiles": ["Engineers"]}));
+    let ada = f.s.user("ada@example.test").await;
+    signed_in(&f.sign_in(&mut Jar::default(), |c| c).await);
+
+    f.s.h
+        .core
+        .remove_assignment(crate::testing::root_assignment(f.s.tenant, ada.user_id));
+    let node = f.s.h.core.add_node("Engineering", None);
+    f.s.h
+        .core
+        .add_assignment(f.s.tenant, ada.user_id, node, "Engineers", &[]);
+    let page = f.sign_in(&mut Jar::default(), |c| c).await;
+    assert!(crate::mfa::it::is_enrol_page(&page), "{}", page.body);
+}
+
 // -----------------------------------------------------------------------------------------------
 // The MFA step (kn-dev spec p5/05 C1, C3, C6)
 // -----------------------------------------------------------------------------------------------

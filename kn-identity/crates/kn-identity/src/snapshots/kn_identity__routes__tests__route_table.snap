@@ -84,6 +84,8 @@ DELETE /{slug}/mfa-factors/{id}
 OPTIONS /{slug}/mfa-factors/{id}
 GET /{slug}/consent
 POST /{slug}/consent
+GET /{slug}/assignment-picker
+POST /{slug}/assignment-picker
 GET /{slug}/app-consents
 OPTIONS /{slug}/app-consents
 GET /{slug}/app-consents/{id}

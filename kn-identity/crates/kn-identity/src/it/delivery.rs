@@ -288,6 +288,12 @@ pub(crate) async fn fixture_command_manager(s: &Stack) -> Principal {
     .execute(&mut admin)
     .await
     .unwrap();
+    // Kn-core spec p9/01 C2: only the root assignment's projection writes `profile_id`; this
+    // fixture writes the projection itself.
+    sqlx::query("SET kn.profile_projection = 'on'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
     sqlx::query("UPDATE platform_user SET profile_id=$2,updated_at=clock_timestamp() WHERE id=$1")
         .bind(caller.user_id)
         .bind(profile)

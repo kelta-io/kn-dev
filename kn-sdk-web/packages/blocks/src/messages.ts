@@ -492,6 +492,7 @@ export const blocksMessages: Messages = {
   'blocks.menu.action': 'Action',
   'blocks.menu.action.shell.sign-out': 'Sign out',
   'blocks.menu.action.shell.switch-workspace': 'Switch workspace',
+  'blocks.menu.action.shell.switch-assignment': 'Switch assignment',
   'blocks.menu.action.shell.theme-mode': 'Theme mode',
   'blocks.menu.action.shell.density': 'Density',
   'blocks.menu.action.shell.api-tokens': 'API tokens',

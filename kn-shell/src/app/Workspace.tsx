@@ -13,6 +13,7 @@ import { reauthenticate } from '../auth/login.ts';
 import { signOut } from '../auth/logout.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import { peekSession, sessionEmail } from '../auth/storage.ts';
+import { switchAssignment } from '../auth/switch.ts';
 import { createTokenChanges } from '../auth/tokenChanges.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
 import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
@@ -166,8 +167,10 @@ export function Workspace({
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
       reauthenticate: () => void reauthenticate(config, slug, `${deps.location.pathname}${deps.location.search}`, deps),
+      switchAssignment: (assignmentId) =>
+        switchAssignment(config, slug, assignmentId, { ...sessionDeps, tokenChanges: tokenFeed }),
     }),
-    [config, workspace, loads, slug, deps, session, catalog],
+    [config, workspace, loads, slug, deps, session, catalog, sessionDeps, tokenFeed],
   );
 
   // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).

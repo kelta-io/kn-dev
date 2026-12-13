@@ -79,6 +79,10 @@ pub fn verify_bearer_of(
             .and_then(|v| Uuid::parse_str(v).ok())
             .ok_or(Refused::InvalidToken)
     };
+    // Kn-dev spec p9/02 R25: a user token without its binding is refused; nothing of the tree
+    // is read here.
+    uuid("org_node")?;
+    uuid("org_assignment")?;
     Ok(Bearer {
         user: uuid("sub")?,
         jti: uuid("jti")?,
@@ -306,6 +310,7 @@ mod tests {
             updated_at: updated,
             status_changed_at: Timestamp::UNIX_EPOCH,
             email_verified: false,
+            assignments: Vec::new(),
         }
     }
 

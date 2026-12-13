@@ -95,6 +95,9 @@ pub struct Identity {
     run: bool,
 }
 
+/// The assignment a principal read binds to (kn-dev spec p9/02 R26).
+pub use core_identity_data::assignments::Bound;
+
 impl Identity {
     /// A run's identity: `actor` in `tenant`, never a platform admin, no `amr`, no client, no
     /// credential, never a guest. Only [`RecordGate::run_identity`] calls it.
@@ -105,6 +108,7 @@ impl Identity {
                 id: actor,
                 platform_admin: false,
                 via,
+                binding: None,
             }),
             guest: false,
             credential: None,
@@ -130,6 +134,12 @@ impl Identity {
     /// the route proxy refuses it on every module route (kn-dev spec p4/06 C13 (1)).
     pub fn is_service(&self) -> bool {
         self.amr == Some(kn_service::assertion::Amr::Service)
+    }
+
+    /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` without a caller and for a
+    /// run.
+    pub fn assertion_binding(&self) -> Option<kn_service::assertion::Binding> {
+        self.user.and_then(|user| user.binding)
     }
 
     /// The assertion's `amr`; `None` without a caller.
@@ -169,6 +179,16 @@ struct User {
     platform_admin: bool,
     /// The verified `act` claim of a delegated assertion (kn-dev spec p5/01 C11).
     via: Option<Uuid>,
+    /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` for a run, which reads
+    /// its actor at the root.
+    binding: Option<kn_service::assertion::Binding>,
+}
+
+impl User {
+    fn bound(&self) -> Bound {
+        self.binding
+            .map_or(Bound::Root, |binding| Bound::Assignment(binding.assignment))
+    }
 }
 
 /// The step 4 result.
@@ -316,6 +336,7 @@ fn prepares(collection: &str) -> bool {
     matches!(
         collection,
         "users"
+            | "org-assignments"
             | "profiles"
             | "profile-system-permissions"
             | "profile-object-permissions"
@@ -394,6 +415,7 @@ impl Gate for RecordGate {
                     scope: scope.clone(),
                     slug: identity.tenant.slug.clone(),
                     user: user.id,
+                    assignment: user.binding.map(|b| b.assignment),
                 };
                 let crate::views::WriteSession {
                     tx,
@@ -412,6 +434,7 @@ impl Gate for RecordGate {
                     user: core_metadata::AuthSubject::User(user.id),
                     platform_admin: granted,
                     via: None,
+                    bound: user.bound(),
                     version,
                     amr: identity.amr,
                     pinned: None,
@@ -458,14 +481,16 @@ impl Gate for RecordGate {
                 )
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
-            let actor:Option<(String,String,Option<Uuid>,bool,i64,String)>=sqlx::query_as("SELECT u.status,u.user_type,u.profile_id,EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision,t.status FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id JOIN tenant t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
-        .bind(scope.id().as_uuid()).bind(user.id).fetch_optional(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+            // Kn-dev spec p9/02 R26: the caller's profile is its bound assignment's, read live.
+            let actor:Option<(String,String,Option<Uuid>,bool,i64,String)>=sqlx::query_as("SELECT u.status,u.user_type,(SELECT oa.profile_id FROM org_assignment oa WHERE oa.tenant_id=u.tenant_id AND oa.user_id=u.id AND oa.id=$3 AND oa.status='ACTIVE'),EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision,t.status FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id JOIN tenant t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
+        .bind(scope.id().as_uuid()).bind(user.id).bind(user.binding.map(|b| b.assignment)).fetch_optional(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
             let Some((status, kind, Some(profile), platform_admin, head, tenant_status)) = actor else {
                 return Err(ApiError::unauthorized());
             };
             if status != "ACTIVE" || kind != "INTERNAL" || tenant_status != "ACTIVE" {
                 return Err(ApiError::unauthorized());
             }
+            let platform_admin = platform_admin && user.binding.is_some_and(|b| b.is_root(scope.id().as_uuid()));
             if platform_admin != user.platform_admin {
                 return Err(ApiError::busy("caller grant changed before admission"));
             }
@@ -520,6 +545,7 @@ impl Gate for RecordGate {
                 user: core_metadata::AuthSubject::User(user.id),
                 platform_admin,
                 via: None,
+                bound: user.bound(),
                 version,
                 amr: identity.amr,
                 pinned: None,
@@ -562,6 +588,7 @@ impl Gate for RecordGate {
                 scope: identity.tenant.scope(),
                 slug: identity.tenant.slug.clone(),
                 user: user.id,
+                assignment: user.binding.map(|b| b.assignment),
             };
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             match views.admit(&subject, view, deadline).await {
@@ -585,15 +612,22 @@ impl Gate for RecordGate {
             // second until the acquire timeout.
             let via = crate::caller::delegated_via(&assertion).map_err(refusal)?;
             let user = match assertion.subject {
-                Some(id) => Some(User {
-                    id,
-                    // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
-                    platform_admin: via.is_none()
-                        && principal::grant_held(&self.db, tenant.id, id)
-                            .await
-                            .map_err(|e| ApiError::busy(&e.to_string()))?,
-                    via,
-                }),
+                Some(id) => {
+                    // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid`, and the grant
+                    // holds only at the root.
+                    let binding = assertion.binding.ok_or_else(ApiError::unauthorized)?;
+                    Some(User {
+                        id,
+                        // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
+                        platform_admin: via.is_none()
+                            && binding.is_root(tenant.id.as_uuid())
+                            && principal::grant_held(&self.db, tenant.id, id)
+                                .await
+                                .map_err(|e| ApiError::busy(&e.to_string()))?,
+                        via,
+                        binding: Some(binding),
+                    })
+                }
                 None => None,
             };
             // A subject-less request opens nothing before its preflight (spec p2/25 → Revocation).
@@ -691,9 +725,13 @@ impl Gate for RecordGate {
                     RecordCaller::Anonymous
                 });
             };
-            let read = principal::read(tx, user.id, user.platform_admin)
+            let read = principal::read_bound(tx, user.id, user.platform_admin, user.bound())
                 .await
-                .map_err(|e| ApiError::internal(&e))?;
+                .map_err(|e| ApiError::internal(&e))?
+                .filter(|principal| {
+                    user.binding
+                        .is_none_or(|binding| crate::caller::bound_live(principal, &binding))
+                });
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
                 // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
@@ -876,9 +914,10 @@ impl Gate for RecordGate {
             if let Some(user) = &mut refreshed.user {
                 // A run never holds the platform-admin grant (kn-dev spec p3/06 D1).
                 if !refreshed.run && user.via.is_none() {
-                    user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
-                        .await
-                        .map_err(|error| ApiError::busy(&error.to_string()))?;
+                    user.platform_admin = user.binding.is_some_and(|b| b.is_root(refreshed.tenant.id.as_uuid()))
+                        && principal::grant_held(&self.db, refreshed.tenant.id, user.id)
+                            .await
+                            .map_err(|error| ApiError::busy(&error.to_string()))?;
                 }
                 self.converged(&refreshed.tenant).await?;
             }
@@ -989,6 +1028,7 @@ fn guest_evidence(
         user: core_metadata::AuthSubject::Guest,
         platform_admin: false,
         via: None,
+        bound: Bound::Unbound,
         version: snapshot.version,
         amr: None,
         pinned: None,
@@ -1014,6 +1054,10 @@ pub(crate) fn verified_evidence(
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
         via: principal.via(),
+        bound: principal
+            .assignment
+            .as_ref()
+            .map_or(Bound::Unbound, |a| Bound::Assignment(a.id)),
         version: snapshot.version,
         amr,
         pinned: Some(Pinned::of(principal)),
@@ -1053,6 +1097,10 @@ pub(crate) fn apply_evidence(
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
         via: principal.via(),
+        bound: principal
+            .assignment
+            .as_ref()
+            .map_or(Bound::Unbound, |a| Bound::Assignment(a.id)),
         version,
         amr,
         pinned: Some(Pinned::of(principal)),
@@ -1076,6 +1124,7 @@ pub(crate) fn reset_evidence(
         user: core_metadata::AuthSubject::User(user),
         platform_admin,
         via: None,
+        bound: Bound::Root,
         version,
         amr,
         pinned: None,
@@ -1092,6 +1141,8 @@ pub(crate) struct VerifiedUser {
     /// The install principal a delegated request acts through (kn-dev spec p5/01 C11): every
     /// re-read of the caller in the write applies the delegation again.
     via: Option<Uuid>,
+    /// The assignment every re-read of the caller binds to (kn-dev spec p9/02 R26).
+    bound: Bound,
     version: core_model::AuthorizationVersion,
     amr: Option<kn_service::assertion::Amr>,
     pinned: Option<Pinned>,
@@ -1131,7 +1182,7 @@ pub(crate) struct UserWritePlan {
     pub(crate) protected: bool,
     pub(crate) remaining: i64,
     pub(crate) tx_id: kn_db::TxId,
-    grantees: Vec<Uuid>,
+    pub(crate) grantees: Vec<Uuid>,
     other_usable: i64,
     profile_write: bool,
     enforce_minimum: bool,
@@ -1194,9 +1245,15 @@ impl UserWritePlan {
             return footprint.contains(collection);
         }
         if self.profile_write {
+            // Kn-dev spec p9/02 R8: an `org-assignments` write is prepared as a profile write is
+            // (the admin lock, the commit's minimum); its own hook decides C23.
             matches!(
                 collection,
-                "profiles" | "profile-system-permissions" | "profile-object-permissions" | "profile-field-permissions"
+                "profiles"
+                    | "profile-system-permissions"
+                    | "profile-object-permissions"
+                    | "profile-field-permissions"
+                    | "org-assignments"
             )
         } else {
             collection == "users" && self.target == id
@@ -1254,7 +1311,7 @@ impl VerifiedUser {
         tx: &mut TenantTx<'_>,
         user: Uuid,
     ) -> Result<Option<Principal>, sqlx::Error> {
-        principal::read_caller(tx, user, self.platform_admin, self.via).await
+        principal::read_caller(tx, user, self.platform_admin, self.via, self.bound).await
     }
 }
 

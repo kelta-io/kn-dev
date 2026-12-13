@@ -316,7 +316,7 @@ codes:
     title: Conflict
     detail: "<type> '<key>' is used by <type> '<key>', …; change or delete them first"
     since: p2/05
-    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed. (kn-dev spec p5/05 C2) Also a `profiles` delete while an `auth-methods` row names the profile in `profiles` or `mfa.profiles`: `meta.dependants` names the methods as `{type: \"auth-methods\", key: <name>, path}`; judged on the end state of the transaction, so a config apply that removes the name from the rule and deletes the profile passes, and a config plan that would leave the reference shows the step `blocked`. (kn-dev spec p8/16 R6) Also a `fields` delete or deactivation of a field a derived field reads: in its own collection through `derive.expression` or a lookup's `reference`, or a lookup's target field of another collection; `meta.dependants` names the derived fields as `{type: \"fields\", key: <collection>.<field>, path: \"/derive\"}`."
+    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also (kn-dev spec p9/02 R6) an `org-nodes` delete while an `org-assignments` row names the node: `meta.dependants` names the assignments as `{type: \"org-assignments\", key: <id>, path: \"/orgNode\"}`, judged after `ORG_NODE_ROOT` and `ORG_NODE_HAS_CHILDREN`. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed. (kn-dev spec p5/05 C2) Also a `profiles` delete while an `auth-methods` row names the profile in `profiles` or `mfa.profiles`: `meta.dependants` names the methods as `{type: \"auth-methods\", key: <name>, path}`; judged on the end state of the transaction, so a config apply that removes the name from the rule and deletes the profile passes, and a config plan that would leave the reference shows the step `blocked`. (kn-dev spec p8/16 R6) Also a `fields` delete or deactivation of a field a derived field reads: in its own collection through `derive.expression` or a lookup's `reference`, or a lookup's target field of another collection; `meta.dependants` names the derived fields as `{type: \"fields\", key: <collection>.<field>, path: \"/derive\"}`."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
@@ -923,6 +923,12 @@ codes:
     detail: "The root of the org tree cannot be deleted, moved, retyped or suspended"
     since: p9/01
     description: "A write of a tenant's root org node (the node whose id is the tenant's id) that deletes it, gives it a parent, changes its `nodeType` or sets `status` to `SUSPENDED` (kn-dev spec p9/01 R9). Checked before every other check of the write; a rename, a description and an `externalKey` are allowed. Nothing is written."
+  - code: ORG_NODE_NOT_ENFORCED
+    status: 403
+    title: Forbidden
+    detail: "This route is not available at the org node your sign-in is bound to"
+    since: p9/02
+    description: "kn-edge's interim guard (kn-dev spec p9/02 R28, C12): a credential bound to an assignment whose `org_node` is not the tenant's root, on an edge-verified route outside `NON_ROOT_ROUTES` (the shell's boot loads, `GET /api/me/org-assignments` and kn-identity's per-user routes). Answered at the edge before the route check, `/ws/realtime`, module routes and kn-identity's admin routes included; root bindings are never refused. Each later Phase 9 slice that scopes a surface widens the list; slice 04 replaces it with the `x-kn-tree` tags. The shell offers \"Choose where to work\", which re-authorizes with `prompt=select_account`."
   - code: ORG_NODE_HAS_CHILDREN
     status: 409
     title: Conflict
@@ -2310,6 +2316,12 @@ constraints:
   - code: rootTypeReserved
     since: p9/01
     description: "An `org-nodes` create or retype to the type `root`, which only the root node has (kn-dev spec p9/01 R1, R10, R12). Pointer `/data/attributes/nodeType`."
+  - code: delegationProfileNotAssignable
+    since: p9/02
+    description: "An `org-assignments` write (or a `users` write of `profileId`) that names a delegation profile (kn-dev spec p5/01 C6), which nobody holds (kn-dev spec p9/02 R2). Pointer `/data/relationships/profile` (`/data/relationships/profileId`'s pointer on a users write)."
+  - code: servicePrincipalAssignment
+    since: p9/02
+    description: "An `org-assignments` write that gives a service-principal profile to a user that is not its `SERVICE` user, or gives a `SERVICE` user an assignment below the root or with another profile than its own (kn-dev spec p9/02 R2, spec p4/02 C14). Pointer `/data/relationships/profile` or `/data/relationships/orgNode`."
   - code: rootTypeHasNoParents
     since: p9/01
     description: "An `org-node-types` write that gives the type `root` a non-empty `allowedParents` (kn-dev spec p9/01 R2). Pointer `/data/attributes/allowedParents`."

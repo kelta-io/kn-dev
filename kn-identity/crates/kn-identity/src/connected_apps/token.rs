@@ -253,7 +253,12 @@ async fn current_principal(
     tenant: Uuid,
     principal: Uuid,
 ) -> Result<crate::core_client::Principal, Refusal> {
-    match state.core.principal(tenant, principal).await {
+    // Kn-dev spec p9/02 R18: read with the principal's root assignment.
+    match state
+        .core
+        .principal_at(tenant, principal, crate::core_client::At::Root)
+        .await
+    {
         Ok(found) if found.user_id == principal && found.tenant_id == tenant && found.is_active_service() => Ok(found),
         Ok(_) => Err(Refusal::InvalidClient("principal_inactive")),
         Err(CoreError::NotFound) => Err(Refusal::InvalidClient("principal_unknown")),
@@ -299,7 +304,15 @@ async fn mint(
         user_type: current.user_type.clone(),
         display_name: current.name().to_owned(),
         email_verified: current.email_verified,
+        binding: Some(
+            crate::service_token::root_pick(&current, at)
+                .map_err(|_| Refusal::InvalidClient("principal_assignment"))?,
+        ),
     };
+    let binding = subject
+        .binding
+        .map(|b| b.bound())
+        .ok_or(Refusal::InvalidClient("principal_assignment"))?;
     let issued = claims::issue_machine(
         &state.keys,
         &MachineIssue {
@@ -352,6 +365,7 @@ async fn mint(
             at,
             expires_at,
             jti: issued.access_jti,
+            binding,
         },
     )
     .await

@@ -77,6 +77,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         load_core_metadata_package(),
         // Kn-dev spec p9/01 R8, C6: after the package load, which brings the `root` type.
         org_tree::create_roots_step(Arc::new(print_line)),
+        // Kn-dev spec p9/02 R4: after the roots.
+        org_tree::create_root_assignments_step(Arc::new(print_line)),
         org_tree::rewrite_isolation_step(Arc::new(print_line)),
         crate::quota::remove_api_call_tier_seeds_step(),
         crate::settings::remove_module_ui_settings_step(),
@@ -562,6 +564,7 @@ mod tests {
                 crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 org_tree::CREATE_ROOTS,
+                org_tree::CREATE_ROOT_ASSIGNMENTS,
                 org_tree::REWRITE_ISOLATION,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,
@@ -931,6 +934,7 @@ mod tests {
                 crate::collections::SYSTEM_NAMES_STEP,
                 core_metadata::loader::STEP,
                 org_tree::CREATE_ROOTS,
+                org_tree::CREATE_ROOT_ASSIGNMENTS,
                 org_tree::REWRITE_ISOLATION,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
                 crate::settings::REMOVE_MODULE_UI_SETTINGS,

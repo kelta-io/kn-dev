@@ -3017,6 +3017,29 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/me/org-assignments",
+      "operationId": "listMyOrgAssignments",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "include"
+      ],
+      "familyParameters": [
+        "include"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/me.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/me/permissions",
       "operationId": "getMyPermissions",
       "caller": "member",

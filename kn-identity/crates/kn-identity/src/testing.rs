@@ -105,6 +105,73 @@ pub(crate) struct StubCore {
     pub(crate) reservations: Mutex<Vec<(Uuid, crate::core_client::plans::Reservation)>>,
     /// Every outcome, as `(plan, tenant, status, codes)`.
     pub(crate) outcomes: Mutex<Vec<PlanOutcome>>,
+    /// The org assignments (kn-dev spec p9/02); every principal gets its root one.
+    assignments: Mutex<Vec<StubAssignment>>,
+    /// The org nodes other than the tenants' roots.
+    nodes: Mutex<HashMap<Uuid, StubNode>>,
+    /// Every recorded assignment use, as `(tenant, assignment)` (R16).
+    assignment_uses: Mutex<Vec<(Uuid, Uuid)>>,
+    /// The use record fails.
+    uses_failing: std::sync::atomic::AtomicBool,
+    /// Every assignment-keyed principal read, as `(tenant, user, assignment)` (`None`: root).
+    pub(crate) assignment_reads: Mutex<Vec<(Uuid, Uuid, Option<Uuid>)>>,
+}
+
+/// One org assignment the stub answers (kn-dev spec p9/02).
+#[derive(Clone, Debug)]
+pub(crate) struct StubAssignment {
+    pub(crate) tenant: Uuid,
+    pub(crate) user: Uuid,
+    pub(crate) id: Uuid,
+    pub(crate) node: Uuid,
+    /// `None`: the principal's own profile (a root assignment), else [`DEFAULT_PROFILE`].
+    pub(crate) profile: Option<(Uuid, String)>,
+    /// `None`: the principal's own permissions.
+    pub(crate) permissions: Option<Vec<String>>,
+    pub(crate) status: String,
+    pub(crate) cutoff: Option<Timestamp>,
+    pub(crate) last_used_at: Option<Timestamp>,
+    pub(crate) created_at: Timestamp,
+}
+
+/// One org node of the stub: its parent (`None`: under the root), status and cutoff.
+#[derive(Clone, Debug)]
+pub(crate) struct StubNode {
+    pub(crate) name: String,
+    pub(crate) parent: Option<Uuid>,
+    pub(crate) suspended: bool,
+    pub(crate) cutoff: Option<Timestamp>,
+}
+
+/// The profile a root assignment answers for a principal without one: every assignment has a
+/// profile in core.
+pub(crate) const DEFAULT_PROFILE: &str = "Standard User";
+
+/// The id of [`DEFAULT_PROFILE`].
+pub(crate) fn default_profile_id() -> Uuid {
+    Uuid::from_u128(0x5747_0000_0000_0000_0000_0000_0000_0001)
+}
+
+/// The root assignment id of `user` (the SDK's test binding, so test assertions name it).
+pub(crate) fn root_assignment(tenant: Uuid, user: Uuid) -> Uuid {
+    kn_service::assertion::testing::default_binding(tenant, user).assignment
+}
+
+/// The root binding of `user`.
+pub(crate) fn root_bound(tenant: Uuid, user: Uuid) -> crate::assignments::Bound {
+    crate::assignments::Bound {
+        assignment: root_assignment(tenant, user),
+        node: tenant,
+    }
+}
+
+/// The root binding of `user`, picked now.
+pub(crate) fn root_pick(tenant: Uuid, user: Uuid) -> crate::assignments::Pick {
+    crate::assignments::Pick {
+        assignment: root_assignment(tenant, user),
+        node: tenant,
+        at: Timestamp::now(),
+    }
 }
 
 /// The stub's signup create: the tenant and the address, to core's answer.
@@ -519,6 +586,7 @@ impl StubCore {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         };
         self.put_principal(principal.clone());
         principal
@@ -543,6 +611,7 @@ impl StubCore {
             retired_at: None,
             tenant_module_id: Some(Uuid::now_v7()),
             delegation_profile_id: Some(Uuid::now_v7()),
+            assignment: None,
         };
         self.put_principal(principal.clone());
         principal
@@ -615,12 +684,233 @@ impl StubCore {
         }
     }
 
-    /// Replaces a principal.
+    /// Replaces a principal; a new one gets its root assignment.
     pub(crate) fn put_principal(&self, principal: Principal) {
-        self.principals
+        let (tenant, user) = (principal.tenant_id, principal.user_id);
+        self.principals.lock().unwrap().insert((tenant, user), principal);
+        let mut assignments = self.assignments.lock().unwrap();
+        if !assignments.iter().any(|a| a.user == user && a.tenant == tenant) {
+            assignments.push(StubAssignment {
+                tenant,
+                user,
+                id: root_assignment(tenant, user),
+                node: tenant,
+                profile: None,
+                permissions: None,
+                status: "ACTIVE".to_owned(),
+                cutoff: None,
+                last_used_at: None,
+                created_at: Timestamp::now() - jiff::SignedDuration::from_hours(2),
+            });
+        }
+    }
+
+    /// Adds an org node under `parent` (`None`: the root); answers its id.
+    pub(crate) fn add_node(&self, name: &str, parent: Option<Uuid>) -> Uuid {
+        let id = Uuid::now_v7();
+        self.nodes.lock().unwrap().insert(
+            id,
+            StubNode {
+                name: name.to_owned(),
+                parent,
+                suspended: false,
+                cutoff: None,
+            },
+        );
+        id
+    }
+
+    /// Adds an `ACTIVE` assignment of `user` at `node` with the profile `profile` and the system
+    /// permissions `permissions`; answers its id.
+    pub(crate) fn add_assignment(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        node: Uuid,
+        profile: &str,
+        permissions: &[&str],
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        self.assignments.lock().unwrap().push(StubAssignment {
+            tenant,
+            user,
+            id,
+            node,
+            profile: Some((Uuid::now_v7(), profile.to_owned())),
+            permissions: Some(permissions.iter().map(|p| (*p).to_owned()).collect()),
+            status: "ACTIVE".to_owned(),
+            cutoff: None,
+            last_used_at: None,
+            created_at: Timestamp::now(),
+        });
+        id
+    }
+
+    /// Changes an assignment.
+    pub(crate) fn change_assignment(&self, id: Uuid, change: impl FnOnce(&mut StubAssignment)) {
+        if let Some(a) = self.assignments.lock().unwrap().iter_mut().find(|a| a.id == id) {
+            change(a);
+        }
+    }
+
+    /// Suspends an assignment: its status and its cutoff, now (R34).
+    pub(crate) fn suspend_assignment(&self, id: Uuid, at: Timestamp) {
+        self.change_assignment(id, |a| {
+            a.status = "SUSPENDED".to_owned();
+            a.cutoff = Some(at);
+        });
+    }
+
+    /// Resumes an assignment: the cutoff stays (R34).
+    pub(crate) fn resume_assignment(&self, id: Uuid) {
+        self.change_assignment(id, |a| a.status = "ACTIVE".to_owned());
+    }
+
+    /// Removes an assignment.
+    pub(crate) fn remove_assignment(&self, id: Uuid) {
+        self.assignments.lock().unwrap().retain(|a| a.id != id);
+    }
+
+    /// Suspends (or resumes) a node; suspending stamps its cutoff `at` (R34).
+    pub(crate) fn suspend_node(&self, id: Uuid, suspended: bool, at: Timestamp) {
+        if let Some(n) = self.nodes.lock().unwrap().get_mut(&id) {
+            n.suspended = suspended;
+            if suspended {
+                n.cutoff = Some(at);
+            }
+        }
+    }
+
+    /// The assignment uses recorded so far (R16).
+    pub(crate) fn assignment_uses(&self) -> Vec<(Uuid, Uuid)> {
+        self.assignment_uses.lock().unwrap().clone()
+    }
+
+    /// Makes the use record fail (or succeed again).
+    pub(crate) fn fail_assignment_uses(&self, failing: bool) {
+        self.uses_failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// A node and its ancestors, nearest first.
+    fn chain(&self, node: Uuid) -> Vec<StubNode> {
+        let nodes = self.nodes.lock().unwrap();
+        let mut out = Vec::new();
+        let mut at = Some(node);
+        while let Some(id) = at {
+            let Some(n) = nodes.get(&id) else { break };
+            out.push(n.clone());
+            at = n.parent;
+        }
+        out
+    }
+
+    /// The state core answers for `a`: status, effective suspension, effective cutoff.
+    fn state_of(&self, a: &StubAssignment) -> crate::core_client::AssignmentState {
+        let chain = self.chain(a.node);
+        let cutoff = chain.iter().filter_map(|n| n.cutoff).chain(a.cutoff).max();
+        crate::core_client::AssignmentState {
+            id: a.id,
+            org_node_id: a.node,
+            status: a.status.clone(),
+            effectively_suspended: chain.iter().any(|n| n.suspended),
+            access_cutoff_at: cutoff,
+        }
+    }
+
+    /// `a`'s profile, for `principal`.
+    fn profile_of(a: &StubAssignment, principal: &Principal) -> (Uuid, String) {
+        a.profile.clone().unwrap_or_else(|| {
+            (
+                principal.profile_id.unwrap_or_else(default_profile_id),
+                principal
+                    .profile_name
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_PROFILE.to_owned()),
+            )
+        })
+    }
+
+    /// The live assignments of `principal`, as the lookup answers them (R33).
+    fn live_of(&self, principal: &Principal) -> Vec<crate::core_client::LiveAssignment> {
+        let assignments: Vec<StubAssignment> = self
+            .assignments
             .lock()
             .unwrap()
-            .insert((principal.tenant_id, principal.user_id), principal);
+            .iter()
+            .filter(|a| a.tenant == principal.tenant_id && a.user == principal.user_id)
+            .cloned()
+            .collect();
+        let mut live: Vec<_> = assignments
+            .iter()
+            .filter(|a| {
+                let state = self.state_of(a);
+                state.status == "ACTIVE" && !state.effectively_suspended
+            })
+            .map(|a| {
+                let (profile_id, profile_name) = Self::profile_of(a, principal);
+                let root = a.node == a.tenant;
+                crate::core_client::LiveAssignment {
+                    id: a.id,
+                    org_node_id: a.node,
+                    org_node_name: if root {
+                        "Company".to_owned()
+                    } else {
+                        self.chain(a.node).first().map(|n| n.name.clone()).unwrap_or_default()
+                    },
+                    org_node_type_display_name: if root { "Company" } else { "Team" }.to_owned(),
+                    profile_id,
+                    profile_name,
+                    last_used_at: a.last_used_at,
+                    created_at: a.created_at,
+                }
+            })
+            .collect();
+        live.sort_by(|x, y| {
+            y.last_used_at
+                .cmp(&x.last_used_at)
+                .then(x.org_node_name.cmp(&y.org_node_name))
+        });
+        live
+    }
+
+    /// `principal` as core answers it with `at` (C14): the assignment's profile, permissions and
+    /// flag, or none of them.
+    fn principal_with(&self, mut principal: Principal, at: Option<crate::core_client::At>) -> Principal {
+        let found = at.and_then(|at| {
+            self.assignments
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|a| {
+                    a.tenant == principal.tenant_id
+                        && a.user == principal.user_id
+                        && match at {
+                            crate::core_client::At::Root => a.node == a.tenant,
+                            crate::core_client::At::Assignment(id) => a.id == id,
+                        }
+                })
+                .cloned()
+        });
+        match found {
+            Some(a) => {
+                let (profile_id, profile_name) = Self::profile_of(&a, &principal);
+                principal.profile_id = Some(profile_id);
+                principal.profile_name = Some(profile_name);
+                if let Some(permissions) = &a.permissions {
+                    principal.system_permissions.clone_from(permissions);
+                }
+                principal.platform_admin = principal.platform_admin && a.node == a.tenant;
+                principal.assignment = Some(self.state_of(&a));
+            }
+            None => {
+                principal.profile_id = None;
+                principal.profile_name = None;
+                principal.system_permissions = Vec::new();
+                principal.platform_admin = false;
+                principal.assignment = None;
+            }
+        }
+        principal
     }
 
     /// Makes every call fail as unavailable (or succeed again).
@@ -701,9 +991,13 @@ impl CoreApi for StubCore {
                 retired_at: None,
                 tenant_module_id: None,
                 delegation_profile_id: None,
+                assignment: None,
             });
             entry.profile_id = user.profile_id;
             entry.profile_name.clone_from(&user.profile_name);
+            let principal = entry.clone();
+            drop(principals);
+            self.put_principal(principal);
             Ok(provisioned)
         })
     }
@@ -1080,6 +1374,7 @@ impl CoreApi for StubCore {
         tenant: Uuid,
         user: Uuid,
         via: Uuid,
+        assignment: Uuid,
     ) -> BoxFuture<'_, Result<crate::core_client::plans::ViaPrincipal, CoreError>> {
         Box::pin(async move {
             self.check()?;
@@ -1091,13 +1386,14 @@ impl CoreApi for StubCore {
                 .get(&(tenant, user, via))
                 .cloned()
                 .ok_or(CoreError::NotFound)?;
-            let mut principal = self
+            let found = self
                 .principals
                 .lock()
                 .unwrap()
                 .get(&(tenant, user))
                 .cloned()
                 .ok_or(CoreError::NotFound)?;
+            let mut principal = self.principal_with(found, Some(crate::core_client::At::Assignment(assignment)));
             // The meet: what the caller holds and the install grants.
             principal.system_permissions.retain(|p| system.contains(p));
             principal.platform_admin = false;
@@ -1157,12 +1453,100 @@ impl CoreApi for StubCore {
             if self.failing_principals.lock().unwrap().contains(&user) {
                 return Err(CoreError::Unavailable("stub failing for this user".to_owned()));
             }
-            self.principals
+            let found = self
+                .principals
                 .lock()
                 .unwrap()
                 .get(&(tenant, user))
                 .cloned()
-                .ok_or(CoreError::NotFound)
+                .ok_or(CoreError::NotFound)?;
+            // Kn-dev spec p9/02 C14: without `orgAssignment`, the status fields only.
+            Ok(self.principal_with(found, None))
+        })
+    }
+
+    fn principal_at(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        at: crate::core_client::At,
+    ) -> BoxFuture<'_, Result<Principal, CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            // A read at an assignment is a principal read: the same tracked delay and peak.
+            let active = self.principal_active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.principal_peak.fetch_max(active, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(
+                self.principal_delay_ms.load(Ordering::SeqCst) as u64,
+            ))
+            .await;
+            self.principal_active.fetch_sub(1, Ordering::SeqCst);
+            if self.failing_principals.lock().unwrap().contains(&user) {
+                return Err(CoreError::Unavailable("stub failing for this user".to_owned()));
+            }
+            self.assignment_reads.lock().unwrap().push((
+                tenant,
+                user,
+                match at {
+                    crate::core_client::At::Root => None,
+                    crate::core_client::At::Assignment(id) => Some(id),
+                },
+            ));
+            let found = self
+                .principals
+                .lock()
+                .unwrap()
+                .get(&(tenant, user))
+                .cloned()
+                .ok_or(CoreError::NotFound)?;
+            Ok(self.principal_with(found, Some(at)))
+        })
+    }
+
+    fn record_assignment_use(&self, tenant: Uuid, assignment: Uuid) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            if self.uses_failing.load(Ordering::SeqCst) {
+                return Err(CoreError::Unavailable("stub: uses failing".to_owned()));
+            }
+            self.assignment_uses.lock().unwrap().push((tenant, assignment));
+            self.change_assignment(assignment, |a| a.last_used_at = Some(Timestamp::now()));
+            Ok(())
+        })
+    }
+
+    fn org_node_subtree(
+        &self,
+        _tenant: Uuid,
+        node: Uuid,
+    ) -> BoxFuture<'_, Result<Vec<crate::core_client::SubtreeNode>, CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            let ids: Vec<Uuid> = self.nodes.lock().unwrap().keys().copied().collect();
+            let mut out = Vec::new();
+            for id in ids {
+                let under = {
+                    let nodes = self.nodes.lock().unwrap();
+                    let mut at = Some(id);
+                    let mut found = false;
+                    while let Some(current) = at {
+                        if current == node {
+                            found = true;
+                            break;
+                        }
+                        at = nodes.get(&current).and_then(|n| n.parent);
+                    }
+                    found
+                };
+                if under {
+                    let cutoff = self.chain(id).iter().filter_map(|n| n.cutoff).max();
+                    out.push(crate::core_client::SubtreeNode {
+                        id,
+                        access_cutoff_at: cutoff,
+                    });
+                }
+            }
+            Ok(out)
         })
     }
 
@@ -1196,6 +1580,9 @@ impl CoreApi for StubCore {
                 .get(&(tenant, found.user_id))
                 .cloned()
                 .unwrap_or_default();
+            let found = found.clone();
+            drop(principals);
+            let assignments = self.live_of(&found);
             Ok(LoginMatch {
                 user_id: found.user_id,
                 email: found.email.clone().unwrap_or_default(),
@@ -1208,6 +1595,7 @@ impl CoreApi for StubCore {
                 updated_at: Some(found.status_changed_at),
                 status_changed_at: found.status_changed_at,
                 email_verified: false,
+                assignments,
             })
         })
     }
@@ -1231,6 +1619,7 @@ impl CoreApi for StubCore {
                 })
                 .cloned()
                 .ok_or(CoreError::NotFound)?;
+            let assignments = self.live_of(&found);
             Ok(crate::core_client::StatusMatch {
                 matched: LoginMatch {
                     user_id: found.user_id,
@@ -1244,6 +1633,7 @@ impl CoreApi for StubCore {
                     updated_at: Some(found.status_changed_at),
                     status_changed_at: found.status_changed_at,
                     email_verified: false,
+                    assignments,
                 },
                 status: found.status.clone(),
             })

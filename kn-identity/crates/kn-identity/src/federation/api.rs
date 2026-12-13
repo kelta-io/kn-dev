@@ -72,7 +72,8 @@ async fn caller(state: &Identity, ctx: &TenantCtx) -> Result<Principal, ErrorObj
     if !matches!(ctx.assertion.amr, Some(Amr::Oidc | Amr::Pat)) {
         return Err(forbidden("A signed-in session or a personal access token is required"));
     }
-    match state.core.principal(ctx.id(), user).await {
+    // Kn-dev spec p9/02 C14: the caller's permissions are its credential's assignment's.
+    match crate::authority::bound(state.core.as_ref(), &ctx.assertion, ctx.id(), user).await {
         Ok(p) if p.tenant_id == ctx.id() && p.user_id == user && p.status == "ACTIVE" => Ok(p),
         Ok(_) | Err(CoreError::NotFound) => Err(forbidden("The caller is not an active user")),
         Err(CoreError::Unavailable(_)) => Err(unavailable()),
@@ -213,7 +214,11 @@ async fn unlink(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), Error
             return Err(not_found());
         }
         // A grant holder's link: only that user or a platform admin (spec p1/06 finding 1).
-        let holder = match state.core.principal(ctx.id(), row.user_id).await {
+        let holder = match state
+            .core
+            .principal_at(ctx.id(), row.user_id, crate::core_client::At::Root)
+            .await
+        {
             Ok(p) => p.tenant_id == ctx.id() && p.platform_admin,
             Err(CoreError::NotFound) => false,
             Err(CoreError::Unavailable(_)) => return Err(unavailable()),

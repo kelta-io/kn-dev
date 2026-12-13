@@ -553,7 +553,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::clients::CoreApi as _;
     use crate::settings::PROXY_SENDERS;
     use crate::testing::{self, EdgeBuilder};
 
@@ -747,7 +746,7 @@ mod tests {
                 std::collections::BTreeMap::from([(
                     builder
                         .core
-                        .principal(builder.tenant, builder.user)
+                        .bound_principal(builder.tenant, builder.user)
                         .await
                         .unwrap()
                         .profile_id

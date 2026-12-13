@@ -740,7 +740,7 @@ async fn a_write_in_flight_does_not_outrun_a_profile_move(pool: PgPoolOptions, c
 
     let mut sql = w.h.tdb.admin().await;
     sqlx::query("BEGIN").execute(&mut sql).await.unwrap();
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(tighter)
         .bind(w.user)
         .execute(&mut sql)

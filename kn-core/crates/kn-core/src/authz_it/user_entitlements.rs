@@ -105,6 +105,13 @@ async fn deleting_a_user_deletes_their_row(pool: PgPoolOptions, connect: PgConne
     w.insert(Some(w.a), "pro").await.unwrap();
     w.insert(Some(w.b), "pro").await.unwrap();
     let mut sql = w.h.tdb.admin().await;
+    // Its assignments first (kn-dev spec p9/02: their user key restricts, as a PAT's does).
+    sqlx::query("DELETE FROM org_assignment WHERE tenant_id = $1 AND user_id = $2")
+        .bind(w.h.b.uuid())
+        .bind(w.a)
+        .execute(&mut sql)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM platform_user WHERE tenant_id = $1 AND id = $2")
         .bind(w.h.b.uuid())
         .bind(w.a)

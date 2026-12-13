@@ -70,6 +70,10 @@ export const shellMessages = {
   'shell.switcher.all': 'All workspaces',
 
   'shell.menu.switchWorkspace': 'Switch workspace',
+  'shell.menu.whereYouWork': 'Where you work',
+  'shell.menu.assignment': '{node} · {profile}',
+  'shell.assignment.invalid': 'You can no longer work there. Nothing changed.',
+  'shell.assignment.failed': 'Could not switch where you work. Try again.',
   'shell.menu.changePassword': 'Change password',
   'shell.menu.apiTokens': 'API tokens',
   'shell.menu.setup': 'Setup',
@@ -87,6 +91,7 @@ export const shellMessages = {
   'shell.denied.description': 'You do not have permission to open this page.',
   'shell.denied.dashboard': 'Go to Dashboard',
   'shell.denied.back': 'Go Back',
+  'shell.denied.chooseWhere': 'Choose where to work',
 
   'shell.notFound.page': 'Page not found',
   'shell.notFound.record': 'Record not found',

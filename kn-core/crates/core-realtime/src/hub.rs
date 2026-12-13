@@ -19,7 +19,7 @@ use futures::{SinkExt as _, StreamExt as _};
 use kn_config::Live;
 use kn_db::{Db, TenantId};
 use kn_nats::streams::{KELTA_RECORDS, KN_INVAL};
-use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats, Received};
+use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats, Owner, Received};
 use kn_revocation::{Follower, RevocationView, jwt_key, now_ms};
 use kn_service::{BackgroundTask, BoxError, RequestId, Routes, StartupTask};
 use kn_settings::Settings;
@@ -29,13 +29,16 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::check::{self, Images, Verdict};
-use crate::consumer::{self, PRINCIPAL_SUBJECTS, RECORD_SUBJECTS, RecordEvent};
+use crate::consumer::{self, ORG_NODE_SUBJECTS, PRINCIPAL_SUBJECTS, RECORD_SUBJECTS, RecordEvent};
 use crate::metrics::{Filtered, Metrics};
 use crate::protocol::{self, ClientMessage, ErrorMessage, SUBPROTOCOL, close};
 use crate::registry::{Held, Registry, SocketId, Subscription};
 use crate::settings as keys;
 use crate::socket::{Liveness, NotificationGuard, Outgoing, Pushed, Rate, SendQueue};
 use crate::watches::{Admitted, Refused, Watches};
+
+/// One access token's sockets: its tenant, user and `jti` (kn-dev spec p9/02 R32).
+type TokenKey = (TenantId, Uuid, String);
 
 /// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
 pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
@@ -1015,7 +1018,18 @@ where
         tenants.into_iter().for_each(|tenant| self.manifest_changed(tenant));
     }
 
-    /// Recomputes the scope of every subscription of the sockets `filter` selects: per user, one
+    /// `kn.inval.org-node.<nodeId>` (kn-dev spec p9/02 R32): a node's status or place changed, so
+    /// any socket of its tenant may have lost its assignment; recompute them all. The caller read
+    /// refuses a binding that is no longer live, which closes the socket with `4001`.
+    async fn on_org_node(&self, owner: Owner) {
+        let Owner::Tenant(tenant) = owner else {
+            return;
+        };
+        self.inner.registry.suspend_input(|socket| socket.tenant == tenant);
+        self.recompute(|socket| socket.tenant == tenant).await;
+    }
+
+    /// Recomputes the scope of every subscription of the sockets `filter` selects: per user and token, one
     /// read snapshot through [`read_decisions`]. A user no longer `ACTIVE` or without
     /// `API_ACCESS` closes with `4001`; a collection the user lost read on (`FORBIDDEN`) or that
     /// is gone (`NOT_FOUND`) sends that `error` and ends the subscription (C15). Recomputes run
@@ -1024,9 +1038,14 @@ where
         let inner = &self.inner;
         let _one_at_a_time = inner.recomputing.lock().await;
         let held = inner.registry.held(filter);
-        let mut users: HashMap<(TenantId, Uuid), Vec<Held<G::Identity>>> = HashMap::new();
+        // One read per access token: a token's `jti` fixes its org assignment (kn-dev spec p9/02
+        // R32), so two sockets of one user on different assignments are judged apart.
+        let mut users: HashMap<TokenKey, Vec<Held<G::Identity>>> = HashMap::new();
         for socket in held {
-            users.entry((socket.tenant, socket.user)).or_default().push(socket);
+            users
+                .entry((socket.tenant, socket.user, socket.jti.clone()))
+                .or_default()
+                .push(socket);
         }
         let limit = keys::max_concurrent_reads(&inner.settings.platform());
         futures::stream::iter(users.into_values())
@@ -1157,7 +1176,7 @@ where
                         let principals = Broadcast::subscribe(
                             &nats,
                             KN_INVAL,
-                            vec![PRINCIPAL_SUBJECTS.to_owned()],
+                            vec![PRINCIPAL_SUBJECTS.to_owned(), ORG_NODE_SUBJECTS.to_owned()],
                             "core-realtime-principals",
                             broadcast.clone(),
                             &never,
@@ -1249,6 +1268,8 @@ where
                     Some(Delivery::Message(received)) => {
                         if let Some(user) = consumer::principal_subject(&received.subject) {
                             self.on_principal(user).await;
+                        } else if consumer::is_org_node_subject(&received.subject) {
+                            self.on_org_node(received.owner).await;
                         }
                     }
                     Some(Delivery::Reloaded) => { self.suspend_all(); self.recompute(|_| true).await; },

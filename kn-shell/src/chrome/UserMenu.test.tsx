@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ALL_SEED_PERMISSIONS,
   type ApiHandler,
+  jsonApi,
   list,
   renderShell,
   SEED_CATEGORIES,
@@ -136,5 +137,94 @@ describe('user menu', () => {
     await screen.findByTestId('user-menu-sign-out');
     expect(screen.queryByTestId('theme-mode-dark')).toBeNull();
     expect(screen.queryByTestId('density-compact')).toBeNull();
+  });
+
+  it('switch action shows only with several assignments', async () => {
+    // kn-dev spec p9/02 C16, R27: the caller's live assignments with their node and profile names.
+    const assignment = (id: string, node: string, profile: string) => ({
+      type: 'org-assignments',
+      id,
+      attributes: { status: 'ACTIVE' },
+      relationships: {
+        orgNode: { data: { type: 'org-nodes', id: node } },
+        profile: { data: { type: 'profiles', id: profile } },
+      },
+    });
+    const included = [
+      { type: 'org-nodes', id: 'n-root', attributes: { name: 'Acme Co', nodeType: 'root' } },
+      { type: 'org-nodes', id: 'n-east', attributes: { name: 'East branch', nodeType: 'branch' } },
+      { type: 'profiles', id: 'p-admin', attributes: { name: 'System Administrator' } },
+      { type: 'profiles', id: 'p-mkt', attributes: { name: 'Marketing User' } },
+    ];
+    const answer =
+      (data: readonly unknown[]): ApiHandler =>
+      () =>
+        jsonApi(200, { data, included });
+
+    const one = renderShell('/app/home', {
+      orgAssignmentId: 'a1',
+      api: {
+        'GET /api/collections': () => list([]),
+        'GET /api/me/org-assignments': answer([assignment('a1', 'n-root', 'p-admin')]),
+      },
+    });
+    await waitFor(() => expect(one.requests.some((r) => r.path === '/api/me/org-assignments')).toBe(true));
+    await one.user.click(await screen.findByTestId('user-menu-button'));
+    await screen.findByTestId('user-menu-sign-out');
+    expect(screen.queryByTestId('assignment-a1')).toBeNull();
+    one.unmount();
+
+    const several = renderShell('/app/home', {
+      orgAssignmentId: 'a1',
+      api: {
+        'GET /api/collections': () => list([]),
+        'GET /api/me/org-assignments': answer([
+          assignment('a1', 'n-root', 'p-admin'),
+          assignment('a2', 'n-east', 'p-mkt'),
+        ]),
+      },
+    });
+    const read = await waitFor(() => {
+      const found = several.requests.find((r) => r.path === '/api/me/org-assignments');
+      expect(found).toBeDefined();
+      return found;
+    });
+    expect(read?.query.get('include')).toBe('orgNode,profile');
+    await several.user.click(await screen.findByTestId('user-menu-button'));
+    const active = await screen.findByTestId('assignment-a1');
+    expect(active).toHaveAttribute('aria-checked', 'true');
+    expect(active).toHaveTextContent('Acme Co · System Administrator');
+    const other = screen.getByTestId('assignment-a2');
+    expect(other).toHaveAttribute('aria-checked', 'false');
+    expect(other).toHaveTextContent('East branch · Marketing User');
+    await several.user.click(other);
+    await waitFor(() => expect(several.switchAssignment).toHaveBeenCalledWith('a2'));
+  });
+
+  it('a refused switch says so and changes nothing', async () => {
+    const assignments = ['a1', 'a2'].map((id) => ({
+      type: 'org-assignments',
+      id,
+      relationships: {
+        orgNode: { data: { type: 'org-nodes', id: `n-${id}` } },
+        profile: { data: { type: 'profiles', id: 'p' } },
+      },
+    }));
+    const included = [
+      { type: 'org-nodes', id: 'n-a1', attributes: { name: 'One' } },
+      { type: 'org-nodes', id: 'n-a2', attributes: { name: 'Two' } },
+      { type: 'profiles', id: 'p', attributes: { name: 'Marketing User' } },
+    ];
+    const view = renderShell('/app/home', {
+      orgAssignmentId: 'a1',
+      api: {
+        'GET /api/collections': () => list([]),
+        'GET /api/me/org-assignments': () => jsonApi(200, { data: assignments, included }),
+      },
+    });
+    view.switchAssignment.mockResolvedValueOnce({ kind: 'invalid-target' });
+    await view.user.click(await screen.findByTestId('user-menu-button'));
+    await view.user.click(await screen.findByTestId('assignment-a2'));
+    expect(await screen.findByText('You can no longer work there. Nothing changed.')).toBeVisible();
   });
 });

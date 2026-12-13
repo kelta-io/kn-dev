@@ -57,8 +57,9 @@ const SIGN_OUT: &str = "shell.sign-out";
 const SETUP_REGION: &str = "setup";
 const USER_REGION: &str = "user";
 
-const ACTIONS: [&str; 5] = [
+const ACTIONS: [&str; 6] = [
     "shell.switch-workspace",
+    "shell.switch-assignment",
     "shell.api-tokens",
     "shell.theme-mode",
     "shell.density",

@@ -574,3 +574,116 @@ async fn failed_event_is_redelivered_after_the_setting() {
         .await
         .unwrap();
 }
+
+/// A `kn.inval.org-node.<nodeId>` event as core's outbox publishes it (kn-dev spec p9/02 R30).
+fn node_event(tenant: Uuid, node: Uuid) -> (String, String, Vec<u8>) {
+    let event = json!({
+        "eventId": Uuid::now_v7(),
+        "eventType": "kn.cache.invalidated",
+        "tenantId": tenant,
+        "correlationId": null,
+        "userId": null,
+        "timestamp": Timestamp::now().to_string(),
+        "payload": { "cache": "org-node", "key": node.to_string() },
+    });
+    (
+        format!("kn.inval.org-node.{node}"),
+        tenant.to_string(),
+        event.to_string().into_bytes(),
+    )
+}
+
+async fn on_node(s: &Stack, node: Uuid) -> Handled {
+    let (subject, header, payload) = node_event(s.tenant, node);
+    sweeps::on_node_event(&s.h.state, &subject, Some(&header), &payload).await
+}
+
+/// A signed-in user switched to a new assignment at `node`.
+async fn at_node(s: &Stack, email: &str, node: Uuid) -> (Principal, Uuid) {
+    let user = s.user_with_password(email, PASSWORD).await;
+    let (_, mut refresh) = s.tokens(&mut Jar::default(), email).await;
+    let team = s.h.core.add_assignment(s.tenant, user.user_id, node, "Sales", &[]);
+    let switched = crate::it::switch::switch(s, &mut refresh, &team.to_string()).await;
+    assert_eq!(switched.status, 200, "{}", switched.body);
+    (user, team)
+}
+
+/// Kn-dev spec p9/02 R29, R34: the user rule reads cutoffs, not statuses: a grant bound at or
+/// before its assignment's cutoff ends even after a resume (`assignment-suspended`), a grant of a
+/// removed assignment ends (`assignment-removed`), a grant bound after an old cutoff stays.
+#[sqlx::test(migrations = false)]
+async fn the_user_rule_reads_the_cutoff(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let root = |user: Uuid| crate::testing::root_assignment(s.tenant, user);
+    let ada = signed_in(&s, "ada@example.test").await.user;
+    s.h.core.suspend_assignment(root(ada.user_id), Timestamp::now());
+    s.h.core.resume_assignment(root(ada.user_id));
+    assert_eq!(on_principal(&s, ada.user_id).await, Handled::Done);
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["assignment-suspended"]);
+
+    let bob = signed_in(&s, "bob@example.test").await.user;
+    s.h.core.remove_assignment(root(bob.user_id));
+    assert_eq!(on_principal(&s, bob.user_id).await, Handled::Done);
+    assert_eq!(s.revoke_reasons(bob.user_id).await, ["assignment-removed"]);
+
+    let cy = s.user_with_password("cy@example.test", PASSWORD).await;
+    s.h.core.change_assignment(root(cy.user_id), |a| {
+        a.cutoff = Some(Timestamp::now() - jiff::SignedDuration::from_hours(1));
+    });
+    s.tokens(&mut Jar::default(), "cy@example.test").await;
+    assert_eq!(on_principal(&s, cy.user_id).await, Handled::Done);
+    assert_eq!(s.live_grants(cy.user_id).await, 1, "bound after the cutoff");
+}
+
+/// Kn-dev spec p9/02 R29, R30: the gap sweep runs the assignment rules for users whose events it
+/// missed, a node's cutoff included.
+#[sqlx::test(migrations = false)]
+async fn the_gap_sweep_runs_the_assignment_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = signed_in(&s, "ada@example.test").await.user;
+    let bob = signed_in(&s, "bob@example.test").await.user;
+    let node = s.h.core.add_node("Sales", None);
+    let (cy, _) = at_node(&s, "cy@example.test", node).await;
+    s.h.core
+        .suspend_assignment(crate::testing::root_assignment(s.tenant, ada.user_id), Timestamp::now());
+    s.h.core.suspend_node(node, true, Timestamp::now());
+    let swept = sweeps::gap_sweep(&s.h.state).await;
+    assert_eq!(swept.failed, 0);
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["assignment-suspended"]);
+    assert_eq!(s.revoke_reasons(cy.user_id).await, ["node-suspended"]);
+    assert_eq!(s.live_grants(bob.user_id).await, 1);
+}
+
+/// Kn-dev spec p9/02 R30: the node rule ends the grants bound in the suspended node's subtree,
+/// user by user, and nothing elsewhere.
+#[sqlx::test(migrations = false)]
+async fn node_rule_ends_the_subtree(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let region = s.h.core.add_node("Region", None);
+    let team = s.h.core.add_node("Team", Some(region));
+    let other = s.h.core.add_node("Other", None);
+    let (ada, _) = at_node(&s, "ada@example.test", team).await;
+    let (bob, _) = at_node(&s, "bob@example.test", region).await;
+    let (cy, _) = at_node(&s, "cy@example.test", other).await;
+    let dee = signed_in(&s, "dee@example.test").await.user;
+    s.h.core.suspend_node(region, true, Timestamp::now());
+    assert_eq!(on_node(&s, region).await, Handled::Done);
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["node-suspended"]);
+    assert_eq!(s.revoke_reasons(bob.user_id).await, ["node-suspended"]);
+    assert_eq!(s.live_grants(cy.user_id).await, 1);
+    assert_eq!(s.live_grants(dee.user_id).await, 1);
+    assert_eq!(on_node(&s, region).await, Handled::Done, "idempotent");
+}
+
+/// Kn-dev spec p9/02 R30, R34: a node resumed before the rule runs still ends what was bound at
+/// or before its cutoff.
+#[sqlx::test(migrations = false)]
+async fn a_resume_before_the_node_rule_still_revokes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let node = s.h.core.add_node("Sales", None);
+    let (ada, _) = at_node(&s, "ada@example.test", node).await;
+    s.h.core.suspend_node(node, true, Timestamp::now());
+    s.h.core.suspend_node(node, false, Timestamp::now());
+    assert_eq!(on_node(&s, node).await, Handled::Done);
+    assert_eq!(s.revoke_reasons(ada.user_id).await, ["node-suspended"]);
+}

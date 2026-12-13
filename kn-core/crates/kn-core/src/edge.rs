@@ -872,7 +872,8 @@ mod tests {
     /// `core.api.admin.sandboxes` (the copy's long read timeout), and kn-dev spec p6/09's
     /// `core.bulk-jobs.create` (C5: `POST` only, the file's body cap), and kn-dev spec p6/12's
     /// `core.documents.generate`, `core.documents`, `core.document-template-options` and
-    /// `core.document-previews` (C38: the generation's and the preview's read timeouts).
+    /// `core.document-previews` (C38: the generation's and the preview's read timeouts), and kn-dev
+    /// spec p9/02's `core.me.org-assignments` (the assignment picker's list).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -890,6 +891,7 @@ mod tests {
                 "core.api.tenants.one",
                 "realtime.socket",
                 "flows.webhook",
+                "core.me.org-assignments",
                 "core.api.me.tokens.mint",
                 "core.api.admin.users.tokens.mint",
                 "core.config.plans",

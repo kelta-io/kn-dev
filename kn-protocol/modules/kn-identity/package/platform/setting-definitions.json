@@ -105,7 +105,9 @@
                   "tenant_id",
                   "profile_id",
                   "user_type",
-                  "profile_name"
+                  "profile_name",
+                  "org_node",
+                  "org_assignment"
                 ]
               }
             },

@@ -109,10 +109,17 @@ pub struct Pending {
     pub authorize_url: String,
     /// The end.
     pub expires_at: Timestamp,
-    /// `prompt=login` (or `select_account`) was asked: a federated start forwards it (kn-dev
-    /// spec p5/06 C8).
+    /// `prompt=login` was asked: a federated start forwards it (kn-dev spec p5/06 C8).
     #[serde(default)]
     pub prompt_login: bool,
+    /// `prompt=select_account` was asked: the picker after the sign-in (kn-dev spec p9/02 R11).
+    #[serde(default)]
+    pub select_account: bool,
+    /// The assignment the sign-in is for, picked before it (kn-dev spec p9/02 R33: a pick that
+    /// needs a second factor the session lacks signs in again for it). The MFA step is judged on
+    /// its profile, and the step binds it when it is still live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_assignment: Option<Uuid>,
     /// `max_age`, forwarded the same way.
     #[serde(default)]
     pub max_age: Option<u64>,
@@ -163,6 +170,10 @@ pub struct Code {
     pub amr: Vec<String>,
     /// The session key it was issued from (spec 09b X5).
     pub session_key: String,
+    /// The session's `auth-methods` row when not the password method (kn-dev spec p9/02 R20):
+    /// the grant keeps it for a switch's method check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_method: Option<String>,
     /// Issued or redeemed.
     pub state: CodeState,
     /// The grant of the redemption.
@@ -214,7 +225,7 @@ pub fn discovery_document(issuer: &str) -> Value {
         "claims_supported": [
             "iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "azp", "at_hash", "sid",
             "email", "email_verified", "name", "given_name", "family_name", "preferred_username",
-            "updated_at", "tenant_id", "profile_id", "profile_name", "user_type"
+            "updated_at", "tenant_id", "profile_id", "profile_name", "user_type", "org_node", "org_assignment"
         ],
         "acr_values_supported": ["password"],
         // Claims (Craig 2026-11-01): the `claims` parameter is not supported.
@@ -349,6 +360,7 @@ mod tests {
             method: crate::oidc::signin::PASSWORD,
             password_method: Some(&seeded),
             federation: None,
+            assignment: None,
         };
         let checked = crate::oidc::signin::check_password(
             &h.state,

@@ -29,8 +29,11 @@ use crate::web::{AppState, Identity, TenantCtx, found, pairs, resolve, set_cooki
 pub struct Prompt {
     /// `none`.
     pub none: bool,
-    /// `login` or `select_account`: show the form.
+    /// `login`: show the form.
     pub login: bool,
+    /// `select_account`: the picker after the session or the sign-in (kn-dev spec p9/02 R11 (a),
+    /// C11).
+    pub select_account: bool,
     /// `consent`: the consent step asks even when the user approved before (kn-dev spec p5/09
     /// C3); ignored for a client that never asks.
     pub consent: bool,
@@ -280,7 +283,8 @@ pub fn check_with(
         for value in &values {
             match *value {
                 "none" => prompt.none = true,
-                "login" | "select_account" => prompt.login = true,
+                "login" => prompt.login = true,
+                "select_account" => prompt.select_account = true,
                 "consent" => prompt.consent = true,
                 _ => return Err(fail(&state, "invalid_request", "Unknown prompt value.")),
             }
@@ -378,6 +382,7 @@ pub fn subject_of(principal: &Principal) -> Subject {
         user_type: principal.user_type.clone(),
         display_name: principal.name().to_owned(),
         email_verified: principal.email_verified,
+        binding: None,
     }
 }
 
@@ -570,6 +575,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                             Ok(None) => {}
                             Ok(Some(session)) => {
                                 let cookie_value = cookie.as_deref().unwrap_or_default();
+                                let authorize_url = format!("{}?{raw}", ctx.path("/oauth2/authorize"));
                                 let input = crate::consent::StepInput {
                                     grant: &request.grant,
                                     prompt_none: request.prompt.none,
@@ -578,6 +584,9 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                                     session: &session,
                                     session_key: &key,
                                     cookie_value,
+                                    select_account: request.prompt.select_account,
+                                    pick: None,
+                                    authorize_url: &authorize_url,
                                 };
                                 return match crate::consent::step(state, &ctx, subject_of(&principal), input).await {
                                     Ok(location) => found(&location),
@@ -634,6 +643,8 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         authorize_url: format!("{}?{raw}", ctx.path("/oauth2/authorize")),
         expires_at: now + pending_ttl,
         prompt_login: request.prompt.login,
+        select_account: request.prompt.select_account,
+        org_assignment: None,
         prompt_consent: request.prompt.consent,
         max_age: request.max_age,
     };
@@ -801,7 +812,8 @@ mod tests {
         let p = |v: &str| check(&with(ok_pairs(), "prompt", Some(v)), "acme", &values);
         assert!(p("none").unwrap().prompt.none);
         assert!(p("login").unwrap().prompt.login);
-        assert!(p("select_account").unwrap().prompt.login);
+        let select = p("select_account").unwrap().prompt;
+        assert!(select.select_account && !select.login);
         assert!(p("consent").unwrap().prompt.consent);
         assert!(!p("login").unwrap().prompt.consent);
         assert_eq!(error_of(p("none login")), "invalid_request");

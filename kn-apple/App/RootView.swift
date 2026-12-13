@@ -133,10 +133,10 @@ struct SignInScreen: View {
             if case .signingIn = model.phase {
                 ProgressView().accessibilityIdentifier("sign-in-progress")
             } else {
-                Button("shell.native.signIn.button") { start(switchUser: false) }
+                Button("shell.native.signIn.button") { start(prompt: .standard) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("sign-in")
-                Button("shell.native.signIn.switchUser") { start(switchUser: true) }
+                Button("shell.native.signIn.switchUser") { start(prompt: .login) }
                     .accessibilityIdentifier("sign-in-switch-user")
             }
             Button("shell.native.workspace.change") { model.back() }
@@ -149,9 +149,9 @@ struct SignInScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func start(switchUser: Bool) {
+    private func start(prompt: SignInPrompt) {
         let browser = SystemBrowser(session: session)
-        Task { await model.signIn(browser: browser, switchUser: switchUser) }
+        Task { await model.signIn(browser: browser, prompt: prompt) }
     }
 }
 
@@ -164,6 +164,7 @@ struct SignedInScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
+    @Environment(\.webAuthenticationSession) private var authSession
     let workspace: WorkspaceURL
     @State private var session: WorkspaceSession?
 
@@ -303,6 +304,8 @@ struct SignedInScreen: View {
             case "shell.theme-mode": ThemeModePicker(model: model)
             case "shell.density": DensityPicker(session: session)
             case "shell.switch-workspace": switchWorkspace
+            case "shell.switch-assignment":
+                Button("shell.menu.switchAssignment") { switchAssignment() }.accessibilityIdentifier("user-menu-\(key)")
             case "shell.sign-out": signOut
             case "shell.api-tokens":
                 if let url = session.apiTokensURL {
@@ -318,6 +321,18 @@ struct SignedInScreen: View {
     private var switchWorkspace: some View {
         Button("shell.menu.switchWorkspace") { model.switchWorkspace() }
             .accessibilityIdentifier("menu-switch-workspace")
+    }
+
+    /// `shell.switch-assignment` (kn-dev spec p9/02 C16): a sign-in with kn-identity's picker; a
+    /// failure shows as a toast, and the old session stays.
+    private func switchAssignment() {
+        let browser = SystemBrowser(session: authSession)
+        let toasts = toasts
+        Task {
+            if let key = await model.switchAssignment(browser: browser) {
+                await toasts.show(Toast(message: String(localized: String.LocalizationValue(key)), severity: .error))
+            }
+        }
     }
 
     private var signOut: some View {

@@ -27,6 +27,8 @@ GET /internal/principals/{tenantId}/{userId}
 POST /internal/users/lookup
 POST /internal/users/{userId}/logins
 GET /internal/pats/{tenantId}/{sha256}
+POST /internal/org-assignments/{tenantId}/{id}/uses
+GET /internal/org-nodes/{tenantId}/{id}/subtree
 POST /internal/pats/last-used
 GET /internal/edge-routes
 GET /internal/edge-route-policies
@@ -35,6 +37,7 @@ POST /internal/audit-events
 POST /internal/audit-receipts/lookup
 GET /{slug}/api/me
 GET /{slug}/api/me/permissions
+GET /{slug}/api/me/org-assignments
 GET /{slug}/api/ui/manifest
 GET /{slug}/api/ui/messages
 GET /{slug}/api/ui/safe/manifest

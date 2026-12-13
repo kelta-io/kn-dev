@@ -39,6 +39,58 @@ the sign-in form; an unknown or unready method shows the form. `prompt=login` an
 kept on the pending request and forwarded to the provider, whose `auth_time` must then be fresh
 (`.claude/docs/federation.md`).
 
+### The assignment pick (kn-dev spec p9/02 R11 to R15, R33)
+
+Every code is bound to one org assignment. `consent::step` picks it before consent
+(`assignments::picker::pick`), from the user's live assignments in core's lookup answer
+(`user-lookup.v1` `assignments`) and the session's sign-in method (`Session.auth_method`, else
+the `password` row): with `prompt=select_account` the picker; else the one used last, when the
+method allows it; else the only one the method allows; else the picker. None the method allows
+redirects with `access_denied` "No active assignment"; `prompt=none` that needs the picker is
+`account_selection_required`. A pick whose profile's MFA rule the session's `amr` has not met
+signs in again for it: a new pending request with `orgAssignment` and `prompt_login`, whose MFA
+step is judged on that profile (with `prompt=none`, `interaction_required`).
+
+**The method check and the MFA rule on every sign-in path (R33).** One function decides whether
+a method is offered: `assignments::method_allows` (with `allowed`, `allows_any` and
+`SignInData::magic_link_allowing` built on it). It passes when the method's `profiles` allows at
+least one of the user's live assignments; the root profile counts only as the root assignment's,
+so a user without a live root assignment signs in by any method that allows one of theirs, and a
+user with no live assignment by none. The password form, the MFA flow's re-check, recovery (the
+request and the redeem's `unrecoverable`), the hosted magic link (request and redeem), the
+headless link-code request, the portal invite (automatic and command), federation (every
+resolve branch and the `confirm-password` page) and the switch all take it; the live assignments
+come from core's lookup (`assignments::live_of`, read before the user lock). Headless signup
+judges the app's signup profile, the new user's one assignment.
+
+The MFA rule is judged by `assignments::mfa_profile`: the assignment the grant will be bound to,
+which is the preselected one (`Pending.orgAssignment`, a step-up sign-in) when the method allows
+it, else R11's default pick, else the root profile. Every sign-in path runs before the picker, so
+a path where the default rule leaves the choice to the picker (several allowed, none used last)
+cannot know the pick yet: it is judged like the password form, on the root profile, and the pick
+itself then signs in again if its profile's rule is unmet (above). The headless link-code request
+judges R15's non-interactive pick, which its redemption binds; the redemption judges the chosen
+one. A headless link code with no allowed live assignment at redemption answers `invalid_grant`
+and stays open; a hosted magic link is revoked as ineligible.
+
+The picker is `GET`/`POST I/assignment-picker` (`templates/assignment-picker.html`): one radio
+row per live assignment (node, node type, profile; a row the method does not allow is disabled),
+the form `form#assignment-picker` posting `org_assignment` and `assignment_request`. The request
+is `a.<sha256(id)>` in `KN_IDENTITY_PENDING`, bound to the session cookie with consent's browser
+checks (`consent::browser_session`); a choice that is not a live allowed assignment, another
+browser's request or an expired one is the `400` page and spends nothing; the request is taken
+once, then the step runs with the choice. The page's copy keys are `assignment-picker.*` with
+English defaults.
+
+The code's subject carries the pick (`Subject.binding`: assignment, node, when it was read);
+redemption re-reads it under the user lock (`principal_at`, `assignments::judge`) and answers
+`invalid_grant` when it is not live or the pick is not after its cutoff (R34). The grant row
+stores `org_assignment_id`, `org_node_id`, `bound_at` and `sign_in_method` (migration `0019`).
+After the commit the use is recorded with core (`POST /internal/org-assignments/{t}/{id}/uses`);
+a failure is only logged. Direct login and the headless link code take the default rule without
+a picker (the first created allowed one last); the device grant takes the approving token's
+grant's binding, recorded with the approval and re-read at redemption.
+
 ## Sign-in form
 
 `I/login` reads the tenant's sign-in data per request (spec p5/02): its methods, theme and copy.
@@ -87,6 +139,16 @@ not check `aud`: every access token of the issuer, `I/api` or `I/userinfo`, reac
 `family_name` when held, `preferred_username` and `updated_at` (epoch seconds), from the lookup
 answer's `displayName`, `firstName`, `lastName` and `updatedAt`. The three name fields are
 optional, so an older core's answer still reads.
+
+Every user access token carries `org_node` and `org_assignment` (kn-dev spec p9/02 R18), and
+`profile_id`/`profile_name` are that assignment's; a service or machine token's is its
+principal's root assignment (a principal without a live root one gets no token), a delegated
+token's the source's (the request's `org_assignment` must equal the source grant's binding, and
+a source token revoked by token is refused). The ID token carries them when `idTokenClaims` lists
+them; discovery's `claims_supported` names both. `verify_bearer` refuses a token without them
+(`401`); it reads nothing of the tree. The caller reads (`authority::read`, `authority::bound`)
+pass the assertion's `aid` to core's principal read: a principal read without it has no profile,
+permissions or platform-admin flag (C14).
 
 ## CORS and preflights
 

@@ -456,7 +456,7 @@ async fn build(
     let principal = match exporter {
         Exporter::User(user, via) => {
             // Kn-dev spec p5/01 C11: a delegated caller is read two-sided again, never raw.
-            let principal = principal::read_caller(tx, user, frozen.platform_admin, via)
+            let principal = principal::read_caller(tx, user, frozen.platform_admin, via, crate::records::Bound::Root)
                 .await?
                 .filter(|p| p.status == "ACTIVE")
                 .ok_or_else(ApiError::unauthorized)?;

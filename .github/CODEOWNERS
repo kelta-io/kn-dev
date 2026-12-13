@@ -63,6 +63,16 @@
 /kn-sdk-rust/crates/kn-jobs/sql/jobs.sql @cklinker
 # spec p9/01: the audit pending table's tenant_isolation policy text (C6)
 /kn-sdk-rust/crates/kn-audit/sql/pending.sql @cklinker
+# spec p9/02: who may grant a profile at a node, and the collection's agent tier (R7)
+/kn-core/metadata/system/collections/org-assignments.json @cklinker
+# spec p9/02: the org_assignment table and its policy, the projection's one-writer triggers on platform_user.profile_id, the moved profile triggers and the node cutoff (C1–C3)
+/kn-core/crates/kn-core/migrations/0130_org_assignments.sql @cklinker
+# spec p9/02: what a caller learns about its own binding and assignments (R27)
+/kn-core/crates/core-identity-data/src/me.rs @cklinker
+# spec p9/02: which assignments are live, the one read every binding check uses (R2)
+/kn-core/crates/core-identity-data/src/assignments.rs @cklinker
+# spec p9/02: which realtime socket stays open for which binding (R32)
+/kn-core/crates/core-realtime/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-modules/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

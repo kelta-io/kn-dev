@@ -73,6 +73,7 @@ pub mod strip;
 pub mod tenant;
 pub mod tenant_policies;
 pub mod trace;
+pub mod tree_guard;
 pub mod upgrade;
 pub mod usage;
 

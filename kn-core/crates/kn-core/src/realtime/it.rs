@@ -306,7 +306,7 @@ impl Harness {
     /// A pipeline write of `kind` in `tenant` by `actor`, committed: create (`id` `None`) or
     /// update.
     async fn write(&self, tenant: &T, actor: &Actor, kind: &str, id: Option<Uuid>, body: Value) -> Record {
-        if let Some(id) = id.filter(|_| kind == USERS) {
+        if let Some(id) = id.filter(|_| kind == USERS || kind == core_org_tree::assignments::ASSIGNMENTS) {
             let scope = self.scope(tenant).await;
             let mut tx = self
                 .db
@@ -1525,4 +1525,112 @@ async fn run_realtime_stays_admin_only(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(answer["code"], "FORBIDDEN", "{answer}");
     let mut admin = h.socket(&h.running, &h.a, h.a.admin).await;
     subscribed(&mut admin, "flow-runs").await;
+}
+
+/// `user`'s root assignment in `tenant`, read as the platform.
+async fn root_assignment(h: &Harness, tenant: &T, user: Uuid) -> Uuid {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1")
+        .bind(tenant.uuid())
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// Kn-dev spec p9/02 R32: a socket closes `4001` when its assignment is suspended (the
+/// principal invalidation of the write); another user's socket stays.
+#[sqlx::test(migrations = false)]
+async fn a_suspended_assignment_closes_the_socket(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.reader_user(&h.a, "member@acme.example.test").await;
+    let mut ws = h.socket(&h.running, &h.a, member).await;
+    let mut admin = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    subscribed(&mut admin, "gadgets").await;
+    let root = root_assignment(&h, &h.a, member).await;
+    h.write(
+        &h.a,
+        &PLATFORM,
+        core_org_tree::assignments::ASSIGNMENTS,
+        Some(root),
+        json!({"status": "SUSPENDED"}),
+    )
+    .await;
+    assert_eq!(close_code(&mut ws).await, 4001);
+    let id = h.create(&h.a, json!({"name": "admin still sees it"})).await;
+    assert_eq!(change(&mut admin).await, ("CREATED".to_owned(), id));
+}
+
+/// Kn-dev spec p9/02 R32: `kn.inval.org-node.<id>` recomputes the tenant's sockets, so a socket
+/// bound below a node that is suspended closes `4001`.
+#[sqlx::test(migrations = false)]
+async fn a_node_event_recomputes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenant = &h.a;
+    let admin_actor = Actor::User {
+        tenant_id: tenant.id,
+        user_id: tenant.admin,
+        via: None,
+    };
+    h.write(
+        tenant,
+        &admin_actor,
+        core_org_tree::TYPES,
+        None,
+        json!({"name": "region", "displayName": "Region", "allowedParents": ["root"]}),
+    )
+    .await;
+    let north = id_of(
+        &h.write(
+            tenant,
+            &admin_actor,
+            core_org_tree::NODES,
+            None,
+            json!({"name": "North", "nodeType": "region", "parent": tenant.uuid().to_string()}),
+        )
+        .await,
+    );
+    let member = h.reader_user(tenant, "member@acme.example.test").await;
+    let assignment = Uuid::now_v7();
+    let mut db = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO org_assignment (id, tenant_id, user_id, org_node_id, profile_id) \
+         SELECT $1, $2, $3, $4, profile_id FROM platform_user WHERE tenant_id = $2 AND id = $3",
+    )
+    .bind(assignment)
+    .bind(tenant.uuid())
+    .bind(member)
+    .bind(north)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let path = tenant.socket_path();
+    let binding = kn_service::assertion::Binding {
+        node: north,
+        assignment,
+    };
+    let assertion = h.running.signer.bound(binding).for_socket(
+        crate::AUDIENCE,
+        tenant.uuid(),
+        member,
+        &path,
+        epoch_seconds() + 3600,
+        &Uuid::now_v7().to_string(),
+    );
+    let mut ws = handshake(h.running.addr, &path, &assertion, true).await.unwrap();
+    let mut root = h.socket(&h.running, tenant, member).await;
+    subscribed(&mut ws, "gadgets").await;
+    subscribed(&mut root, "gadgets").await;
+    h.write(
+        tenant,
+        &admin_actor,
+        core_org_tree::NODES,
+        Some(north),
+        json!({"status": "SUSPENDED"}),
+    )
+    .await;
+    assert_eq!(close_code(&mut ws).await, 4001);
+    let id = h.create(tenant, json!({"name": "the root socket stays"})).await;
+    assert_eq!(change(&mut root).await, ("CREATED".to_owned(), id));
 }

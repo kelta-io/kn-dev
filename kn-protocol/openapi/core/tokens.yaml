@@ -64,6 +64,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-caller: member
       summary: Mints a token for the caller (steps 1–7 above).
+      description: (kn-dev spec p9/02 R24) The token acts as the caller's current org assignment.
       requestBody:
         required: true
         content:
@@ -143,6 +144,9 @@ paths:
         platform-admin grant is managed only by a platform admin (`403` `FORBIDDEN`, detail
         `Platform admins are managed by platform admins`). Then steps 1 and 3–7 above;
         `pat.self-service-enabled` does not apply.
+        (kn-dev spec p9/02 R24) The token acts as the `orgAssignment` relationship, a live
+        assignment of the user, default the user's root assignment; any other value answers
+        `400` `reference` at `/data/relationships/orgAssignment`.
       requestBody:
         required: true
         content:

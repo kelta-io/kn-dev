@@ -10,6 +10,8 @@ export type LoginPageState =
   | { readonly kind: 'signed-out' }
   /** `?error=<code>`: its fixed message and Sign in. */
   | { readonly kind: 'error'; readonly messageKey: string }
+  /** No live assignment (kn-dev spec p9/02 §5 Q1): its message and Sign out, no Sign in. */
+  | { readonly kind: 'no-assignment'; readonly messageKey: string }
   /** The loop guard refused an automatic trip: "Your session could not be started" and Sign in. */
   | { readonly kind: 'refused' }
   /** Discovery failed: bootstrap-error with Retry; no trip was recorded. */
@@ -27,11 +29,7 @@ export function useLoginPage(
 ): { state: LoginPageState; signIn: () => void; retry: () => void } {
   const mode = loginMode(search, deps.sessionStorage, slug);
   const [state, setState] = useState<LoginPageState>(() =>
-    mode.kind === 'auto'
-      ? { kind: 'starting' }
-      : mode.kind === 'signed-out'
-        ? { kind: 'signed-out' }
-        : { kind: 'error', messageKey: mode.messageKey },
+    mode.kind === 'auto' ? { kind: 'starting' } : mode.kind === 'signed-out' ? { kind: 'signed-out' } : mode,
   );
   const started = useRef(false);
   const lastKind = useRef<'automatic' | 'manual'>('automatic');

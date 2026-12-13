@@ -171,6 +171,10 @@ oidc-providers validator oidc-provider-rules
 oidc-providers validator reference-guard
 oidc-providers effect oidc-discovery-enqueue
 oidc-providers delete-guard reference-guard
+org-assignments access grant-holders
+org-assignments validator org-assignment-rules
+org-assignments effect org-assignment-events
+org-assignments delete-guard org-assignment-events
 org-node-types validator org-node-type-parents
 org-node-types validator reference-guard
 org-node-types delete-guard reference-guard
@@ -181,6 +185,7 @@ org-nodes defaults org-tree-lock
 org-nodes validator org-node-tree
 org-nodes effect org-node-closure
 org-nodes delete-guard org-node-root
+org-nodes delete-guard org-node-assignments
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator service-profiles
@@ -277,6 +282,7 @@ users validator login-names-unique
 users validator anonymized-status
 users validator service-users
 users validator guest-rules
+users pre-store root-assignment
 users effect principal-inval
 users effect audit-changes
 users effect pat-revoke

@@ -7,6 +7,11 @@ export const sessionKey = (slug: string): string => `kelta_auth_tokens:${slug}`;
 export const themeKey = (slug: string): string => `kelta_theme:${slug}`;
 /** `localStorage`: the recent records of the workspace, cleared by sign-out. */
 export const recentRecordsKey = (slug: string): string => `kelta:recent-records:${slug}`;
+/**
+ * `localStorage`: when this browser last switched the workspace's assignment (kn-dev spec p9/02
+ * C16); its `storage` event reboots the other tabs. A time, never an id or a token.
+ */
+export const assignmentSwitchKey = (slug: string): string => `kelta_auth_assignment_switched:${slug}`;
 /** `sessionStorage`: the sign-in transaction of this tab. */
 export const transactionKey = (slug: string): string => `kelta_auth_transaction:${slug}`;
 /** `sessionStorage`: the path boot asked to return to after sign-in. */

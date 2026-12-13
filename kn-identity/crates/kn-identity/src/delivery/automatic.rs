@@ -7,6 +7,7 @@ use super::{
 };
 use crate::audit::Staged;
 use crate::audit::links::{self, Acting};
+use crate::core_client::LiveAssignment;
 use crate::core_client::sign_in::{PORTAL, SignInData};
 use crate::{
     core_client::security::{self, AutomaticPolicy},
@@ -144,14 +145,18 @@ async fn run(
                 // A portal target needs the tenant's methods for the offer check (kn-dev spec
                 // p5/10), read here with no transaction open.
                 let portal = current.as_ref().is_some_and(|value| value.row.user_type == PORTAL);
+                // Kn-dev spec p9/02 R33: and the user's live assignments, which the method must allow.
                 let methods = if portal {
-                    Some(
-                        state
-                            .core
-                            .sign_in_data(trigger.tenant(), &[])
-                            .await
-                            .map_err(|_| Unavailable)?,
-                    )
+                    let data = state
+                        .core
+                        .sign_in_data(trigger.tenant(), &[])
+                        .await
+                        .map_err(|_| Unavailable)?;
+                    let email = current.as_ref().and_then(|value| value.recipient());
+                    let live = crate::assignments::live_of(state, trigger.tenant(), trigger.user(), email)
+                        .await
+                        .map_err(|_| Unavailable)?;
+                    Some((data, live))
                 } else {
                     None
                 };
@@ -328,14 +333,18 @@ async fn run(
     }
 }
 
+/// A portal target's offer inputs: the tenant's sign-in data and the user's live assignments.
+type PortalOffer = (SignInData, Vec<LiveAssignment>);
+
 /// Whether a `magic-link` method of the tenant's sign-in data is offered to the portal user `user`,
-/// whose profile is read in `tx` (kn-dev spec p5/10 → Terms, offered).
+/// whose type is read in `tx` (kn-dev spec p5/10 → Terms, offered): it allows one of the live
+/// assignments read with the data (spec p9/02 R33).
 async fn portal_offered(
     tx: &mut kn_db::TenantTx<'_>,
     user: Uuid,
-    issuance: Option<&(String, std::time::Duration, Option<SignInData>)>,
+    issuance: Option<&(String, std::time::Duration, Option<PortalOffer>)>,
 ) -> Result<bool, Unavailable> {
-    let Some(data) = issuance.and_then(|issuance| issuance.2.as_ref()) else {
+    let Some((data, live)) = issuance.and_then(|issuance| issuance.2.as_ref()) else {
         return Err(Unavailable);
     };
     let Some((found, _)) = core_identity_data::signin::by_id(tx, user)
@@ -345,6 +354,6 @@ async fn portal_offered(
         return Ok(false);
     };
     Ok(data
-        .magic_link_offered(&found.user_type, found.profile_name.as_deref())
+        .magic_link_allowing(&found.user_type, live.iter().map(|a| a.profile_name.as_str()))
         .is_some())
 }

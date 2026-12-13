@@ -163,6 +163,7 @@ pub fn delegated_sides(caller: &Principal, actor: &Principal) -> Result<(Princip
         retired_at: None,
         tenant_module_id: actor.tenant_module_id,
         delegation_profile_id: None,
+        assignment: None,
     };
     Ok((caller_side, delegation_side))
 }
@@ -449,6 +450,7 @@ mod tests {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         }
     }
 

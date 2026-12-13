@@ -75,7 +75,8 @@ async fn reader(state: &Identity, ctx: &TenantCtx) -> Result<Principal, ErrorObj
     if !matches!(ctx.assertion.amr, Some(Amr::Oidc | Amr::Pat)) || ctx.assertion.actor.is_some() {
         return Err(forbidden("A signed-in session or a personal access token is required"));
     }
-    match state.core.principal(ctx.id(), user).await {
+    // Kn-dev spec p9/02 C14: the caller's permissions are its credential's assignment's.
+    match crate::authority::bound(state.core.as_ref(), &ctx.assertion, ctx.id(), user).await {
         Ok(p) if p.tenant_id == ctx.id() && p.user_id == user && p.status == "ACTIVE" => Ok(p),
         Ok(_) | Err(CoreError::NotFound) => Err(forbidden("The caller is not an active user")),
         Err(CoreError::Unavailable(_)) => Err(unavailable()),

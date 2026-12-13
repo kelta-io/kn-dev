@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use kn_service::assertion::Binding;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -113,6 +114,8 @@ pub enum Refusal {
     Lifetime,
     /// Check 9: `sub` is not a UUID.
     Subject,
+    /// Check 9a (kn-dev spec p9/02 R25): `org_node` or `org_assignment` missing or not a UUID.
+    Binding,
     /// Check 10: a refresh token.
     RefreshToken,
     /// `auth_method` missing or unknown.
@@ -149,6 +152,7 @@ impl Refusal {
             Refusal::IatInFuture => "iat-future",
             Refusal::Lifetime => "lifetime",
             Refusal::Subject => "sub",
+            Refusal::Binding => "binding",
             Refusal::RefreshToken => "refresh-token",
             Refusal::AuthMethod => "auth-method",
             Refusal::Jti => "jti",
@@ -199,6 +203,9 @@ pub struct Expected<'a> {
 pub struct AccessToken {
     /// `sub`: the user.
     pub user: Uuid,
+    /// `org_node` and `org_assignment` (kn-dev spec p9/02 R25): the assignment the token is
+    /// bound to; a delegated token's is its source's.
+    pub binding: Binding,
     /// `jti`.
     pub jti: String,
     /// `iat`, Unix seconds.
@@ -442,6 +449,15 @@ pub async fn verify(
     if claims.get("token_type").and_then(Value::as_str) == Some("refresh") {
         return Err(Refusal::RefreshToken);
     }
+    // 9a. The binding (kn-dev spec p9/02 R25): a token issued before the org tree names none and
+    // is refused, whatever its `auth_method`.
+    let (Some(node), Some(assignment)) = (
+        uuid_member(claims.get("org_node")),
+        uuid_member(claims.get("org_assignment")),
+    ) else {
+        return Err(Refusal::Binding);
+    };
+    let binding = Binding { node, assignment };
     let auth_method = claims
         .get("auth_method")
         .and_then(Value::as_str)
@@ -472,6 +488,7 @@ pub async fn verify(
     }
     Ok(AccessToken {
         user,
+        binding,
         jti: jti.to_owned(),
         issued_at: iat,
         expires_at: exp,
@@ -543,6 +560,8 @@ mod tests {
             "jti": Uuid::now_v7().to_string(),
             "auth_method": "internal",
             "client_id": "spa",
+            "org_node": tenant.to_string(),
+            "org_assignment": Uuid::now_v7().to_string(),
         })
     }
 
@@ -570,6 +589,27 @@ mod tests {
         let token = check(&s, s.issuer.header(), c.clone()).await.unwrap();
         assert_eq!(token.user.to_string(), c["sub"]);
         assert_eq!(token.issued_at, NOW - 10);
+    }
+
+    /// Check 9a (kn-dev spec p9/02 R25): a token without both `org_node` and `org_assignment`, or
+    /// with one that is not a UUID, is refused; the binding is read from them.
+    #[tokio::test]
+    async fn a_token_without_both_binding_claims_is_refused() {
+        let s = setup().await;
+        let c = claims(s.tenant);
+        let token = check(&s, s.issuer.header(), c.clone()).await.unwrap();
+        assert_eq!(token.binding.node.to_string(), c["org_node"]);
+        assert_eq!(token.binding.assignment.to_string(), c["org_assignment"]);
+        for claim in ["org_node", "org_assignment"] {
+            let refused = with_claims(&s, |c| {
+                c.as_object_mut().unwrap().remove(claim);
+            })
+            .await;
+            assert_eq!(refused, Err(Refusal::Binding), "{claim}");
+            let refused = with_claims(&s, |c| c[claim] = json!("root")).await;
+            assert_eq!(refused, Err(Refusal::Binding), "{claim}");
+        }
+        assert_eq!(Refusal::Binding.reason(), "binding");
     }
 
     #[tokio::test]

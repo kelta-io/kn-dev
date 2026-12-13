@@ -591,3 +591,34 @@ the engine decides on the meet as the record API does, and never one-sided.
   (`check_visibility`, `compared_kinds`) covers the types it names, its steps' and their cascade
   members'; a `full` plan, and the check before planning, covers every in-tree type. So a
   delegated merge plan is not refused for an unrelated type its meet cannot read.
+
+## Assignments and bound credentials (kn-dev spec p9/02)
+
+A signed-in request is bound to one **org assignment** (the assertion's `nid` and `aid`,
+`kn_service::assertion::Binding`). The caller's profile is the bound assignment's, read live in the
+request's transaction (core-authz `caller`, `records`, `views::bound_profile!`, `config_plan`'s
+`ACTOR`): an assignment that is not `ACTIVE`, whose node or an ancestor is `SUSPENDED`, or whose user
+is not `ACTIVE`, answers `401`. The platform-admin bit needs a binding at the root
+(`Binding::is_root`). The principal read (`/internal/principals/{tenantId}/{userId}`) takes
+`?orgAssignment=<uuid|root>`; `/api/me` names `orgAssignment` and `orgNode`, and
+`GET /api/me/org-assignments` lists the caller's live assignments.
+
+- **Writes** of `org-assignments` need `MANAGE_USERS` or `MODIFY_ALL_DATA`; they are prepared as a
+  profile write (the admin lock and the commit's `LAST_PLATFORM_ADMIN` minimum,
+  `records::UserWritePlan`). On a root row, `users::RootAssignmentHolders` keeps spec p1/06 C23: only a
+  platform admin changes a platform-admin grant holder's root assignment.
+- **Readers of `platform_user.profile_id`** are classified (`kn_core::scans`): the caller's profile
+  reads the bound assignment; "who holds this profile" reads `org_assignment` at any node
+  (`profiles::BuiltInProfiles`, `409 REFERENCED_RECORD`); tenant-wide authority keeps the projection,
+  which is the live root assignment's.
+- **PATs** are bound at mint to the minting assignment (self-service) or to the root or a named
+  assignment of the owner (admin route); removing or suspending the assignment revokes them
+  (`pats::revoke_bound`), and a node's suspension enqueues `org-node-pat-revoke`
+  (`core_org_tree::node_events::PatRevoke`), which revokes the subtree's PATs in batches.
+- **Realtime**: the hub recomputes a tenant's sockets on `kn.inval.org-node.>` as on
+  `kn.inval.principal.>`; a socket whose assignment stops being live closes `4001`.
+
+Tests: `authz_it::org_assignments`, `authz_it::federated_users::auth_methods_lockout_is_kept`,
+`org_tree_it::assignments`, `realtime::it::{a_suspended_assignment_closes_the_socket,
+a_node_event_recomputes}`, `schema::tests::{profile_id_has_one_writer,
+another_trigger_cannot_write_profile_id}`, `scans`, `wiring::tests::agent_tiers_match_the_write_permission`.

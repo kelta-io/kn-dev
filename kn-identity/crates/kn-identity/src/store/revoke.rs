@@ -51,6 +51,44 @@ pub enum Selector<'a> {
     UserCreatedBefore(jiff::Timestamp),
     /// Every grant of the user for one client (kn-dev spec p5/09 C12: a withdrawn consent).
     UserClient(&'a str),
+    /// The user's grants bound to one org assignment (kn-dev spec p9/02 C4, R29): every one
+    /// (`cutoff` `None`: the assignment is gone), or those bound at or before the cutoff, compared
+    /// in whole seconds (R34: equal counts as before).
+    Assignment {
+        /// The assignment.
+        id: Uuid,
+        /// Its effective cutoff.
+        cutoff: Option<jiff::Timestamp>,
+    },
+    /// The user's grants bound at one of these nodes at or before its cutoff (R30, R34).
+    Nodes(&'a [(Uuid, jiff::Timestamp)]),
+}
+
+/// Why one access token of a live grant was revoked: the `CHECK` list of
+/// `identity.grant_token.revoke_reason` (kn-dev spec p9/02 C4, C8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenReason {
+    /// The grant switched to another assignment (R21).
+    AssignmentSwitch,
+}
+
+impl TokenReason {
+    /// Every reason.
+    pub const ALL: [Self; 1] = [Self::AssignmentSwitch];
+
+    /// The stored value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AssignmentSwitch => "assignment-switch",
+        }
+    }
+
+    /// The reason the delegated grants sourced from such a token are revoked with.
+    pub fn cascade(self) -> Reason {
+        match self {
+            Self::AssignmentSwitch => Reason::AssignmentSwitch,
+        }
+    }
 }
 
 /// Why a grant was revoked: the `CHECK` list of `identity.grant.revoke_reason`.
@@ -105,6 +143,16 @@ pub enum Reason {
     /// The grant's resource route is gone: uninstalled, disabled or no longer flagged (kn-dev
     /// spec p8/07 C13).
     ResourceGone,
+    /// The grant's org assignment was removed (kn-dev spec p9/02 R29).
+    AssignmentRemoved,
+    /// The grant was bound at or before its assignment's cutoff (R29, R34).
+    AssignmentSuspended,
+    /// The grant was bound at or before its node's (or an ancestor's) cutoff (R30, R34).
+    NodeSuspended,
+    /// The grant was made before grants were bound (C4: migration `0019`).
+    BindingMissing,
+    /// A delegated grant sourced from an access token a switch revoked (R21, spec p5/01 C16).
+    AssignmentSwitch,
 }
 
 impl Reason {
@@ -134,8 +182,45 @@ impl Reason {
             Self::DeviceCodeReuse => "device-code-reuse",
             Self::ClientNotAllowed => "client-not-allowed",
             Self::ResourceGone => "resource-gone",
+            Self::AssignmentRemoved => "assignment-removed",
+            Self::AssignmentSuspended => "assignment-suspended",
+            Self::NodeSuspended => "node-suspended",
+            Self::BindingMissing => "binding-missing",
+            Self::AssignmentSwitch => "assignment-switch",
         }
     }
+
+    /// Every reason.
+    pub const ALL: [Self; 28] = [
+        Self::SignOut,
+        Self::RefreshReuse,
+        Self::CodeReuse,
+        Self::ClientRevoke,
+        Self::PasswordChange,
+        Self::AdminReset,
+        Self::UserInactive,
+        Self::TenantInactive,
+        Self::ClientDeleted,
+        Self::ClientInactive,
+        Self::ClientChanged,
+        Self::AdminRevoke,
+        Self::GrantLimit,
+        Self::IdentityUnlinked,
+        Self::MfaReset,
+        Self::ConsentWithdrawn,
+        Self::ConsentMissing,
+        Self::DpopMismatch,
+        Self::UserRevoke,
+        Self::SignedOutEverywhere,
+        Self::DeviceCodeReuse,
+        Self::ClientNotAllowed,
+        Self::ResourceGone,
+        Self::AssignmentRemoved,
+        Self::AssignmentSuspended,
+        Self::NodeSuspended,
+        Self::BindingMissing,
+        Self::AssignmentSwitch,
+    ];
 }
 
 /// Why the procedure failed. Every case leaves the transaction to roll back.
@@ -203,6 +288,28 @@ const UPDATE_USER_CLIENT: &str = "UPDATE identity.grant SET revoked_at = now(), 
 const UPDATE_USER_BEFORE: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND user_id = $2 AND created_at < to_timestamp($4::double precision / 1000000) \
      AND revoked_at IS NULL RETURNING id, client_id";
+/// Kn-dev spec p9/02 R29: one assignment's grants, all or those bound at or before `$5` (Unix
+/// seconds; R34 compares whole seconds and equal counts as before).
+const UPDATE_ASSIGNMENT: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND org_assignment_id = $4 AND revoked_at IS NULL \
+     AND ($5::bigint IS NULL OR floor(extract(epoch FROM bound_at))::bigint <= $5) RETURNING id, client_id";
+/// R30: the grants bound at one of the nodes `$4` at or before its cutoff `$5` (Unix seconds).
+const UPDATE_NODES: &str = "UPDATE identity.grant g SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE g.tenant_id = $1 AND g.user_id = $2 AND g.revoked_at IS NULL \
+     AND EXISTS (SELECT 1 FROM unnest($4::uuid[], $5::bigint[]) AS n(id, cutoff) \
+     WHERE n.id = g.org_node_id AND floor(extract(epoch FROM g.bound_at))::bigint <= n.cutoff) \
+     RETURNING g.id, g.client_id";
+/// R21: a grant's live access tokens, revoked by token (the grant stays live).
+const UPDATE_TOKENS: &str = "UPDATE identity.grant_token t SET revoked_at = now(), revoke_reason = $3 \
+     FROM identity.grant g WHERE t.tenant_id = $1 AND g.tenant_id = $1 AND g.id = t.grant_id AND g.user_id = $2 \
+     AND t.grant_id = $4 AND t.revoked_at IS NULL \
+     AND t.access_expires_at > now() - ($5::double precision * interval '1 second') \
+     RETURNING t.access_jti, (extract(epoch FROM t.access_expires_at) * 1000)::bigint AS exp_ms, \
+     (extract(epoch FROM now()) * 1000)::bigint AS now_ms";
+/// R21, spec p5/01 C16: the lock user's delegated grants minted from one of the tokens `$4`.
+const UPDATE_SOURCED_BY_TOKEN: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND source_type = 'access-token' AND revoked_at IS NULL \
+     AND source_ref = ANY($4) RETURNING id, client_id";
 /// The access tokens that may still pass a check: unexpired, or expired less than the marker
 /// margin ago (spec 09b step 2). `now_ms` is the transaction's clock.
 const LIVE_ACCESS: &str = "SELECT t.grant_id, t.access_jti, \
@@ -248,6 +355,14 @@ impl Revocations {
             Selector::UserExcept(id) => base(UPDATE_USER_EXCEPT).bind(id),
             Selector::UserCreatedBefore(at) => base(UPDATE_USER_BEFORE).bind(crate::store::sql::micros_f64(at)),
             Selector::UserClient(client) => base(UPDATE_USER_CLIENT).bind(client),
+            Selector::Assignment { id, cutoff } => base(UPDATE_ASSIGNMENT)
+                .bind(id)
+                .bind(cutoff.map(jiff::Timestamp::as_second)),
+            Selector::Nodes(nodes) => {
+                let ids: Vec<Uuid> = nodes.iter().map(|(id, _)| *id).collect();
+                let cutoffs: Vec<i64> = nodes.iter().map(|(_, at)| at.as_second()).collect();
+                base(UPDATE_NODES).bind(ids).bind(cutoffs)
+            }
         };
         let rows = query.fetch_all(tx.conn()).await?;
         let mut revoked = Vec::with_capacity(rows.len());
@@ -315,6 +430,96 @@ impl Revocations {
         let count = revoked.len();
         self.grants.extend(revoked);
         Ok(count)
+    }
+
+    /// Kn-dev spec p9/02 R21: revokes every live access token of the lock user's `grant` by token
+    /// (a `j.` marker each; the grant stays live), and every delegated grant sourced from one of
+    /// them (spec p5/01 C16, [`TokenReason::cascade`]). Answers how many tokens it revoked.
+    ///
+    /// # Errors
+    ///
+    /// A database or outbox error; the caller rolls back.
+    pub async fn revoke_tokens(
+        &mut self,
+        outbox: &Outbox,
+        tx: &mut TenantTx<'_>,
+        lock: &UserLock,
+        grant: Uuid,
+        reason: TokenReason,
+    ) -> Result<usize, RevokeError> {
+        lock.check(tx)?;
+        let tenant = tx.tenant().as_uuid();
+        let user = lock.user();
+        let tokens = sqlx::query(UPDATE_TOKENS)
+            .bind(tenant)
+            .bind(user)
+            .bind(reason.as_str())
+            .bind(grant)
+            .bind(kn_nats::buckets::REVOCATION_MARGIN.as_secs_f64())
+            .fetch_all(tx.conn())
+            .await?;
+        let mut jtis = Vec::with_capacity(tokens.len());
+        for token in &tokens {
+            let jti: Uuid = token.try_get("access_jti")?;
+            let exp_ms: i64 = token.try_get("exp_ms")?;
+            let now_ms: i64 = token.try_get("now_ms")?;
+            let pending = kn_revocation::enqueue_access_revoked(outbox, tx, jti, exp_ms, now_ms).await?;
+            self.pending.push(pending);
+            jtis.push(jti.hyphenated().to_string());
+        }
+        if jtis.is_empty() {
+            return Ok(0);
+        }
+        let cascade = reason.cascade();
+        let sourced = sqlx::query(UPDATE_SOURCED_BY_TOKEN)
+            .bind(tenant)
+            .bind(user)
+            .bind(cascade.as_str())
+            .bind(&jtis)
+            .fetch_all(tx.conn())
+            .await?;
+        let mut revoked = Vec::with_capacity(sourced.len());
+        for row in &sourced {
+            revoked.push(RevokedGrant {
+                id: row.try_get("id")?,
+                user_id: user,
+                client_id: row.try_get("client_id")?,
+                reason: cascade,
+                markers: 0,
+            });
+        }
+        if !revoked.is_empty() {
+            let ids: Vec<Uuid> = revoked.iter().map(|g| g.id).collect();
+            let live = sqlx::query(LIVE_ACCESS)
+                .bind(tenant)
+                .bind(&ids)
+                .bind(kn_nats::buckets::REVOCATION_MARGIN.as_secs_f64())
+                .fetch_all(tx.conn())
+                .await?;
+            for token in &live {
+                let grant: Uuid = token.try_get("grant_id")?;
+                let jti: Uuid = token.try_get("access_jti")?;
+                let exp_ms: i64 = token.try_get("exp_ms")?;
+                let now_ms: i64 = token.try_get("now_ms")?;
+                let pending = kn_revocation::enqueue_access_revoked(outbox, tx, jti, exp_ms, now_ms).await?;
+                self.pending.push(pending);
+                if let Some(g) = revoked.iter_mut().find(|g| g.id == grant) {
+                    g.markers += 1;
+                }
+            }
+            self.grants.extend(revoked);
+        }
+        tracing::info!(
+            target: "security",
+            action = "grant_token.revoked",
+            tenant_id = %tenant,
+            user_id = %user,
+            grant_id = %grant,
+            reason = reason.as_str(),
+            tokens = jtis.len(),
+            "access tokens revoked"
+        );
+        Ok(jtis.len())
     }
 
     /// Commits `tx` through `outbox` with every marker, then writes one `security` line
@@ -385,35 +590,28 @@ impl Revocations {
 
 #[cfg(test)]
 mod tests {
-    use super::Reason;
+    use super::{Reason, TokenReason};
 
-    /// The stored values match `grant_revoke_reason_check` (migration `0014`): kn-dev spec p5/09
-    /// C16 adds the two consent reasons.
+    /// The newest `CHECK` of each `revoke_reason` lists exactly the stored values (kn-dev spec
+    /// p9/02 C8: migration `0019` redefines the grant's and adds the token's).
     #[test]
-    fn reason_strings() {
-        assert_eq!(Reason::ConsentWithdrawn.as_str(), "consent-withdrawn");
-        assert_eq!(Reason::ConsentMissing.as_str(), "consent-missing");
-        let migration = include_str!("../../migrations/0014_app_consent.sql");
-        for reason in [
-            Reason::SignOut,
-            Reason::RefreshReuse,
-            Reason::CodeReuse,
-            Reason::ClientRevoke,
-            Reason::PasswordChange,
-            Reason::AdminReset,
-            Reason::UserInactive,
-            Reason::TenantInactive,
-            Reason::ClientDeleted,
-            Reason::ClientInactive,
-            Reason::ClientChanged,
-            Reason::AdminRevoke,
-            Reason::GrantLimit,
-            Reason::IdentityUnlinked,
-            Reason::MfaReset,
-            Reason::ConsentWithdrawn,
-            Reason::ConsentMissing,
-        ] {
-            assert!(migration.contains(&format!("'{}'", reason.as_str())), "{reason:?}");
-        }
+    fn reasons_match_the_checks() {
+        let migration = include_str!("../../migrations/0019_org_assignments.sql");
+        let check = |name: &str| -> Vec<String> {
+            let start = migration.find(name).unwrap_or_else(|| panic!("{name}"));
+            let rest = &migration[start..];
+            let end = rest.find(')').unwrap_or(rest.len());
+            rest[..end].split('\'').skip(1).step_by(2).map(str::to_owned).collect()
+        };
+        let mut grant = check("CHECK (\n    revoke_reason IN (");
+        grant.sort();
+        let mut stored: Vec<String> = Reason::ALL.iter().map(|r| r.as_str().to_owned()).collect();
+        stored.sort();
+        assert_eq!(grant, stored);
+        let mut token = check("revoke_reason text CHECK (revoke_reason IN (");
+        token.sort();
+        let mut stored: Vec<String> = TokenReason::ALL.iter().map(|r| r.as_str().to_owned()).collect();
+        stored.sort();
+        assert_eq!(token, stored);
     }
 }
