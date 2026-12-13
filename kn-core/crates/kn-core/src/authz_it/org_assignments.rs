@@ -803,9 +803,9 @@ async fn pat_binding(h: &Harness, tenant: &T, id: &str) -> (Option<Uuid>, Option
     .unwrap()
 }
 
-/// R24: a self-service PAT is bound to the assignment that minted it. `/api/me/tokens` is not
-/// on kn-dev spec p9/03 R35's list, so a non-root binding is refused there until a later slice
-/// opens it; the admin route below binds a PAT under the root.
+/// R24: a self-service PAT is bound to the assignment that minted it. `POST /api/me/tokens` is
+/// `self` (kn-dev spec p9/04 §5 Q2, R18), so a person bound below the root mints one bound there;
+/// at the root it binds the root assignment.
 #[sqlx::test(migrations = false)]
 async fn a_pat_is_bound_to_the_minting_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -823,8 +823,9 @@ async fn a_pat_is_bound_to_the_minting_assignment(pool: PgPoolOptions, connect: 
     let (status, body) = h
         .call_bound(binding, Method::POST, &path, t, t.admin, Some(mint("north")))
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(body["errors"][0]["code"], json!("ORG_NODE_NOT_ENFORCED"), "{body}");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(pat_binding(&h, t, &id).await, (Some(north), Some(below), false));
     let (status, body) = h.call(Method::POST, &path, t, Some(t.admin), Some(mint("root"))).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let id = body["data"]["id"].as_str().unwrap().to_owned();
