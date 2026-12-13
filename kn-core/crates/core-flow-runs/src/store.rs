@@ -40,6 +40,12 @@ pub(crate) struct Run {
     pub(crate) key_attempt: i32,
     /// Kn-dev spec p6/10 C13: how often the call budget re-queued the visit's step.
     pub(crate) deferrals: i32,
+    /// Kn-dev spec p9/06 R9: the node the run runs at (it never changes).
+    pub(crate) org_node_id: Uuid,
+    /// The assignment it acts through; `None` only at the root.
+    pub(crate) org_assignment_id: Option<Uuid>,
+    /// When its context was last seen alive, in microseconds.
+    pub(crate) bound_us: i64,
 }
 
 impl Run {
@@ -51,6 +57,50 @@ impl Run {
     pub(crate) fn root(&self) -> Uuid {
         self.root_run_id.unwrap_or(self.id)
     }
+
+    /// The run's stored node context (kn-dev spec p9/06 R9).
+    pub(crate) fn stored_context(&self) -> StoredContext {
+        StoredContext {
+            node: self.org_node_id,
+            assignment: self.org_assignment_id,
+            bound_us: self.bound_us,
+        }
+    }
+}
+
+/// A run's stored node context: its node, assignment and `boundAt` (kn-dev spec p9/06 R1, R9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct StoredContext {
+    pub(crate) node: Uuid,
+    pub(crate) assignment: Option<Uuid>,
+    pub(crate) bound_us: i64,
+}
+
+impl StoredContext {
+    /// The context work that continues the run carries (R17): the run's node, assignment and
+    /// `boundAt`, checked in `tx` with the closure probe (no probe when `tx` is bound at the node).
+    pub(crate) async fn narrowed(self, tx: &mut TenantTx<'_>) -> Result<kn_jobs::NodeContext, kn_jobs::JobError> {
+        let bound_at = jiff::Timestamp::from_microsecond(self.bound_us).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+        Ok(kn_jobs::NodeContext::narrowed(tx, self.node, self.assignment, bound_at).await?)
+    }
+
+    /// Whether `context` is this one: a step job's context and its run's (R18).
+    pub(crate) fn matches(self, context: &kn_jobs::NodeContext) -> bool {
+        self.node == context.node() && self.assignment == context.assignment()
+    }
+}
+
+/// The stored context of run `id`, read in `tx` (under its binding: a run outside it is `None`).
+pub(crate) async fn context_of(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<StoredContext>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT org_node_id AS node, org_assignment_id AS assignment, \
+                (extract(epoch FROM bound_at) * 1000000)::bigint AS bound_us \
+         FROM flow_run WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await
 }
 
 /// The columns of a [`Run`].
@@ -58,7 +108,8 @@ macro_rules! run_columns {
     () => {
         "id, flow_id, flow_name, flow_version, status, test, actor_id, actor_via, parent_run_id, job_run_id, \
          root_run_id, depth, machine, step_logging, state, current_state, attempt, step_count, step_id, wake, \
-         awaiting, parent_wait, key_attempt, deferrals"
+         awaiting, parent_wait, key_attempt, deferrals, org_node_id, org_assignment_id, \
+         (extract(epoch FROM bound_at) * 1000000)::bigint AS bound_us"
     };
 }
 
@@ -519,6 +570,10 @@ pub(crate) struct NewRun<'a> {
     pub(crate) trigger_event: Option<Uuid>,
     /// The record it runs against (spec p3/07 C8).
     pub(crate) record: Option<RunRecord<'a>>,
+    /// Its node context (kn-dev spec p9/06 R11–R17): a child's is its parent's.
+    pub(crate) context: StoredContext,
+    /// The fan-out tick that started it (R24).
+    pub(crate) fan_out_job_run_id: Option<Uuid>,
 }
 
 /// The `flow_display_name` a new run takes (kn-dev spec p3/12 C7): the `displayName` of the
@@ -539,12 +594,12 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
                                step_logging, parent_wait, child_index, chain_depth, trigger_event, \
                                record_collection, record_id, record_state, flow_display_name, queued_at, \
-                               updated_at, actor_via) \
+                               updated_at, actor_via, org_node_id, org_assignment_id, bound_at, fan_out_job_run_id) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
                  COALESCE($19, (SELECT p.chain_depth FROM flow_run p WHERE p.tenant_id = $2 AND p.id = $11), 0), \
                  $20, $21, $22, $23, ",
         display_name!(),
-        ", now(), now(), $24)"
+        ", now(), now(), $24, $25, $26, to_timestamp($27::bigint / 1000000.0), $28)"
     ))
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
@@ -570,6 +625,10 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
     .bind(run.record.map(|r| r.id))
     .bind(run.record.and_then(|r| r.state))
     .bind(run.actor_via)
+    .bind(run.context.node)
+    .bind(run.context.assignment)
+    .bind(run.context.bound_us)
+    .bind(run.fan_out_job_run_id)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -591,6 +650,9 @@ pub(crate) struct RefusedRun<'a> {
     pub(crate) actor_source: &'static str,
     /// A record run's record, without state (spec p3/07 C8).
     pub(crate) record: Option<RunRecord<'a>>,
+    /// The node it sits at: the root, unless it acts through an assignment (kn-dev spec p9/06
+    /// R1's check), so a refused run without one sits at the root.
+    pub(crate) context: Option<StoredContext>,
 }
 
 /// Inserts a [`RefusedRun`].
@@ -598,10 +660,11 @@ pub(crate) async fn insert_refused(tx: &mut TenantTx<'_>, run: RefusedRun<'_>) -
     sqlx::query(concat!(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, error, \
                                actor_source, root_run_id, chain_depth, trigger_event, record_collection, \
-                               record_id, flow_display_name, queued_at, finished_at, updated_at) \
+                               record_id, flow_display_name, queued_at, finished_at, updated_at, \
+                               org_node_id, org_assignment_id, bound_at) \
          VALUES ($1, $2, $3, $4, $5, 'FAILED', false, $6, '{}', $7, $10, $1, $8, $9, $11, $12, ",
         display_name!(),
-        ", now(), now(), now())"
+        ", now(), now(), now(), COALESCE($13, $2), $14, COALESCE(to_timestamp($15::bigint / 1000000.0), now()))"
     ))
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
@@ -615,6 +678,9 @@ pub(crate) async fn insert_refused(tx: &mut TenantTx<'_>, run: RefusedRun<'_>) -
     .bind(run.actor_source)
     .bind(run.record.map(|r| r.collection))
     .bind(run.record.map(|r| r.id))
+    .bind(run.context.map(|c| c.node))
+    .bind(run.context.and_then(|c| c.assignment))
+    .bind(run.context.map(|c| c.bound_us))
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -658,13 +724,14 @@ pub(crate) async fn write_step(tx: &mut TenantTx<'_>, step: Step<'_>) -> Result<
     sqlx::query(
         "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, tool, status, attempt, \
                                     caught, retrying, input, output, truncated, error, started_at, finished_at, \
-                                    duration_ms, updated_at) \
+                                    duration_ms, updated_at, org_node_id) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, s.started, \
                 CASE WHEN $8 IN ('RUNNING', 'WAITING') THEN NULL ELSE now() END, \
                 CASE WHEN $8 IN ('RUNNING', 'WAITING') THEN NULL \
-                     ELSE (extract(epoch FROM now() - s.started) * 1000)::integer END, now() \
+                     ELSE (extract(epoch FROM now() - s.started) * 1000)::integer END, now(), s.node \
          FROM (SELECT COALESCE((SELECT step_started_at FROM flow_run WHERE tenant_id = $2 AND id = $3), now()) \
-               AS started) s \
+                      AS started, \
+                      COALESCE((SELECT org_node_id FROM flow_run WHERE tenant_id = $2 AND id = $3), $2) AS node) s \
          ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, caught = EXCLUDED.caught, \
                 retrying = EXCLUDED.retrying, output = EXCLUDED.output, truncated = EXCLUDED.truncated, \
                 error = EXCLUDED.error, finished_at = EXCLUDED.finished_at, \
@@ -766,13 +833,16 @@ pub(crate) struct RetrySource {
     pub(crate) record_collection: Option<String>,
     pub(crate) record_id: Option<Uuid>,
     pub(crate) record_state: Option<Value>,
+    pub(crate) org_node_id: Uuid,
+    pub(crate) org_assignment_id: Option<Uuid>,
 }
 
 /// The run `id` as a retry reads it.
 pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<RetrySource>, sqlx::Error> {
     sqlx::query_as(
         "SELECT status, parent_run_id, flow_id, flow_name, flow_display_name, flow_version, input, test, actor_id, actor_via, \
-                resume_state, resume_at, chain_depth, record_collection, record_id, record_state \
+                resume_state, resume_at, chain_depth, record_collection, record_id, record_state, \
+                org_node_id, org_assignment_id \
          FROM flow_run WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().as_uuid())
@@ -949,11 +1019,11 @@ pub(crate) async fn insert_delivered(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, \
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
                                step_logging, parent_wait, child_index, trigger_delivery, chain_depth, \
-                               flow_display_name, queued_at, updated_at) \
+                               flow_display_name, queued_at, updated_at, org_node_id, org_assignment_id, bound_at) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
                  COALESCE($20, 0), ",
         display_name!(),
-        ", now(), now()) \
+        ", now(), now(), $21, $22, to_timestamp($23::bigint / 1000000.0)) \
          ON CONFLICT (tenant_id, flow_id, trigger_delivery) WHERE trigger_delivery IS NOT NULL DO NOTHING"
     ))
     .bind(run.id)
@@ -976,6 +1046,9 @@ pub(crate) async fn insert_delivered(
     .bind(run.child_index)
     .bind(delivery)
     .bind(run.chain_depth)
+    .bind(run.context.node)
+    .bind(run.context.assignment)
+    .bind(run.context.bound_us)
     .execute(tx.conn())
     .await?;
     Ok(done.rows_affected() == 1)

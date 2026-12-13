@@ -109,6 +109,18 @@
       "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions."
     },
     {
+      "name": "runAt",
+      "type": "STRING",
+      "column": "run_at",
+      "required": true,
+      "default": "trigger",
+      "enum": [
+        "trigger",
+        "root"
+      ],
+      "description": "Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable)."
+    },
+    {
       "name": "stepLogging",
       "type": "STRING",
       "required": true,

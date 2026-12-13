@@ -13,7 +13,7 @@
 
 use std::sync::LazyLock;
 
-use kn_routes::tree::TreeTable;
+use kn_routes::tree::{Scope, TreeTable};
 use kn_routes::{Base, Method};
 use kn_service::assertion::Binding;
 use uuid::Uuid;
@@ -30,13 +30,24 @@ pub fn table() -> Result<&'static TreeTable, String> {
 
 /// Whether a credential bound to `binding` in `tenant` may make this request on a route of
 /// `owner`: always at the root, else only where the table's entry admits a non-root binding.
+/// For a module owner the table holds no entry for at all (an out-of-tree module), the matched
+/// route's own `tree` from the registry decides (kn-dev spec p9/06 R45,
+/// [`TreeTable::route_scope`]): only `self` passes, and a route without `tree` is refused.
 /// `rest` is the segments after the base and the slug. A table that did not load admits nothing
 /// below the root (the edge does not start without it).
-pub fn admits(binding: Binding, tenant: Uuid, owner: &str, base: Base, method: Method, rest: &[&str]) -> bool {
+pub fn admits(
+    binding: Binding,
+    tenant: Uuid,
+    owner: &str,
+    base: Base,
+    method: Method,
+    rest: &[&str],
+    route_tree: Option<Scope>,
+) -> bool {
     binding.is_root(tenant)
         || table().is_ok_and(|t| {
-            t.scope_of(owner, base, method, rest)
-                .is_some_and(kn_routes::tree::Scope::admits_non_root)
+            t.route_scope(owner, base, method, rest, route_tree)
+                .is_some_and(Scope::admits_non_root)
         })
 }
 
@@ -44,7 +55,6 @@ pub fn admits(binding: Binding, tenant: Uuid, owner: &str, base: Base, method: M
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use kn_routes::tree::Scope;
     use serde_json::Value;
 
     use super::*;
@@ -104,7 +114,7 @@ mod tests {
         ];
         for (owner, base, method, path) in admitted {
             assert!(
-                admits(bound, tenant, owner, *base, *method, &segments(path)),
+                admits(bound, tenant, owner, *base, *method, &segments(path), None),
                 "{owner} {method} {path}"
             );
         }
@@ -121,11 +131,11 @@ mod tests {
         for (owner, base, method, path) in refused {
             let rest = segments(path);
             assert!(
-                !admits(bound, tenant, owner, *base, *method, &rest),
+                !admits(bound, tenant, owner, *base, *method, &rest, None),
                 "{owner} {method} {path}"
             );
             assert!(
-                admits(root(tenant), tenant, owner, *base, *method, &rest),
+                admits(root(tenant), tenant, owner, *base, *method, &rest, None),
                 "root: {path}"
             );
         }
@@ -150,7 +160,7 @@ mod tests {
         ];
         for (owner, base, method, path) in refused {
             assert!(
-                !admits(bound, tenant, owner, *base, *method, &segments(path)),
+                !admits(bound, tenant, owner, *base, *method, &segments(path), None),
                 "{owner} {method} {path}"
             );
         }
@@ -167,10 +177,34 @@ mod tests {
             table().unwrap().scope_of("core", Base::Root, Method::Get, &rest),
             Some(Scope::Reach)
         );
-        assert!(!admits(bound, tenant, "kn-notify", Base::Root, Method::Get, &rest));
+        assert!(!admits(
+            bound,
+            tenant,
+            "kn-notify",
+            Base::Root,
+            Method::Get,
+            &rest,
+            None
+        ));
         let devices = segments("/api/notify/push-devices/x");
-        assert!(admits(bound, tenant, "kn-notify", Base::Root, Method::Delete, &devices));
-        assert!(!admits(bound, tenant, "core", Base::Root, Method::Delete, &devices));
+        assert!(admits(
+            bound,
+            tenant,
+            "kn-notify",
+            Base::Root,
+            Method::Delete,
+            &devices,
+            None
+        ));
+        assert!(!admits(
+            bound,
+            tenant,
+            "core",
+            Base::Root,
+            Method::Delete,
+            &devices,
+            None
+        ));
     }
 
     /// R11: the realtime socket and module routes answer by their own entries.
@@ -189,7 +223,7 @@ mod tests {
             let rest = segments(path);
             let scope = t.scope_of(owner, Base::Root, Method::Get, &rest).unwrap();
             assert_eq!(
-                admits(bound, tenant, owner, Base::Root, Method::Get, &rest),
+                admits(bound, tenant, owner, Base::Root, Method::Get, &rest, None),
                 scope.admits_non_root(),
                 "{owner} {path}"
             );
@@ -221,7 +255,7 @@ mod tests {
             (Method::Post, "/modules/acc-x/checkout-sessions"),
         ] {
             assert!(
-                !admits(bound, tenant, "module:acc-x", Base::Root, method, &segments(path)),
+                !admits(bound, tenant, "module:acc-x", Base::Root, method, &segments(path), None),
                 "{path}"
             );
         }
@@ -271,7 +305,7 @@ mod tests {
             assert!(!held.is_empty(), "{owner} {path}: no entry");
             for method in held {
                 assert!(
-                    admits(bound, tenant, owner, *base, *method, &rest),
+                    admits(bound, tenant, owner, *base, *method, &rest, None),
                     "{owner} {method} {path}"
                 );
             }
@@ -293,7 +327,7 @@ mod tests {
             let path = concrete(&entry.pattern);
             let rest = segments(&path);
             assert!(
-                !admits(bound, tenant, &entry.owner, entry.base, entry.method, &rest),
+                !admits(bound, tenant, &entry.owner, entry.base, entry.method, &rest, None),
                 "{} {} {path}",
                 entry.owner,
                 entry.method
@@ -304,11 +338,14 @@ mod tests {
                 &entry.owner,
                 entry.base,
                 entry.method,
-                &rest
+                &rest,
+                None
             ));
             seen += 1;
         }
-        assert!(seen > 200, "{seen}");
+        // A floor, not a count: it only shows the filter is not empty. Each slice that opens
+        // operations (p9/05–p9/07) lowers the number of `root-only` entries.
+        assert!(seen > 100, "{seen}");
     }
 
     fn reply_code(decision: Decision) -> (u16, String) {
@@ -374,5 +411,85 @@ mod tests {
         ));
         let users = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert!(matches!(edge.decide(&users, Phase::Ready).await, Decision::Forward(_)));
+    }
+
+    /// Kn-dev spec p9/06 R45: an out-of-tree module's route (no entry for its owner) is decided
+    /// by its own `tree` from the registry: `self` passes below the root, `reach` and `root-only`
+    /// do not; an in-tree module's own `tree` is never read.
+    #[test]
+    fn module_route_scope_from_the_registry() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let rest = segments("/modules/acc-x/mine");
+        let at = |tree| admits(bound, tenant, "module:acc-x", Base::Root, Method::Get, &rest, tree);
+        assert!(at(Some(Scope::Own)));
+        assert!(!at(Some(Scope::Reach)), "reach needs the owner in the table");
+        assert!(!at(Some(Scope::RootOnly)));
+        assert!(admits(
+            root(tenant),
+            tenant,
+            "module:acc-x",
+            Base::Root,
+            Method::Get,
+            &rest,
+            Some(Scope::RootOnly)
+        ));
+        // An in-tree module: the table decides, whatever the route says.
+        let entry = table()
+            .unwrap()
+            .entries()
+            .find(|e| e.owner.starts_with("module:") && e.tenant && e.tree.scope == Scope::RootOnly)
+            .cloned();
+        if let Some(entry) = entry {
+            let path = concrete(&entry.pattern);
+            assert!(!admits(
+                bound,
+                tenant,
+                &entry.owner,
+                entry.base,
+                entry.method,
+                &segments(&path),
+                Some(Scope::Own)
+            ));
+        }
+    }
+
+    /// Kn-dev spec p9/06 R45: an out-of-tree module's route without `tree` is refused below the
+    /// root, through the pipeline (`403 ORG_NODE_NOT_ENFORCED`); its `self` route is forwarded.
+    #[tokio::test]
+    async fn no_tree_is_refused() {
+        let tenant = Uuid::now_v7();
+        assert!(!admits(
+            non_root(tenant),
+            tenant,
+            "module:acc-x",
+            Base::Root,
+            Method::Get,
+            &segments("/modules/acc-x/plans"),
+            None
+        ));
+        let builder = EdgeBuilder::new();
+        let file = kn_routes::module::check_value(&serde_json::json!({
+            "formatVersion": 1,
+            "routes": [
+                {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+                {"key": "mine", "path": "/mine", "methods": ["GET"], "auth": "required",
+                 "permission": "API_ACCESS", "actsFor": "caller", "tree": "self"},
+            ]
+        }))
+        .unwrap();
+        let routes = serde_json::to_value(kn_routes::module::compile("acc-x", &file)).unwrap();
+        builder.core.set_module_routes(builder.tenant, Some(routes));
+        let node = Uuid::now_v7();
+        let assignment = builder.core.add_assignment(builder.user, node);
+        let edge = builder.build_loaded().await;
+        let bearer = format!("Bearer {}", builder.token_at(Binding { node, assignment }));
+        let plans = testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]);
+        assert_eq!(
+            reply_code(edge.decide(&plans, Phase::Ready).await),
+            (403, "ORG_NODE_NOT_ENFORCED".to_owned())
+        );
+        let mine = testing::head("GET", "/acme/modules/acc-x/mine", &[("authorization", &bearer)]);
+        assert!(matches!(edge.decide(&mine, Phase::Ready).await, Decision::Forward(_)));
     }
 }

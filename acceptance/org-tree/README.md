@@ -6,10 +6,22 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
+**Status (2026-12-13, slices p9/01 to p9/06 built): with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/06`, 133 cases pass and none fail** on a fresh local
+all-in-one test stack with MinIO (`compose/minio.yaml`, kn-files' store configured), `ADMIN_TOKEN`
+and the sign-in variables only: p9/01 16, p9/02 24, p9/03 26, p9/04 8, p9/05 31 and 28 of p9/06's
+30 (186 skip: unbuilt slices, the cases that need `MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or
+`OIDC_REFRESH_CLIENT_ID`, and p9/06's two kn-mcp cases, which need kn-mcp installed in tenant A).
+p9/06's first runs found two faults in the suite and one in the server. The suite: the upload
+link is in `data.meta.upload`, not the top-level `meta`; "a read of one's own node is not audited"
+picked up the previous case's read, and now counts only events at A1. The server: a flow's record
+tool below the root read a `root` collection, because the record entry's tool path skipped
+`refused_off_root` (fixed in core-api).
+
 **p9/07's run (2026-12-13): with `KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/07`, 131 cases passed and none failed, twice in a row,** on a local all-in-one test stack with `ADMIN_TOKEN` (a fresh one per spec file) and the sign-in variables only (188 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 26 runnable `@p9-07` cases pass; the branding case waits for p9/08. The first run found one fault in the server, fixed in the slice: a node admin's update of a node out of reach was admitted and a write to a user outside its directory answered `USER_NOT_OWNED`, not `404` (spec p9/07 R10's note). It found four in the suite: a hidden-field sort is `403` (p2/24), a user's token list takes no `page[size]`, `surface.spec.ts` now opens the directory and the subtree to a node admin, and an assignment's unknown `orgNode` is `orgNodeNotInReach` once `org_assignment` is tree-scoped (p9/07 R15).
 
-**Status (2026-12-13, slices p9/01 to p9/05 built): with `KN_PHASE=9
-KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`, 105 cases pass and none fail, twice in a row**, on a
+p9/05's run: with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`, 105 cases passed and none failed, twice in a row, on a
 local all-in-one test stack with `ADMIN_TOKEN` and the sign-in variables (`OIDC_*`,
 `OIDC_SWITCH_*` the seeded `kelta-cli`) only: p9/01 16, p9/02 24, p9/03 26, p9/04 8 and all 31
 of p9/05's (214 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B,
@@ -159,13 +171,14 @@ raise both tenant values for the run, or set them to `null`. The custom-host cas
 `quota.max-custom-domains` room. Every case deletes its email domains, node values, providers,
 methods, credentials, realms and people. Add `p9/09` to `KN_SLICES` once the slice is built.
 
-Slice p9/06's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
+Slice p9/06's cases run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` also writes flows, scheduled jobs, an approval process and
 a tenant setting value (`audit.ancestor-reads`, removed again), so it needs the setup
 permissions that write them (System Administrator holds them). The person at A and A1 holds System Administrator,
 which includes `BULK_RECORD_JOBS`. The kn-files cases skip on a stack that does not serve kn-files,
 and the kn-mcp cases skip unless kn-mcp is installed in tenant A and slice p9/05 is built (spec A5). `RUN_WAIT_MS` (60000) bounds each
-wait for a run, a job run or a bulk job. Add `p9/06` to `KN_SLICES` once the slice is built.
+wait for a run, a job run or a bulk job. The kn-files cases need kn-files' store configured (a
+platform credential `kn-files-store` and the `files.store.*` settings; `compose/minio.yaml` serves one).
 
 Slice p9/11's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` writes `node-quotas` rows (`CUSTOMIZE_APPLICATION`), node

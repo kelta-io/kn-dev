@@ -50,8 +50,31 @@ pub const STEP_LIMIT_EXCEEDED: &str = "Flow.StepLimitExceeded";
 /// (run-level).
 pub const ABANDONED: &str = "States.Abandoned";
 
+/// A hop found the run's node context ended (kn-dev spec p9/06 R3, R4): `details.reason` is the
+/// check that failed (`node-deleted`, `node-suspended`, `assignment-ended`, `out-of-reach`,
+/// `mismatch`). Run-level.
+pub const ORG_CONTEXT_ENDED: &str = "Flow.OrgContextEnded";
+/// A `runAs` run whose user holds no live assignment covering the run's node, or one its grantor
+/// no longer covers (kn-dev spec p9/06 R14): `details.node`, `details.reason` (`no-assignment`,
+/// `not-covered`). The run is created `FAILED`.
+pub const RUN_AS_OUT_OF_REACH: &str = "Flow.RunAsOutOfReach";
+/// A `kind: module` task in a run below the root (kn-dev spec p9/06 R20). Run-level.
+pub const MODULE_TASK_AT_NODE: &str = "Flow.ModuleTaskAtNode";
+
 /// The names no catcher and no retrier takes, `States.ALL` included: they end the run.
-pub const RUN_LEVEL: [&str; 3] = [RUN_TIMEOUT, STEP_LIMIT_EXCEEDED, ABANDONED];
+pub const RUN_LEVEL: [&str; 5] = [
+    RUN_TIMEOUT,
+    STEP_LIMIT_EXCEEDED,
+    ABANDONED,
+    ORG_CONTEXT_ENDED,
+    MODULE_TASK_AT_NODE,
+];
+
+/// [`ORG_CONTEXT_ENDED`] for `reason`.
+pub fn org_context_ended(reason: &str) -> FlowError {
+    FlowError::new(ORG_CONTEXT_ENDED, format!("the run's org node context ended: {reason}"))
+        .with_facts([("reason", Value::String(reason.to_owned()))])
+}
 
 /// The longest `cause`.
 pub const MAX_CAUSE: usize = 1000;
@@ -76,6 +99,10 @@ pub struct FlowError {
     /// a Retry's attempt carries a new idempotency key, so an API that stores answers by key
     /// does not replay this one. Not stored.
     pub definite: bool,
+    /// The tree errors' `details` object (kn-dev spec p9/06 R4, R14, R18): `reason` and, for
+    /// some, `node`. Served as `details` when there is no record tool entry. Boxed, so the error
+    /// stays small (most errors carry none).
+    pub facts: Option<Box<Map<String, Value>>>,
 }
 
 /// One error object of a record tool's refusal: where and what, never a value.
@@ -128,6 +155,7 @@ impl FlowError {
             details: Vec::new(),
             retry_after: None,
             definite: false,
+            facts: None,
         }
     }
 
@@ -142,6 +170,15 @@ impl FlowError {
     #[must_use]
     pub fn with_details(mut self, details: Vec<Detail>) -> Self {
         self.details = details.into_iter().take(MAX_DETAILS).collect();
+        self
+    }
+
+    /// With the `details` object's members `facts` (kn-dev spec p9/06).
+    #[must_use]
+    pub fn with_facts<'k>(mut self, facts: impl IntoIterator<Item = (&'k str, Value)>) -> Self {
+        self.facts
+            .get_or_insert_with(Box::default)
+            .extend(facts.into_iter().map(|(k, v)| (k.to_owned(), v)));
         self
     }
 
@@ -160,6 +197,7 @@ impl FlowError {
             details: Vec::new(),
             retry_after: None,
             definite: false,
+            facts: None,
         }
     }
 
@@ -178,6 +216,8 @@ impl FlowError {
         if !self.details.is_empty() {
             let details = self.details.iter().map(Detail::to_json).collect();
             error.insert("details".into(), Value::Array(details));
+        } else if let Some(facts) = self.facts.as_deref().filter(|facts| !facts.is_empty()) {
+            error.insert("details".into(), Value::Object(facts.clone()));
         }
         Value::Object(error)
     }
@@ -206,6 +246,7 @@ impl FlowError {
             details,
             retry_after: None,
             definite: false,
+            facts: value.get("details").and_then(Value::as_object).cloned().map(Box::new),
         })
     }
 }

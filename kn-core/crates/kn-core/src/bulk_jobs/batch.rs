@@ -2,7 +2,9 @@
 //! job per queue job.
 //!
 //! Before the batch's transaction: the job's owner as a run identity (core-authz's one
-//! constructor, `RecordGate::run_identity`) and `tool_ready` (authorization converged now).
+//! constructor, `RecordGate::run_identity`, bound to the job's stored assignment and node, kn-dev
+//! spec p9/06 R31) and `tool_ready` (authorization converged now). Every transaction binds the
+//! job's node (`Job::binding`).
 //! In one `TenantTx`: the job's row lock; nothing (and the queue job completed) when the job is
 //! final or the payload's cursor is stale; the owner's check (an `ACTIVE` user holding
 //! `API_ACCESS` and `BULK_RECORD_JOBS`, else `FAILED ACTOR_UNAVAILABLE`), the creating credential's
@@ -331,22 +333,33 @@ impl BatchHandler {
         let db = self.records.db();
         let Some((job_id, cursor)) = payload(job) else {
             tracing::warn!(job = %job.id, "bulk batch: a job without its payload is dropped");
-            let mut tx = db
-                .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/batch"))
-                .await?;
+            let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(Outcome::Done);
         };
         // The owner, read before the batch's transaction for its run identity.
         let owner = {
-            let mut tx = db
-                .begin_tenant_read(&job.tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/batch"))
-                .await?;
+            let mut tx = db.begin_tenant_read(&job.tenant, job.binding()).await?;
             store::owner_of(&mut tx, job_id).await?
         };
         let gate = self.records.gate();
-        let identity = owner.and_then(|owner| gate.run_identity(job.tenant.id(), owner, None));
+        // Kn-dev spec p9/06 R31: the owner acts through the job's stored assignment, at its node
+        // (the worker checked that context alive before this attempt); every read and write of
+        // the batch is in that node's reach, so a row naming a record outside it is `NOT_FOUND`.
+        let context = *job.context();
+        let identity = owner.and_then(|owner| match context.assignment() {
+            Some(assignment) => gate.bound_run_identity(
+                job.tenant.id(),
+                owner,
+                None,
+                kn_service::assertion::Binding {
+                    node: context.node(),
+                    assignment,
+                },
+            ),
+            None => gate.run_identity(job.tenant.id(), owner, None),
+        });
         let ready = match &identity {
             Some(identity) => match core_api::records::tool_ready(&self.records, identity).await {
                 Ok(ready) => Some(ready),
@@ -355,9 +368,7 @@ impl BatchHandler {
             },
             None => None,
         };
-        let mut tx = db
-            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("kn-core:bulk_jobs/batch"))
-            .await?;
+        let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
         let Some(row) = store::lock_job(&mut tx, job_id).await? else {
             job.complete(&mut tx).await?;
             tx.commit().await?;
@@ -467,6 +478,7 @@ impl BatchHandler {
             self.queue
                 .enqueue(
                     &mut tx,
+                    &context,
                     NewJob::new(BATCH_KIND, json!({"jobId": row.id, "cursor": processed}))
                         .after(delay)
                         .with_policy(limits.policy()),
@@ -525,6 +537,7 @@ impl Handler for BatchHandler {
                 GiveUp::Exhausted(error) if error == BATCH_TIMED_OUT => "TIMEOUT",
                 GiveUp::Exhausted(_) => "EXHAUSTED",
                 GiveUp::Abandoned => "ABANDONED",
+                GiveUp::ContextEnded(_) => "ORG_CONTEXT_ENDED",
             };
             let Some((job_id, _)) = payload(job) else { return Ok(()) };
             let invalid = |e: &dyn std::fmt::Display| kn_jobs::JobError::Invalid(format!("bulk give-up: {e}"));

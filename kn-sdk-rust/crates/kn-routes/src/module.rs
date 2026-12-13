@@ -264,6 +264,9 @@ pub struct ModuleRoute {
     pub answer: Option<Answer>,
     /// `buffered` (the default) or `stream` (kn-dev spec p4/16).
     pub response_mode: ResponseMode,
+    /// The route's org-tree scope (kn-dev spec p9/06 R44): `reach`, `self`, `root-only` or
+    /// `public` (only on a `public` route), as declared; `None` (absent) means `root-only`.
+    pub tree: Option<crate::tree::Scope>,
 }
 
 impl ModuleRoute {
@@ -490,7 +493,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 14] = [
+const MEMBERS: [&str; 15] = [
     "key",
     "path",
     "methods",
@@ -505,6 +508,7 @@ const MEMBERS: [&str; 14] = [
     "maxBodyBytes",
     "answer",
     "responseMode",
+    "tree",
 ];
 
 /// A member that must be a string: `Err` when it is something else (reported), `Ok(None)` when
@@ -858,6 +862,49 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     };
 
+    // Kn-dev spec p9/06 R44: `tree` is `reach`, `self` or `root-only` on a required route, and
+    // `public` only on a public one (a public route takes no credential, so the tree does not
+    // apply).
+    let tree = match object.get("tree") {
+        None => None,
+        Some(Value::String(value)) => {
+            let scope = match value.as_str() {
+                "reach" => Some(crate::tree::Scope::Reach),
+                "self" => Some(crate::tree::Scope::Own),
+                "root-only" => Some(crate::tree::Scope::RootOnly),
+                "public" => Some(crate::tree::Scope::Public),
+                _ => None,
+            };
+            match scope {
+                None => {
+                    problems.push(problem(
+                        "enum",
+                        format!("{at}/tree"),
+                        "tree must be reach, self, root-only or public",
+                    ));
+                    None
+                }
+                Some(scope) if (scope == crate::tree::Scope::Public) != (auth == Some(Auth::Public)) => {
+                    problems.push(problem(
+                        "enum",
+                        format!("{at}/tree"),
+                        "a public route's tree is public, and only a public route's",
+                    ));
+                    None
+                }
+                scope => scope,
+            }
+        }
+        Some(_) => {
+            problems.push(problem(
+                "enum",
+                format!("{at}/tree"),
+                "tree must be reach, self, root-only or public",
+            ));
+            None
+        }
+    };
+
     if problems.len() != before {
         return None;
     }
@@ -881,6 +928,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         max_body_bytes: max_body_bytes?,
         answer,
         response_mode,
+        tree,
     })
 }
 
@@ -1040,6 +1088,7 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
         oauth_resource: route.oauth_resource,
         delegated_callers: route.delegated_callers,
+        tree: route.tree,
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
             idle_ms: stream.then_some(STREAM_IDLE_MS),
@@ -1405,6 +1454,48 @@ mod tests {
     /// Kn-dev spec p8/05 C9, p8/06 R7: `delegatedCallers` only on a required http route without
     /// `actsFor` whose methods hold `GET`; the derived route carries it, serialized only when
     /// `true`, and the table refuses it anywhere compile would never derive it.
+    /// Kn-dev spec p9/06 R44: `tree` is `reach`, `self` or `root-only` on a required route and
+    /// `public` only on a public one; the derived route carries it, and absent stays absent
+    /// (`root-only`).
+    #[test]
+    fn tree_member() {
+        let required = |tree: Value| {
+            json!({"key": "own", "path": "/own", "methods": ["GET"], "auth": "required",
+                "permission": "API_ACCESS", "actsFor": "caller", "tree": tree})
+        };
+        for (token, scope) in [
+            ("reach", crate::tree::Scope::Reach),
+            ("self", crate::tree::Scope::Own),
+            ("root-only", crate::tree::Scope::RootOnly),
+        ] {
+            let checked = check_value(&file(json!([required(json!(token))]))).unwrap();
+            assert_eq!(checked.routes[0].tree, Some(scope));
+            let derived = compile("acc-x", &checked);
+            assert_eq!(serde_json::to_value(&derived[0]).unwrap()["tree"], token);
+            assert_eq!(derived[0].tree, Some(scope));
+        }
+        let none = check_value(&file(json!([acting(json!({}))]))).unwrap();
+        assert_eq!(none.routes[0].tree, None);
+        assert!(
+            serde_json::to_value(&compile("acc-x", &none)[0])
+                .unwrap()
+                .get("tree")
+                .is_none()
+        );
+        let public = json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "public"});
+        let checked = check_value(&file(json!([public]))).unwrap();
+        assert_eq!(checked.routes[0].tree, Some(crate::tree::Scope::Public));
+        // `public` needs `auth: public`, and a public route takes no other scope.
+        assert_eq!(one(required(json!("public"))), ["enum /routes/0/tree"]);
+        assert_eq!(
+            one(json!({"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public", "tree": "self"})),
+            ["enum /routes/0/tree"]
+        );
+        for bad in [json!("subtree-admin"), json!("everyone"), json!(true)] {
+            assert_eq!(one(required(bad.clone())), ["enum /routes/0/tree"], "{bad}");
+        }
+    }
+
     #[test]
     fn delegated_callers_admit_get_only() {
         let route = |extra: Value| {

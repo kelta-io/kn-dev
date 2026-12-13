@@ -833,6 +833,7 @@ scheduled-jobs on AnyUpdate: flows.trigger
 scheduled-jobs on AnyUpdate: job-types.key
 scheduled-jobs on AnyUpdate: scheduled-jobs.active
 scheduled-jobs on AnyUpdate: scheduled-jobs.cron
+scheduled-jobs on AnyUpdate: scheduled-jobs.fanOut
 scheduled-jobs on AnyUpdate: scheduled-jobs.jobType
 scheduled-jobs on AnyUpdate: scheduled-jobs.parameters
 scheduled-jobs on AnyUpdate: scheduled-jobs.runAs

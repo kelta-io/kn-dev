@@ -31,6 +31,7 @@ use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
 mod assignments;
+mod hop;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const NODES: &str = core_org_tree::NODES;

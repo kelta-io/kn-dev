@@ -161,6 +161,8 @@ fn field(name: &str, type_key: &str) -> FieldSpec {
 
 fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: Vec<FieldSpec>) -> CollectionSpec {
     CollectionSpec {
+        tree_scope: None,
+        tree_reads: None,
         name: name.to_owned(),
         display_name: display_name.to_owned(),
         description: None,
@@ -168,7 +170,6 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_only: false,
         module_write: None,
         writable_by: None,
-        tree_scope: None,
         native_write: None,
         field_grants: true,
         tenancy: Tenancy::Tenant,
@@ -188,7 +189,6 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         flow_access: FlowAccess::None,
         agent: None,
         icon: None,
-        tree_reads: None,
         fields,
     }
 }

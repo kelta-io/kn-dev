@@ -11,6 +11,20 @@ pub fn migrations() -> Migrations {
     Migrations::new("core", sqlx::migrate!("./migrations"))
 }
 
+/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
+#[cfg(test)]
+const NODE_SYSTEM_TABLES: [&str; 9] = [
+    "approval_assignment",
+    "approval_request",
+    "bulk_job",
+    "bulk_job_result",
+    "bulk_job_row",
+    "document",
+    "flow_run",
+    "flow_run_step",
+    "flow_signal",
+];
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -109,14 +123,23 @@ mod tests {
     }
 
     /// Kn-dev spec p9/07 R14: migration 0133 renders `org_assignment`'s policies exactly as kn-db's
-    /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does.
+    /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does;
+    /// kn-dev spec p9/06 R3: migration 0137 replaces `org_node_reach` (the bound assignment's
+    /// branch), so each policy's text is the last migration's that creates it.
     #[test]
     fn org_assignment_policies_are_rendered() {
         use kn_db::policy::{TreeScope, bound_user_tree_policies, tree_policies};
         let migration = include_str!("../migrations/0133_delegated_node_admin.sql");
+        let replaced = include_str!("../migrations/0137_p9_06_work_context.sql");
         for policy in bound_user_tree_policies() {
             let text = policy.create("public.org_assignment");
-            assert!(migration.contains(&text), "0133 lacks {text}");
+            let head = format!("CREATE POLICY {} ON public.org_assignment ", policy.name);
+            let last = if replaced.contains(&head) { replaced } else { migration };
+            assert!(
+                last.contains(&text),
+                "the last migration creating {} lacks {text}",
+                policy.name
+            );
         }
         for policy in tree_policies(TreeScope::Node { up: false }) {
             let text = policy.create("public.org_node_invitation");
@@ -502,7 +525,7 @@ mod tests {
         .await
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
-        let mut expected: Vec<(String, String)> = [
+        let expected: Vec<(String, String)> = [
             "activity_source",
             "api",
             "api_call_budget",
@@ -629,7 +652,19 @@ mod tests {
             "validation_rule",
         ]
         .iter()
-        .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        .flat_map(|table| {
+            // Kn-dev spec p9/06 R9, R26, R30, R32: the packaged `node` tables a migration makes
+            // carry kn-db's three tree policies beside it, none of them a bypass.
+            let tree: &[&str] = if super::NODE_SYSTEM_TABLES.contains(table) {
+                &["org_node_reach", "org_node_root_insert", "org_node_root_update"]
+            } else {
+                &[]
+            };
+            std::iter::once("tenant_isolation")
+                .chain(tree.iter().copied())
+                .map(|policy| ((*table).to_owned(), policy.to_owned()))
+                .collect::<Vec<_>>()
+        })
         // Kn-dev spec p9/07 R14, R20: the two tree-scoped `public` tables add the reach set,
         // each policy restrictive (`schema::tests::org_assignment_policies_are_rendered`).
         .chain(
@@ -649,10 +684,11 @@ mod tests {
                 .map(|name| ("list_view".to_owned(), (*name).to_owned())),
         )
         .collect();
+        let mut expected: Vec<(String, String)> = expected;
         expected.sort();
         assert_eq!(
             policies, expected,
-            "tenant_isolation, the reach set of a tree-scoped table, and the root-write set"
+            "tenant_isolation, the reach set of a tree-scoped table (the node tables' and the two public ones), and the root-write set"
         );
     }
 
@@ -1080,5 +1116,66 @@ mod tests {
             states,
             ["ENTERPRISE", "FREE", "PROFESSIONAL", "UNLIMITED"].map(|code| (code.to_owned(), "SEEDED".to_owned()))
         );
+    }
+
+    /// Kn-dev spec p9/06 R37: migration 0139 gives every queued and dead event of core's outbox and
+    /// audit queue its tenant's root as its node.
+    #[sqlx::test(migrations = false)]
+    async fn outbox_backfills_root(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let dir = std::env::temp_dir().join(format!("kn-core-p9-06-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if name.as_str() < "0139" {
+                std::fs::copy(&path, dir.join(&name)).unwrap();
+            }
+        }
+        let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+        let before = [kn_db::migrate::Migrations::new("core", migrator)];
+        let result = kn_db::migrate::run(&tdb.database(), &before, &[], &DbOptions::default()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+
+        let mut admin = tdb.admin().await;
+        let tenant = uuid::Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, 'queued', 'queued', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for insert in [
+            "INSERT INTO public.outbox (partition, id, tenant_id, kind, headers, payload) \
+             VALUES (0, $1, $2, 'kn.test', '{}', '\\x00')",
+            "INSERT INTO audit_queue.outbox (partition, id, tenant_id, kind, headers, payload) \
+             VALUES (0, $1, $2, 'kn.test', '{}', '\\x00')",
+            "INSERT INTO public.outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason) \
+             VALUES (0, 1, $1, $2, 'kn.test', '{}', '\\x00', 'test')",
+            "INSERT INTO audit_queue.outbox_dead (partition, seq, id, tenant_id, kind, headers, payload, reason) \
+             VALUES (0, 1, $1, $2, 'kn.test', '{}', '\\x00', 'test')",
+        ] {
+            sqlx::query(insert)
+                .bind(uuid::Uuid::now_v7())
+                .bind(tenant)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        }
+
+        crate::testing::migrate(&tdb).await;
+        for select in [
+            "SELECT org_node_id FROM public.outbox WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM public.outbox_dead WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM audit_queue.outbox WHERE kind = 'kn.test'",
+            "SELECT org_node_id FROM audit_queue.outbox_dead WHERE kind = 'kn.test'",
+        ] {
+            let nodes: Vec<uuid::Uuid> = sqlx::query_scalar(select).fetch_all(&mut admin).await.unwrap();
+            assert_eq!(nodes, [tenant], "{select}");
+        }
     }
 }

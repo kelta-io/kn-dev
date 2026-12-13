@@ -1264,7 +1264,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2635,7 +2635,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2648,7 +2648,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2661,7 +2661,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2674,7 +2674,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2687,7 +2687,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2700,7 +2700,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2713,7 +2713,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2726,7 +2726,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2739,7 +2739,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2752,7 +2752,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2765,7 +2765,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2778,7 +2778,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2791,7 +2791,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2804,7 +2804,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2817,7 +2817,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -2830,7 +2830,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -3230,7 +3230,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -3243,7 +3243,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -3256,7 +3256,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {
@@ -3269,7 +3269,7 @@
       "agent": {
         "expose": "never",
         "reason": "refused",
-        "detail": "A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root."
+        "detail": "A delegated request bound below the root is refused on every node-admin operation (kn-dev spec p9/07 R31, made permanent by p9/06 R67); an agent reaches these collections through the generic records tools at the root."
       }
     },
     {

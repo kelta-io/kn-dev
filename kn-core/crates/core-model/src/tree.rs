@@ -12,6 +12,22 @@ pub const ORG_NODE_COLUMN: &str = "org_node_id";
 /// The collection [`ORG_NODE_FIELD`] references.
 pub const ORG_NODES: &str = "org-nodes";
 
+/// The system collections placed in the tree that only a node admin's literal operations reach
+/// below the root (kn-dev spec p9/07 R14, R33): every other surface refuses them there as `root`
+/// ones. kn-dev spec p9/06's placed system collections (`flow-runs`, `bulk-jobs`,
+/// `approval-requests`, …) are not among them: their records are read and written within a
+/// binding's reach.
+pub const NODE_ADMIN_PLACED: [&str; 1] = ["org-assignments"];
+
+/// A system collection's tree scope as a request below the root reads it, outside a node admin's
+/// literal operations: a [`NODE_ADMIN_PLACED`] collection counts as `root`, every other its own.
+pub fn below_root_scope(name: &str, scope: crate::TreeScope) -> crate::TreeScope {
+    match scope {
+        crate::TreeScope::Node if NODE_ADMIN_PLACED.contains(&name) => crate::TreeScope::Root,
+        scope => scope,
+    }
+}
+
 /// The field names a user collection's field may not take (R16: `400 reserved`).
 pub const RESERVED_NAMES: [&str; 3] = [ORG_NODE_FIELD, ORG_NODE_COLUMN, "orgNodeId"];
 

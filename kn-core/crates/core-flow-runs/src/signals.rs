@@ -232,6 +232,9 @@ impl SendSignal {
             }
         }
         record.insert("payload".into(), payload);
+        // Kn-dev spec p9/06 R9, R19: a signal sits at its run's node, which the sender's binding
+        // reaches (the run was read under it).
+        record.insert("orgNode".into(), json!(run.org_node_id.to_string()));
         if let Actor::User { user_id, .. } = context.actor {
             record.insert("sentBy".into(), json!(user_id.to_string()));
         }
@@ -298,8 +301,7 @@ impl Deliver {
             .await
             .map_err(internal("waiting run"))?;
         let payload = json!({"runId": waiter.id, "wait": wait, "signal": signal});
-        self.queue
-            .enqueue(tx, NewJob::new(STEP_KIND, payload))
+        crate::engine::enqueue_for(&self.queue, tx, &waiter, NewJob::new(STEP_KIND, payload))
             .await
             .map_err(|e| WriteError::Internal(format!("resume the waiting run: {e}")))?;
         Ok(())

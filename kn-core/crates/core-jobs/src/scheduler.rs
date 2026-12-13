@@ -254,7 +254,9 @@ impl Scheduler {
             .and_then(|s| u64::try_from(s).ok())
             .map(Duration::from_secs);
         let job = NewJob::new(RUN_KIND, json!({ "runId": run_id })).with_policy(ty.policy(row_timeout, ceiling));
-        self.queue.enqueue(tx, job).await?;
+        // Kn-dev spec p9/06 R21: a scheduled job runs at the root (a fan-out starts its node runs).
+        let system = kn_jobs::NodeContext::system(tenant, "core.job-run");
+        self.queue.enqueue(tx, &system, job).await?;
         Ok(true)
     }
 }

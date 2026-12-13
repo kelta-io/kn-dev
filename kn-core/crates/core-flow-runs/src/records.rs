@@ -21,7 +21,23 @@ use uuid::Uuid;
 use crate::RunLimits;
 use crate::engine::{begin, definition_of};
 use crate::events::{CHAIN_DEPTH_EXCEEDED, RUN_AS_INACTIVE, StartError};
-use crate::store::{self, NewRun, RefusedRun, RunRecord};
+use crate::store::{self, NewRun, RefusedRun, RunRecord, StoredContext};
+
+/// A run refused because its actor holds no live assignment that covers `node` (kn-dev spec p9/06
+/// R14): `FAILED` with `Flow.RunAsOutOfReach`, sitting at the root.
+fn out_of_reach(node: Uuid, source: &'static str) -> Acting {
+    Acting::Refused {
+        name: core_flows::errors::RUN_AS_OUT_OF_REACH,
+        cause: "the run's actor holds no live assignment that covers its org node".to_owned(),
+        source,
+        details: Some(json!({"node": node, "reason": "no-assignment"})),
+    }
+}
+
+/// Now, as a `boundAt` chosen now (R14).
+fn now_us() -> i64 {
+    Timestamp::now().as_microsecond()
+}
 
 pub use core_metadata::record_triggers::TRIGGER_TYPE;
 
@@ -45,6 +61,8 @@ pub struct RecordFlow {
     pub run_as: Option<String>,
     /// Its `trigger`: `{"type": "record", "config": …}`.
     pub trigger: Value,
+    /// Its `runAt` (kn-dev spec p9/06 R16): `trigger` or `root`.
+    pub run_at: String,
 }
 
 /// One record change, as its event names it.
@@ -67,6 +85,14 @@ pub struct Change {
     pub via: Option<Uuid>,
     /// The payload names an approval request (spec p3/11 C10): the process made the change.
     pub approval: bool,
+    /// The record's node after the write (a delete: the node it had), the envelope's `orgNodeId`
+    /// (kn-dev spec p9/06 R11, R36); `None`: the root.
+    pub org_node: Option<Uuid>,
+    /// The writer's bound assignment, the payload's `actorOrgAssignment` (R11).
+    pub writer_assignment: Option<Uuid>,
+    /// When the write's transaction saw the writer's context alive, the payload's `actorBoundAt`,
+    /// in microseconds (R11).
+    pub writer_bound_us: Option<i64>,
 }
 
 /// Who a run acts as (C5, C7).
@@ -81,6 +107,8 @@ pub enum Acting {
         /// The service principal a `WRITER` acted through (kn-dev spec p5/01 C21); never on a
         /// `RUN_AS` run, which acts as the flow's own user.
         via: Option<Uuid>,
+        /// The run's node context (kn-dev spec p9/06 R11, R14, R16).
+        context: StoredContext,
     },
     /// No run: it is created `FAILED` with this run error.
     Refused {
@@ -90,6 +118,8 @@ pub enum Acting {
         cause: String,
         /// Who it would have acted as.
         source: &'static str,
+        /// The error's `details` object (kn-dev spec p9/06 R14), when it has one.
+        details: Option<Value>,
     },
 }
 
@@ -127,7 +157,7 @@ pub fn trigger(change: &Change, kind: &str, changed: &[String], previous: Option
 }
 
 /// The partial index `flow_record_trigger` answers it.
-const FLOWS: &str = "SELECT id, name, run_as, trigger FROM flow \
+const FLOWS: &str = "SELECT id, name, run_as, trigger, run_at FROM flow \
      WHERE tenant_id = $1 AND active AND trigger ->> 'type' = 'record' \
        AND trigger -> 'config' ->> 'collection' = $2 \
      ORDER BY name";
@@ -198,8 +228,16 @@ impl RecordRuns {
         change: &Change,
         depth: i32,
     ) -> Result<Acting, StartError> {
-        let writer = match change.writer {
-            Some(writer) if !change.approval => store::active_user_id(tx, writer).await?,
+        let root = tx.tenant().as_uuid();
+        // Kn-dev spec p9/06 R11, R16: the run binds the record's node, or the root for a
+        // `runAt: root` flow, which always acts as its runAs.
+        let at_root = flow.run_at == "root";
+        let node = if at_root { root } else { change.org_node.unwrap_or(root) };
+        // R11: the writer acts only through the assignment its write was bound by; an event with
+        // `actorOrgAssignment: null` (a system writer, or none live at the write's node) acts as
+        // `runAs`.
+        let writer = match (change.writer, change.writer_assignment) {
+            (Some(writer), Some(_)) if !change.approval && !at_root => store::active_user_id(tx, writer).await?,
             _ => None,
         };
         let source = if writer.is_some() { WRITER } else { RUN_AS };
@@ -211,13 +249,21 @@ impl RecordRuns {
                     limits.max_chain_depth
                 ),
                 source,
+                details: None,
             });
         }
-        if let Some(user) = writer {
+        if let Some((user, assignment)) = writer.zip(change.writer_assignment) {
+            // R11: the writer's bound assignment and the instant its write saw it alive; a write
+            // could only reach the record's node from that assignment.
             return Ok(Acting::As {
                 user,
                 source,
                 via: change.via,
+                context: StoredContext {
+                    node,
+                    assignment: Some(assignment),
+                    bound_us: change.writer_bound_us.unwrap_or_else(now_us),
+                },
             });
         }
         let Some(email) = flow.run_as.as_deref() else {
@@ -227,18 +273,29 @@ impl RecordRuns {
                         user to act as"
                     .to_owned(),
                 source,
+                details: None,
             });
         };
-        Ok(match store::active_user(tx, email).await? {
-            Some(user) => Acting::As {
-                user,
-                source,
-                via: None,
-            },
-            None => Acting::Refused {
+        let Some(user) = store::active_user(tx, email).await? else {
+            return Ok(Acting::Refused {
                 name: RUN_AS_INACTIVE,
                 cause: "the flow's run-as user is not an active user of the tenant".to_owned(),
                 source,
+                details: None,
+            });
+        };
+        // R14: runAs acts through its live assignment nearest above the run's node.
+        let Some((assignment, _)) = core_org_tree::hop::covering(tx, user, node).await? else {
+            return Ok(out_of_reach(node, source));
+        };
+        Ok(Acting::As {
+            user,
+            source,
+            via: None,
+            context: StoredContext {
+                node,
+                assignment: Some(assignment),
+                bound_us: now_us(),
             },
         })
     }
@@ -264,10 +321,23 @@ impl RecordRuns {
         if let Value::Object(members) = &mut shown {
             members.remove("previous");
         }
-        let (user, source, via) = match acting {
-            Acting::As { user, source, via } => (*user, *source, *via),
-            Acting::Refused { name, cause, source } => {
-                let error = json!({"name": name, "cause": cause});
+        let (user, source, via, context) = match acting {
+            Acting::As {
+                user,
+                source,
+                via,
+                context,
+            } => (*user, *source, *via, *context),
+            Acting::Refused {
+                name,
+                cause,
+                source,
+                details,
+            } => {
+                let mut error = json!({"name": name, "cause": cause});
+                if let Some(details) = details {
+                    error["details"] = details.clone();
+                }
                 store::insert_refused(
                     tx,
                     RefusedRun {
@@ -285,6 +355,7 @@ impl RecordRuns {
                             id: run.change.record_id,
                             state: None,
                         }),
+                        context: None,
                     },
                 )
                 .await?;
@@ -297,6 +368,8 @@ impl RecordRuns {
         store::insert(
             tx,
             NewRun {
+                context,
+                fan_out_job_run_id: None,
                 id,
                 flow_id: Some(flow.id),
                 flow_name: &flow.name,
@@ -374,6 +447,9 @@ mod tests {
             writer: None,
             via: None,
             approval: false,
+            org_node: None,
+            writer_assignment: None,
+            writer_bound_us: None,
         }
     }
 

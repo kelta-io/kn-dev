@@ -13,7 +13,7 @@ macro_rules! columns {
         "id, operation, method, path_template, parameters, body, basis_kind, basis_digest, note, \
          request_digest, \
          CASE WHEN state = 'pending' AND expires_at <= now() THEN 'expired' ELSE state END AS state, \
-         requested_by, via, \
+         requested_by, via, org_assignment_id, \
          to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at, \
          to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at, \
          to_char(COALESCE(decided_at, CASE WHEN state = 'pending' AND expires_at <= now() THEN expires_at END) \
@@ -45,6 +45,7 @@ struct Row {
     state: String,
     requested_by: Uuid,
     via: Option<Uuid>,
+    org_assignment_id: Option<Uuid>,
     created_at: String,
     expires_at: String,
     decided_at: Option<String>,
@@ -67,6 +68,8 @@ pub(crate) struct Plan {
     pub(crate) state: String,
     pub(crate) requested_by: Uuid,
     pub(crate) via: Option<Uuid>,
+    /// The assignment of the request that drafted it (kn-dev spec p9/06 R33).
+    pub(crate) org_assignment: Option<Uuid>,
     pub(crate) created_at: String,
     pub(crate) expires_at: String,
     pub(crate) decided_at: Option<String>,
@@ -88,6 +91,7 @@ impl Plan {
             state: row.state,
             requested_by: row.requested_by,
             via: row.via,
+            org_assignment: row.org_assignment_id,
             created_at: row.created_at,
             expires_at: row.expires_at,
             decided_at: row.decided_at,
@@ -117,6 +121,8 @@ pub(crate) struct NewPlan<'a> {
     pub(crate) request_digest: &'a str,
     pub(crate) requested_by: Uuid,
     pub(crate) via: Option<Uuid>,
+    /// The drafting request's assignment (kn-dev spec p9/06 R33).
+    pub(crate) org_assignment: Option<Uuid>,
     pub(crate) ttl_seconds: i64,
 }
 
@@ -125,8 +131,8 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, plan: &NewPlan<'_>) -> Result<
     let body = (!plan.body.is_null()).then_some(plan.body);
     let row: Row = sqlx::query_as(concat!(
         "INSERT INTO operation_plan (tenant_id, id, operation, method, path_template, parameters, body, \
-         basis_kind, basis_digest, note, request_digest, requested_by, via, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + $14::bigint * interval '1 second') \
+         basis_kind, basis_digest, note, request_digest, requested_by, via, expires_at, org_assignment_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + $14::bigint * interval '1 second', $15) \
          RETURNING ",
         columns!()
     ))
@@ -144,6 +150,7 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, plan: &NewPlan<'_>) -> Result<
     .bind(plan.requested_by)
     .bind(plan.via)
     .bind(plan.ttl_seconds)
+    .bind(plan.org_assignment)
     .fetch_one(tx.conn())
     .await?;
     Ok(Plan::of(row))
@@ -176,6 +183,9 @@ pub(crate) async fn lock_requester(tx: &mut TenantTx<'_>, user: Uuid) -> Result<
 pub(crate) struct Listing<'a> {
     /// Only this requester's plans; `None`: the tenant's.
     pub(crate) requester: Option<Uuid>,
+    /// Only plans drafted at this assignment (kn-dev spec p9/06 R33: a binding below the root);
+    /// `None`: any.
+    pub(crate) assignment: Option<Uuid>,
     /// Only plans that read as this state.
     pub(crate) state: Option<&'a str>,
     pub(crate) limit: i64,
@@ -187,7 +197,7 @@ macro_rules! listed {
         concat!(
             "tenant_id = $1 AND ($2::uuid IS NULL OR requested_by = $2) AND ($3::text IS NULL OR ",
             effective_state!(),
-            " = $3)"
+            " = $3) AND ($4::uuid IS NULL OR org_assignment_id = $4)"
         )
     };
 }
@@ -198,6 +208,7 @@ pub(crate) async fn page(tx: &mut TenantTx<'_>, listing: Listing<'_>) -> Result<
         .bind(tx.tenant().as_uuid())
         .bind(listing.requester)
         .bind(listing.state)
+        .bind(listing.assignment)
         .fetch_one(tx.conn())
         .await?;
     let rows: Vec<Row> = sqlx::query_as(concat!(
@@ -205,11 +216,12 @@ pub(crate) async fn page(tx: &mut TenantTx<'_>, listing: Listing<'_>) -> Result<
         columns!(),
         " FROM operation_plan WHERE ",
         listed!(),
-        " ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5"
+        " ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
     ))
     .bind(tx.tenant().as_uuid())
     .bind(listing.requester)
     .bind(listing.state)
+    .bind(listing.assignment)
     .bind(listing.limit)
     .bind(listing.offset)
     .fetch_all(tx.conn())

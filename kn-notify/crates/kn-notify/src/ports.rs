@@ -302,6 +302,7 @@ pub async fn send(
         &EventContext {
             correlation_id: Some(key.clone()),
             user_id: sent_by,
+            org_node: None,
         },
     )
     .await

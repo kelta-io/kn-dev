@@ -89,6 +89,9 @@ pub(crate) async fn reserve_route(
     };
     let claim = Claim {
         actor: request.actor,
+        // `operation-plan.v1`'s reservation names no binding: kn-dev spec p9/06 R33's check runs
+        // on core's own consumes only.
+        assignment: None,
         session: request.amr.as_deref() == Some("oidc"),
         operation: &request.operation,
         request_digest: &request.request_digest,

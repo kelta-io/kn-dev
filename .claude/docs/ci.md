@@ -47,6 +47,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   filter from the archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
   the `fast` nextest profile first. All on `kelta-large`, with `sccache` on the homelab's S3 store
   (`.github/actions/rust-setup`; release images never use it).
+  sccache keys a crate on its source files' contents, not their names: a migration renamed
+  with its text unchanged (`sqlx::migrate!` reads the version from the name) reuses the old
+  artifact and its old version. Change the file's text in the same commit.
 - **SDK.** When a `kn-sdk-rust/` package is affected: `SDK semver` (`cargo semver-checks` against
   the last `sdk-rust/v*` tag) and `SDK mirror` (`sdk-mirror-check.yml`: both mirror trees export
   and pass their tests standalone).

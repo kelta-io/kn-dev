@@ -276,5 +276,6 @@ fn message(record: &DueRecord) -> Result<OutboxMessage> {
     let key = partition_key(envelope.tenant_id, envelope.payload.user);
     Ok(OutboxMessage::new(subject, Bytes::from(record.payload.clone()), key)
         .with_id(record.event_id)
-        .with_headers(headers))
+        .with_headers(headers)
+        .with_org_node(envelope.org_node_id))
 }

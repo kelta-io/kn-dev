@@ -842,11 +842,12 @@ impl ModuleRoutes {
                             kind: kn_jose::call::VIA_MODULE.to_owned(),
                             user_id: install.to_string(),
                         }),
-                        // Kn-dev spec p9/03 R39: the request's binding, which kn-jose signs only
-                        // to a native module, for core's record-access check.
-                        org_node: identity.assertion_binding().map(|b| b.node.to_string()),
-                        org_assignment: identity.assertion_binding().map(|b| b.assignment.to_string()),
-                    },
+                        nid: None,
+                        aid: None,
+                    }
+                    // Kn-dev spec p9/06 R43: the request's binding, signed to every module (a
+                    // native one forwards it to core's record-access check, R50).
+                    .bound(identity.assertion_binding().map(|b| (b.node, b.assignment))),
                 )),
                 _ => return Err(ApiError::unauthorized().into()),
             }
@@ -874,10 +875,6 @@ impl ModuleRoutes {
         // assertion is refused below, in (4)'s transaction, when its `sub` is an install's
         // principal (kn-dev spec p6/02 C6).
         let identity = gate.identify(head).await?;
-        // Kn-dev spec p9/03 R35: a module route is not yet served below the root.
-        if !core_api::records::Gate::at_root(gate, &identity) {
-            return Err(core_api::ApiError::org_node_not_enforced().into());
-        }
         let delegated = identity.is_delegated();
         if delegated && head.method != axum::http::Method::GET {
             return Err(Refusal::forbidden());
@@ -952,6 +949,14 @@ impl ModuleRoutes {
                 .ok_or_else(missing)?;
             (entry.key.clone(), entry.route.clone(), entry.redirect_hosts.clone())
         };
+        // Kn-dev spec p9/06 R45: below the root, the matched route's tag decides: kn-protocol's
+        // entry for an in-tree module (the tree gate already asked it), else the route's own
+        // `tree`, where only `self` passes and a route without one stays refused.
+        if !core_api::records::Gate::at_root(gate, &identity)
+            && !core_authz::tree_gate::module_route_admits(&head.method, head.uri.path(), route.tree)
+        {
+            return Err(core_api::ApiError::org_node_not_enforced().into());
+        }
         // (4), continued (kn-dev spec p8/05 C9, p8/06 R7): a delegated request reaches only a
         // `delegatedCallers` route that its acting install's stored delegated grants name.
         if delegated {

@@ -267,6 +267,81 @@ async fn module_record_access_is_two_sided(pool: PgPoolOptions, connect: PgConne
     panic!("caller, narrow and wide: expected [[true], [false], [true]], answered {last:?}");
 }
 
+/// Kn-dev spec p9/06 R50: the decision reads the actor at the assertion's assignment (`aid`), not
+/// at the user's root: a user who edits at the root and only reads at node X may read X's note
+/// but not update it through a call bound at X, and updates it through a call bound at the root.
+#[sqlx::test(migrations = false)]
+async fn decides_at_the_assertions_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (_, owner, _, _) = world(&h).await;
+    let x = h.region_node(&h.b, "X").await;
+    let mut admin = h.tdb.admin().await;
+    let readers: Uuid = sqlx::query_scalar("SELECT id FROM profile WHERE tenant_id = $1 AND name = $2")
+        .bind(h.b.uuid())
+        .bind(READERS)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let root_assignment: Uuid =
+        sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1")
+            .bind(h.b.uuid())
+            .bind(owner)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    drop(admin);
+    let (status, body) = h.assign(&h.b, h.b.admin, owner, x, readers).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_x_assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+
+    let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},
+        "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x.to_string()}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, COLLECTION),
+            &h.b,
+            Some(h.b.admin),
+            Some(placed),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_x = resource_id(&body);
+    let ids = vec![at_x.clone()];
+    let (records, _gate) = state(&h).await;
+    settled(&records, &h, owner, &[&at_x], RecordAccess::Update, &[true]).await;
+
+    let ask = |binding, access| {
+        let ids = ids.clone();
+        let records = &records;
+        async move {
+            record_tools::principal_record_access(
+                records,
+                h.b.id,
+                asker(owner, None, Some(binding)),
+                COLLECTION,
+                &ids,
+                access,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let at_node = kn_service::assertion::Binding {
+        node: x,
+        assignment: at_x_assignment,
+    };
+    let at_root = kn_service::assertion::Binding {
+        node: h.b.uuid(),
+        assignment: root_assignment,
+    };
+    // At X the user's profile there reads and never updates.
+    assert_eq!(ask(at_node, RecordAccess::Read).await, [true]);
+    assert_eq!(ask(at_node, RecordAccess::Update).await, [false]);
+    // At the root the user's editor profile updates the same row.
+    assert_eq!(ask(at_root, RecordAccess::Update).await, [true]);
+}
+
 /// Kn-dev spec p9/03 R39: a route call's answer stays inside the reach of the user's request:
 /// bound to region X, the owner may read X's note and not the root's; unbound (a run at the
 /// root), both.

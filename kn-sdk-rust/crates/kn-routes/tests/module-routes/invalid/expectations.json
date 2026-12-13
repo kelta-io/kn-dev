@@ -290,5 +290,17 @@
   "delegated-callers-without-get": {
     "constraint": "notAllowed",
     "pointer": "/routes/0/delegatedCallers"
+  },
+  "tree-public-on-required": {
+    "constraint": "enum",
+    "pointer": "/routes/0/tree"
+  },
+  "tree-self-on-public": {
+    "constraint": "enum",
+    "pointer": "/routes/0/tree"
+  },
+  "tree-other-value": {
+    "constraint": "enum",
+    "pointer": "/routes/0/tree"
   }
 }

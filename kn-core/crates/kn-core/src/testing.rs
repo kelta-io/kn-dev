@@ -174,7 +174,9 @@ async fn try_provision_core(nats: &Nats) -> Result<(), String> {
 
 /// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
 pub(crate) async fn emitter_on(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None).with_audit(audit_queue_on(db).await)
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+        .with_audit(audit_queue_on(db).await)
+        .with_writer_bindings(std::sync::Arc::new(core_org_tree::hop::Writers))
 }
 
 /// Core's audit queue on `db`, its partitions loaded.
@@ -641,7 +643,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 8] = [
+    let groups: [(&str, &[&str]); 9] = [
         (
             "the org tree itself: a node's ancestry, read by the reach (spec p9/01)",
             &["org_node_closure"],
@@ -710,7 +712,6 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "config_git_save_branch",
                 "config_plan_approval",
                 "module_wasm_binding",
-                "operation_plan",
                 "package_install",
                 "package_resource",
                 "tenant_module_blob",
@@ -722,11 +723,14 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             ],
         ),
         (
-            "a bulk job's or document's own rows: reached only through their root parent \
-             (`bulk-jobs`, `documents`), which slice 06 places",
+            "an operation plan: the caller's own, served below the root only for the binding's \
+             assignment (kn-dev spec p9/06 R33)",
+            &["operation_plan"],
+        ),
+        (
+            "a document's own rows: reached only through their document, which sits at its \
+             record's node (kn-dev spec p9/06 R32); `document_attempt` is the rate ledger",
             &[
-                "bulk_job_row",
-                "document",
                 "document_attempt",
                 "document_content",
                 "document_field",

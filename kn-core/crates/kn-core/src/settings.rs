@@ -342,10 +342,13 @@ pub fn max_payload(settings: &Settings) -> Live<u64> {
 }
 
 /// The emitter of core's writes on `outbox`: the slim rule reads the NATS server's
-/// `max_payload` and `events.max-payload-bytes` at every emit.
+/// `max_payload` and `events.max-payload-bytes` at every emit; a record event carries its
+/// writer's binding (kn-dev spec p9/06 R11).
 pub fn emitter(outbox: Outbox, nats: &Nats, settings: &Settings) -> Emitter {
     let nats = nats.clone();
-    Emitter::new(outbox, move || nats.server_max_payload()).with_max_payload_setting(max_payload(settings))
+    Emitter::new(outbox, move || nats.server_max_payload())
+        .with_max_payload_setting(max_payload(settings))
+        .with_writer_bindings(std::sync::Arc::new(core_org_tree::hop::Writers))
 }
 
 /// `events.consumer.*`: the work consumer's knobs (spec p1/05 → Settings).

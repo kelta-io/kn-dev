@@ -609,7 +609,7 @@ impl<'db> SecurityPreparingTx<'db> {
             set_config('lock_timeout', '{}', true), \
             set_config('search_path', 'pg_catalog, public', true), set_config('row_security', 'on', true)",
             crate::tx::bound_role_statement(self.target.id(), bound),
-            crate::tx::binding_settings(self.target.id(), bound, node.user()),
+            crate::tx::binding_settings(self.target.id(), bound, node.user(), node.assignment()),
             millis(self.tenant_limits.statement.min(remaining)),
             millis(self.tenant_limits.idle_in_transaction.min(remaining)),
             millis(self.tenant_limits.statement.min(remaining))
@@ -649,6 +649,7 @@ impl<'db> SecurityPreparingTx<'db> {
             id,
             scope: self.target,
             node: bound,
+            assignment: node.assignment(),
             span,
             poisoned: security,
             bound: None,

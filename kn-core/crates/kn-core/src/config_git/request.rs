@@ -163,9 +163,12 @@ pub(super) async fn create(
         return Err(live.map_or_else(|| ApiError::busy(&"a concurrent save to git"), in_progress));
     }
     let queue = core_jobs::engine::queue();
+    // Kn-dev spec p9/06 R6: a push is root-only work, the platform's own.
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.config-git.push");
     queue
         .enqueue(
             &mut tx,
+            &system,
             NewJob::new(PUSH_KIND, json!({ "pushId": id.to_string() })).with_policy(limits.policy()),
         )
         .await

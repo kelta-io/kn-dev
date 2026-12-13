@@ -305,6 +305,8 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
 | `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
+| `actorOrgNode` | `LOOKUP` → `org-nodes` | `actor_org_node_id` | required | The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work. |
+| `actorOrgAssignment` | `LOOKUP` → `org-assignments` | `actor_org_assignment_id` |  | The assignment a user acted through (kn-dev spec p9/06 R56); null for system work and every other actor. |
 | `actorLogin` | `STRING` | `actor_login` | ≤ 320 chars | The typed login, on sign-in.failed only. |
 | `user` | `LOOKUP` → `users` | `user_id` |  | The account the event is about. |
 | `targetType` | `STRING` | `target_type` | ≤ 50 chars |  |
@@ -844,6 +846,7 @@ Immutable: `key`.
 | `outputSchema` | `JSON` | `output_schema` | required | The JSON Schema of a run's output. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` | required | How long a run may take; a scheduled job may lower it. |
 | `retry` | `JSON` | `retry` | required | maxAttempts and backoffSeconds (doubled per attempt) for a transient failure. |
+| `fanOut` | `BOOLEAN` | `fan_out` | required, default `false` | Whether a schedule may fan this type out over the org nodes of a type (kn-dev spec p9/06 R22). |
 | `since` | `STRING` | `since` | ≤ 20 chars | The slice that added it. |
 
 ## `scheduled-jobs`
@@ -869,6 +872,7 @@ Scheduled jobs · table `scheduled_job` · core package · kind `config` · tena
 | `missedRuns` | `STRING` | `missed_runs` | required, default `"once"`, ≤ 10 chars, pattern `^(once\|skip)$` | once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | Lowers the type's timeout; never above it. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The user a user type runs as: an active user's email. Refused on a system type. |
+| `fanOut` | `JSON` | `fan_out` |  | null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot). |
 | `nextRunAt` | `DATETIME` | `next_run_at` | system-maintained | The next slot; empty when inactive. |
 | `lastRunAt` | `DATETIME` | `last_run_at` | system-maintained | When the last run ended. |
 | `lastStatus` | `STRING` | `last_status` | system-maintained, ≤ 20 chars | The last final run's status. |
@@ -983,6 +987,7 @@ Immutable: `name`.
 | `signals` | `JSON` | `signals` |  | The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED. |
 | `definition` | `JSON` | `definition` | required | The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions. |
+| `runAt` | `STRING` | `run_at` | required, default `"trigger"`, one of trigger, root | Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable). |
 | `stepLogging` | `STRING` | `step_logging` | required, default `"full"`, one of full, errors, none | What a run records per step: every step, failed steps only, or none. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A run's deadline; empty uses the platform's. |
 | `retentionDays` | `INTEGER` | `retention_days` |  | How long finished runs are kept, 1 to 3650 days; empty uses the platform's. |
@@ -1002,6 +1007,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
 | `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
 | `flowDisplayName` | `STRING` | `flow_display_name` | system-maintained, ≤ 100 chars | The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7). |
@@ -1014,6 +1020,8 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `error` | `JSON` | `error` | system-maintained | Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}. |
 | `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The user the run acts as (C14). |
 | `actorVia` | `LOOKUP` → `users` | `actor_via` | system-maintained | The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise. |
+| `orgAssignment` | `LOOKUP` → `org-assignments` | `org_assignment_id` | system-maintained | The assignment the run acts through (kn-dev spec p9/06 R9): its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started. |
+| `boundAt` | `DATETIME` | `bound_at` | system-maintained | When the run's node context was last seen alive (kn-dev spec p9/06 R2): every step checks that no suspension or cutoff of its node or assignment came after it. |
 | `actorSource` | `STRING` | `actor_source` | system-maintained, ≤ 10 chars, pattern `^(CALLER\|RUN_AS\|ORIGINAL\|PARENT\|WRITER)$` | Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5). |
 | `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When its first state ran. |
@@ -1043,6 +1051,7 @@ Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required, system-maintained | The run. |
 | `sequence` | `INTEGER` | `sequence` | system-maintained | Its place in the run, from 1. |
 | `stateName` | `STRING` | `state_name` | system-maintained, ≤ 200 chars | The state. |
@@ -1074,6 +1083,7 @@ Immutable: `run`, `name`, `key`, `payload`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT). |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise). |
 | `key` | `STRING` | `key` | ≤ 200 chars | Tells apart waits for the same signal in one run tree; empty matches only a wait without a key. |
@@ -1255,6 +1265,7 @@ Immutable: `collection`, `record`, `process`, `comment`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The record's collection, by name: the type of the record relationship. |
 | `record` | `LOOKUP` | `record_id` | required | The submitted record: polymorphic, its type is collection. |
 | `process` | `LOOKUP` → `approval-processes` | `process_id` |  | The process it started from: the one named at submit, else the collection's first active process that applies. |
@@ -1281,6 +1292,7 @@ Approval assignments · table `approval_assignment` · core package · kind `log
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `request` | `LOOKUP` → `approval-requests` | `request_id` | required, system-maintained | The request. |
 | `approver` | `LOOKUP` → `users` | `approver_id` | required, system-maintained | The one user who may decide it. |
 | `status` | `STRING` | `status` | required, default `"PENDING"`, one of PENDING, APPROVED, REJECTED, CANCELLED | PENDING until its approver decides (APPROVED, REJECTED); CANCELLED when its step completed without it, its request ended or the record was deleted. |
@@ -1631,6 +1643,7 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete)$` | insert, update, upsert or delete (C1). |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The API name of the user collection the job writes (C6). |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9). |
@@ -1640,7 +1653,7 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `fileBytes` | `INTEGER` | `file_bytes` | system-maintained | The decoded file's size in bytes. |
 | `dryRun` | `BOOLEAN` | `dry_run` | default `false` | A dry run (C21): every row is checked and rolled back; nothing is written. |
 | `status` | `STRING` | `status` | one of QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED, ≤ 9 chars, pattern `^(QUEUED\|RUNNING\|COMPLETED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14). |
-| `errorCode` | `STRING` | `error_code` | system-maintained, one of ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED, ≤ 18 chars, pattern `^(ACTOR_UNAVAILABLE\|CREDENTIAL_REVOKED\|COLLECTION_GONE\|TIMEOUT\|EXHAUSTED\|ABANDONED)$` | Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11). |
+| `errorCode` | `STRING` | `error_code` | system-maintained, one of ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED, ORG_CONTEXT_ENDED, ≤ 18 chars, pattern `^(ACTOR_UNAVAILABLE\|CREDENTIAL_REVOKED\|COLLECTION_GONE\|TIMEOUT\|EXHAUSTED\|ABANDONED\|ORG_CONTEXT_ENDED)$` | Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4). |
 | `rowsTotal` | `INTEGER` | `rows_total` | system-maintained | Data rows in the file. |
 | `rowsProcessed` | `INTEGER` | `rows_processed` | system-maintained | The cursor: every data row up to it has its result. |
 | `rowsSucceeded` | `INTEGER` | `rows_succeeded` | system-maintained | Rows whose write succeeded. |
@@ -1650,6 +1663,8 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `cancelledAt` | `DATETIME` | `cancelled_at` | system-maintained | When the job was cancelled. |
 | `cancelledBy` | `LOOKUP` → `users` | `cancelled_by` | system-maintained | The user who cancelled the job. |
 | `credential` | `JSON` | `credential` | server-only, system-maintained | The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served. |
+| `orgAssignment` | `LOOKUP` → `org-assignments` | `org_assignment_id` | server-only, system-maintained | The assignment the job acts through (kn-dev spec p9/06 R30, R31): the creator's at the bound node; none only at the root. Never served. |
+| `boundAt` | `DATETIME` | `bound_at` | server-only, system-maintained | When the job's node context was last seen alive (kn-dev spec p9/06 R2): its create's check. Never served. |
 
 ## `bulk-job-results`
 
@@ -1663,6 +1678,7 @@ Bulk job results · table `bulk_job_result` · core package · kind `log` · ten
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
 | `job` | `LOOKUP` → `bulk-jobs` | `job_id` | required, system-maintained | The job. |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The job's collection: readThrough, as on the job. |
 | `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The job's owner: the owner-scope field. |

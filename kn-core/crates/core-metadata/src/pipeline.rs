@@ -779,6 +779,23 @@ impl Pipeline {
         Err(crate::lock::locked())
     }
 
+    /// Kn-dev spec p9/06 R27: a move of record `id` while it has a pending approval request is
+    /// `409 RECORD_LOCKED` for every writer. The platform writers' pass and the `ADMIN_ONLY`
+    /// exemption of [`Self::lock_check`] cover field updates, never a move, so the request's node
+    /// and its record's stay equal.
+    async fn move_lock(&self, tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<(), WriteError> {
+        let Some(lock) = &self.record_lock else {
+            return Ok(());
+        };
+        if collection.origin != core_model::Origin::User {
+            return Ok(());
+        }
+        match lock.probe(tx, collection.name(), id).await? {
+            Some(_) => Err(crate::lock::locked()),
+            None => Ok(()),
+        }
+    }
+
     /// Seals protected fields with `keys` (spec p2/21 Annex A); wired once, in `main()`.
     #[must_use]
     pub fn with_field_keys(mut self, keys: Arc<FieldKeys>) -> Self {
@@ -1920,6 +1937,10 @@ impl Pipeline {
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 6a (kn-dev spec p9/03 R26, R29): a move.
         crate::placement::place(tx, &self.registry, collection, Some(&before), &mut body).await?;
+        // Kn-dev spec p9/06 R27: a record with a pending request does not move, whoever writes.
+        if crate::placement::moved(Some(&before), &body) {
+            self.move_lock(tx, collection, id).await?;
+        }
         // 6b.
         let saved = match self.stage(request, collection, session) {
             Some((runtime, call)) => runtime.before_save(call, tx, Some(&before), &mut body).await?,
@@ -2279,6 +2300,7 @@ impl Pipeline {
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
             user_id: actor_id,
+            org_node: None,
         };
         let mut pending = Vec::new();
         if collection.kind() == Kind::Config {
@@ -2337,6 +2359,7 @@ impl Pipeline {
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
             user_id: request.stamp(tenant),
+            org_node: None,
         };
         let change = Change::Updated {
             before,
@@ -2362,6 +2385,23 @@ impl Pipeline {
             Change::Updated { written_protected, .. } => written_protected,
             _ => &[],
         };
+        // Kn-dev spec p9/06 R36: the record's node after the write (a delete: the one it had),
+        // and the one before an update that moved it.
+        let (org_node, previous_org_node) = if crate::placement::places(collection) {
+            let node_of = |record: &Record| {
+                record
+                    .get(core_model::tree::ORG_NODE_FIELD)
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok())
+            };
+            match change {
+                Change::Created { record, .. } => (node_of(record), None),
+                Change::Updated { before, after, .. } => (node_of(after), node_of(before)),
+                Change::Deleted { before } => (node_of(before), None),
+            }
+        } else {
+            (None, None)
+        };
         let write = RecordWrite {
             collection: collection.name(),
             record_id: id,
@@ -2380,6 +2420,8 @@ impl Pipeline {
             approval_request: request.approval_request(),
             bulk_job: request.bulk_job(),
             via: tx.tenant().and_then(|tenant| request.stamp_via(tenant)),
+            org_node,
+            previous_org_node,
         };
         Ok(match tx {
             Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,
@@ -2390,6 +2432,7 @@ impl Pipeline {
                         .map_err(|e| WriteError::Internal(e.to_string()))?,
                     key: record_key(*tenant, collection.name(), id),
                     event_type: payload.change_type.event_type(),
+                    org_node: write.org_node,
                     payload,
                 };
                 self.emitter

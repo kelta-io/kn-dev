@@ -64,12 +64,12 @@ fn tenant_event(tenant: Uuid) -> (String, String, Vec<u8>) {
 
 async fn on_principal(s: &Stack, user: Uuid) -> Handled {
     let (subject, header, payload) = principal_event(s.tenant, user);
-    sweeps::on_principal_event(&s.h.state, &subject, Some(&header), &payload).await
+    sweeps::on_principal_event(&s.h.state, &subject, Some(&header), None, &payload).await
 }
 
 async fn on_tenant(s: &Stack) -> Handled {
     let (subject, header, payload) = tenant_event(s.tenant);
-    sweeps::on_tenant_event(&s.h.state, &subject, Some(&header), &payload, &()).await
+    sweeps::on_tenant_event(&s.h.state, &subject, Some(&header), None, &payload, &()).await
 }
 
 fn listings(s: &Stack) -> usize {
@@ -98,11 +98,11 @@ async fn inval_for_inactive_user_ends_everything(pool: PgPoolOptions, connect: P
     let (subject, _, payload) = principal_event(s.tenant, ada.user.user_id);
     let other = Uuid::now_v7().to_string();
     assert_eq!(
-        sweeps::on_principal_event(&s.h.state, &subject, Some(&other), &payload).await,
+        sweeps::on_principal_event(&s.h.state, &subject, Some(&other), None, &payload).await,
         Handled::Done
     );
     assert_eq!(
-        sweeps::on_principal_event(&s.h.state, &subject, None, &payload).await,
+        sweeps::on_principal_event(&s.h.state, &subject, None, None, &payload).await,
         Handled::Done
     );
     // Core down: the event is redelivered.
@@ -595,7 +595,7 @@ fn node_event(tenant: Uuid, node: Uuid) -> (String, String, Vec<u8>) {
 
 async fn on_node(s: &Stack, node: Uuid) -> Handled {
     let (subject, header, payload) = node_event(s.tenant, node);
-    sweeps::on_node_event(&s.h.state, &subject, Some(&header), &payload).await
+    sweeps::on_node_event(&s.h.state, &subject, Some(&header), None, &payload).await
 }
 
 /// A signed-in user switched to a new assignment at `node`.

@@ -91,7 +91,7 @@ paths:
       operationId: listFlowRuns
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Flow runs (`MANAGE_WORKFLOWS`), or one record's runs, projected, for the record's readers (kn-dev spec p3/12
         C6).
       description: 'With `MANAGE_WORKFLOWS`: test runs (`test: true`) are listed only with `filter[test]`, with or without
@@ -186,7 +186,7 @@ paths:
       operationId: createFlowRun
       x-kn-agent: {expose: tool, tier: write, gate: none}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`); a member launches a flow that names their profile
         (kn-dev spec p8/19).
       description: 'A launch names `flow` and carries `input` (default `{}`), checked against the flow''s `inputSchema` when
@@ -271,7 +271,7 @@ paths:
       operationId: aggregateFlowRuns
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: flows}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Counts and measures per group over the runs a list would return (spec p2/03 → Aggregate contract), or over one
         record's runs for its readers (kn-dev spec p3/12 C6).
       description: 'The generic aggregate (`openapi/core/records.yaml`) of `flow-runs`. With `MANAGE_WORKFLOWS` it reads every
@@ -325,7 +325,7 @@ paths:
       operationId: getFlowRun
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: One run.
       description: 'With `MANAGE_WORKFLOWS`, the run. Without it (kn-dev spec p8/19 R19), the caller''s own run: its `actor`
         is the caller, `actorSource` `CALLER`, not `test`, no `parentRun`, served as a record''s reader reads it (kn-dev
@@ -372,7 +372,7 @@ paths:
       operationId: cancelFlowRun
       x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Cancels a run that has not ended (`MANAGE_WORKFLOWS`).
       description: 'The only update: `status: CANCELLED`; any other status is `400 enum` at `/data/attributes/status`, any
         other attribute `400`. A step in flight finishes but its result is discarded and no next step runs; child runs are
@@ -427,7 +427,7 @@ paths:
       operationId: listFlowRunSteps
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: 'A run''s step log: the `steps` related link (`flow-run-steps` of the run).'
       description: 'One step per attempt of a state, by the flow''s `stepLogging`: `full` every step, `errors` failed steps,
         `none` only the step whose error ended the run (R5, D2). Snapshots over `flows.step-log.max-snapshot-bytes` are replaced
@@ -489,7 +489,7 @@ paths:
       operationId: getFlowRunStep
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: One step.
       parameters:
       - name: id
@@ -531,7 +531,7 @@ paths:
       operationId: listFlowRunSignals
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: 'The signals sent to a run: the `signals` related link (`flow-signals` of the run, spec p3/08 C13).'
       description: A run the caller cannot read is `404`. A child run has none; signals go to its root run.
       parameters:
@@ -584,7 +584,7 @@ paths:
       operationId: listFlowSignals
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Signals (`MANAGE_WORKFLOWS`, spec p3/08 C13).
       description: 'A signal has `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `createdAt` and
         `deliveredAt`; relationships `run` (the root run), `deliveredTo` (the wait''s `flow-run-steps` row) and `sentBy`
@@ -635,7 +635,7 @@ paths:
       operationId: createFlowSignal
       x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}, toolset: flows, destructive: true}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Sends a signal to a waiting or running root run (`MANAGE_WORKFLOWS`, spec p3/08 C8).
       description: 'Names `run` (a root run) and `name`, with an optional `key` (1 to 200 characters) and `payload` (any
         JSON, default null). It answers `201` with the signal: `DELIVERED` when a wait in the run tree was waiting for that
@@ -694,7 +694,7 @@ paths:
       operationId: getFlowSignal
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: One signal.
       parameters:
       - name: id

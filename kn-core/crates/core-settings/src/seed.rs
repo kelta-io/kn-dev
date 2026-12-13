@@ -564,6 +564,9 @@ mod tests {
         ("audit.capacity.refresh-ms", r#"1000"#, "P", "platform", false),
         ("audit.pending.republish-seconds", r#"600"#, "P", "platform", false),
         ("audit.event.charge-bytes", r#"1024"#, "P", "platform", false),
+        // Kn-dev spec p9/06 R59: the ancestor-read audit, tenant scope only.
+        ("audit.ancestor-reads", r#""on""#, "N", "admin", true),
+        ("audit.ancestor-reads.max-nodes", r#"20"#, "P", "platform", false),
         ("events.consumer.handler-timeout-ms", r#"25000"#, "P", "platform", false),
         ("events.consumer.ack-wait-ms", r#"30000"#, "P", "platform", false),
         ("events.consumer.max-deliver", r#"5"#, "P", "platform", false),
@@ -627,6 +630,8 @@ mod tests {
         ("jobs.workers", r#"4"#, "P", "platform", false),
         ("jobs.lease-seconds", r#"60"#, "P", "platform", false),
         ("jobs.queue.poll-ms", r#"1000"#, "P", "platform", false),
+        // Kn-dev spec p9/06 R23, R59.
+        ("jobs.fan-out.batch-size", r#"200"#, "P", "platform", false),
         ("jobs.max-concurrent-per-tenant", r#"2"#, "P T", "admin", false),
         ("jobs.max-timeout-seconds", r#"3600"#, "P T", "admin", false),
         ("jobs.run.max-output-bytes", r#"4096"#, "P", "platform", false),

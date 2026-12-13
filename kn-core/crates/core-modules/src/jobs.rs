@@ -555,6 +555,7 @@ mod tests {
             run_id: uuid::Uuid::now_v7(),
             parameters: &json!({"full": true}),
             run_as: None,
+            fan_out: None,
             due_at: jiff::Timestamp::UNIX_EPOCH,
             deadline: now + Duration::from_secs(5),
             attempt: 2,

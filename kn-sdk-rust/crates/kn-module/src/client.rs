@@ -810,7 +810,8 @@ impl PlatformClient<'_> {
         self.publish(Event::new(event_type, payload)).await
     }
 
-    /// `POST /api/module-events` (spec p4/05 C22, C23): the event's id. Without [`Event::id`],
+    /// `POST /api/module-events` (spec p4/05 C22, C23; kn-dev spec p9/06 R48: at the node
+    /// [`Event::org_node`] names, else the root): the event's id. Without [`Event::id`],
     /// `data.id` is [`event_id`] of the call's `Idempotency-Key` and the event type (none on a
     /// task's client: the platform then makes one); the `run` relationship is the call's `runId`
     /// unless the event names another or none.
@@ -838,11 +839,21 @@ impl PlatformClient<'_> {
             data.insert("id".into(), Value::String(id.to_string()));
         }
         data.insert("attributes".into(), Value::Object(attributes));
+        let mut relationships = Map::new();
         if let Some(run) = run {
-            data.insert(
-                "relationships".into(),
-                json!({"run": {"data": {"type": "flow-runs", "id": run.to_string()}}}),
+            relationships.insert(
+                "run".into(),
+                json!({"data": {"type": "flow-runs", "id": run.to_string()}}),
             );
+        }
+        if let Some(node) = event.org_node {
+            relationships.insert(
+                "orgNode".into(),
+                json!({"data": {"type": "org-nodes", "id": node.to_string()}}),
+            );
+        }
+        if !relationships.is_empty() {
+            data.insert("relationships".into(), Value::Object(relationships));
         }
         let body = json!({ "data": data });
         let url = self.url(&["module-events"])?;
@@ -1167,6 +1178,7 @@ pub struct Event {
     id: Option<Uuid>,
     occurred_at: Option<Timestamp>,
     run: RunLink,
+    org_node: Option<Uuid>,
 }
 
 impl Event {
@@ -1179,7 +1191,15 @@ impl Event {
             id: None,
             occurred_at: None,
             run: RunLink::Call,
+            org_node: None,
         }
+    }
+
+    /// The node the event is about, sent as the `orgNode` relationship (kn-dev spec p9/06 R47,
+    /// R48); `None`, the default, is the tenant's root.
+    pub fn org_node(mut self, node: Option<Uuid>) -> Self {
+        self.org_node = node;
+        self
     }
 
     /// The event's id, instead of the default.
@@ -2068,6 +2088,21 @@ mod tests {
         assert_eq!(
             seen[2].body.pointer("/data/relationships/run/data/id"),
             Some(&json!(other_run.to_string()))
+        );
+        // Kn-dev spec p9/06 R48: a named node is the `orgNode` relationship.
+        let node = Uuid::from_u128(11);
+        client
+            .publish(
+                Event::new("acc.paid", json!({}))
+                    .run(RunLink::None)
+                    .org_node(Some(node)),
+            )
+            .await
+            .unwrap();
+        let seen = fake.seen();
+        assert_eq!(
+            seen[3].body.pointer("/data/relationships"),
+            Some(&json!({"orgNode": {"data": {"type": "org-nodes", "id": node.to_string()}}}))
         );
     }
 

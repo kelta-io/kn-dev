@@ -732,6 +732,8 @@ impl SystemCollectionRegistry {
                 problems.push(format!("platform resource {} is declared twice", resource.name));
             }
             let spec = CollectionSpec {
+                tree_scope: None,
+                tree_reads: None,
                 name: resource.name.clone(),
                 display_name: resource.name.clone(),
                 description: None,
@@ -739,7 +741,6 @@ impl SystemCollectionRegistry {
                 read_only: true,
                 module_write: None,
                 writable_by: None,
-                tree_scope: None,
                 native_write: None,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
@@ -772,7 +773,6 @@ impl SystemCollectionRegistry {
                 flow_access: crate::FlowAccess::None,
                 agent: None,
                 icon: None,
-                tree_reads: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(
@@ -1153,7 +1153,8 @@ fn resolve(
     } else {
         audit_fields()
     };
-    // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`.
+    // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`. A packaged
+    // `node` collection declares its own (kn-dev spec p9/06 R9, p9/07 R14; check below).
     let org_node: Vec<FieldSpec> = if origin == Origin::User {
         vec![crate::tree::org_node_field()]
     } else {

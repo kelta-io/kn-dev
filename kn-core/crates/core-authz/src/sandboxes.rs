@@ -487,9 +487,11 @@ pub(crate) async fn create(
         .and_then(|s| Uuid::parse_str(s).ok())
         .ok_or_else(|| ApiError::internal(&"a written sandbox has no id"))?;
     let mut pending = written.pending;
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.sandboxes.provision");
     JobQueue::core()
         .enqueue(
             &mut tx,
+            &system,
             NewJob::new(PROVISION_KIND, json!({"sandboxId": id, "runToken": token.expose()})).with_policy(run_policy()),
         )
         .await
@@ -884,9 +886,11 @@ pub(crate) async fn archive(
     body.insert("runToken".into(), json!(token.expose()));
     body.insert("archivedBy".into(), json!(caller.principal.user_id));
     let pending = update_row(&state, &mut tx, id, body, caller.client.as_ref()).await?;
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.sandboxes.archive");
     JobQueue::core()
         .enqueue(
             &mut tx,
+            &system,
             NewJob::new(ARCHIVE_KIND, json!({"sandboxId": id, "runToken": token.expose()})).with_policy(run_policy()),
         )
         .await
@@ -1348,6 +1352,7 @@ async fn provision_tenant(state: &AuthzState, request: &SandboxRequest) -> Resul
     let context = kn_nats::EventContext {
         correlation_id: None,
         user_id: None,
+        org_node: None,
     };
     done.pending.push(
         core_events::invitations::emit_platform(
@@ -1586,6 +1591,7 @@ impl kn_jobs::Handler for SandboxRuns {
                 kn_jobs::GiveUp::Exhausted(error) => error,
                 kn_jobs::GiveUp::TimedOut => "SANDBOX_RUN_TIMEOUT: the run passed its timeout".to_owned(),
                 kn_jobs::GiveUp::Abandoned => "SANDBOX_RUN_ABANDONED: the run's process stopped".to_owned(),
+                kn_jobs::GiveUp::ContextEnded(reason) => format!("ORG_CONTEXT_ENDED: {reason}"),
             };
             give_up(&self.state, tx, &job.kind, &job.payload, &why)
                 .await

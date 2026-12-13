@@ -24,7 +24,7 @@ paths:
       operationId: generateDocument
       x-kn-agent: {expose: tool, tier: write, gate: {system: GENERATE_DOCUMENTS}, toolset: documents}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Generates a PDF of a record by a template (`GENERATE_DOCUMENTS`).
       description: |-
         Checks, in order; the first that fails answers and nothing is written (→ Generate): the body (`400` at its pointer); the caller, a user holding `GENERATE_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held (`422 DOCUMENT_TEMPLATE_UNAVAILABLE` at `/data/attributes/template`, one answer for all four), every path valid against the current metadata (`422 DOCUMENT_TEMPLATE_STALE`); the record, readable (`404 NOT_FOUND`), and every field used visible (`422 DOCUMENT_FIELD_HIDDEN`, `meta.pointer`); the idempotency key (a replay answers `200` with `meta.replayed: true`, `409 IDEMPOTENCY_KEY_REUSED` for another template or record); the snapshot read (`422 DOCUMENT_DATA_TOO_LARGE`, `422 DOCUMENT_RECORD_HIDDEN`); the render's size, slot and hourly rate (`422 DOCUMENT_TOO_LARGE`, `503 DOCUMENT_RENDER_BUSY`, `429 DOCUMENT_RATE_LIMITED`); the render (`422 DOCUMENT_RENDER_LIMIT`, `DOCUMENT_RENDER_FAILED`, `DOCUMENT_TOO_LARGE`); the tenant's byte budget (`422 DOCUMENTS_STORAGE_FULL`).
@@ -85,7 +85,7 @@ paths:
       operationId: listDocuments
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: A record's documents the caller may read, newest first.
       description: |-
         Both filters are required (`400` at the missing parameter). A record that does not exist or that the caller cannot read is `404 NOT_FOUND`, one answer for both. Every check of C24 is a predicate of the list query, before paging, so a page is never short of readable documents. Ordered by `createdAt` descending, then `id` descending.
@@ -146,7 +146,7 @@ paths:
       operationId: getDocument
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: One document (C24).
       responses:
         '200':
@@ -170,7 +170,7 @@ paths:
       operationId: updateDocument
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/12 C22: refused to a delegated caller."}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Always refused; an issued document never changes (C22).
       description: '`403 DOCUMENT_IMMUTABLE` once the document is readable (C24); `404 NOT_FOUND` before that.'
       requestBody:
@@ -190,7 +190,7 @@ paths:
       operationId: deleteDocument
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/12 C22: refused to a delegated caller."}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: Deletes a document (`DELETE_DOCUMENTS` and update of its record, C28).
       description: |-
         `404 NOT_FOUND` when the caller cannot read it (C24); `403 FORBIDDEN` when readable without `DELETE_DOCUMENTS` or without update access to the record. A holder of both may also delete a document that fails C24 only because a field or a record it used no longer exists. The document's rows go, the tenant's usage falls and `document.deleted` is audited.
@@ -214,7 +214,7 @@ paths:
       x-kn-jsonapi: false
       x-kn-standard: ISO 32000 PDF (media type application/pdf) as an RFC 6266 attachment; failures are JSON:API error documents
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: The PDF, as an attachment download (C26).
       description: |-
         `200` with the PDF (a file, not an API document, CLAUDE.md rule 2), after C24's check, writing the `document.downloaded` audit event before the body. An `Accept` that excludes `application/pdf` is `406 NOT_ACCEPTABLE`. Every failure is a JSON:API error document.
@@ -256,7 +256,7 @@ paths:
       operationId: getDocumentPage
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: One viewer page image of a document (C27).
       description: A page read writes the `document.viewed` audit event once per reader and document per `documents.audit.view-window-seconds`.
       responses:
@@ -287,7 +287,7 @@ paths:
       operationId: listDocumentTemplateOptions
       x-kn-agent: {expose: tool, tier: read, gate: {system: GENERATE_DOCUMENTS}, toolset: documents}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/06}
+      x-kn-tree: {scope: reach}
       summary: The templates of a collection the caller may generate with (`GENERATE_DOCUMENTS`, C30).
       description: Active templates of `filter[collection]` whose `permission`, when set, the caller holds, of a collection the caller may read; ordered by `label`, then `key`. `filter[collection]` is required (`400` at the parameter). Not paged.
       parameters:
