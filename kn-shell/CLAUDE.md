@@ -221,7 +221,9 @@ before `typed()`, so `@kn/sdk` needs no new message type.
 with the private `_internalSetRoutes` and replaces the current URL: same element at the same place
 stays mounted, a renamed path moves the URL by row name, and a lost row falls to `*`. Location state
 marks that replace, so `useRouteEffects` neither moves focus nor announces, and `UnmatchedPage` skips
-its re-read. `rebuild.test.tsx › rebuild_keeps_mounted_page` guards the private API on upgrades.
+its re-read. The target is read after the swap's last await: a navigation made meanwhile (the collection
+wizard opening the record it created, whose write changed the manifest) is kept, and one still
+loading goes on in the new tree (`rebuild.test.tsx`). `rebuild.test.tsx › rebuild_keeps_mounted_page` guards the private API on upgrades.
 
 `external` targets (`isSafeExternalUrl` repeats core's rule) replace the entry when opened by path;
 links open the URL directly, in a new tab with `noopener` when `newTab`. The routes screen is
