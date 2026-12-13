@@ -130,33 +130,21 @@ async fn provision_both(tdb: &TestDatabase) {
 
 /// A migrated database with both tenants, on a stack with kn-notify as `kn migrate` leaves it
 /// (kn-dev spec p4/07 C27: kn-notify's step registers its version after core's, and this process
-/// loads the set as serve does). Without platform settings it is a copy of one template per
-/// Postgres server, provisioned once (its outbox rows still pending, as after a provision here);
-/// platform settings are written first, so those tenants are provisioned per test.
+/// loads the set as serve does): a copy of one template per Postgres server, provisioned once (its
+/// outbox rows still pending, as after a provision here). Platform settings are written into the
+/// copy, after the tenants and before the process loads its settings: provisioning both tenants
+/// per test took most of a module test's time.
 async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &[(&str, &str)]) -> TestDatabase {
     crate::testing::load_kn_notify();
-    if platform.is_empty() {
-        let sets = [crate::schema::migrations()];
-        let fingerprint = kn_db::testing::migrations_fingerprint(
-            &sets,
-            &crate::testing::template_extra("\nauthz_it two tenants with kn-notify"),
-        );
-        return TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
-            crate::testing::migrate(tdb).await;
-            crate::testing::register_kn_notify(&tdb.db()).await;
-            provision_both(tdb).await;
-        })
-        .await;
-    }
-    // Its own template: this process's distribution set holds kn-notify, so a migrate here is not
-    // what `migrated`'s template holds, and must never become it (a later test of another binary
-    // would copy kn-notify's routes and a package hash its registry does not have).
     let sets = [crate::schema::migrations()];
-    let fingerprint =
-        kn_db::testing::migrations_fingerprint(&sets, &crate::testing::template_extra("\nauthz_it with kn-notify"));
+    let fingerprint = kn_db::testing::migrations_fingerprint(
+        &sets,
+        &crate::testing::template_extra("\nauthz_it two tenants with kn-notify"),
+    );
     let tdb = TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
         crate::testing::migrate(tdb).await;
         crate::testing::register_kn_notify(&tdb.db()).await;
+        provision_both(tdb).await;
     })
     .await;
     for (key, value) in platform {
@@ -167,7 +155,6 @@ async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &
         ))
         .await;
     }
-    provision_both(&tdb).await;
     tdb
 }
 
