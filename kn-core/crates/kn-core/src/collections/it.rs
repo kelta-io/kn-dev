@@ -479,7 +479,8 @@ async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOp
             "created_at",
             "created_by",
             "updated_at",
-            "updated_by"
+            "updated_by",
+            "org_node_id"
         ]
     );
     let title = f.field(id, "projectTitle", "string").await.unwrap();
@@ -1273,10 +1274,12 @@ async fn a_row_of_another_tenant_is_refused_by_the_check(pool: PgPoolOptions, co
     let mut admin = f.tdb.admin().await;
     let insert = |tenant: Uuid| {
         let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-            "INSERT INTO \"{}\".projects (id, tenant_id, updated_at) VALUES (",
+            "INSERT INTO \"{}\".projects (id, tenant_id, org_node_id, updated_at) VALUES (",
             f.schema()
         ));
         qb.push_bind(Uuid::now_v7())
+            .push(", ")
+            .push_bind(tenant)
             .push(", ")
             .push_bind(tenant)
             .push(", now())");

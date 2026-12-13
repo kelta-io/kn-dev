@@ -176,10 +176,13 @@ impl Fixture {
             .unwrap();
         let names: String = values.iter().map(|(c, _)| format!(", {}", c.quoted())).collect();
         let mut query = QueryBuilder::<Postgres>::new(format!(
-            "INSERT INTO {} (id, tenant_id, updated_at{names}) VALUES (",
+            "INSERT INTO {} (id, tenant_id, org_node_id, updated_at{names}) VALUES (",
             tx.user_table(table).unwrap().quoted()
         ));
         query.push_bind(record);
+        query.push(", ");
+        query.push_bind(self.tenant);
+        // The tenant's root node, whose id is the tenant's (kn-dev spec p9/01).
         query.push(", ");
         query.push_bind(self.tenant);
         query.push(", '2020-01-02T03:04:05Z'");

@@ -410,7 +410,8 @@ mod tests {
         sqlx::raw_sql(
             "DROP ROLE IF EXISTS kn_core_test_bypassrls; \
              CREATE ROLE kn_core_test_bypassrls LOGIN NOINHERIT BYPASSRLS PASSWORD 'kn-core-test'; \
-             GRANT kn_platform TO kn_core_test_bypassrls",
+             GRANT kn_platform TO kn_core_test_bypassrls; \
+             GRANT kn_org_root TO kn_core_test_bypassrls",
         )
         .execute(&mut admin)
         .await

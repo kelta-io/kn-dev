@@ -61,9 +61,11 @@ async fn legacy_rows(h: &Harness, scope: &TenantScope, values: &[&str]) -> Vec<U
     for value in values {
         let id = Uuid::now_v7();
         let mut insert = QueryBuilder::<Postgres>::new(format!(
-            "INSERT INTO {table} (id, tenant_id, updated_at, title, body) VALUES ("
+            "INSERT INTO {table} (id, tenant_id, org_node_id, updated_at, title, body) VALUES ("
         ));
         insert.push_bind(id);
+        insert.push(", ");
+        insert.push_bind(scope.id().as_uuid());
         insert.push(", ");
         insert.push_bind(scope.id().as_uuid());
         insert.push(", now(), 'n', ");
@@ -146,10 +148,12 @@ async fn converts_each_tenant_in_its_tx(pool: PgPoolOptions, connect: PgConnectO
     let other_ids = legacy_rows(&h, &other, &["plain"]).await;
     let mut admin = h.tdb.admin().await;
     let mut insert = QueryBuilder::<Postgres>::new(format!(
-        "INSERT INTO {} (id, tenant_id, updated_at, title) VALUES (",
+        "INSERT INTO {} (id, tenant_id, org_node_id, updated_at, title) VALUES (",
         table(&h.scope, "notes")
     ));
     insert.push_bind(Uuid::now_v7());
+    insert.push(", ");
+    insert.push_bind(h.scope.id().as_uuid());
     insert.push(", ");
     insert.push_bind(h.scope.id().as_uuid());
     insert.push(", now(), 'empty')");

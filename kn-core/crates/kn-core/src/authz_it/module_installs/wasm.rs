@@ -625,7 +625,11 @@ async fn the_input_is_what_the_principal_reads(pool: PgPoolOptions, connect: PgC
         !seen.contains("secret-code"),
         "a hidden field reached the guest: {seen}"
     );
-    assert!(seen.contains("[\"name\"]"), "changed is projected too: {seen}");
+    // The create's stamp of `orgNode` (kn-dev spec p9/03 R24) is a change the principal reads.
+    assert!(
+        seen.contains("[\"name\", \"orgNode\"]"),
+        "changed is projected too: {seen}"
+    );
     assert!(seen.contains("|things|create|None|None|"), "{seen}");
     assert!(seen.contains("|user|"), "{seen}");
     assert!(seen.contains(&f.h.b.admin.to_string()), "{seen}");
