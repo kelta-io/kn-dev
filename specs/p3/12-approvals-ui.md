@@ -313,7 +313,7 @@ click on `flow.launch`, the author limit and the guest rules are internal tests 
 | R8, C9 | `approvals-ui.spec.ts › the timeline shows the submission, the decision and the run` |
 | R7, C10 | `approvals-ui.spec.ts › the menu counts what waits on me and follows it live` (the closed Views button's sum, then the link's count) |
 | R9, C13 | `approvals-ui.spec.ts › a view button launches a flow on its record after confirming` |
-| C13 | `approvals-ui.spec.ts › a refused flow launch starts no run` |
+| C13 | `approvals-ui.spec.ts › a refused flow launch starts no run` (since spec p8/19 R16 it fails at the `launchable-flows` read, before the dialog) |
 | C2, C12 | `approvals-ui.spec.ts › the inbox and an approval dialog have no axe violations` |
 
 ### Internal

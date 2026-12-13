@@ -825,18 +825,22 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
   test('a refused flow launch starts no run', async ({ page, request }) => {
     const target = await scratch(request);
     const record = await postRecord(request, admin, target, { title: 'claim' });
-    // An inactive flow's launch answers 409 FLOW_INACTIVE (spec p3/03 R2), even for the admin.
+    // An inactive flow is not in the caller's launchable flows, even for the admin, so the click
+    // fails at that read, before any dialog or launch (spec p8/19 R14, R16).
     const made = await flow(request, { active: false, trigger: manualOn(target.name) });
     const segment = await launchPage(request, String(made.attributes.name));
+    const launches: string[] = [];
+    page.on('request', (sent) => {
+      if (sent.method() === 'POST' && sent.url().includes('/api/flow-runs')) launches.push(sent.url());
+    });
 
     await signIn(page);
     await page.goto(uiPath(`/${segment}/${target.name}/${record.id}`));
     await page.getByRole('button', { name: 'Run flow' }).click();
-    await expect(page.getByTestId('flow-launch-dialog')).toBeVisible();
-    const refused = page.waitForResponse((reply) => reply.url().includes('/api/flow-runs') && reply.request().method() === 'POST');
-    await page.getByTestId('flow-launch-confirm').click();
-    expect((await refused).status()).toBe(409);
-    // The failure ends the action list: no toast, no resubmission and no run.
+    await expect(page.getByRole('alert').getByText('That action did not complete')).toBeVisible();
+    // The failure ends the action list: no dialog, no launch, no toast and no run.
+    await expect(page.getByTestId('flow-launch-dialog')).toHaveCount(0);
+    expect(launches).toEqual([]);
     await expect(page.getByText('Flow started')).toHaveCount(0);
     const runs = await recordRuns(request, admin, target, record.id);
     expect(runs.status, show(runs)).toBe(200);
