@@ -4,9 +4,13 @@
 //! - `GET I/mfa-factors?filter[user]=<id>`: the user's factor as a list of 0 or 1. A signed-in
 //!   session or a PAT of the issuer's tenant; a delegated, app or service token is `403`.
 //!   `filter[user]` is required and a UUID (`400` `INVALID_PARAMETER`). Another user's needs
-//!   `MANAGE_USERS` (`403`). The seed, `key_id`, `last_step` and the codes are never served.
+//!   a credential bound at the tenant's root (`403` `ORG_NODE_NOT_ENFORCED`, kn-dev spec p9/07
+//!   C9, until slice p9/07) and `MANAGE_USERS` (`403`). The seed, `key_id`, `last_step` and the
+//!   codes are never served.
 //! - `DELETE I/mfa-factors/{id}`: the reset. Only a user's code-flow access token, before the
-//!   factor is looked up; core's `MFA_RESET` admission (current `MANAGE_USERS`, the grant-holder
+//!   factor is looked up; a factor that is not the caller's (another user's or none) needs a
+//!   credential bound at the tenant's root (`403` `ORG_NODE_NOT_ENFORCED`, spec p9/07 C9); core's
+//!   `MFA_RESET` admission (current `MANAGE_USERS`, the grant-holder
 //!   protection, a platform admin across tenants); the step-up (the caller's grant's `auth_time`
 //!   within `identity.mfa.reset-max-auth-age-seconds`, else `403` `REAUTHENTICATION_REQUIRED`).
 //!   Under the user lock: the factor deleted (its codes cascade), the user's grants revoked and
@@ -149,8 +153,12 @@ pub async fn list(
     let answer = async {
         let caller = reader(&state, &ctx).await?;
         let user = user_filter(&params)?;
-        if user != caller.user_id && !(caller.platform_admin || caller.has(MANAGE_USERS)) {
-            return Err(forbidden("MANAGE_USERS is required to read another user's factor"));
+        if user != caller.user_id {
+            // Kn-dev spec p9/07 C9: another user's factor only from the root.
+            crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
+            if !(caller.platform_admin || caller.has(MANAGE_USERS)) {
+                return Err(forbidden("MANAGE_USERS is required to read another user's factor"));
+            }
         }
         let scope = ctx.scope().ok_or_else(unavailable)?;
         let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
@@ -228,6 +236,11 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
         tx.commit().await.map_err(storage)?;
         (factor.map(|f| f.user_id), auth_time)
     };
+    // Kn-dev spec p9/07 C9: a factor that is not the caller's, known or not, only from the root
+    // (an unknown one answers the same, so a node binding learns nothing of other users' ids).
+    if owner != Some(caller) {
+        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
+    }
     let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
     let tenant = ctx.id();
     // An unknown factor still passes the admission of the caller (a tenant user target is not

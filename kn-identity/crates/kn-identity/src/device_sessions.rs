@@ -6,6 +6,9 @@
 //!   The caller is a user's code-flow token on a `credential-issuance` route, so the edge signs
 //!   the token's `jti` and `current` marks the caller's own grant. `filter[user]` (and another
 //!   user's session) needs core's `DEVICE_SESSIONS` admission, else `404`, never `403`.
+//! - Every other-user branch (another `filter[user]`, a session that is not the caller's or none,
+//!   another user's sign-out) first needs a credential bound at the tenant's root, else `403`
+//!   `ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/07 C9, until slice p9/07).
 //! - The delete: in one `TenantTx` under the owner's lock, the revoke procedure on the grant
 //!   (`user-revoke`, or `admin-revoke` for another user's), and for a web grant its browser session
 //!   purged, so the shell cannot mint a new grant from it. `device-session.revoked` is staged.
@@ -224,6 +227,7 @@ pub async fn list(
         let (after, size) = page_of(&params)?;
         let user = user_filter(&params, caller.user)?;
         if user != caller.user {
+            crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
             admit(&state, &ctx, user).await?;
         }
         let fields = fields_of(&params);
@@ -269,6 +273,10 @@ async fn visible(
     let row = sql::device::by_id(&mut tx, id).await.map_err(storage)?;
     let current = current_grant(&mut tx, caller).await?;
     tx.commit().await.map_err(storage)?;
+    // Kn-dev spec p9/07 C9: a session that is not the caller's, known or not, only from the root.
+    if row.as_ref().is_none_or(|row| row.user_id != caller.user) {
+        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
+    }
     let row = row.ok_or_else(not_found)?;
     let client = listed_client(state, &row).ok_or_else(not_found)?;
     if row.user_id != caller.user {
@@ -450,6 +458,7 @@ async fn everywhere(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Res
     let (user, include_current) = parse_sign_out(body)?;
     let by_admin = user != caller.user;
     if by_admin {
+        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
         admit(state, ctx, user).await?;
     }
     let scope = ctx.scope().ok_or_else(unavailable)?;

@@ -8,8 +8,13 @@
 //! `HEAD` passes on `systemPermissions` or `readOnlySystemPermissions`; any other method on
 //! `systemPermissions` only. The source scan `scans::delegated_reads_use_via` keeps every
 //! delegated decision here.
+//!
+//! [`other_user_at_root`] is the interim guard of the per-user routes' other-user branch (kn-dev
+//! spec p9/07 C9): only a credential bound at the tenant's root acts on another user, until slice
+//! p9/07 has core judge the binding and ownership (its R25).
 
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
+use kn_jsonapi::ErrorObject;
 use kn_service::assertion::{Amr, Assertion};
 use uuid::Uuid;
 
@@ -62,6 +67,28 @@ impl Authority {
     pub fn via(&self) -> Option<Uuid> {
         self.via
     }
+}
+
+/// Kn-dev spec p9/07 C9, until slice p9/07's R25 replaces it: the other-user branch of a per-user
+/// route (`I/mfa-factors` and its reset, `I/federated-identities` and its unlink,
+/// `I/device-sessions`, `I/user-sign-outs`) is refused with `403 ORG_NODE_NOT_ENFORCED` unless
+/// the credential is bound at `tenant`'s root (whose id is the tenant's, spec p9/01 C2). An
+/// assertion without a binding is refused too. The caller's own branch never calls it.
+///
+/// # Errors
+///
+/// `403 ORG_NODE_NOT_ENFORCED` for a binding below the root, or none. The error is the route's
+/// own `ErrorObject`, as every route of this crate returns it.
+#[allow(clippy::result_large_err)]
+pub fn other_user_at_root(assertion: &Assertion, tenant: Uuid) -> Result<(), ErrorObject> {
+    if assertion.binding.is_some_and(|b| b.is_root(tenant)) {
+        return Ok(());
+    }
+    Err(ErrorObject::new(
+        StatusCode::FORBIDDEN,
+        "ORG_NODE_NOT_ENFORCED",
+        "This route is not available at the org node your sign-in is bound to",
+    ))
 }
 
 /// Whether `assertion` is a delegated request: `amr` `delegated` with its `act`.
@@ -211,6 +238,25 @@ mod tests {
             .await,
             Err(CoreError::NotFound)
         ));
+    }
+
+    /// Kn-dev spec p9/07 C9: only a root binding passes the other-user guard; a node binding or
+    /// none is `403 ORG_NODE_NOT_ENFORCED`.
+    #[test]
+    fn only_a_root_binding_acts_on_another_user() {
+        let tenant = Uuid::now_v7();
+        let user = Uuid::now_v7();
+        let mut root = assertion(tenant, user, Amr::Oidc, None);
+        assert!(other_user_at_root(&root, tenant).is_ok());
+        root.binding = Some(kn_service::assertion::Binding {
+            node: Uuid::now_v7(),
+            assignment: Uuid::now_v7(),
+        });
+        let refused = other_user_at_root(&root, tenant).unwrap_err();
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED");
+        root.binding = None;
+        assert!(other_user_at_root(&root, tenant).is_err());
     }
 
     #[test]

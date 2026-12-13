@@ -73,7 +73,10 @@ with an ERROR line.
 A device session is a live grant with a refresh family of a first-party client (connected apps'
 are in `I/app-consents`). The routes need a user's code-flow token on a `credential-issuance`
 edge route, so `current` marks the caller's own grant. `filter[user]` and another user's session
-need core's `DEVICE_SESSIONS` admission (`MANAGE_USERS`), else `404`. The delete and the sign-out
+need core's `DEVICE_SESSIONS` admission (`MANAGE_USERS`), else `404`. Before the admission, every
+other-user branch (another `filter[user]`, a session that is not the caller's or an unknown id,
+another user's sign-out) needs a credential bound at the tenant's root, else `403
+ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/07 C9, until slice p9/07). The delete and the sign-out
 run the revoke procedure in one `TenantTx` under the owner's lock (`user-revoke` or
 `admin-revoke`; `signed-out-everywhere`); a web grant's browser session is purged with it.
 Self-service sign-out everywhere keeps the current grant unless `includeCurrent`. Events:

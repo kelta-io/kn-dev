@@ -102,7 +102,9 @@ the pending request. It also holds the cookie binding and lives `link-confirm-tt
 
 - `GET I/federated-identities?filter[user]=` and `DELETE I/federated-identities/{id}`.
 - The caller signs in with a session or a PAT (`Credential::UserAssertion`). Another user's
-  identities need `MANAGE_USERS` (else `404`).
+  identities need `MANAGE_USERS` (else `404`). Anything but the caller's own (another
+  `filter[user]`, a link that is not theirs, an unknown id) first needs a credential bound at the
+  tenant's root, else `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/07 C9, until slice p9/07).
 - A grant holder's link is removed only by the holder or a platform admin (`403`).
 - An unlink runs under the user's lock. It ends the sessions whose `federatedIdentity` is the row:
   `Reason::IdentityUnlinked`, purge plus the edge's markers. It writes
