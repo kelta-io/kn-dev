@@ -149,6 +149,21 @@ pub fn method_check(method: &SignInMethod, user_type: &str, live: &[LiveAssignme
     }
 }
 
+/// Kn-dev spec p9/09 R18: the node half of [`method_check`] alone (R26 (b), (c)): refused
+/// `method-not-allowed` when the user has live assignments and the method's node and the nodes'
+/// `allowedMethods` allow none of them, whatever their profiles.
+///
+/// # Errors
+///
+/// `method-not-allowed`.
+pub fn node_check(method: &SignInMethod, live: &[LiveAssignment], user: Uuid) -> Result<(), Stop> {
+    if live.is_empty() || live.iter().any(|a| crate::assignments::node_allows(method, a)) {
+        Ok(())
+    } else {
+        Err(Stop::Refused(reasons::METHOD_NOT_ALLOWED, Some(user)))
+    }
+}
+
 /// Kn-dev spec p9/09 R35: a link is used only at the node it was made at (`None`: tenant-wide).
 ///
 /// # Errors
@@ -366,11 +381,13 @@ async fn reapply_and_offer(
 ) -> Result<(LoginMatch, Option<&'static str>), Refused> {
     let user = found.user_id;
     let mut provisioned = None;
-    // Kn-dev spec p9/09 R18: the method check before the reapply writes anything.
+    // Kn-dev spec p9/09 R18: the node half of the method check before the reapply writes
+    // anything. The profile half waits for the reapply (p5/07 C8: it may map the profile the
+    // method is offered to); a reapply creates no assignment (R17), so it cannot change this one.
     found.assignments = crate::assignments::live_of(state, ctx.id(), user, Some(found.email.as_str()))
         .await
         .map_err(|_| Stop::Unavailable)?;
-    method_check(method, &found.user_type, &found.assignments, user)?;
+    node_check(method, &found.assignments, user)?;
     if let Some(provisioning) = provider.provisioning.as_ref().filter(|p| p.reapply) {
         let answer = provision::call(
             state,
@@ -398,8 +415,8 @@ async fn reapply_and_offer(
         found.assignments = crate::assignments::live_of(state, ctx.id(), user, Some(found.email.as_str()))
             .await
             .map_err(|_| Stop::Unavailable)?;
-        method_check(method, &found.user_type, &found.assignments, user)?;
     }
+    method_check(method, &found.user_type, &found.assignments, user)?;
     Ok((found, provisioned))
 }
 

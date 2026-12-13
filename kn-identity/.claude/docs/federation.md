@@ -186,8 +186,10 @@ or claim value:
   this reason; `PROVISIONING_CEILING` is `provisioning-refused` with its code.
 - **`method-not-allowed` (R18, `link::method_check`).** The method must allow one of the user's
   live assignments: its node is the assignment's node or an ancestor (`assignments::allowed`),
-  and the node's `allowedMethods` names it. It runs before the reapply and again after it, on the
-  re-read assignments. A user with no live assignment is judged by user type only, then gets
+  and the node's `allowedMethods` names it. Its node half (`link::node_check`) runs before the
+  reapply, so a person no node allows is refused before any write; the whole check runs after
+  it, on the re-read assignments (p5/07 C8: the reapply may map the profile the method is
+  offered to, and creates no assignment). A user with no live assignment is judged by user type only, then gets
   02 R13's `access_denied` at the pick. `not-offered` stays the reason when no assignment's profile
   is offered the method.
 - **`link-node-mismatch` (R35, `link::link_node`).** A link records its provider's node
