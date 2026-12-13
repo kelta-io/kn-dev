@@ -139,7 +139,7 @@ impl Harness {
     }
 
     /// A signed request bound to `binding` instead of the subject's default.
-    async fn call_bound(
+    pub(super) async fn call_bound(
         &self,
         binding: Binding,
         method: Method,

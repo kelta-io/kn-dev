@@ -1118,6 +1118,7 @@ impl Inner {
             actor_via: call.actor_via,
             parameters: &call.parameters,
             written: call.written.as_ref(),
+            context: Some(*job.context()),
         };
         // C3: outside any transaction, so it may be dropped at the timeout.
         let prepared = tokio::time::timeout_at(until, call.tool.prepare(tool_call))
@@ -1242,6 +1243,7 @@ impl Inner {
             actor_via: run.actor_via,
             parameters: &call.parameters,
             written: None,
+            context: Some(*job.context()),
         };
         let timed_out = || {
             FlowError::new(

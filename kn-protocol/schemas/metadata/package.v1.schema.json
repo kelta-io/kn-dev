@@ -384,6 +384,28 @@
           "$ref": "#/$defs/Tenancy",
           "description": "`tenant`, or `self` for the kernel `tenants` only."
         },
+        "treeReads": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageTreeReads"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A `node` packaged collection's `treeReads` (absent: `down`)."
+        },
+        "treeScope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageTreeScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A packaged collection's tree scope (kn-dev spec p9/06 R9, R26, R30, R32): absent is `root`\n(only a root binding reaches it through the API); `node` serves `orgNode`, and its table\ncarries the tree policies of `treeReads`. A user collection's comes from its row."
+        },
         "writableBy": {
           "anyOf": [
             {
@@ -880,6 +902,36 @@
         "scope"
       ],
       "type": "object"
+    },
+    "PackageTreeReads": {
+      "description": "A packaged `node` collection's `treeReads`.",
+      "oneOf": [
+        {
+          "const": "down",
+          "description": "The binding's node and below.",
+          "type": "string"
+        },
+        {
+          "const": "down-and-up",
+          "description": "Also its ancestors' rows, read only.",
+          "type": "string"
+        }
+      ]
+    },
+    "PackageTreeScope": {
+      "description": "A packaged collection's `treeScope` (kn-dev spec p9/06 R9).",
+      "oneOf": [
+        {
+          "const": "node",
+          "description": "Rows belong to nodes.",
+          "type": "string"
+        },
+        {
+          "const": "root",
+          "description": "Only a root binding reaches the collection (the default).",
+          "type": "string"
+        }
+      ]
     },
     "PlatformFile": {
       "additionalProperties": false,
@@ -58475,7 +58527,9 @@
       ],
       "kind": "log",
       "name": "approval-requests",
-      "table": "approval_request"
+      "table": "approval_request",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "agent": {
@@ -58589,7 +58643,9 @@
       ],
       "kind": "log",
       "name": "approval-assignments",
-      "table": "approval_assignment"
+      "table": "approval_assignment",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "agent": {
@@ -60309,21 +60365,22 @@
           }
         },
         {
-          "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED or ABANDONED (C2, C9, C11).",
+          "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4).",
           "enum": [
             "ACTOR_UNAVAILABLE",
             "CREDENTIAL_REVOKED",
             "COLLECTION_GONE",
             "TIMEOUT",
             "EXHAUSTED",
-            "ABANDONED"
+            "ABANDONED",
+            "ORG_CONTEXT_ENDED"
           ],
           "name": "errorCode",
           "systemMaintained": true,
           "type": "STRING",
           "validation": {
             "maxLength": 18,
-            "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED)$"
+            "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED|ORG_CONTEXT_ENDED)$"
           }
         },
         {
@@ -60384,6 +60441,25 @@
           "serverOnly": true,
           "systemMaintained": true,
           "type": "JSON"
+        },
+        {
+          "column": "org_assignment_id",
+          "description": "The assignment the job acts through (kn-dev spec p9/06 R30, R31): the creator's at the bound node; none only at the root. Never served.",
+          "name": "orgAssignment",
+          "reference": {
+            "collection": "org-assignments"
+          },
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "bound_at",
+          "description": "When the job's node context was last seen alive (kn-dev spec p9/06 R2): its create's check. Never served.",
+          "name": "boundAt",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
         }
       ],
       "immutableFields": [
@@ -60404,6 +60480,8 @@
       ],
       "readThrough": "collectionRef",
       "table": "bulk_job",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "BULK_RECORD_JOBS"
       ]
@@ -60498,6 +60576,8 @@
       ],
       "readThrough": "collectionRef",
       "table": "bulk_job_result",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "BULK_RECORD_JOBS"
       ]

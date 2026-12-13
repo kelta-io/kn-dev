@@ -637,7 +637,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 8] = [
+    let groups: [(&str, &[&str]); 9] = [
         (
             "the org tree itself: a node's ancestry, read by the reach (spec p9/01)",
             &["org_node_closure"],
@@ -706,7 +706,6 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "config_git_save_branch",
                 "config_plan_approval",
                 "module_wasm_binding",
-                "operation_plan",
                 "package_install",
                 "package_resource",
                 "tenant_module_blob",
@@ -718,11 +717,14 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             ],
         ),
         (
-            "a bulk job's or document's own rows: reached only through their root parent \
-             (`bulk-jobs`, `documents`), which slice 06 places",
+            "an operation plan: the caller's own, served below the root only for the binding's \
+             assignment (kn-dev spec p9/06 R33)",
+            &["operation_plan"],
+        ),
+        (
+            "a document's own rows: reached only through their document, which sits at its \
+             record's node (kn-dev spec p9/06 R32); `document_attempt` is the rate ledger",
             &[
-                "bulk_job_row",
-                "document",
                 "document_attempt",
                 "document_content",
                 "document_field",

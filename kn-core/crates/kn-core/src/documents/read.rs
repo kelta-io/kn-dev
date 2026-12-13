@@ -113,7 +113,7 @@ pub(crate) async fn open<'db>(state: &'db Documents, head: &RequestHead, write: 
     let scope = gate.scope(&identity);
     let db = state.records.db();
     // Kn-dev spec p9/06 R61: the caller's binding, so a read's audit names its node and
-    // assignment (R56). The routes are root-only (p9/04): that binding is the root.
+    // assignment (R56), and reads and writes stay in the caller's reach (R32).
     let binding = gate.binding(&identity);
     let mut tx = if write {
         db.begin_tenant(&scope, binding).await

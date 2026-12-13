@@ -17,6 +17,8 @@
     "write": "direct",
     "detail": "Submit, recall and cancel, as the caller."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "collection",

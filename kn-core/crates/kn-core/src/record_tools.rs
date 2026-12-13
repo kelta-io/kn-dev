@@ -361,14 +361,19 @@ pub(crate) async fn records_exist(
 
 /// The run's identity for the documents tool `document.generate` (kn-dev spec p6/12 C29): its one
 /// caller is [`documents`], so the run-identity scan (spec p3/06 C2) keeps its two paths. `None`:
-/// the tenant answers no requests, or the actor is no user of it.
+/// the tenant answers no requests, or the actor is no user of it. With `binding` (a run below the
+/// root, kn-dev spec p9/06 R18, R32), it reads at the run's node as its assignment.
 pub(crate) fn run_identity_for_documents(
     records: &RecordsState<RecordGate>,
     tenant: kn_db::TenantId,
     actor: Uuid,
     via: Option<Uuid>,
+    binding: Option<kn_service::assertion::Binding>,
 ) -> Option<Identity> {
-    records.gate().run_identity(tenant, actor, via)
+    match binding {
+        Some(binding) => records.gate().bound_run_identity(tenant, actor, via, binding),
+        None => records.gate().run_identity(tenant, actor, via),
+    }
 }
 
 /// The record tools over `records`, keyed for the engine's tool table.

@@ -501,6 +501,16 @@ when the key says `scope: tenant`. `check_catalog`'s convention 8 refuses a data
 column, its index or exactly one set (`kn_core::testing::tree_scope_exceptions` lists the system
 tables that are not tree-scoped, each with its reason).
 
+**Surfaces at a node** (migration 0135, kn-dev spec p9/06 R26–R33). `approval_request` sits at its
+record's node and each `approval_assignment` at its request's; `bulk_job` at its creator's bound
+node, with `org_assignment_id` and `bound_at` (the R1 check: no assignment only at the root) and its
+rows and results at the job's node; `document` at its source record's node. Each carries the
+`node`/`down` policy set and the `no_<t>` index; `approval-requests`, `approval-assignments`,
+`bulk-jobs` and `bulk-job-results` are `treeScope: node` in core's package. A document's own rows
+(pages, content, fields, records, views) are reached only through it. `operation_plan` gains
+`org_assignment_id`: the drafting assignment, the only binding that lists, reads or carries out the
+plan below the root (`PLAN_MISMATCH` reason `binding`).
+
 ## Export guards (spec p2/20)
 
 `public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are

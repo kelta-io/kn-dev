@@ -10,6 +10,8 @@
     "write": "direct",
     "detail": "An approver's decision, as the caller (the assignee)."
   },
+  "treeScope": "node",
+  "treeReads": "down",
   "fields": [
     {
       "name": "request",

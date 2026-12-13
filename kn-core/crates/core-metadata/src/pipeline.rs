@@ -779,6 +779,23 @@ impl Pipeline {
         Err(crate::lock::locked())
     }
 
+    /// Kn-dev spec p9/06 R27: a move of record `id` while it has a pending approval request is
+    /// `409 RECORD_LOCKED` for every writer. The platform writers' pass and the `ADMIN_ONLY`
+    /// exemption of [`Self::lock_check`] cover field updates, never a move, so the request's node
+    /// and its record's stay equal.
+    async fn move_lock(&self, tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<(), WriteError> {
+        let Some(lock) = &self.record_lock else {
+            return Ok(());
+        };
+        if collection.origin != core_model::Origin::User {
+            return Ok(());
+        }
+        match lock.probe(tx, collection.name(), id).await? {
+            Some(_) => Err(crate::lock::locked()),
+            None => Ok(()),
+        }
+    }
+
     /// Seals protected fields with `keys` (spec p2/21 Annex A); wired once, in `main()`.
     #[must_use]
     pub fn with_field_keys(mut self, keys: Arc<FieldKeys>) -> Self {
@@ -1919,6 +1936,10 @@ impl Pipeline {
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 6a (kn-dev spec p9/03 R26, R29): a move.
         crate::placement::place(tx, &self.registry, collection, Some(&before), &mut body).await?;
+        // Kn-dev spec p9/06 R27: a record with a pending request does not move, whoever writes.
+        if crate::placement::moved(Some(&before), &body) {
+            self.move_lock(tx, collection, id).await?;
+        }
         // 6b.
         let saved = match self.stage(request, collection, session) {
             Some((runtime, call)) => runtime.before_save(call, tx, Some(&before), &mut body).await?,

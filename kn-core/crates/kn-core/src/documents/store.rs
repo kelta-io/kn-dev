@@ -343,9 +343,32 @@ pub(crate) async fn add_usage(tx: &mut TenantTx<'_>, delta: i64) -> Result<(), s
     Ok(())
 }
 
+/// The node record `record` of user collection `collection` sits at, read through `tx`'s binding
+/// (kn-dev spec p9/06 R32); `None` when the binding does not read it.
+pub(crate) async fn record_node(
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    record: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let table = tx
+        .user_table(collection)
+        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?
+        .quoted();
+    let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+        "SELECT t.{} FROM {table} AS t WHERE t.tenant_id = ",
+        core_model::tree::ORG_NODE_COLUMN
+    ));
+    qb.push_bind(tx.tenant().as_uuid())
+        .push(" AND t.id = ")
+        .push_bind(record);
+    qb.build_query_scalar().fetch_optional(tx.conn()).await
+}
+
 /// A document to insert with its bytes, pages, fields and records (step 9).
 pub(crate) struct NewDocument<'a> {
     pub(crate) row: &'a Row,
+    /// The source record's node at generation (kn-dev spec p9/06 R32).
+    pub(crate) org_node: Uuid,
     pub(crate) idempotency_key: Option<&'a str>,
     pub(crate) pdf: &'a [u8],
     pub(crate) pages: &'a [(i32, i32, i32, Vec<u8>)],
@@ -360,8 +383,8 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &NewDocument<'_>) -> Resu
     let inserted = sqlx::query(
         "INSERT INTO document (id, tenant_id, name, template, template_version, collection, record, locale, time_zone, \
          page_count, byte_size, sha256, viewer_pages, warnings, generated_by, actor_via, generated_via, flow_run, \
-         idempotency_key, stored_bytes, created_by, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $15, $15) \
+         idempotency_key, stored_bytes, created_by, updated_by, org_node_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $15, $15, $21) \
          ON CONFLICT (tenant_id, generated_by, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
     )
     .bind(row.id)
@@ -384,6 +407,7 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &NewDocument<'_>) -> Resu
     .bind(row.flow_run)
     .bind(new.idempotency_key)
     .bind(row.stored_bytes)
+    .bind(new.org_node)
     .execute(tx.conn())
     .await?
     .rows_affected();

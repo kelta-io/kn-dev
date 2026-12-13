@@ -12,8 +12,8 @@
     },
     {
       "name": "approval-assignments",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "approval-processes",
@@ -22,8 +22,8 @@
     },
     {
       "name": "approval-requests",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "audit-events",
@@ -37,13 +37,13 @@
     },
     {
       "name": "bulk-job-results",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "bulk-jobs",
-      "treeReads": null,
-      "treeScope": "root"
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "collections",
