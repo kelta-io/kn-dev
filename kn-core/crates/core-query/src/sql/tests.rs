@@ -209,8 +209,14 @@ fn reach_renders_array_and_subquery() {
         node,
         up: false,
     });
-    let down = kn_db::policy::reach_expression(r#""t"."org_node_id""#, "$3", "$4", false);
-    assert!(sql.ends_with(&format!(r#""t"."name" = $2 AND ({down})"#)), "{sql}");
+    // kn-db's E2 (`policy::reach_expression`), built with sea-query so every value is bound.
+    let arm = |pick: &str, at: &str, tenant: &str, node: &str| {
+        format!(
+            r#""t"."org_node_id" IN (SELECT "c"."{pick}" FROM "public"."org_node_closure" AS "c" WHERE "c"."tenant_id" = {tenant} AND "c"."{at}" = {node})"#
+        )
+    };
+    let down = arm("descendant_id", "ancestor_id", "$3", "$4");
+    assert!(sql.ends_with(&format!(r#""t"."name" = $2 AND {down}"#)), "{sql}");
     assert_eq!(
         &values.0.0[2..],
         [sea_query::Value::Uuid(Some(TENANT)), sea_query::Value::Uuid(Some(node))],
@@ -223,14 +229,12 @@ fn reach_renders_array_and_subquery() {
         node,
         up: true,
     });
-    let down = kn_db::policy::reach_expression(r#""t"."org_node_id""#, "$3", "$4", false);
-    let ancestors = kn_db::policy::reach_expression(r#""t"."org_node_id""#, "$5", "$6", true);
-    let ancestors = &ancestors[ancestors.find(" OR ").unwrap()..];
+    let down = arm("descendant_id", "ancestor_id", "$3", "$4");
+    let ancestors = arm("ancestor_id", "descendant_id", "$5", "$6");
     assert!(
-        sql.ends_with(&format!(r#""t"."name" = $2 AND (({down}{ancestors})"#)),
+        sql.ends_with(&format!(r#""t"."name" = $2 AND ({down} OR {ancestors})"#)),
         "{sql}"
     );
-    assert!(sql.contains("c.descendant_id = $6"), "the ancestors' arm: {sql}");
     // Each arm binds the tenant and the node again: every placeholder has its value.
     assert_eq!(
         &values.0.0[2..],
