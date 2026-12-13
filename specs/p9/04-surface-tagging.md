@@ -1,6 +1,9 @@
 # P9.04 — Fail-closed surface tagging
 
-> **Status:** 🔵 Building on `feature/p9-04-surface-tagging`, stacked on p9/03's PR. Craig decided
+> **Status:** ✅ Built in #1050 (stacked on p9/03's #1048). The org-tree suite with
+> `KN_SLICES=p9/01,p9/02,p9/03,p9/04` passed 74 cases, failed none and skipped 148 on a local all-in-one test
+> stack (all 8 of this slice's, and `switch.spec.ts`'s allow-list case with `/api/me/permissions`
+> open). Craig decided
 > §5 Q1–Q3 as recommended ("accept all three recommendations", 2026-12-13): the caller's own
 > routes open as `self`, a person bound below the root may mint a PAT, and telemetry and mail and
 > push logs stay `root-only`. The reviewer bot reviewed it at `06c3c5ea3` (4 blockers, 8 should
