@@ -2,7 +2,7 @@
  * P9.10 — custom hosts at the edge and in kn-identity: resolution without the slug, what a custom
  * host serves, TLS and SNI, the SPA's callback, the host node's brand and preferred assignment
  * (spec: kn-dev/specs/p9/10-custom-domains.md → Resolving a host, kn-identity: R6, R15, R19–R22,
- * R24, R25, R27, R29–R31, C9, C10). Kelta Next suite, black-box.
+ * R24, R25, R27–R31, C7–C10, C19). Kelta Next suite, black-box.
  * Environment: support/org-tree.ts, support/sign-in.ts and support/domains.ts. Every case but one
  * needs DNS_STAND_IN_URL (an ACTIVE host needs its proof). EDGE_TLS_URL opens the TLS cases and
  * sends every custom-host request through the TLS listener; OIDC_* with OIDC_SPA_CLIENT_ID open
@@ -10,7 +10,6 @@
  */
 import { test, expect, type APIRequestContext } from '@playwright/test';
 
-import { credentialRequest, credentialText } from '../../support/credential-results';
 import {
   admin,
   call,
@@ -41,7 +40,7 @@ import {
   edgeUrl,
   errorCodes,
   eventually,
-  handshakes,
+  handshake,
   hostRequest,
   jsonOf,
   SPA_WAIT,
@@ -56,7 +55,6 @@ import {
   Browser,
   choose,
   claimsOf,
-  discovery,
   follow,
   issuer,
   authorizeUrl,
@@ -64,11 +62,11 @@ import {
   oidcClient,
   pickerOf,
   profileIdOf,
-  reach,
   retire,
   signIn,
   SIGN_IN_WAIT,
   type OidcClient,
+  type Person,
   type Stop,
   type Flow,
 } from '../support/sign-in';
@@ -95,29 +93,69 @@ async function firstStop(playwright: Parameters<Parameters<typeof test>[2]>[0]['
   }
 }
 
-/** Redeems a code of the SPA with the `Origin` of its custom host (spec R28: the refresh cookie's check). */
-async function redeemAt(request: APIRequestContext, stop: Stop, flow: Flow, origin: string): Promise<Record<string, unknown>> {
+interface HostTokens {
+  readonly status: number;
+  readonly json: Record<string, unknown>;
+  /** The refresh cookie's `Set-Cookie` line, or null. */
+  readonly cookie: string | null;
+}
+
+/** The refresh cookie's `Set-Cookie` line (spec p1/09b: `__Secure-kn_rt`, or `kn_rt` on http). */
+function refreshCookieOf(headers: Record<string, string | string[] | undefined>): string | null {
+  const lines = headers['set-cookie'];
+  const all = Array.isArray(lines) ? lines : lines === undefined ? [] : [lines];
+  return all.find((line) => /^(__Secure-)?kn_rt=/.test(line)) ?? null;
+}
+
+/**
+ * A token request through the custom host's `refresh` route (spec R21, R28), as the SPA sends it:
+ * its `Origin`, a form body. Never prints the answer's text: it holds tokens.
+ */
+async function hostToken(host: string, form: Record<string, string>, cookie?: string): Promise<HostTokens> {
+  const answer = await hostRequest({
+    host,
+    path: '/oauth2/token',
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      Origin: `https://${host}`,
+      ...(cookie === undefined ? {} : { Cookie: cookie }),
+    },
+    body: new URLSearchParams(form).toString(),
+  });
+  return { status: answer.status, json: jsonOf(answer), cookie: refreshCookieOf(answer.headers) };
+}
+
+/** Redeems the SPA's code through the custom host's token path (spec R26, R28). */
+async function redeemOnHost(host: string, stop: Stop, flow: Flow): Promise<HostTokens> {
   expect(stop.callback, `no callback; stopped on ${stop.page.status}: ${stop.page.text.slice(0, 300)}`).not.toBeNull();
-  const document = await discovery(request);
-  const url = String(document.token_endpoint);
-  const response = await credentialRequest(reach(url), () =>
-    request.post(reach(url), {
-      form: {
-        grant_type: 'authorization_code',
-        code: (stop.callback as URL).searchParams.get('code') ?? '',
-        redirect_uri: flow.client.redirectUri,
-        client_id: flow.client.clientId,
-        code_verifier: flow.verifier,
-      },
-      headers: { Accept: 'application/json', Origin: origin },
-      failOnStatusCode: false,
-      maxRedirects: 0,
-    }),
-  'POST');
-  const text = await credentialText(response);
-  expect(response.status(), text.slice(0, 300)).toBe(200);
-  const parsed: unknown = JSON.parse(text);
-  return isRecord(parsed) ? parsed : {};
+  const answer = await hostToken(host, {
+    grant_type: 'authorization_code',
+    code: (stop.callback as URL).searchParams.get('code') ?? '',
+    redirect_uri: flow.client.redirectUri,
+    client_id: flow.client.clientId,
+    code_verifier: flow.verifier,
+  });
+  expect(answer.status, `redeem through ${host}: ${String(answer.json.error ?? '')}`).toBe(200);
+  return answer;
+}
+
+/** Signs `person` in through the SPA with its callback on `host`, picking `assignmentId` if asked. */
+async function signInOnHost(
+  playwright: Parameters<Parameters<typeof test>[2]>[0]['playwright'],
+  request: APIRequestContext,
+  host: string,
+  person: Person,
+): Promise<{ stop: Stop; flow: Flow }> {
+  const browser = await Browser.open(playwright);
+  try {
+    const spa = spaAt(host);
+    const { url, flow } = await authorizeUrl(request, spa);
+    return { stop: await follow(browser, url, spa, person), flow };
+  } finally {
+    await browser.dispose();
+  }
 }
 
 test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
@@ -144,9 +182,12 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
 
   test.describe('with an active host', () => {
     test.skip(dnsStandIn === null, DNS_WAIT);
+    // Above the suite's 300 s: activating a host waits for its checks and, with TLS, its certificate.
+    test.describe.configure({ timeout: 300_000 + CERT_BOUND_MS });
 
     test('an active host serves its tenant without the slug', async ({ request }) => {
-      // R20, R21, R25, C9, C10: /api/me on the host is tenant A's, with a token minted on the platform host
+      // R20, R21, R25, C9, C10, C19: /api/me on the host is tenant A's, with a token minted on the platform host,
+      // with or without the holder's slug
       const root = await ownTenantId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
@@ -163,8 +204,11 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
         expect(onHost.status, onHost.text.slice(0, 300)).toBe(200);
         const data = jsonOf(onHost).data;
         expect(isRecord(data) ? data.id : null, "the same caller, in tenant A").toBe(resourceOf(me).id);
+        // C19: the holder's own slug may stay in the path, so JSON:API links (/{slug}/api/…) work on the host
         const withSlug = await hostRequest({ host, path: `/${slugOfA()}/api/me`, token: admin.token });
-        expect(withSlug.status, 'the slug is implied: a path that repeats it is not the API').not.toBe(200);
+        expect(withSlug.status, withSlug.text.slice(0, 300)).toBe(200);
+        const linked = jsonOf(withSlug).data;
+        expect(isRecord(linked) ? linked.id : null).toBe(resourceOf(me).id);
       } finally {
         await dropDomains(request, owned);
         await clearProofs(proofs);
@@ -196,7 +240,8 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     });
 
     test('only the refresh path of the issuer answers on the host', async ({ request }) => {
-      // R21, C8: /oauth2/token reaches kn-identity (an OAuth error, not the edge's 404); authorize and discovery do not answer
+      // R21, C8: /oauth2/token reaches kn-identity (an OAuth error, not the edge's 404); authorize, discovery
+      // and kn-identity's pages never reach kn-identity: like any unknown path they reach the shell's page
       const root = await ownTenantId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
@@ -218,14 +263,10 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
         expect(token.status, token.text.slice(0, 200)).toBe(400);
         expect(typeof jsonOf(token).error, "kn-identity's OAuth error").toBe('string');
         for (const path of ['/oauth2/authorize?client_id=x', '/.well-known/openid-configuration', '/login']) {
-          const answer = await hostRequest({ host, path, headers: { Accept: 'application/vnd.api+json' } });
-          if (path === '/login') {
-            // the shell's own login page answers (a tenant route); kn-identity's never does
-            expect(answer.text, `${path} is not kn-identity's sign-in form`).not.toMatch(/name=["']password["']/);
-            continue;
-          }
-          expect(answer.status, `${path}: ${answer.text.slice(0, 200)}`).toBe(404);
-          expect(errorCodes(answer)).toContain('NOT_FOUND');
+          const answer = await hostRequest({ host, path, headers: { Accept: 'text/html' } });
+          expect(answer.headers.location, `${path} does not redirect to a sign-in`).toBeUndefined();
+          expect(jsonOf(answer).issuer, `${path} is not kn-identity's discovery`).toBeUndefined();
+          expect(answer.text, `${path} is not kn-identity's sign-in form`).not.toMatch(/name=["']password["']/);
         }
       } finally {
         await dropDomains(request, owned);
@@ -263,8 +304,8 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
         await eventually(() => hostRequest({ host, path: '/ui/shell/host.json' }), (answer) => answer.status === 200, SETTLE_MS);
         expectStatus(await deleteDomain(request, row.id), 204);
         if (edgeTlsUrl !== null) {
-          const gone = await eventually(() => handshakes(host), (ok) => !ok, SETTLE_MS);
-          expect(gone, 'no certificate is presented for a removed host').toBe(false);
+          const gone = await eventually(() => handshake(host), (ended) => ended === 'refused', SETTLE_MS);
+          expect(gone, 'no certificate is presented for a removed host').toBe('refused');
         } else {
           const after = await eventually(() => hostRequest({ host, path: '/ui/shell/host.json' }), (answer) => answer.status === 404, SETTLE_MS);
           expect(after.status).toBe(404);
@@ -278,7 +319,6 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     test('the host gets a certificate from the CA', async ({ request }) => {
       // R15, R22, C5, C6: the TLS listener presents a certificate for exactly the host, chained to the test CA
       test.skip(edgeTlsUrl === null, TLS_WAIT);
-      test.setTimeout(CERT_BOUND_MS + 60_000);
       const root = await ownTenantId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
@@ -299,7 +339,6 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     test('SNI must match Host', async ({ request }) => {
       // R22: Host ≠ SNI is 421; the plain listener misdirects a custom host; an unknown SNI fails the handshake
       test.skip(edgeTlsUrl === null, TLS_WAIT);
-      test.setTimeout(CERT_BOUND_MS + 60_000);
       const root = await ownTenantId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
@@ -312,7 +351,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
         expect(errorCodes(crossed)).toContain('MISDIRECTED_REQUEST');
         const plain = await hostRequest({ host, path: '/ui/shell/host.json', via: 'plain' });
         expect(plain.status, 'a custom host on the plain listener').toBe(421);
-        expect(await handshakes(testHost('h8-unknown')), 'no default certificate').toBe(false);
+        expect(await handshake(testHost('h8-unknown')), 'no default certificate: a TLS alert').toBe('refused');
       } finally {
         await dropDomains(request, owned);
         await clearProofs(proofs);
@@ -408,20 +447,49 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
           try {
             const first = await signIn(browser, oidcClient as OidcClient, person, { prompt: 'select_account' });
             await choose(browser, first.stop.page, oidcClient as OidcClient, rootRow.id);
-            const spa = spaAt(host);
-            const { url, flow } = await authorizeUrl(request, spa);
-            const stop = await follow(browser, url, spa, person);
-            expect(pickerOf(stop.page), 'no picker: one live assignment at or below the host node').toBeNull();
-            const answer = await redeemAt(request, stop, flow, `https://${host}`);
-            expect(claimsOf(String(answer.access_token)).org_assignment).toBe(atNode);
           } finally {
             await browser.dispose();
           }
+          const { stop, flow } = await signInOnHost(playwright, request, host, person);
+          expect(pickerOf(stop.page), 'no picker: one live assignment at or below the host node').toBeNull();
+          const answer = await redeemOnHost(host, stop, flow);
+          expect(claimsOf(String(answer.json.access_token)).org_assignment).toBe(atNode);
         } finally {
           await retire(request, users);
           await dropDomains(request, owned);
           await clearProofs(proofs);
           await cleanUp(request, admin, [reseller], shapeTypeNames(types));
+        }
+      });
+
+      test('the refresh cookie lives on the host', async ({ playwright, request }) => {
+        // R28, C7, C8: redeemed and refreshed through the host; the cookie's Path is /oauth2/ there,
+        // and the tokens' iss is still the tenant's issuer
+        const root = await ownTenantId(request, admin);
+        const owned: string[] = [];
+        const proofs: string[] = [];
+        const users: string[] = [];
+        try {
+          const person = await newPerson(playwright, request, 'Standard User');
+          users.push(person.id);
+          const host = testHost('h12');
+          await activate(request, host, root, owned, proofs);
+          const { stop, flow } = await signInOnHost(playwright, request, host, person);
+          const redeemed = await redeemOnHost(host, stop, flow);
+          expect(redeemed.json.refresh_token, 'the SPA gets its refresh token as a cookie only').toBeUndefined();
+          expect(redeemed.cookie, 'the refresh cookie is set').not.toBeNull();
+          expect(redeemed.cookie as string).toMatch(/;\s*Path=\/oauth2\/(;|$)/i);
+          expect(redeemed.cookie as string).not.toMatch(/;\s*Domain=/i);
+          expect(claimsOf(String(redeemed.json.access_token)).iss, 'one issuer per tenant (C7)').toBe(issuer);
+          const pair = (redeemed.cookie as string).split(';')[0];
+          const refreshed = await hostToken(host, { grant_type: 'refresh_token', client_id: spaClientId as string }, pair);
+          expect(refreshed.status, `refresh through ${host}: ${String(refreshed.json.error ?? '')}`).toBe(200);
+          expect(claimsOf(String(refreshed.json.access_token)).iss).toBe(issuer);
+          expect(refreshed.cookie, 'the refresh rotates the cookie').not.toBeNull();
+        } finally {
+          await retire(request, users);
+          await dropDomains(request, owned);
+          await clearProofs(proofs);
         }
       });
     });

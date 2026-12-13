@@ -10,6 +10,7 @@ import { test, expect } from '@playwright/test';
 
 import {
   admin,
+  adminSetting,
   ALLOW_MUTATION,
   call,
   checkHeadroom,
@@ -27,6 +28,7 @@ import {
   restoreTenantValue,
   RUN,
   setTenantValue,
+  SETTLE_MS,
   shapeTypeNames,
   shapeTypes,
   tenantB,
@@ -35,6 +37,7 @@ import {
 import {
   activate,
   addDomain,
+  checkDomainHeadroom,
   checksOf,
   checkUntil,
   clearProofs,
@@ -44,6 +47,7 @@ import {
   DOMAINS,
   domainRow,
   dropDomains,
+  eventually,
   getDomain,
   patchDomain,
   postCheck,
@@ -60,6 +64,7 @@ const MAX_DOMAINS = 'quota.max-custom-domains';
 test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   test.beforeAll(async ({ request }) => {
     await checkHeadroom(request);
+    await checkDomainHeadroom(request);
   });
 
   test('an add is pending and names its proof', async ({ request }) => {
@@ -87,7 +92,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   });
 
   test('a host that is not an ASCII host name is refused', async ({ request }) => {
-    // R1: one label, a trailing dot, a wildcard, a port, a scheme, a path, IP literals, a long label, non-ASCII, a broken A-label
+    // R1: one label, a trailing dot, a wildcard, a port, a scheme, a path, IP literals, a long label,
+    // non-ASCII, a broken A-label, a reserved hyphen label; an empty host is `required`
     const root = await ownTenantId(request, admin);
     const owned: string[] = [];
     try {
@@ -104,9 +110,10 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
         `-dash-${RUN}.example.test`,
         `under_score-${RUN}.example.test`,
         `bücher-${RUN}.example.test`,
-        `xn--zz-${RUN}.example.test`,
+        // `xn--a` decodes to U+0080, a control character IDNA 2008 disallows: invalid in every run
+        `xn--a.bad-${RUN}.example.test`,
+        `ab--cd.hyphen-${RUN}.example.test`,
         `space ${RUN}.example.test`,
-        '',
       ];
       for (const host of bad) {
         const result = await postDomain(request, admin, host, root);
@@ -115,6 +122,11 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
         }
         expectError(result, 400, 'invalidHost', '/data/attributes/host');
       }
+      const empty = await postDomain(request, admin, '', root);
+      if (empty.status === 201) {
+        owned.push(resourceOf(empty).id);
+      }
+      expectError(empty, 400, 'required', '/data/attributes/host');
     } finally {
       await dropDomains(request, owned);
     }
@@ -207,7 +219,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   });
 
   test("another tenant's domain is not found", async ({ request }) => {
-    // R35: by id, another tenant's row is 404 for a read, a change, a check and a delete
+    // R35, R11: by id, another tenant's row is 404 for a read, a change and a delete; a check naming it is 400 reference
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const other = tenantB as NonNullable<typeof tenantB>;
     const rootB = await ownTenantId(request, other);
@@ -215,7 +227,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     try {
       const row = await addDomain(request, testHost('d5'), rootB, ownedB, other);
       expectStatus(await getDomain(request, admin, row.id), 404);
-      expect([404, 400]).toContain((await postCheck(request, admin, row.id)).status);
+      expectStatus(await call(request, admin, 'PATCH', `/api/${DOMAINS}/${row.id}`, { data: { type: DOMAINS, id: row.id, attributes: {} } }), 404);
+      expectError(await postCheck(request, admin, row.id), 400, 'reference', '/data/relationships/domain');
       expectStatus(await call(request, admin, 'DELETE', `/api/${DOMAINS}/${row.id}`), 404);
       expect((await domainRow(request, row.id, other)).attributes.status, 'untouched').toBe('PENDING');
     } finally {
@@ -269,8 +282,11 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     const owned: string[] = [];
     try {
       const row = await addDomain(request, testHost('d8'), root, owned);
+      await checkUntil(request, admin, row.id, 'RECORD_MISSING');
+      expect((await checksOf(request, row.id)).length, 'the check is listed').toBeGreaterThan(0);
       expectStatus(await call(request, admin, 'DELETE', `/api/${DOMAINS}/${row.id}`), 204);
       expectStatus(await getDomain(request, admin, row.id), 404);
+      expect(await checksOf(request, row.id), 'its checks went with it').toEqual([]);
     } finally {
       await dropDomains(request, owned);
     }
@@ -388,7 +404,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   });
 
   test('the DNS owner moves the host to another tenant', async ({ request }) => {
-    // R12, C4: A's proof removed and B's published → B ACTIVE, A LAPSED (taken-over), at once
+    // R12, C4: A's proof removed and B's published → TAKEOVER_PENDING, then, after
+    // domains.takeover.confirm-seconds (a few seconds on the domains overlay), B ACTIVE and A LAPSED (taken-over)
     test.skip(dnsStandIn === null || tenantB === null, `${DNS_WAIT}; and tenant B`);
     const other = tenantB as NonNullable<typeof tenantB>;
     const rootA = await ownTenantId(request, admin);
@@ -402,9 +419,18 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
       const b = await addDomain(request, host, rootB, ownedB, other);
       await clearTxt(proofOf(a).recordName);
       await publishTxt(proofOf(b).recordName, proofOf(b).recordValue);
+      const first = await postCheck(request, other, b.id);
+      expectStatus(first, 201);
+      expect(resourceOf(first).attributes.result, 'one check never moves a host').toBe('TAKEOVER_PENDING');
+      expect(JSON.stringify(first.body), 'TAKEOVER_PENDING never names the holder').not.toContain(a.id);
+      expect((await domainRow(request, a.id)).attributes.status, 'A holds until confirmed').toBe('ACTIVE');
       await checkUntil(request, other, b.id, 'VERIFIED');
       expect((await domainRow(request, b.id, other)).attributes.status).toBe('ACTIVE');
-      const lapsed = await domainRow(request, a.id);
+      const lapsed = await eventually(
+        () => domainRow(request, a.id),
+        (row) => row.attributes.status === 'LAPSED',
+        SETTLE_MS,
+      );
       expect(lapsed.attributes.status).toBe('LAPSED');
       expect(lapsed.attributes.lapsedReason).toBe('taken-over');
     } finally {
@@ -422,9 +448,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     const saved = await tenantValue(request, operator, tenantId, MAX_DOMAINS);
     const owned: string[] = [];
     try {
-      const listed = await call(request, admin, 'GET', `/api/${DOMAINS}`);
-      expectStatus(listed, 200);
-      const used = resourcesOf(listed).length;
+      const used = (((await adminSetting(request, admin, MAX_DOMAINS)).meta.usage as { used?: number } | undefined)?.used) ?? 0;
       await setTenantValue(request, operator, tenantId, MAX_DOMAINS, used + 1);
       await addDomain(request, testHost('d15'), tenantId, owned);
       const refused = await postDomain(request, admin, testHost('d15b'), tenantId);

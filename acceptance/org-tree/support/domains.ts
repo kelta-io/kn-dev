@@ -21,6 +21,8 @@
  *   OIDC_SPA_CLIENT_ID optional. The platform SPA's client id (rule `origin-tenant-callback`, spec
  *                      p1/09a). The redirect-URI, branding and pick cases skip without it.
  *   CERT_BOUND_MS      optional, default 120000. How long a certificate may take to be issued.
+ *   CHECK_SPACING_MS   optional, default 11000. The wait between two checks of one domain: past the
+ *                      stack's `domains.check.min-interval-seconds` (default 10 s, spec R11).
  *
  * Hosts are `<tag>-<run>.domains.example.test`: unique per run, under a reserved TLD (RFC 2606).
  * Every case deletes the domains it added.
@@ -32,7 +34,7 @@ import type { TLSSocket } from 'node:tls';
 
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, expectStatus, isRecord, resourceOf, resourcesOf, RUN, sleep, type ApiResult, type Client, type Resource } from './org-tree';
+import { admin, adminSetting, call, expectStatus, isRecord, resourceOf, resourcesOf, RUN, sleep, type ApiResult, type Client, type Resource } from './org-tree';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -62,6 +64,28 @@ export const spaClientId: string | null = optional('OIDC_SPA_CLIENT_ID');
 export const SPA_WAIT = "needs OIDC_SPA_CLIENT_ID, the platform SPA's client (rule origin-tenant-callback)";
 
 export const CERT_BOUND_MS = Number(optional('CERT_BOUND_MS') ?? '120000');
+const CHECK_SPACING_MS = Number(optional('CHECK_SPACING_MS') ?? '11000');
+
+/** Adds a run makes for tenant A, with margin: the suite's adds, and a retry's. */
+export const DOMAIN_HEADROOM = 70;
+
+/**
+ * Tenant A must allow the suite's domains (spec R8, §5 Q4): FREE allows none, and the tier above
+ * allows 20 adds a day. Fail once, up front, with the reason, as checkHeadroom does for nodes.
+ */
+export async function checkDomainHeadroom(request: APIRequestContext): Promise<void> {
+  for (const key of ['quota.max-custom-domains', 'quota.custom-domain-adds-per-day']) {
+    const setting = await adminSetting(request, admin, key);
+    const limit = setting.resource.attributes.value;
+    const used = (setting.meta.usage as { used?: number } | undefined)?.used ?? 0;
+    if (typeof limit === 'number' && limit - used < DOMAIN_HEADROOM) {
+      throw new Error(
+        `tenant A has room for ${limit - used} more under ${key} (${limit}, ${used} used); the suite needs ${DOMAIN_HEADROOM}: ` +
+          'raise its tenant value (null is unlimited) for the run',
+      );
+    }
+  }
+}
 
 /** A host unique to this run and case. */
 export function testHost(tag: string): string {
@@ -191,16 +215,22 @@ export async function clearProofs(names: readonly string[]): Promise<void> {
   }
 }
 
-/** Runs checks until one answers `result`, spacing them past the throttle (spec R11). */
+/**
+ * Runs checks until one answers `result`, spacing them past the throttle (spec R11). A `429`
+ * (a check of this domain moments ago) is waited out and not counted as a try.
+ */
 export async function checkUntil(request: APIRequestContext, client: Client, domainId: string, result: string, tries = 6): Promise<Resource> {
   let last: ApiResult | null = null;
+  let throttled = 0;
   for (let attempt = 0; attempt < tries; attempt++) {
     last = await postCheck(request, client, domainId);
     if (last.status === 201 && resourceOf(last).attributes.result === result) {
       return resourceOf(last);
     }
-    // Past `domains.check.min-interval-seconds`'s default (10 s), so the next check is not a 429.
-    await sleep(11_000);
+    if (last.status === 429 && throttled++ < tries) {
+      attempt--;
+    }
+    await sleep(CHECK_SPACING_MS);
   }
   throw new Error(`no ${result} check for ${domainId}: last ${JSON.stringify(last?.body)}`);
 }
@@ -282,26 +312,38 @@ export function hostRequest(spec: HostRequest): Promise<HostAnswer> {
     headers,
     setHost: false,
     timeout: 15_000,
+    // A fresh connection per request: a pooled TLS socket would skip the handshake a case checks.
+    agent: false as const,
   };
   return new Promise((resolve, reject) => {
+    // Read on `secureConnect`, while the socket is certainly this request's and still open.
+    let altNames: string | null = null;
+    let authorized: boolean | null = null;
     const done = (response: import('node:http').IncomingMessage): void => {
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
       response.on('end', () => {
-        const socket = response.socket as TLSSocket;
-        const peer = tls && typeof socket.getPeerCertificate === 'function' ? socket.getPeerCertificate() : null;
         resolve({
           status: response.statusCode ?? 0,
           headers: response.headers,
           text: Buffer.concat(chunks).toString('utf8'),
-          altNames: peer === null ? null : (peer.subjectaltname ?? null),
-          authorized: tls ? socket.authorized : null,
+          altNames,
+          authorized,
         });
       });
     };
     const sent = tls
       ? httpsRequest({ ...options, servername: spec.servername ?? spec.host, rejectUnauthorized: false, ca: testCa ?? undefined }, done)
       : httpRequest(options, done);
+    if (tls) {
+      sent.on('socket', (socket) => {
+        (socket as TLSSocket).once('secureConnect', () => {
+          const tlsSocket = socket as TLSSocket;
+          altNames = tlsSocket.getPeerCertificate().subjectaltname ?? null;
+          authorized = tlsSocket.authorized;
+        });
+      });
+    }
     sent.on('timeout', () => sent.destroy(new Error(`request for ${spec.host}${spec.path} timed out`)));
     sent.on('error', reject);
     if (spec.body !== undefined) {
@@ -311,13 +353,22 @@ export function hostRequest(spec: HostRequest): Promise<HostAnswer> {
   });
 }
 
-/** Whether a TLS handshake for `servername` on the TLS listener completes at all. */
-export async function handshakes(servername: string): Promise<boolean> {
+/**
+ * How a TLS handshake for `servername` on the TLS listener ends: `completed`, `refused` (a TLS
+ * alert from the edge, as spec R22's `unrecognized_name`), or a thrown error for anything else (a
+ * refused connection, a timeout), so a dead listener never passes for a refusal.
+ */
+export async function handshake(servername: string): Promise<'completed' | 'refused'> {
   try {
     await hostRequest({ host: servername, path: '/ui/shell/host.json', via: 'tls', servername });
-    return true;
-  } catch {
-    return false;
+    return 'completed';
+  } catch (error) {
+    const code = String((error as { code?: unknown }).code ?? '');
+    const message = String((error as { message?: unknown }).message ?? '');
+    if (/^ERR_SSL_/.test(code) || /alert/i.test(message)) {
+      return 'refused';
+    }
+    throw error;
   }
 }
 
