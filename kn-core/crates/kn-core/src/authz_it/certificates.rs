@@ -168,12 +168,11 @@ pub(crate) async fn the_keys_are_platform_credentials(pool: PgPoolOptions, conne
         assert!(envelope.starts_with(b"KV"), "a vault envelope");
         assert!(!String::from_utf8_lossy(envelope).contains("PRIVATE KEY"));
     }
-    let credentials: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM platform_credential) + (SELECT count(*) FROM credential)",
-    )
-    .fetch_one(&mut admin)
-    .await
-    .unwrap();
+    let credentials: i64 =
+        sqlx::query_scalar("SELECT (SELECT count(*) FROM platform_credential) + (SELECT count(*) FROM credential)")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
     assert_eq!(credentials, 0, "no credential row holds them");
     audited(&h, &h.b, "domain-certificate.issued", 1).await;
 }
