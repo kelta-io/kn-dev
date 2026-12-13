@@ -1011,9 +1011,9 @@ mod tests {
             concat!(
                 "INSERT INTO ",
                 $table,
-                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason) \
+                " (partition, seq, id, tenant_id, kind, headers, payload, created_at, dead_at, reason, org_node_id) \
                  VALUES (3, 41, $1, '00000000-0000-7000-8000-00000000000a', 'kelta.record.changed.a.orders', '{}', \
-                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded')"
+                         '\\x7b7d', now(), now(), 'MaxPayloadExceeded', '00000000-0000-7000-8000-00000000000a')"
             )
         };
     }
