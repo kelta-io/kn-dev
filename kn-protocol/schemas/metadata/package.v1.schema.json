@@ -391,6 +391,14 @@
           "$ref": "#/$defs/Tenancy",
           "description": "`tenant`, or `self` for the kernel `tenants` only."
         },
+        "treeReads": {
+          "description": "With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.",
+          "pattern": "^(down|down-and-up)$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "treeScope": {
           "anyOf": [
             {
@@ -400,7 +408,7 @@
               "type": "null"
             }
           ],
-          "description": "A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:\n`root`, reached only by a root binding. `root-write`: every binding reads it under the\nprofile's grants and only a root binding writes its shared rows. Core's own package only;\na user collection's comes from its `collections` row."
+          "description": "A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:\n`root`, reached only by a root binding. `root-write`: every binding reads it under the\nprofile's grants and only a root binding writes its shared rows. Core's own package only;\na user collection's comes from its `collections` row. `node` (kn-dev spec p9/07 R14): only\non a collection whose table carries `org_node_id` and the tree policies\n(`org-assignments`), read with its `treeReads`."
         },
         "writableBy": {
           "anyOf": [
@@ -1188,6 +1196,11 @@
         {
           "const": "root-write",
           "description": "Every binding reads it; only a root binding writes its shared rows.",
+          "type": "string"
+        },
+        {
+          "const": "node",
+          "description": "Placed in the tree (kn-dev spec p9/07 R14): only a collection whose table carries\n`org_node_id` and the tree policies (`org-assignments`), read with its `treeReads`.",
           "type": "string"
         }
       ]
@@ -27536,6 +27549,60 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "An invitation to an org node was sent (kn-dev spec p9/07 R20, R36): the user was found or created and given an assignment at the node. The target is the assignment; details hold the inviter's binding node, the invited node, the profile, the user, the invitation and `existingUser`, never an email or a name. A root admin reads it; the inviter does not learn `existingUser` from the answer (R21).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "bindingNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "existingUser": {
+                "type": "boolean"
+              },
+              "invitation": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "profile": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "user": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "invitation",
+              "bindingNode",
+              "orgNode",
+              "profile",
+              "user",
+              "existingUser"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org node invitation sent",
+          "lane": "ordinary",
+          "name": "org-node-invitation.sent",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-node-invitation.sent"
+        },
+        {
+          "audit": true,
           "category": "record",
           "description": "A bulk record job was created from an uploaded file and queued (kn-dev spec p6/09 C16). The target is the bulk-jobs row; the actor is the owner. Details never carry the file name, a cell or a match value.",
           "detailsSchema": {
@@ -34006,6 +34073,14 @@
           "sortOrder": 20
         },
         {
+          "description": "The people and nodes at your node and below",
+          "displayName": "Your organization",
+          "group": "core",
+          "icon": "network",
+          "name": "organization",
+          "sortOrder": 25
+        },
+        {
           "description": "Routes, menus, themes and components",
           "displayName": "User interface",
           "group": "core",
@@ -34152,6 +34227,12 @@
           "description": "Order on the setup hub and in collisions.",
           "name": "sortOrder",
           "type": "INTEGER"
+        },
+        {
+          "default": false,
+          "description": "A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.",
+          "name": "nodeAdmin",
+          "type": "BOOLEAN"
         }
       ],
       "moduleWrite": "user",
@@ -36216,6 +36297,92 @@
             "ref": "core.egress-hosts.edit"
           },
           "title": "Approved host"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The people with an assignment at your node or below",
+          "enabled": true,
+          "icon": "users",
+          "name": "core.org.people",
+          "nodeAdmin": true,
+          "path": "/org/people",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "organization",
+          "sortOrder": 10,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.people"
+          },
+          "title": "People"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.people.detail",
+          "nodeAdmin": true,
+          "path": "/org/people/:id",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.people.detail"
+          },
+          "title": "Person"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Your node and the nodes below it",
+          "enabled": true,
+          "icon": "network",
+          "name": "core.org.nodes",
+          "nodeAdmin": true,
+          "path": "/org/nodes",
+          "permissions": [
+            "MANAGE_ORG_TREE"
+          ],
+          "setupCategory": "organization",
+          "sortOrder": 20,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.nodes"
+          },
+          "title": "Nodes"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.org.nodes.detail",
+          "nodeAdmin": true,
+          "path": "/org/nodes/:id",
+          "permissions": [
+            "MANAGE_ORG_TREE"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.org.nodes.detail"
+          },
+          "title": "Node"
         }
       ]
     },
@@ -37113,6 +37280,8 @@
         "MANAGE_USERS"
       ],
       "table": "org_assignment",
+      "treeReads": "down",
+      "treeScope": "node",
       "writePermission": [
         "MANAGE_USERS",
         "MODIFY_ALL_DATA"
@@ -53473,6 +53642,190 @@
           "displayName": "Approved host",
           "name": "core.egress-hosts.edit",
           "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "users",
+                  "columnLayout": [
+                    {
+                      "field": "email"
+                    },
+                    {
+                      "field": "firstName"
+                    },
+                    {
+                      "field": "lastName"
+                    },
+                    {
+                      "field": "status"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "email",
+                      "label": "Email",
+                      "op": "icontains"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.org.people.detail",
+                    "list": "core.org.people"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The people with an assignment at your node or below (kn-dev spec p9/07 R16, R34).",
+          "displayName": "People",
+          "name": "core.org.people",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "actions": [
+                    "core.users.invite",
+                    "core.users.reset-password",
+                    "core.users.verify-email",
+                    "core.users.unlock",
+                    "core.users.mfa",
+                    "core.users.sessions",
+                    "core.users.sign-out-everywhere",
+                    "core.users.api-tokens"
+                  ],
+                  "collection": "users",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.org.people.detail",
+                    "list": "core.org.people"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A person in your organization: their attributes and the account actions on a user you own.",
+          "displayName": "Person",
+          "name": "core.org.people.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "org-nodes",
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "nodeType"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "parent"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "name",
+                      "label": "Name",
+                      "op": "icontains"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.org.nodes.detail",
+                    "list": "core.org.nodes"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Your node and the nodes below it (kn-dev spec p9/07 R10, R34).",
+          "displayName": "Nodes",
+          "name": "core.org.nodes",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "org-nodes",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.org.nodes.detail",
+                    "list": "core.org.nodes"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A node at or below yours.",
+          "displayName": "Node",
+          "name": "core.org.nodes.detail",
+          "published": true
         }
       ]
     },
@@ -68040,6 +68393,25 @@
             "maximum": 30000,
             "minimum": 100,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "org-tree",
+          "default": 100,
+          "description": "The most invitations to an org node one user sends in an hour, counted from the invitations of the last hour; past it the invitation answers 429 INVITATION_LIMIT_EXCEEDED with Retry-After (kn-dev spec p9/07 R23). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "org-tree.invitations.max-per-hour",
+          "label": "Invitations per hour",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
           }
         },
         {

@@ -74,6 +74,28 @@ impl ReadScope {
         self
     }
 
+    /// The same scope with one more row condition, intersected with every other (kn-dev spec
+    /// p9/07 R10, R14, R16: a node admin's reach over the org tree's system collections).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_condition(mut self, condition: Condition) -> Self {
+        self.rows.get_or_insert_with(Vec::new).push(condition);
+        self
+    }
+
+    /// The same scope serving at most `allowed` (kn-dev spec p9/07 R17), intersected with the
+    /// fields it already serves.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn restrict_fields(mut self, allowed: &[&str]) -> Self {
+        let allowed: BTreeSet<String> = allowed.iter().map(|f| (*f).to_owned()).collect();
+        self.fields = Some(match self.fields.take() {
+            Some(fields) => fields.intersection(&allowed).cloned().collect(),
+            None => allowed,
+        });
+        self
+    }
+
     /// The same scope without its reach (kn-dev spec p9/05 R19): what a realtime subscription
     /// keeps, so no event is ever decided against the node-id array the subscribe read (p9/03
     /// C19). `None` when the scope held no reach. The access stage puts a reach only as a

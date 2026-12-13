@@ -561,3 +561,15 @@ DOCUMENT_GENERATION_TIMEOUT` past the deadline. A preview stores nothing and spe
 A failed operation leaves its plan `failed` with the status and up to 20 error codes; core
 reserves the plan before the handler and records the outcome after it (D10).
 
+
+## Node administration (kn-dev spec p9/07, `crates/core-authz/src/node_admin.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `403` | `ORG_NODE_NOT_BELOW` | a node admin's write names its binding node or a node not strictly below it (`source.pointer` `/data/id` or the `orgNode` relationship) |
+| `403` | `PROFILE_NOT_ASSIGNABLE` | a granted profile outside the node admin's ceiling, at `/data/relationships/profile`; `meta.reason` `not-listed`, `exceeds-permissions` (`meta.permissions`) or `exceeds-ceiling` (`meta.profiles`) |
+| `403` | `USER_NOT_OWNED` | an account change of a user with a live assignment outside the binding's subtree, a service user or a platform admin |
+| `403` | `NODE_ADMIN_SELF` | a node admin's change of itself or of its own assignment |
+| `403` | `FORBIDDEN` | `meta.reason: delegated` on a `subtree-admin` operation (R31); `meta.reason: nodeAdmin` for a member a node admin may not change |
+| `429` | `INVITATION_LIMIT_EXCEEDED` | more invitations in the last hour than `org-tree.invitations.max-per-hour`, with `Retry-After` |
+| `400` | `orgNodeNotInReach` | a field error: a parent or invited node out of the binding's reach |

@@ -375,6 +375,17 @@ where
             &crate::views::NONE,
             enveloped(crate::views::render),
         )
+        // Kn-dev spec p9/07 R8, R20: the caller's assignable profiles and node invitations.
+        .get_api(
+            "/{slug}/api/assignable-profiles",
+            &crate::org_invitations::LIST,
+            enveloped(crate::org_invitations::list),
+        )
+        .post_api(
+            "/{slug}/api/org-node-invitations",
+            &crate::org_invitations::NONE,
+            enveloped(crate::org_invitations::create),
+        )
         .get_api(
             "/{slug}/api/launchable-flows",
             &crate::flow_launch::LIST,
@@ -809,9 +820,10 @@ async fn me_org_assignments(
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
+    // Kn-dev spec p9/07 R14: the caller's own binding, whose own rows it reads at every node.
     let mut tx = state
         .db
-        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .begin_tenant(&caller.tenant.scope(), caller.node_binding())
         .await?;
     let live = core_identity_data::assignments::live_of(&mut tx, caller.principal.user_id)
         .await
@@ -1052,6 +1064,8 @@ async fn manifest(
         &setup_views.iter().map(String::as_str).collect(),
         |name| registry.is_setup_grade(name),
     );
+    // Kn-dev spec p9/07 R35: below the root, the node-admin area's setup routes only.
+    let route_rows = ui_manifest::at_binding(route_rows, caller.binding.is_root(caller.principal.tenant_id.as_uuid()));
     let held = |name: &str| caller.principal.has(name);
     let profile = caller.principal.profile_name.as_deref();
     // Batch the candidate route and slot targets. A Setup route counts only after view admission.

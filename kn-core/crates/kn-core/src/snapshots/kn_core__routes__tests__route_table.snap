@@ -46,6 +46,8 @@ GET /{slug}/api/ui/safe/views/{name}
 GET /{slug}/api/ui/safe/messages
 POST /{slug}/api/ui/safe/entries
 GET /{slug}/api/ui-views/{name}/render
+GET /{slug}/api/assignable-profiles
+POST /{slug}/api/org-node-invitations
 GET /{slug}/api/launchable-flows
 GET /{slug}/api/launchable-flows/{id}
 GET /{slug}/api/agent-views

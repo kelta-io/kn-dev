@@ -186,6 +186,12 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "kn-core/src/internal/portal_signups.rs",
             ],
         ),
+        // Kn-dev spec p9/07 R20: a node invitation's new user and assignment, and the guard that
+        // closes its scope to `users` and `org-assignments`.
+        (
+            concat!("PlatformWriter::", "ORG_INVITATIONS"),
+            &["core-authz/src/org_invitations.rs", "core-metadata/src/pipeline.rs"],
+        ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),
@@ -431,6 +437,12 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/internal/template_variants.rs",
             "core-authz/src/list_views.rs",
             "core-authz/src/loader.rs",
+            // Kn-dev spec p9/07 R3, R6: a node admin's bound profile, the ceiling's facts and the
+            // tree's reach; nothing is served.
+            "core-authz/src/node_admin.rs",
+            // Kn-dev spec p9/07 R8, R20–R23: R8 serves a profile's `name` and `description` only;
+            // an invitation's rate count, user lookup and row; nothing else is served.
+            "core-authz/src/org_invitations.rs",
             // Kn-dev spec p4/03 C14: an install apply's tenant and installs guards and the record
             // counts of its delete steps; nothing is served.
             "core-authz/src/package_apply.rs",

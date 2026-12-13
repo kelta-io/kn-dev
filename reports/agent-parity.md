@@ -10,17 +10,17 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-271 operations, 65 system collections.
+292 operations, 65 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 85 |
 | never (platform) | 41 |
+| never (refused) | 32 |
 | tool plan | 25 |
 | never (caller-credential) | 24 |
 | tool write | 20 |
 | config read | 18 |
-| never (refused) | 11 |
 | never (secret) | 10 |
 | never (transport) | 10 |
 | never (module-principal) | 7 |
@@ -262,6 +262,32 @@ tool serves it.
 | POST | `/api/operation-plans` | createOperationPlan | tool write |  | Drafting changes nothing; kn-mcp's draft_* tools call it (spec p8/06 R17). |
 | GET | `/api/operation-plans/{id}` | getOperationPlan | tool read | admin |  |
 | PATCH | `/api/operation-plans/{id}` | withdrawOperationPlan | tool write | admin |  |
+
+### core/org-admin
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/assignable-profiles` | listAssignableProfiles | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-assignments` | listOrgAssignmentsAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-assignments` | createOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-assignments/{id}` | getOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/org-assignments/{id}` | updateOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| DELETE | `/api/org-assignments/{id}` | deleteOrgAssignmentAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-node-invitations` | createOrgNodeInvitation | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-node-types` | listOrgNodeTypesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-node-types` | createOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-node-types/{id}` | getOrgNodeTypeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/org-node-types/{id}` | updateOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| DELETE | `/api/org-node-types/{id}` | deleteOrgNodeTypeAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-nodes` | listOrgNodesAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/org-nodes` | createOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/org-nodes/{id}` | getOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/org-nodes/{id}` | updateOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| DELETE | `/api/org-nodes/{id}` | deleteOrgNodeAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/users` | listUsersAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| POST | `/api/users` | createUserAtRoot | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| GET | `/api/users/{id}` | getUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
+| PATCH | `/api/users/{id}` | updateUserAsNodeAdmin | never (refused) |  | A delegated request bound below the root is refused on every node-admin operation until slice p9/06 decides delegated administration (kn-dev spec p9/07 R31); an agent reaches these collections through the generic records tools at the root. |
 
 ### core/platform-admin
 

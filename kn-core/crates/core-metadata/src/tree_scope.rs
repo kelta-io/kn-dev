@@ -230,10 +230,13 @@ mod tests {
             registry
                 .collections()
                 .iter()
-                .filter(|c| c.name() != "list-views")
+                .filter(|c| !["list-views", "org-assignments"].contains(&c.name()))
                 .all(|c| c.tree.scope == TreeScope::Root),
             "every other packaged system collection stays root"
         );
+        // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree.
+        let assignments = registry.get("org-assignments").map(|c| c.tree.scope);
+        assert_eq!(assignments, Some(TreeScope::Node));
     }
 
     /// R14: a change to `tenant` clears the stored `treeReads` sent back unchanged; a new value

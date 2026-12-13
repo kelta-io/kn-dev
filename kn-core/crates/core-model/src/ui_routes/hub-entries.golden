@@ -17,6 +17,8 @@ core.login-history administration
 core.module-registry extensions
 core.modules extensions
 core.oidc-providers administration
+core.org.nodes organization
+core.org.people organization
 core.packages dataModel
 core.password-policy administration
 core.platform-credentials administration

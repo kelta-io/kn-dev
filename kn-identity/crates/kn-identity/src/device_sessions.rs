@@ -5,10 +5,8 @@
 //!   refresh family of first-party clients (the web shell, the CLI, the native app, the watch).
 //!   The caller is a user's code-flow token on a `credential-issuance` route, so the edge signs
 //!   the token's `jti` and `current` marks the caller's own grant. `filter[user]` (and another
-//!   user's session) needs core's `DEVICE_SESSIONS` admission, else `404`, never `403`.
-//! - Every other-user branch (another `filter[user]`, a session that is not the caller's or none,
-//!   another user's sign-out) first needs a credential bound at the tenant's root, else `403`
-//!   `ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/07 C9, until slice p9/07).
+//!   user's session, another user's sign-out) needs core's `DEVICE_SESSIONS` admission for the
+//!   credential's binding, root or not (kn-dev spec p9/07 R24, R25), else `404`, never `403`.
 //! - The delete: in one `TenantTx` under the owner's lock, the revoke procedure on the grant
 //!   (`user-revoke`, or `admin-revoke` for another user's), and for a web grant its browser session
 //!   purged, so the shell cannot mint a new grant from it. `device-session.revoked` is staged.
@@ -31,7 +29,7 @@ use uuid::Uuid;
 
 use crate::audit::{Staged, events};
 use crate::connected_apps::routes::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, cursor_links};
-use crate::core_client::security::{Action, AdmissionRequest, Resource as Target};
+use crate::core_client::security::Action;
 use crate::delivery::commands::{Failure, code_flow_caller};
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, device::DeviceSession};
@@ -97,16 +95,13 @@ async fn current_grant(tx: &mut kn_db::TenantTx<'_>, caller: &Caller) -> Result<
         .map(|g| g.id))
 }
 
-/// Core's `DEVICE_SESSIONS` admission on `target` for a caller who is not `target`. Every
-/// refusal but an outage is `404`: another user's sessions are not disclosed (R21).
+/// Core's `DEVICE_SESSIONS` admission on `target` for a caller who is not `target`, at the
+/// root or below it (kn-dev spec p9/07 R24, R25). Every refusal but an outage is `404`: another
+/// user's sessions are not disclosed (R21).
 async fn admit(state: &Identity, ctx: &TenantCtx, target: Uuid) -> Result<(), ErrorObject> {
-    let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
-    let resource = Target::User { user_id: target };
-    let request =
-        AdmissionRequest::for_context(ctx, Action::DeviceSessions, ctx.id(), resource).map_err(|_| not_found())?;
-    match state.core.security_admit(request, deadline).await {
-        Ok(admission) if admission.current(Action::DeviceSessions, ctx.id(), resource, state.clock.now()) => Ok(()),
-        Ok(_) | Err(crate::core_client::security::Error::Unavailable) => Err(unavailable()),
+    match crate::authority::other_user(state, ctx, Action::DeviceSessions, target).await {
+        Ok(()) => Ok(()),
+        Err(crate::core_client::security::Error::Unavailable) => Err(unavailable()),
         Err(_) => Err(not_found()),
     }
 }
@@ -227,7 +222,6 @@ pub async fn list(
         let (after, size) = page_of(&params)?;
         let user = user_filter(&params, caller.user)?;
         if user != caller.user {
-            crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
             admit(&state, &ctx, user).await?;
         }
         let fields = fields_of(&params);
@@ -281,10 +275,6 @@ async fn visible(
     let row = sql::device::by_id(&mut tx, id).await.map_err(storage)?;
     let current = current_grant(&mut tx, caller).await?;
     tx.commit().await.map_err(storage)?;
-    // Kn-dev spec p9/07 C9: a session that is not the caller's, known or not, only from the root.
-    if row.as_ref().is_none_or(|row| row.user_id != caller.user) {
-        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
-    }
     let row = row.ok_or_else(not_found)?;
     let client = listed_client(state, &row).ok_or_else(not_found)?;
     if row.user_id != caller.user {
@@ -470,7 +460,6 @@ async fn everywhere(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Res
     let (user, include_current) = parse_sign_out(body)?;
     let by_admin = user != caller.user;
     if by_admin {
-        crate::authority::other_user_at_root(&ctx.assertion, ctx.id())?;
         admit(state, ctx, user).await?;
     }
     let scope = ctx.scope().ok_or_else(unavailable)?;

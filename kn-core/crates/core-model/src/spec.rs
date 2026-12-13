@@ -114,6 +114,9 @@ pub enum SystemTreeScope {
     Root,
     /// Every binding reads it; only a root binding writes its shared rows.
     RootWrite,
+    /// Placed in the tree (kn-dev spec p9/07 R14): only a collection whose table carries
+    /// `org_node_id` and the tree policies (`org-assignments`), read with its `treeReads`.
+    Node,
 }
 
 impl SystemTreeScope {
@@ -122,6 +125,7 @@ impl SystemTreeScope {
         match self {
             SystemTreeScope::Root => crate::Tree::ROOT,
             SystemTreeScope::RootWrite => crate::Tree::ROOT_WRITE,
+            SystemTreeScope::Node => crate::Tree::stored(Some("node"), None),
         }
     }
 }
@@ -879,7 +883,9 @@ pub struct CollectionSpec {
     /// A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:
     /// `root`, reached only by a root binding. `root-write`: every binding reads it under the
     /// profile's grants and only a root binding writes its shared rows. Core's own package only;
-    /// a user collection's comes from its `collections` row.
+    /// a user collection's comes from its `collections` row. `node` (kn-dev spec p9/07 R14): only
+    /// on a collection whose table carries `org_node_id` and the tree policies
+    /// (`org-assignments`), read with its `treeReads`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_scope: Option<SystemTreeScope>,
     /// The native distribution module that writes the records through core's internal
@@ -958,6 +964,10 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^(down|down-and-up)$"))]
+    pub tree_reads: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

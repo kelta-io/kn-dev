@@ -258,7 +258,7 @@ impl From<WriteError> for ApiError {
             WriteError::Conflict { code, detail, meta } | WriteError::Capped { code, detail, meta } => {
                 Self::new(status, code, detail).with_meta(meta)
             }
-            WriteError::ConflictAt(conflict) => {
+            WriteError::ConflictAt(conflict) | WriteError::RefusedAt(conflict) => {
                 let ConflictAt {
                     code,
                     detail,

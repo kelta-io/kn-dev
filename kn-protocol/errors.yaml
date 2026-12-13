@@ -934,7 +934,7 @@ codes:
     title: Forbidden
     detail: "This route is not available at the org node your sign-in is bound to"
     since: p9/02
-    description: "The operation is `root-only` for this binding (`x-kn-tree`, kn-dev spec p9/04 R17): a credential bound to an assignment whose `org_node` is not the tenant's root called an operation its contract tags `root-only`, or one with no entry in `generated/tree-operations.json`. A binding below the root reaches only the operations tagged `reach`, `self` or `subtree-admin` (`reports/tree-parity.md`). kn-edge answers it after the credential is verified and before the route check, on every edge-verified route (`/ws/realtime` and module routes included); kn-core answers it too, before any handler runs (its tree gate), so a request that reaches core without the edge is refused the same way. Root bindings are never refused. kn-core also answers it on a `reach` record route for a `treeScope: root` collection (every system collection in slice p9/03: `/api/users`, `/api/profiles`, `/api/org-nodes`, …) before any read (kn-dev spec p9/03 R36, moved into the access stage by p9/05 A1), and on the history routes of a system collection (`_history`, `_diff`; kn-dev spec p9/05 R16), and kn-identity on the other-user branch of its per-user routes (`I/mfa-factors`, `I/federated-identities`, `I/device-sessions`, `I/user-sign-outs` for another user) until slice p9/07 has core judge the binding (kn-dev spec p9/07 C9). The client switches to a root assignment: the shell offers \"Choose where to work\", which re-authorizes with `prompt=select_account` (kn-dev spec p9/02 C16)."
+    description: "The operation is `root-only` for this binding (`x-kn-tree`, kn-dev spec p9/04 R17): a credential bound to an assignment whose `org_node` is not the tenant's root called an operation its contract tags `root-only`, or one with no entry in `generated/tree-operations.json`. A binding below the root reaches only the operations tagged `reach`, `self` or `subtree-admin` (`reports/tree-parity.md`). kn-edge answers it after the credential is verified and before the route check, on every edge-verified route (`/ws/realtime` and module routes included); kn-core answers it too, before any handler runs (its tree gate), so a request that reaches core without the edge is refused the same way. Root bindings are never refused. kn-core also answers it on a `reach` record route for a `treeScope: root` collection (every system collection in slice p9/03: `/api/users`, `/api/profiles`, `/api/org-nodes`, …) before any read (kn-dev spec p9/03 R36, moved into the access stage by p9/05 A1), and on the history routes of a system collection (`_history`, `_diff`; kn-dev spec p9/05 R16). Slice p9/07 opened the `users`, `org-nodes`, `org-node-types` (read) and `org-assignments` literal operations to a node admin (`openapi/core/org-admin.yaml`); their generic sub-resources stay refused. The client switches to a root assignment: the shell offers \"Choose where to work\", which re-authorizes with `prompt=select_account` (kn-dev spec p9/02 C16)."
   - code: ORG_NODE_HAS_CHILDREN
     status: 409
     title: Conflict
@@ -947,6 +947,48 @@ codes:
     detail: "This record is read-only at the org node your sign-in is bound to"
     since: p9/03
     description: "A non-root binding's write of a record it reads but may not change (kn-dev spec p9/03 R27): a `PATCH` or `DELETE` of a record of a `treeReads: down-and-up` collection that sits at an ancestor of the bound node, or any create, `PATCH` or `DELETE` in a `treeScope: tenant` collection (shared reference data, written at the root only), or in a `treeScope: root-write` system collection through the record routes (kn-dev spec p9/05 R25, R26: `list-views`' shared views; a person's own views are written through `/api/me/list-views` at every binding). A record outside the reach answers `404 NOT_FOUND` instead, as a missing one. The row-level security policies refuse the same writes if the pipeline missed them. Nothing is written."
+  - code: ORG_NODE_NOT_BELOW
+    status: 403
+    title: Forbidden
+    detail: "The target is at or above the org node your sign-in is bound to"
+    since: p9/07
+    description: "A node admin's write of a target at its own binding node (kn-dev spec p9/07 R3, R11, R15, R20): an assignment, a node or an invitation whose node is the binding node itself. A node admin writes only strictly below its binding node; a target out of its reach is `404 NOT_FOUND` or `400 orgNodeNotInReach` instead. The pointer names the field (`/data/relationships/orgNode`). Nothing is written."
+  - code: NODE_ADMIN_SELF
+    status: 403
+    title: Forbidden
+    detail: "You cannot change your own user or assignments here"
+    since: p9/07
+    description: "A node admin's write of its own user, of any assignment of its own user, or an invitation of its own email (kn-dev spec p9/07 R4). Checked before `ORG_NODE_NOT_BELOW`. An admin above it, or a root binding, changes them. Nothing is written."
+  - code: PROFILE_NOT_ASSIGNABLE
+    status: 403
+    title: Forbidden
+    detail: "Your profile cannot grant this profile"
+    since: p9/07
+    description: "A node admin granted a profile outside its ceiling (kn-dev spec p9/07 R6): on an assignment create, an assignment's profile change or an invitation. `meta.reason` is `not-listed` (the profile is not in the bound profile's `assignableProfiles`), `exceeds-permissions` (it holds system permissions the bound profile lacks; `meta.permissions` names them) or `exceeds-ceiling` (its own `assignableProfiles` names a profile the bound profile's does not). Pointer `/data/relationships/profile`. Nothing is written."
+  - code: USER_NOT_OWNED
+    status: 403
+    title: Forbidden
+    detail: "This user also works outside your part of the organization"
+    since: p9/07
+    description: "A node admin's change of a user in its directory that it does not own (kn-dev spec p9/07 R18, R19, §5 Q6): the user holds an assignment outside the subtree below the binding node, or a platform-admin grant. It manages only the user's assignments it sees. Nothing is written."
+  - code: SUSPENDED_ABOVE
+    status: 403
+    title: Forbidden
+    detail: "This was suspended above your org node; only an admin there can undo it"
+    since: p9/07
+    description: "A node admin's resume of a node or an assignment, or reactivation of a user, that was suspended or deactivated from a node outside its reach, or at the root (kn-dev spec p9/07 R11, R15, R19). Pointer `/data/attributes/status`. Nothing is written."
+  - code: ORG_NODE_SUSPENDED
+    status: 409
+    title: Conflict
+    detail: "The node sits under a suspended node"
+    since: p9/07
+    description: "A node admin's move of a node out from under an effectively suspended node (kn-dev spec p9/07 R11): the suspension was made above and moving out would undo it. Nothing is written."
+  - code: INVITATION_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "Too many invitations: try again later"
+    since: p9/07
+    description: "The inviter sent `org-tree.invitations.max-per-hour` invitations to org nodes in the last hour (kn-dev spec p9/07 R23), counted on its `org_node_invitation` rows under an advisory lock on (tenant, inviter). `Retry-After` names the seconds until the oldest of the hour's invitations leaves the window. Nothing is written."
   - code: TREE_SCOPE_IN_USE
     status: 409
     title: Conflict
@@ -2340,6 +2382,9 @@ constraints:
   - code: orgNodeFollowsMaster
     since: p9/03
     description: "A `MASTER_DETAIL` child sits at its master's org node (kn-dev spec p9/03 R29): a create whose `orgNode` differs from the master's, or a move of the child alone, answers it. A master's move moves its children (`CASCADE_TOO_LARGE` past `query.cascade.max-records`). Pointer `/data/relationships/orgNode`."
+  - code: profileNotAssignable
+    since: p9/07
+    description: "A profile's `assignableProfiles` names a service profile or a delegation profile (kn-dev spec p9/07 R5): neither is ever granted through an assignment. Pointer `/data/attributes/assignableProfiles/<i>`."
   - code: treeScopeMismatch
     since: p9/03
     description: "A `MASTER_DETAIL` field whose collection and target collection have different tree settings (`treeScope`, `treeReads`), or whose target is a `treeScope: root` collection (kn-dev spec p9/03 R29, C21): a child's readers must be its master's. Pointer `/data/relationships/referenceCollectionId` on a `fields` write, `/data/attributes/fields/<i>/reference/collection` on `POST /api/collection-definitions`."

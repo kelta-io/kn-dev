@@ -188,6 +188,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         flow_access: FlowAccess::None,
         agent: None,
         icon: None,
+        tree_reads: None,
         fields,
     }
 }
@@ -437,6 +438,13 @@ fn profiles() -> CollectionSpec {
                 field("delegatedReadOnlySystem", "JSON").system_maintained().describe(
                     "On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.",
                 ),
+                // Kn-dev spec p9/07 R5: the ceiling of a node admin bound with this profile.
+                field("assignableProfiles", "JSON")
+                    .schema(crate::protocol::ASSIGNABLE_PROFILES_SCHEMA_ID)
+                    .default_value(json!([]))
+                    .describe(
+                        "The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.",
+                    ),
             ],
         )
     }

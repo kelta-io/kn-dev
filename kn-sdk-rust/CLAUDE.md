@@ -812,3 +812,12 @@ below change in consumers.
 
 Breaking for out-of-tree modules: the next SDK release is a minor bump.
 
+
+## P9/07 the bound user
+
+kn-dev spec p9/07 R14 (a security path: `kn-db`). `NodeBinding::node_of_user(node, user)` binds a
+verified caller's node and names its user: below the root, the `BEGIN` message also sets
+`app.current_user_id` (`policy::USER_SETTING`), which `org_assignment`'s policies read so a caller
+sees its own assignments at every node (`policy::bound_user_tree_policies`); the same read branch takes a row whose `service_principal` (`policy::SHARED_ROW_COLUMN`) is true, a service principal's root assignment, which a capability's principal reads in a node-bound write. At the root the user is
+never set (`begin_is_one_message`). `NodeBinding::node` is unchanged. `kn-audit`'s catalog gains
+`org-node-invitation.sent` and its typed details `OrgNodeInvitationSent`. New public items only.

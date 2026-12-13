@@ -143,8 +143,10 @@ async fn node_binding_comes_from_the_assertion(pool: PgPoolOptions, connect: PgC
         node,
         assignment: Uuid::now_v7(),
     };
-    let bound = caller(f.tenant, at_node).node_binding();
-    assert_eq!(bound, NodeBinding::node(node));
+    let at = caller(f.tenant, at_node);
+    let bound = at.node_binding();
+    // Kn-dev spec p9/07 R14: with the caller's user, whose own assignments it reads.
+    assert_eq!(bound, NodeBinding::node_of_user(node, at.principal.user_id));
     assert_eq!(bound.label(), None, "a verified caller's binding carries no root label");
     let at_root = Binding {
         node: f.tenant.as_uuid(),
@@ -163,7 +165,7 @@ async fn node_binding_comes_from_the_assertion(pool: PgPoolOptions, connect: PgC
         HeaderValue::from_str(&f.tenant.as_uuid().to_string()).unwrap(),
     );
     let identity = admitted(&f, &head, gate.identify(&head)).await.unwrap();
-    assert_eq!(gate.binding(&identity), NodeBinding::node(node));
+    assert_eq!(gate.binding(&identity), NodeBinding::node_of_user(node, user));
     assert!(!gate.at_root(&identity));
     assert_eq!(gate.subject(&identity), Some(user));
 
@@ -212,7 +214,7 @@ async fn tenant_needs_the_gate_for_a_non_root_binding(pool: PgPoolOptions, conne
         // Inside the gate's admission of this binding, it passes, bound to its node.
         assert!(admitted(&f, &head, async { f.auth.tenant(&head) }).await.is_ok());
         let identity = admitted(&f, &head, gate.identify(&head)).await.unwrap();
-        assert_eq!(gate.binding(&identity), NodeBinding::node(node));
+        assert_eq!(gate.binding(&identity), NodeBinding::node_of_user(node, user));
         // The principal read comes next; the user does not exist, so the ordinary `401`.
         let refused = admitted(&f, &head, f.auth.signed_in(&head)).await.unwrap_err();
         assert!(matches!(refused, Refusal::Unauthorized), "{refused:?}");
