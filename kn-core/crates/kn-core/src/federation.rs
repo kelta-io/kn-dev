@@ -146,8 +146,10 @@ impl EffectHook for Enqueue {
                 tracing::warn!(provider = %id, "oidc discovery: a provider written outside a tenant transaction was not queued");
                 return Ok(Vec::new());
             };
+            // Kn-dev spec p9/06 R6: discovery is root-only work, the platform's own.
+            let system = kn_jobs::NodeContext::system(t.tenant(), "core.oidc-discovery");
             self.queue
-                .enqueue(t, new_job(id, issuer))
+                .enqueue(t, &system, new_job(id, issuer))
                 .await
                 .map_err(|e| WriteError::Internal(format!("enqueue oidc discovery: {e}")))?;
             Ok(Vec::new())
@@ -381,10 +383,11 @@ async fn request(
         }
         .into());
     }
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.oidc-discovery");
     state
         .inner
         .queue
-        .enqueue(&mut tx, new_job(provider, &issuer))
+        .enqueue(&mut tx, &system, new_job(provider, &issuer))
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;

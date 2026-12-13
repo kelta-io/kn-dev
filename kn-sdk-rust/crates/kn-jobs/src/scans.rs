@@ -95,8 +95,15 @@ fn context_has_three_constructors() {
     let literal = ["NodeContext", " {\n"].concat();
     let outside: Vec<String> = sources()
         .into_iter()
-        .filter(|(path, code)| path != "context.rs" && code.matches(literal.as_str()).count() != code.matches(["&", literal.as_str()].concat().as_str()).count())
+        .filter(|(path, code)| {
+            path != "context.rs"
+                && code.matches(literal.as_str()).count()
+                    != code.matches(["&", literal.as_str()].concat().as_str()).count()
+        })
         .map(|(path, _)| path)
         .collect();
-    assert!(outside.is_empty(), "a NodeContext built outside context.rs: {outside:?}");
+    assert!(
+        outside.is_empty(),
+        "a NodeContext built outside context.rs: {outside:?}"
+    );
 }

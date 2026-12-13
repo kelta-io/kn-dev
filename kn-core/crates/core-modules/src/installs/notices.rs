@@ -239,7 +239,9 @@ pub async fn insert(
     if store::insert_notice(tx, &row).await? {
         return Ok(false);
     }
-    queue.enqueue(tx, job_of(id, policy)).await?;
+    // Kn-dev spec p9/06 R6: a notice is the platform's own work, at the root.
+    let system = kn_jobs::NodeContext::system(tx.tenant(), "core.modules.notice");
+    queue.enqueue(tx, &system, job_of(id, policy)).await?;
     Ok(true)
 }
 
@@ -523,7 +525,8 @@ impl NoticeHandler {
         let mut enqueued = false;
         if let Some(next) = store::next_notice(tx, notice.tenant_module_id).await? {
             let policy = policy(&self.state.settings().platform());
-            self.queue()?.enqueue(tx, job_of(next.id, policy)).await?;
+            let system = kn_jobs::NodeContext::system(tx.tenant(), "core.modules.notice");
+            self.queue()?.enqueue(tx, &system, job_of(next.id, policy)).await?;
             enqueued = true;
         }
         // Spec p4/06 C8: a settle that changes `status` (the first acknowledgement, a failed
@@ -693,6 +696,7 @@ impl Handler for NoticeHandler {
                 GiveUp::TimedOut => "MODULE_CALL_TIMEOUT".to_owned(),
                 GiveUp::Exhausted(reason) => reason,
                 GiveUp::Abandoned => "ABANDONED".to_owned(),
+                GiveUp::ContextEnded(reason) => format!("ORG_CONTEXT_ENDED: {reason}"),
             };
             let Some(notice) = store::notice_of(tx, id).await? else {
                 return Ok(());

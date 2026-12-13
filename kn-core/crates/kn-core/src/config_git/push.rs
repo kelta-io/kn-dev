@@ -361,6 +361,7 @@ impl Handler for PushHandler {
                 GiveUp::TimedOut => Code::DeadlineExceeded,
                 GiveUp::Exhausted(code) => Code::parse(&code).unwrap_or(Code::InternalError),
                 GiveUp::Abandoned => Code::Abandoned,
+                GiveUp::ContextEnded(_) => Code::Abandoned,
             };
             store::fail(tx, id, code, &Progress::default()).await?;
             Ok(())

@@ -290,9 +290,10 @@ fn collection_row(collection: &Collection) -> Record {
     row.insert("active".into(), json!(true));
     row.insert("currentVersion".into(), json!(1));
     row.insert("systemCollection".into(), json!(true));
-    // Kn-dev spec p9/03 R13: every packaged system collection is root in this slice.
-    row.insert("treeScope".into(), json!(core_model::TreeScope::Root.as_str()));
-    row.insert("treeReads".into(), Value::Null);
+    // Kn-dev spec p9/03 R13: a packaged system collection is root unless its definition says
+    // `node` (kn-dev spec p9/06 R9).
+    row.insert("treeScope".into(), json!(collection.tree.scope.as_str()));
+    row.insert("treeReads".into(), json!(collection.tree.served_reads()));
     row.insert("flowAccess".into(), json!(spec.flow_access.as_str()));
     // Kn-dev spec p8/14 R10.
     row.insert("icon".into(), json!(spec.icon));

@@ -430,9 +430,15 @@ impl StartOrCancel {
             .await
             .map_err(internal("the job's rows"))?;
         let limits = BulkSettings::of(&self.settings, t.tenant()).await;
+        // Kn-dev spec p9/06 R26: the job runs at the creator's binding, as their assignment there.
+        let user = context.actor.stamp(t.tenant());
+        let work = core_org_tree::hop::caller_context(t, user)
+            .await
+            .map_err(|e| WriteError::Internal(format!("the bulk job's node context: {e}")))?;
         self.queue
             .enqueue(
                 t,
+                &work,
                 NewJob::new(super::BATCH_KIND, json!({"jobId": job, "cursor": 0})).with_policy(limits.policy()),
             )
             .await

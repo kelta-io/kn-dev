@@ -366,7 +366,7 @@ pub async fn complete(
         && let Some(wait) = awaited(run.awaiting.as_ref(), id)
     {
         let payload = json!({"runId": run.id, "wait": wait, "task": true});
-        queue.enqueue(tx, NewJob::new(STEP_KIND, payload)).await?;
+        crate::engine::enqueue_for(queue, tx, &run, NewJob::new(STEP_KIND, payload)).await?;
     }
     let done = get(tx, id, false).await?.unwrap_or(task);
     Ok(Settled::Done(done))

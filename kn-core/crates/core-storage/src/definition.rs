@@ -307,6 +307,8 @@ impl UserCollection {
             .map(UserField::spec)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(CollectionSpec {
+            tree_scope: None,
+            tree_reads: None,
             name: self.name.clone(),
             display_name: self.display_name.clone().unwrap_or_else(|| self.name.clone()),
             description: None,

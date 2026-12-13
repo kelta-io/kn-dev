@@ -161,6 +161,8 @@ fn field(name: &str, type_key: &str) -> FieldSpec {
 
 fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: Vec<FieldSpec>) -> CollectionSpec {
     CollectionSpec {
+        tree_scope: None,
+        tree_reads: None,
         name: name.to_owned(),
         display_name: display_name.to_owned(),
         description: None,

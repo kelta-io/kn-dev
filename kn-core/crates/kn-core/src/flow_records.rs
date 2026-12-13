@@ -90,6 +90,9 @@ struct Envelope {
     user_id: Option<String>,
     timestamp: String,
     correlation_id: Option<String>,
+    /// The record's node after the write (kn-dev spec p9/06 R36).
+    #[serde(default)]
+    org_node_id: Option<Uuid>,
     payload: Payload,
 }
 
@@ -110,6 +113,12 @@ struct Payload {
     via: Option<Uuid>,
     #[serde(default)]
     payload_omitted: bool,
+    /// The writer's bound assignment (kn-dev spec p9/06 R11).
+    #[serde(default)]
+    actor_org_assignment: Option<Uuid>,
+    /// When the write's transaction saw the writer's context alive (R11).
+    #[serde(default)]
+    actor_bound_at: Option<jiff::Timestamp>,
 }
 
 /// One record event, as the consumer acts on it.
@@ -155,6 +164,11 @@ fn received(message: &WorkMessage) -> Option<(TenantId, Received)> {
                 writer: envelope.user_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
                 via: payload.via,
                 approval: payload.approval_request.is_some(),
+                org_node: envelope.org_node_id,
+                writer_assignment: payload.actor_org_assignment,
+                writer_bound_us: payload
+                    .actor_bound_at
+                    .map(|at| i64::try_from(at.as_microsecond()).unwrap_or(i64::MAX)),
             },
             kind: payload.change_type,
             data: payload.data,

@@ -221,12 +221,36 @@ async fn a_resume_does_nothing_unless_the_run_waits_on_that_step(pool: PgPoolOpt
         .into_iter()
         .find(|p| p.get("resume").is_some())
         .unwrap();
+    // Kn-dev spec p9/06 R18: a step job carries its run's context.
+    let (node, assignment, bound_us): (Uuid, Option<Uuid>, i64) = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_as(
+            "SELECT org_node_id, org_assignment_id, (extract(epoch FROM bound_at) * 1000000)::bigint \
+             FROM flow_run WHERE id = $1",
+        )
+        .bind(Uuid::parse_str(&run_id).unwrap())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    };
     let mut tx =
         h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
+    let context = kn_jobs::NodeContext::narrowed(
+        &mut tx,
+        node,
+        assignment,
+        jiff::Timestamp::from_microsecond(bound_us).unwrap(),
+    )
+    .await
+    .unwrap();
     engine::queue()
-        .enqueue(&mut tx, kn_jobs::NewJob::new(core_flow_runs::STEP_KIND, resume))
+        .enqueue(
+            &mut tx,
+            &context,
+            kn_jobs::NewJob::new(core_flow_runs::STEP_KIND, resume),
+        )
         .await
         .unwrap();
     tx.commit().await.unwrap();

@@ -472,24 +472,27 @@ impl Inner {
         let max_attempts: i32 = row.try_get("max_attempts")?;
         let backoff: i32 = row.try_get("backoff_seconds")?;
         let timeout: i32 = row.try_get("timeout_seconds")?;
-        Ok(Some((Job {
-            id: claimed.id,
-            tenant: scope,
-            kind: row.try_get("kind")?,
-            payload: row.try_get("payload")?,
-            attempt: unsigned(attempts),
-            policy: JobPolicy {
-                max_attempts: unsigned(max_attempts),
-                backoff: Duration::from_secs(u64::from(unsigned(backoff))),
-                timeout: Duration::from_secs(u64::from(unsigned(timeout))),
+        Ok(Some((
+            Job {
+                id: claimed.id,
+                tenant: scope,
+                kind: row.try_get("kind")?,
+                payload: row.try_get("payload")?,
+                attempt: unsigned(attempts),
+                policy: JobPolicy {
+                    max_attempts: unsigned(max_attempts),
+                    backoff: Duration::from_secs(u64::from(unsigned(backoff))),
+                    timeout: Duration::from_secs(u64::from(unsigned(timeout))),
+                },
+                last_error: row.try_get("last_error")?,
+                due_at: micros(row.try_get("run_us")?),
+                enqueued_at: micros(row.try_get("created_us")?),
+                context,
+                lease: claimed.lease,
+                sql: self.sql(),
             },
-            last_error: row.try_get("last_error")?,
-            due_at: micros(row.try_get("run_us")?),
-            enqueued_at: micros(row.try_get("created_us")?),
-            context,
-            lease: claimed.lease,
-            sql: self.sql(),
-        }, ended)))
+            ended,
+        )))
     }
 
     /// Renews the lease every third of it; returns when a renewal finds the lease gone.
@@ -509,10 +512,7 @@ impl Inner {
     }
 
     async fn renew(&self, job: &Job, lease: Duration) -> Result<bool> {
-        let mut tx = self
-            .db
-            .begin_tenant(&job.tenant, job.binding())
-            .await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         let renewed = sqlx::query(self.sql().renew)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -527,10 +527,7 @@ impl Inner {
 
     /// Removes a done job, unless its handler already did.
     async fn finish(&self, job: &Job) -> Result<()> {
-        let mut tx = self
-            .db
-            .begin_tenant(&job.tenant, job.binding())
-            .await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         sqlx::query(self.sql().complete)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -543,10 +540,7 @@ impl Inner {
 
     async fn retry(&self, job: &Job, error: &str) -> Result<()> {
         let delay = job.policy.backoff_after(job.attempt);
-        let mut tx = self
-            .db
-            .begin_tenant(&job.tenant, job.binding())
-            .await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         sqlx::query(self.sql().retry)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -561,10 +555,7 @@ impl Inner {
     }
 
     async fn release(&self, job: &Job) -> Result<()> {
-        let mut tx = self
-            .db
-            .begin_tenant(&job.tenant, job.binding())
-            .await?;
+        let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
         sqlx::query(self.sql().release)
             .bind(job.id)
             .bind(job.tenant.id().as_uuid())
@@ -580,10 +571,7 @@ impl Inner {
     async fn give_up(&self, claimed: &ClaimedJob, job: &Job, handler: &dyn Handler, why: GiveUp) -> Result<()> {
         tracing::warn!(job = %job.id, kind = %job.kind, reason = ?why, "the queue gives up on a job");
         let recorded = async {
-            let mut tx = self
-                .db
-                .begin_tenant(&job.tenant, job.binding())
-                .await?;
+            let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
             handler.give_up(job, &mut tx, why).await?;
             job.complete(&mut tx).await?;
             tx.commit().await?;
@@ -598,7 +586,13 @@ impl Inner {
 
     /// Kn-dev spec p9/06 R4: the handler records the end in a transaction bound at the job's
     /// node, then the job moves to `job_queue_dead` with the reason, so a replay keeps its context.
-    async fn context_ended(&self, claimed: &ClaimedJob, job: &Job, handler: &dyn Handler, reason: EndReason) -> Result<()> {
+    async fn context_ended(
+        &self,
+        claimed: &ClaimedJob,
+        job: &Job,
+        handler: &dyn Handler,
+        reason: EndReason,
+    ) -> Result<()> {
         tracing::warn!(job = %job.id, kind = %job.kind, reason = %reason, "the job's node context ended");
         let recorded = async {
             let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;

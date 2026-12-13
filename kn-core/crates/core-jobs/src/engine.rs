@@ -91,8 +91,10 @@ pub fn workers_with(db: Db, tenants: TenantRegistry, settings: Settings, queue: 
     for (key, handler) in engines.types {
         runs = runs.with_type(key, handler);
     }
-    let builder =
-        Workers::builder(db, queue, knobs, Arc::new(scopes), Arc::new(limits)).handle(RUN_KIND, Arc::new(runs));
+    // Kn-dev spec p9/06 R3: every job's first transaction runs the hop check before its handler.
+    let builder = Workers::builder(db, queue, knobs, Arc::new(scopes), Arc::new(limits))
+        .context_check(Arc::new(core_org_tree::hop::HopCheck))
+        .handle(RUN_KIND, Arc::new(runs));
     engines
         .handlers
         .into_iter()

@@ -732,6 +732,8 @@ impl SystemCollectionRegistry {
                 problems.push(format!("platform resource {} is declared twice", resource.name));
             }
             let spec = CollectionSpec {
+                tree_scope: None,
+                tree_reads: None,
                 name: resource.name.clone(),
                 display_name: resource.name.clone(),
                 description: None,
@@ -1150,8 +1152,9 @@ fn resolve(
     } else {
         audit_fields()
     };
-    // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`.
-    let org_node: Vec<FieldSpec> = if origin == Origin::User {
+    // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`; so does a
+    // packaged `node` collection's (kn-dev spec p9/06 R9).
+    let org_node: Vec<FieldSpec> = if origin == Origin::User || spec.package_tree().scope == crate::TreeScope::Node {
         vec![crate::tree::org_node_field()]
     } else {
         Vec::new()
@@ -1407,7 +1410,7 @@ fn resolve(
         tree: if origin == Origin::User {
             crate::Tree::default()
         } else {
-            crate::Tree::ROOT
+            spec.package_tree()
         },
         to_many: Vec::new(),
         rollups: Vec::new(),

@@ -564,7 +564,9 @@ impl Monitor {
         delay: Duration,
     ) -> Result<(), HealthError> {
         let job = NewJob::new(PROBE_KIND, json!({"install": install, "probe": probe})).after(delay);
-        self.queue()?.enqueue(tx, job).await.map_err(other)?;
+        // Kn-dev spec p9/06 R6: a probe is the platform's own work, at the root.
+        let system = kn_jobs::NodeContext::system(tx.tenant(), "core.modules.health");
+        self.queue()?.enqueue(tx, &system, job).await.map_err(other)?;
         Ok(())
     }
 

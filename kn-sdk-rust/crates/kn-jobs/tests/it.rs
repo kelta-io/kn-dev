@@ -202,7 +202,10 @@ mod schema {
         let t = TestQueue::provision(pool, connect).await;
         let mut tx = t.db.begin_platform("test: catalog").await.unwrap();
         // The fixture's closure stands in for kn-core's, which its own catalog test checks.
-        sqlx::query("DROP TABLE org_node_closure").execute(tx.conn()).await.unwrap();
+        sqlx::query("DROP TABLE org_node_closure")
+            .execute(tx.conn())
+            .await
+            .unwrap();
         check_catalog(&mut tx, &["public"], &kn_jobs::testing::catalog_exceptions())
             .await
             .unwrap();
@@ -231,7 +234,10 @@ mod schema {
         let t = TestQueue::provision(pool, connect).await;
         let a = t.tenant("a").await;
         let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
-        t.queue.enqueue(&mut tx, &kn_jobs::NodeContext::system(a.id(), "test"), job(1)).await.unwrap();
+        t.queue
+            .enqueue(&mut tx, &kn_jobs::NodeContext::system(a.id(), "test"), job(1))
+            .await
+            .unwrap();
         tx.rollback().await.unwrap();
         assert_eq!(t.depth().await, (0, 0));
     }
@@ -614,11 +620,10 @@ mod context {
     }
 
     async fn enqueue_at(t: &TestQueue, scope: &TenantScope, context: &NodeContext, job: NewJob) -> Uuid {
-        let mut tx = t
-            .db
-            .begin_tenant(scope, kn_db::NodeBinding::node(context.node()))
-            .await
-            .unwrap();
+        let mut tx =
+            t.db.begin_tenant(scope, kn_db::NodeBinding::node(context.node()))
+                .await
+                .unwrap();
         let id = t.queue.enqueue(&mut tx, context, job).await.unwrap();
         tx.commit().await.unwrap();
         id
@@ -658,7 +663,10 @@ mod context {
         assert_eq!(below.node(), n1a);
         for outside in [n2, a.id().as_uuid()] {
             let refused = NodeContext::narrowed(&mut tx, outside, assignment, jiff::Timestamp::now()).await;
-            assert!(matches!(refused, Err(ContextError::OutOfReach)), "{outside}: {refused:?}");
+            assert!(
+                matches!(refused, Err(ContextError::OutOfReach)),
+                "{outside}: {refused:?}"
+            );
         }
         // Work with no assignment sits at the root only (R1's check).
         let refused = NodeContext::narrowed(&mut tx, n1a, None, jiff::Timestamp::now()).await;
@@ -666,7 +674,11 @@ mod context {
         tx.rollback().await.unwrap();
         // A root binding narrows to any node of its tenant.
         let mut tx = t.db.begin_tenant(&a, kn_db::NodeBinding::root("test")).await.unwrap();
-        assert!(NodeContext::narrowed(&mut tx, n2, assignment, jiff::Timestamp::now()).await.is_ok());
+        assert!(
+            NodeContext::narrowed(&mut tx, n2, assignment, jiff::Timestamp::now())
+                .await
+                .is_ok()
+        );
         tx.rollback().await.unwrap();
     }
 
@@ -762,10 +774,16 @@ mod context {
         tx.commit().await.unwrap();
         let check = Fixed::new(None);
         let handler = Recorder::new(&t, Behavior::Done);
-        let w = Workers::builder(t.db.clone(), t.queue.clone(), settings(1), scopes(&[a.clone()]), limit(4))
-            .handle(KIND, handler.clone())
-            .context_check(check.clone())
-            .build();
+        let w = Workers::builder(
+            t.db.clone(),
+            t.queue.clone(),
+            settings(1),
+            scopes(&[a.clone()]),
+            limit(4),
+        )
+        .handle(KIND, handler.clone())
+        .context_check(check.clone())
+        .build();
         assert!(w.run_once().await.unwrap());
         assert_eq!(handler.runs.load(Ordering::SeqCst), 1);
         assert_eq!(check.seen.lock().unwrap().as_slice(), &[(n1, Some(assignment), n1)]);
@@ -787,13 +805,22 @@ mod context {
         let id = t.queue.enqueue(&mut tx, &context, job(1)).await.unwrap();
         tx.commit().await.unwrap();
         let handler = Recorder::new(&t, Behavior::Done);
-        let w = Workers::builder(t.db.clone(), t.queue.clone(), settings(1), scopes(&[a.clone()]), limit(4))
-            .handle(KIND, handler.clone())
-            .context_check(Fixed::new(Some(EndReason::NodeSuspended)))
-            .build();
+        let w = Workers::builder(
+            t.db.clone(),
+            t.queue.clone(),
+            settings(1),
+            scopes(&[a.clone()]),
+            limit(4),
+        )
+        .handle(KIND, handler.clone())
+        .context_check(Fixed::new(Some(EndReason::NodeSuspended)))
+        .build();
         assert!(w.run_once().await.unwrap());
         assert_eq!(handler.runs.load(Ordering::SeqCst), 0, "the handler never ran");
-        assert_eq!(handler.given_up(), vec![(id, GiveUp::ContextEnded(EndReason::NodeSuspended))]);
+        assert_eq!(
+            handler.given_up(),
+            vec![(id, GiveUp::ContextEnded(EndReason::NodeSuspended))]
+        );
         assert_eq!(t.depth().await, (0, 1));
         let mut tx = t.db.begin_platform("test: dead").await.unwrap();
         let dead = dead::list(&mut tx, &t.queue, 10).await.unwrap();

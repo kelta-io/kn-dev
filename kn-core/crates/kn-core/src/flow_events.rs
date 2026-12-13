@@ -61,6 +61,9 @@ struct Envelope {
     tenant_id: Option<Uuid>,
     timestamp: String,
     correlation_id: Option<String>,
+    /// The node the event is about (kn-dev spec p9/06 R36).
+    #[serde(default)]
+    org_node_id: Option<Uuid>,
     payload: Value,
 }
 
@@ -92,6 +95,7 @@ fn received(message: &WorkMessage) -> Result<(TenantId, Event), &'static str> {
             occurred_at: envelope.timestamp,
             correlation_id: envelope.correlation_id,
             payload: envelope.payload,
+            org_node: envelope.org_node_id,
         },
     ))
 }

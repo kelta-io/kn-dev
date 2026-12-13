@@ -389,8 +389,9 @@ impl EffectHook for EnqueueRun {
                 )
             });
             let job = NewJob::new(RUN_KIND, json!({ "runId": run_id })).with_policy(policy);
+            let system = kn_jobs::NodeContext::system(tenant, "core.job-run");
             self.queue
-                .enqueue(t, job)
+                .enqueue(t, &system, job)
                 .await
                 .map_err(|e| WriteError::Internal(format!("enqueue run {run_id}: {e}")))?;
             Ok(Vec::new())

@@ -928,12 +928,55 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// A packaged collection's tree scope (kn-dev spec p9/06 R9, R26, R30, R32): absent is `root`
+    /// (only a root binding reaches it through the API); `node` serves `orgNode`, and its table
+    /// carries the tree policies of `treeReads`. A user collection's comes from its row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_scope: Option<PackageTreeScope>,
+    /// A `node` packaged collection's `treeReads` (absent: `down`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_reads: Option<PackageTreeReads>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,
 }
 
+/// A packaged collection's `treeScope` (kn-dev spec p9/06 R9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PackageTreeScope {
+    /// Rows belong to nodes.
+    Node,
+    /// Only a root binding reaches the collection (the default).
+    Root,
+}
+
+/// A packaged `node` collection's `treeReads`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PackageTreeReads {
+    /// The binding's node and below.
+    Down,
+    /// Also its ancestors' rows, read only.
+    DownAndUp,
+}
+
 impl CollectionSpec {
+    /// The tree settings a packaged collection declares: [`crate::Tree::ROOT`] unless it says
+    /// `treeScope: node`.
+    pub fn package_tree(&self) -> crate::Tree {
+        match self.tree_scope {
+            Some(PackageTreeScope::Node) => crate::Tree {
+                scope: crate::TreeScope::Node,
+                reads: match self.tree_reads {
+                    Some(PackageTreeReads::DownAndUp) => crate::TreeReads::DownAndUp,
+                    _ => crate::TreeReads::Down,
+                },
+            },
+            _ => crate::Tree::ROOT,
+        }
+    }
+
     /// The API path, always `/api/<name>`.
     pub fn path(&self) -> String {
         format!("/api/{}", self.name)

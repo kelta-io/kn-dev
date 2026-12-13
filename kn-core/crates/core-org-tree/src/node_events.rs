@@ -99,8 +99,10 @@ pub(crate) async fn changed(
                 "a node suspension outside a tenant transaction cannot queue its PAT job".into(),
             ));
         };
+        // Kn-dev spec p9/06 R8: the revocation acts for no user.
+        let system = kn_jobs::NodeContext::system(tenant, "org-node-pat-revoke");
         JobQueue::core()
-            .enqueue(t, new_job(node, context.actor.stamp(tenant)))
+            .enqueue(t, &system, new_job(node, context.actor.stamp(tenant)))
             .await
             .map_err(|e| WriteError::Internal(format!("enqueue {PAT_REVOKE_KIND}: {e}")))?;
     }

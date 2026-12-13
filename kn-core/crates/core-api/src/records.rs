@@ -639,10 +639,17 @@ enum Op {
 }
 
 /// Whether a request bound below the root is refused before any read (kn-dev spec p9/03 R36):
-/// every form on a `root` collection (`root_collection`: a system collection), and the forms a
-/// later slice scopes on any collection. At the root nothing is refused here.
-fn refused_off_root(at_root: bool, op: &Op, root_collection: bool) -> bool {
-    !at_root && (op.unscoped() || root_collection)
+/// every form on a `root` collection (`system`: a system collection's tree scope), and the forms
+/// a later slice scopes on any collection. A packaged `node` collection (kn-dev spec p9/06 R9,
+/// R26, R30, R32) is served like a user collection, and its aggregate reads its table through the
+/// binding's row policies. At the root nothing is refused here.
+fn refused_off_root(at_root: bool, op: &Op, system: Option<core_model::TreeScope>) -> bool {
+    match system {
+        _ if at_root => false,
+        Some(core_model::TreeScope::Node) => op.unscoped() && !matches!(op, Op::Aggregate),
+        Some(_) => true,
+        None => op.unscoped(),
+    }
 }
 
 impl Op {
@@ -1318,7 +1325,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     if refused_off_root(
         state.gate.at_root(identity),
         op,
-        state.engine.pipeline().registry().get(call.name).is_some(),
+        state.engine.pipeline().registry().get(call.name).map(|c| c.tree.scope),
     ) {
         return Err(ApiError::org_node_not_enforced().into());
     }
@@ -3186,42 +3193,47 @@ mod tests {
         // A user collection: every subresource is refused below the root, the record routes
         // are not; the root is refused nothing.
         for (form, op) in &subresources {
-            assert!(refused_off_root(false, op, false), "{form} admitted below the root");
-            assert!(!refused_off_root(true, op, false), "{form} refused at the root");
+            assert!(refused_off_root(false, op, None), "{form} admitted below the root");
+            assert!(!refused_off_root(true, op, None), "{form} refused at the root");
         }
         for (form, op) in &records {
             assert!(
-                !refused_off_root(false, op, false),
+                !refused_off_root(false, op, None),
                 "{form} of a user collection refused"
             );
         }
 
         // A `root` collection: every form, below the root only.
         let registry = crate::testing::registry();
-        for name in [
-            "list-views",
-            "bulk-job-results",
-            "bulk-jobs",
-            "metrics",
-            "sandboxes",
-            "flow-runs",
-            "gadgets",
-        ] {
+        let root = Some(core_model::TreeScope::Root);
+        for name in ["list-views", "metrics", "sandboxes", "gadgets", "users"] {
             let collection = registry
                 .get(name)
                 .unwrap_or_else(|| panic!("{name} is a system collection"));
             assert_eq!(collection.tree.scope, core_model::TreeScope::Root, "{name}");
             for (form, op) in subresources.iter().chain(&records) {
                 assert!(
-                    refused_off_root(false, op, true),
+                    refused_off_root(false, op, root),
                     "{form} of {name} admitted below the root"
                 );
                 assert!(
-                    !refused_off_root(true, op, true),
+                    !refused_off_root(true, op, root),
                     "{form} of {name} refused at the root"
                 );
             }
         }
+
+        // Kn-dev spec p9/06 R9: a packaged `node` collection is served like a user collection,
+        // its aggregate too (the table's row policies narrow it).
+        let node = Some(core_model::TreeScope::Node);
+        for (form, op) in &records {
+            assert!(
+                !refused_off_root(false, op, node),
+                "{form} of a node collection refused"
+            );
+        }
+        assert!(!refused_off_root(false, &Op::Aggregate, node));
+        assert!(refused_off_root(false, &Op::CollectionHistory, node));
 
         let refused = ApiError::org_node_not_enforced();
         assert_eq!(refused.status(), StatusCode::FORBIDDEN);

@@ -464,9 +464,11 @@ impl BatchHandler {
                 started.elapsed(),
                 limits.rows_per_second,
             );
+            let context = *job.context();
             self.queue
                 .enqueue(
                     &mut tx,
+                    &context,
                     NewJob::new(BATCH_KIND, json!({"jobId": row.id, "cursor": processed}))
                         .after(delay)
                         .with_policy(limits.policy()),
@@ -525,6 +527,7 @@ impl Handler for BatchHandler {
                 GiveUp::Exhausted(error) if error == BATCH_TIMED_OUT => "TIMEOUT",
                 GiveUp::Exhausted(_) => "EXHAUSTED",
                 GiveUp::Abandoned => "ABANDONED",
+                GiveUp::ContextEnded(_) => "ORG_CONTEXT_ENDED",
             };
             let Some((job_id, _)) = payload(job) else { return Ok(()) };
             let invalid = |e: &dyn std::fmt::Display| kn_jobs::JobError::Invalid(format!("bulk give-up: {e}"));
