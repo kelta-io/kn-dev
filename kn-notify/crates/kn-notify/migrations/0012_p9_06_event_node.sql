@@ -4,7 +4,7 @@
 -- `sql/outbox.sql`): the envelope's `orgNodeId`, which the relay publishes as `X-Org-Node-Id`. It is
 -- the last column, as kn-outbox's DDL has it. Nothing is in production, so a row already queued
 -- names its tenant's root, whose id is the tenant's (R37). No reference: an event may outlive its
--- node (R39).
+-- node (R39). Version 12: p9/08's `0011_org_node.sql` is 11.
 
 ALTER TABLE notify.outbox ADD COLUMN org_node_id uuid;
 UPDATE notify.outbox SET org_node_id = tenant_id;
