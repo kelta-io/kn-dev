@@ -413,6 +413,40 @@ mod tests {
         assert!(matches!(edge.decide(&users, Phase::Ready).await, Decision::Forward(_)));
     }
 
+    /// Kn-dev spec p9/10 R4: the domains collection is root-only. No `org-node-domains` or
+    /// `org-node-domain-checks` operation admits a binding below the root. The checks are
+    /// `readOnly` and declare no `PATCH` or `DELETE`: those reach the generic record entry, and
+    /// core refuses them (read-only, `treeScope: root`).
+    #[test]
+    fn domains_are_not_on_the_allow_list() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let every = [Method::Get, Method::Head, Method::Post, Method::Patch, Method::Delete];
+        for (path, methods) in [
+            ("/api/org-node-domains", &every[..]),
+            ("/api/org-node-domains/0190", &every[..]),
+            ("/api/org-node-domain-checks", &every[..3]),
+            ("/api/org-node-domain-checks/0190", &every[..2]),
+        ] {
+            for &method in methods {
+                assert!(
+                    !admits(bound, tenant, "core", Base::Root, method, &segments(path), None),
+                    "{method:?} {path}"
+                );
+            }
+            // The root binding passes to the route check.
+            assert!(admits(
+                root(tenant),
+                tenant,
+                "core",
+                Base::Root,
+                Method::Get,
+                &segments(path),
+                None
+            ));
+        }
+    }
+
     /// Kn-dev spec p9/06 R45: an out-of-tree module's route (no entry for its owner) is decided
     /// by its own `tree` from the registry: `self` passes below the root, `reach` and `root-only`
     /// do not; an in-tree module's own `tree` is never read.

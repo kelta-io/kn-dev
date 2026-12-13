@@ -2253,6 +2253,102 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/org-node-domain-checks",
+      "method": "GET",
+      "operationId": "listOrgNodeDomainChecks",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domain-checks",
+      "method": "POST",
+      "operationId": "createOrgNodeDomainCheck",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domain-checks/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeDomainCheck",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains",
+      "method": "GET",
+      "operationId": "listOrgNodeDomains",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains",
+      "method": "POST",
+      "operationId": "createOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains/{id}",
+      "method": "GET",
+      "operationId": "getOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains/{id}",
+      "method": "PATCH",
+      "operationId": "updateOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/org-node-domains/{id}",
+      "method": "DELETE",
+      "operationId": "deleteOrgNodeDomain",
+      "file": "openapi/core/org-node-domains.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/org-node-invitations",
       "method": "POST",
       "operationId": "createOrgNodeInvitation",

@@ -27,7 +27,8 @@ fn every_collection_is_served_at_api_name() {
         // spec p4/04), `tenant-module-dead-letters` (kn-dev spec p4/05), `egress-hosts` and `apis`
         // (kn-dev spec p6/10), `bulk-jobs` and `bulk-job-results` (kn-dev spec p6/09),
         // `document-templates` and `document-assets` (kn-dev spec p6/12), `org-node-types` and
-        // `org-nodes` (kn-dev spec p9/01).
+        // `org-nodes` (kn-dev spec p9/01), `org-node-domains` and `org-node-domain-checks` (kn-dev
+        // spec p9/10).
         if ![
             "activity-sources",
             "audit-events",
@@ -48,6 +49,8 @@ fn every_collection_is_served_at_api_name() {
             "org-node-types",
             "org-nodes",
             "org-assignments",
+            "org-node-domains",
+            "org-node-domain-checks",
             "metrics",
             "ui-messages",
             "ui-views",

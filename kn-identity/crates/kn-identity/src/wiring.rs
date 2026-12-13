@@ -192,6 +192,24 @@ pub fn connected_apps_handler(
     }
 }
 
+/// The `custom-hosts` handler (kn-dev spec p9/10 R19): the custom-host registry's only mutation.
+pub fn custom_hosts_handler(
+    hosts: crate::hosts::Hosts,
+) -> impl Fn(
+    kn_nats::config::ConfigDelivery,
+) -> futures::future::BoxFuture<'static, Result<(), kn_nats::config::HandlerError>>
++ Send
++ Sync
++ 'static {
+    move |delivery| {
+        let hosts = hosts.clone();
+        Box::pin(async move {
+            hosts.apply(&delivery).await?;
+            Ok(())
+        })
+    }
+}
+
 /// The startup task `connected apps` (kn-dev spec p5/08 C9): every tenant's apps, then the
 /// reconcile of every routable tenant (a change made while kn-identity was down). Readiness waits
 /// for it; it waits for the tenant registry, which `settings load` reads at the same time.
@@ -224,12 +242,14 @@ pub(crate) async fn load_and_reconcile_apps(state: &crate::web::Identity) -> Res
 
 type Slot = Arc<Mutex<Option<ConfigSubscription>>>;
 
-/// The settings load (subscribe first, then load the registry and the settings) and the task
-/// that applies config events after it.
+/// The settings load (subscribe first, then load the tenant and custom-host registries and the
+/// settings) and the task that applies config events after it. Until the custom-host registry
+/// loads, kn-identity is not ready (kn-dev spec p9/10 R29).
 pub fn settings_tasks(
     nats: Nats,
     settings: IdentitySettings,
     tenants: Tenants,
+    hosts: crate::hosts::Hosts,
     dispatcher: ConfigDispatcher,
     hasher: Hasher,
 ) -> (StartupTask, BackgroundTask) {
@@ -238,11 +258,12 @@ pub fn settings_tasks(
     let load = {
         let (slot, subscribed, settings, hasher) = (slot.clone(), subscribed.clone(), settings.clone(), hasher.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
-            let (slot, subscribed, settings, tenants, nats, dispatcher, hasher) = (
+            let (slot, subscribed, settings, tenants, hosts, nats, dispatcher, hasher) = (
                 slot.clone(),
                 subscribed.clone(),
                 settings.clone(),
                 tenants.clone(),
+                hosts.clone(),
                 nats.clone(),
                 dispatcher.clone(),
                 hasher.clone(),
@@ -258,6 +279,7 @@ pub fn settings_tasks(
                         Some(subscription.with_backstop(backstop(&settings)));
                 }
                 tenants.load().await?;
+                hosts.load().await?;
                 settings.settings().load().await?;
                 settings.observe();
                 hasher.set_workers(settings.platform().hash_workers());

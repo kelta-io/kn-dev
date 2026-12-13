@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        23,
-        "core's catalog: 22 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE) and MANAGE_TENANTS"
+        24,
+        "core's catalog: 23 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS) and MANAGE_TENANTS"
     );
 }
 

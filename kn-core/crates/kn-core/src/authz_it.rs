@@ -130,33 +130,21 @@ async fn provision_both(tdb: &TestDatabase) {
 
 /// A migrated database with both tenants, on a stack with kn-notify as `kn migrate` leaves it
 /// (kn-dev spec p4/07 C27: kn-notify's step registers its version after core's, and this process
-/// loads the set as serve does). Without platform settings it is a copy of one template per
-/// Postgres server, provisioned once (its outbox rows still pending, as after a provision here);
-/// platform settings are written first, so those tenants are provisioned per test.
+/// loads the set as serve does): a copy of one template per Postgres server, provisioned once (its
+/// outbox rows still pending, as after a provision here). Platform settings are written into the
+/// copy, after the tenants and before the process loads its settings: provisioning both tenants
+/// per test took most of a module test's time.
 async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &[(&str, &str)]) -> TestDatabase {
     crate::testing::load_kn_notify();
-    if platform.is_empty() {
-        let sets = [crate::schema::migrations()];
-        let fingerprint = kn_db::testing::migrations_fingerprint(
-            &sets,
-            &crate::testing::template_extra("\nauthz_it two tenants with kn-notify"),
-        );
-        return TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
-            crate::testing::migrate(tdb).await;
-            crate::testing::register_kn_notify(&tdb.db()).await;
-            provision_both(tdb).await;
-        })
-        .await;
-    }
-    // Its own template: this process's distribution set holds kn-notify, so a migrate here is not
-    // what `migrated`'s template holds, and must never become it (a later test of another binary
-    // would copy kn-notify's routes and a package hash its registry does not have).
     let sets = [crate::schema::migrations()];
-    let fingerprint =
-        kn_db::testing::migrations_fingerprint(&sets, &crate::testing::template_extra("\nauthz_it with kn-notify"));
+    let fingerprint = kn_db::testing::migrations_fingerprint(
+        &sets,
+        &crate::testing::template_extra("\nauthz_it two tenants with kn-notify"),
+    );
     let tdb = TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
         crate::testing::migrate(tdb).await;
         crate::testing::register_kn_notify(&tdb.db()).await;
+        provision_both(tdb).await;
     })
     .await;
     for (key, value) in platform {
@@ -167,7 +155,6 @@ async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &
         ))
         .await;
     }
-    provision_both(&tdb).await;
     tdb
 }
 
@@ -2778,8 +2765,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
     // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
-    // p9/01 C9: MANAGE_ORG_TREE.
-    assert_eq!(entries.len(), 27);
+    // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS.
+    assert_eq!(entries.len(), 28);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2802,8 +2789,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         )
         .await,
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
-        // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE.
-        45
+        // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
+        // p9/10 R4: System Administrator's MANAGE_DOMAINS.
+        46
     );
 }
 
@@ -3026,8 +3014,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        27,
-        "26 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE) and MANAGE_TENANTS: {system:?}"
+        28,
+        "27 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
@@ -3328,6 +3316,7 @@ mod record_triggers;
 
 mod runtime_faults;
 
+pub(crate) mod certificates;
 mod config_api;
 mod config_export;
 mod config_git;
@@ -3337,6 +3326,8 @@ mod definition_reads;
 mod delegated;
 mod document_config;
 mod documents;
+pub(crate) mod domain_jobs;
+pub(crate) mod domains;
 mod email_suppressions;
 mod lifecycle_builds;
 mod member_quotas;
@@ -3380,7 +3371,7 @@ mod routes;
 mod run_as;
 mod run_identity;
 mod run_record_scope;
-mod sandboxes;
+pub(crate) mod sandboxes;
 mod setup_audit;
 mod sign_in;
 mod slots;

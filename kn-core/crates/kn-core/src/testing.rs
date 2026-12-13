@@ -48,13 +48,41 @@ pub(crate) async fn migrate(tdb: &TestDatabase) {
 /// `kn_test.root_profile` (see the file).
 const TEST_ROOT_ASSIGNMENT_IDS: &str = include_str!("testing/assignments.sql");
 
-/// A template fingerprint's extra text for `name`: the crate version and the hash of
-/// [`TEST_ROOT_ASSIGNMENT_IDS`], which every template carries, so a change to it is a new template.
+/// A template fingerprint's extra text for `name`: the crate version, the hash of
+/// [`TEST_ROOT_ASSIGNMENT_IDS`], which every template carries, and the hash of this process's
+/// distribution set ([`distribution_digest`]), so a change to either is a new template.
+///
+/// [`migrate`]'s `load-core-metadata-package` installs the set's package graph and records its
+/// hash, so a template built by a process that loaded kn-notify (or another module) differs from
+/// one built with the compiled index alone. With the set in the fingerprint, each set has its own
+/// template, and none depends on which test built it first. Load the set before this call.
 pub(crate) fn template_extra(name: &str) -> String {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::hash::DefaultHasher::new();
     TEST_ROOT_ASSIGNMENT_IDS.hash(&mut hasher);
-    format!("{}+fixtures-{:016x}{name}", env!("CARGO_PKG_VERSION"), hasher.finish())
+    format!(
+        "{}+fixtures-{:016x}+modules-{}{name}",
+        env!("CARGO_PKG_VERSION"),
+        hasher.finish(),
+        distribution_digest()
+    )
+}
+
+/// The hash of this process's distribution set (`core_modules::seed::distribution`: the compiled
+/// index, or what the test [`load`](core_modules::seed::load)ed): each module's id and the
+/// SHA-256 of each of its files, in set order.
+fn distribution_digest() -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let set =
+        core_modules::seed::distribution().unwrap_or_else(|problems| panic!("the distribution set: {problems:?}"));
+    let mut hasher = std::hash::DefaultHasher::new();
+    for module in set {
+        module.id.hash(&mut hasher);
+        for file in &module.files {
+            file.sha256.hash(&mut hasher);
+        }
+    }
+    format!("{:016x}", hasher.finish())
 }
 
 /// `claims` with the default binding (`nid`, `aid`) of their `sub` in `tid` added when they have a
@@ -79,7 +107,8 @@ pub(crate) fn bound(mut claims: serde_json::Value) -> serde_json::Value {
 }
 
 /// A `sqlx::test` database with the role contract, migrated to head: a copy of one template
-/// per Postgres server, migrated once by the first test (kn-sdk-rust `kn_db::testing`).
+/// per Postgres server and distribution set ([`template_extra`]), migrated once by the first test
+/// (kn-sdk-rust `kn_db::testing`). A test that loads a set calls it after the load.
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let sets = [crate::schema::migrations()];
     let extra = template_extra("");
@@ -499,6 +528,58 @@ impl Drop for StopOnDrop {
 /// The key the test stack seals with.
 pub(crate) const FIELD_KEY: [u8; 32] = [7; 32];
 
+/// Kn-dev spec p9/10 R15: a certificate key belongs to its host's `custom_host` row, whose key
+/// is the host name; the key row cascades with it.
+pub(crate) fn certificate_exceptions() -> Vec<kn_db::testing::Exception> {
+    vec![kn_db::testing::Exception::new(
+        "custom_host_key",
+        kn_db::testing::Convention::Ids,
+        "references custom_host by its text key, the host (R6: the key goes with the holding)",
+    )]
+}
+
+/// Kn-dev spec p9/10 R12: the host registry is platform data, keyed by the host, which is
+/// unique across tenants. `custom_host` and `custom_host_revocation` name the holding tenant in
+/// `tenant_id` but are no tenant tables: RLS is forced with no policy, so no `TenantTx` reads
+/// them, and a revocation outlives its tenant (no foreign key). `custom_host_certificate` follows
+/// its host's row (no creation time: `updated_at` is when its state last changed).
+pub(crate) fn custom_host_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    const PLATFORM: &str = "a platform table naming its holding tenant (kn-dev spec p9/10 R12)";
+    let mut exceptions = vec![
+        Exception::new(
+            "custom_host",
+            Convention::Ids,
+            "keyed by the host, unique across tenants (R12)",
+        ),
+        Exception::new(
+            "custom_host",
+            Convention::Types,
+            "a holding: updated_at only, it moves between tenants (R12)",
+        ),
+        Exception::new(
+            "custom_host_certificate",
+            Convention::Ids,
+            "keyed by its custom_host row's host",
+        ),
+        Exception::new(
+            "custom_host_certificate",
+            Convention::Types,
+            "follows its host's row: updated_at only",
+        ),
+    ];
+    for table in ["custom_host", "custom_host_revocation"] {
+        for convention in [
+            Convention::TenantTables,
+            Convention::OnePolicyForm,
+            Convention::TreeScoped,
+        ] {
+            exceptions.push(Exception::new(table, convention, PLATFORM));
+        }
+    }
+    exceptions
+}
+
 /// The ring of [`FIELD_KEY`].
 pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
     match core_protection::FieldKeys::new(FIELD_KEY, Vec::new()) {
@@ -516,6 +597,7 @@ pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only
 pub(crate) fn outbound(native: core_modules::native::NativeAddresses) -> crate::config::Outbound {
     match kn_egress::Roots::with_extra_pem(TEST_CA) {
         Ok(roots) => crate::config::Outbound {
+            acme_roots: Arc::new(kn_egress::Roots::webpki()),
             egress_roots: Arc::new(roots),
             native_modules: native,
             principal_tokens: None,

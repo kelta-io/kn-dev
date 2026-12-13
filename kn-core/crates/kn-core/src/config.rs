@@ -45,6 +45,7 @@ pub const VARS: ServiceVars = ServiceVars {
         RENDER_SLOTS_VAR,
         PREVIEW_SLOTS_VAR,
         RENDER_MEMORY_MIB_VAR,
+        ACME_CA_FILE_VAR,
     ],
 };
 
@@ -172,6 +173,19 @@ pub fn wasm_bootstrap_from_env() -> Result<core_wasm::Bootstrap, ConfigErrors> {
 /// The extra CA file's variable.
 pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
 
+/// The CA file the ACME client trusts beside the webpki roots for the CA's own HTTPS (kn-dev
+/// spec p9/10 R15): a test CA such as Pebble's. Unset, the directory needs a public certificate.
+pub const ACME_CA_FILE: &str = "KN_DOMAINS_ACME_CA_FILE";
+
+/// [`ACME_CA_FILE`]: optional, read once at startup (rule 6: the roots cannot change while running).
+pub const ACME_CA_FILE_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: ACME_CA_FILE,
+    required: false,
+    secret: false,
+    default: None,
+    format: "path to a PEM file of CA certificates the ACME directory's HTTPS chains to",
+};
+
 /// Where each native module is reached (kn-dev spec p4/07 C16).
 pub const NATIVE_MODULE_URLS: &str = core_modules::native::ADDRESSES_VAR;
 
@@ -217,12 +231,16 @@ pub struct Outbound {
     /// kn-identity's grant route and the issuer base; `None` in a process that makes no module
     /// call, where every call that needs a token fails with `MODULE_TOKEN_UNAVAILABLE`.
     pub principal_tokens: Option<PrincipalTokens>,
+    /// The roots of the ACME client's HTTPS (kn-dev spec p9/10 R15): webpki plus
+    /// [`ACME_CA_FILE`] ([`acme_roots_from`]).
+    pub acme_roots: std::sync::Arc<EgressRoots>,
 }
 
 impl Outbound {
     /// The webpki roots, no native module and no token client.
     pub fn webpki() -> Self {
         Self {
+            acme_roots: std::sync::Arc::new(EgressRoots::webpki()),
             egress_roots: std::sync::Arc::new(EgressRoots::webpki()),
             native_modules: core_modules::native::NativeAddresses::none(),
             principal_tokens: None,
@@ -409,6 +427,28 @@ pub fn egress_roots_from_env() -> Result<EgressRoots, ConfigErrors> {
         Ok(value) => egress_roots_from(Some(&value)),
         Err(VarError::NotPresent) => egress_roots_from(None),
         Err(VarError::NotUnicode(_)) => Err(key_problem(EXTRA_CA_FILE, "is not valid UTF-8".to_owned())),
+    }
+}
+
+/// The ACME client's roots: webpki plus the PEM file `value` names ([`ACME_CA_FILE`]); the problem
+/// names the variable, never the file's content.
+pub fn acme_roots_from(value: Option<&str>) -> Result<EgressRoots, ConfigErrors> {
+    let path = value.map(str::trim).filter(|v| !v.is_empty()).map(std::path::Path::new);
+    EgressRoots::from_file(path).map_err(|error| {
+        let problem = match error {
+            kn_egress::RootsError::Read { .. } => "the file cannot be read",
+            kn_egress::RootsError::Invalid { .. } => "the file holds no usable CA certificate (PEM)",
+        };
+        key_problem(ACME_CA_FILE, problem.to_owned())
+    })
+}
+
+/// [`acme_roots_from`] on the process environment.
+pub fn acme_roots_from_env() -> Result<EgressRoots, ConfigErrors> {
+    match std::env::var(ACME_CA_FILE) {
+        Ok(value) => acme_roots_from(Some(&value)),
+        Err(VarError::NotPresent) => acme_roots_from(None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(ACME_CA_FILE, "is not valid UTF-8".to_owned())),
     }
 }
 
@@ -619,6 +659,7 @@ mod tests {
                 "KN_RENDER_SLOTS",
                 "KN_PREVIEW_SLOTS",
                 "KN_RENDER_MEMORY_MIB",
+                "KN_DOMAINS_ACME_CA_FILE",
             ]
         );
         egress_roots_from(None).unwrap();

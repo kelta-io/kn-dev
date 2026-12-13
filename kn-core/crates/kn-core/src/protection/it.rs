@@ -1396,3 +1396,106 @@ async fn clear_deletes_an_unopenable_key_and_refills_the_ring(pool: PgPoolOption
         assert!(!payload.contains("pkcs8"), "{payload}");
     }
 }
+
+/// Kn-dev spec p9/10 R15: an ACME account key and a certificate key, each sealed under `keys`.
+async fn custom_host_keys(f: &Fixture, keys: &FieldKeys, host: &str) -> (Uuid, Uuid) {
+    use crate::certificates::store;
+    // The host's holding, which a certificate key belongs to.
+    let mut admin = f.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO custom_host (host, tenant_id, domain_id, org_node_id, generation, record_name, record_value) \
+         VALUES ($1, $2, $3, $2, 1, '_kn-challenge.' || $1, 'proof')",
+    )
+    .bind(host)
+    .bind(f.tenant)
+    .bind(Uuid::now_v7())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let mut tx = f.db.begin_platform("test: custom-host keys").await.unwrap();
+    let account = store::account_or_create(&mut tx, keys, &format!("https://{host}/directory"))
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, pkcs8) = kn_jose::SigningKey::generate().unwrap();
+    let key = store::insert_key(&mut tx, keys, host, 1, &pkcs8)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    (account.id, key)
+}
+
+/// The envelopes of an account key and a certificate key, as stored.
+async fn custom_host_envelopes(f: &Fixture, account: Uuid, key: Uuid) -> (Vec<u8>, Vec<u8>) {
+    let mut admin = f.tdb.admin().await;
+    let account: Vec<u8> = sqlx::query_scalar("SELECT envelope FROM acme_account WHERE id = $1")
+        .bind(account)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let key: Vec<u8> = sqlx::query_scalar("SELECT envelope FROM custom_host_key WHERE id = $1")
+        .bind(key)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    (account, key)
+}
+
+/// Kn-dev spec p9/10 R15: `status` counts the ACME account keys and the certificate keys per key
+/// id, and `rewrap` seals each again under the current field key under its own slot, keeps the
+/// key, and reports a key it cannot open.
+#[sqlx::test(migrations = false)]
+async fn custom_host_keys_are_counted_and_rewrapped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::certificates::store;
+    let f = Fixture::new(pool, connect).await;
+    let (old, new) = (ring(1, &[]), ring(2, &[1]));
+    let (account, key) = custom_host_keys(&f, &old, "acme.example.com").await;
+    // Sealed under a field key outside the ring.
+    let (lost_account, lost_key) = custom_host_keys(&f, &ring(3, &[]), "lost.example.com").await;
+
+    let (outcome, lines) = f.status(&new).await;
+    assert_eq!(outcome, Outcome::Remaining, "{lines:?}");
+    for purpose in [store::ACCOUNT_PURPOSE, store::TLS_PURPOSE] {
+        let line = lines
+            .iter()
+            .find(|line| line["purpose"] == json!(purpose) && line["keyId"] == json!(kid(1)))
+            .unwrap_or_else(|| panic!("no {purpose} line: {lines:?}"));
+        assert_eq!(
+            *line,
+            json!({"scope": "vault", "tenantId": null, "purpose": purpose, "keyId": kid(1), "known": true, "rows": 1})
+        );
+    }
+
+    let before = custom_host_envelopes(&f, lost_account, lost_key).await;
+    let (outcome, out) = f.rewrap(&new, 500).await;
+    assert_eq!(outcome, Outcome::Remaining, "{out}");
+    let (account_envelope, key_envelope) = custom_host_envelopes(&f, account, key).await;
+    assert_eq!(claimed_kid(&account_envelope), Some(new.current()));
+    assert_eq!(claimed_kid(&key_envelope), Some(new.current()));
+    let mut tx = f.db.begin_platform("test: custom-host keys").await.unwrap();
+    let opened = store::account_or_create(&mut tx, &new, "https://acme.example.com/directory")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(opened.id, account, "the same account opens under the new key");
+    assert!(store::open_key(&mut tx, &new, key).await.unwrap().unwrap().is_ok());
+    tx.commit().await.unwrap();
+    assert_eq!(custom_host_envelopes(&f, lost_account, lost_key).await, before);
+    for (purpose, id) in [(store::ACCOUNT_PURPOSE, lost_account), (store::TLS_PURPOSE, lost_key)] {
+        assert!(
+            out.contains(&format!("unreadable: {purpose} key {id} reason unknown-key")),
+            "{out}"
+        );
+    }
+    assert!(!out.contains("pkcs8"), "{out}");
+    // `--tenant` leaves the platform's keys out.
+    let mut out = Vec::new();
+    status(&f.db, &f.base, &new, Some(SLUG), false, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        !text.contains("acme-account") && !text.contains("custom-host-tls"),
+        "{text}"
+    );
+}

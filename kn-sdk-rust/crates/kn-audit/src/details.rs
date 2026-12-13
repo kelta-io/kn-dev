@@ -363,6 +363,28 @@ details! {
     }
     /// `org-assignment.deleted`: the removed assignment's ids.
     "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-node-domain.added` (kn-dev spec p9/10 R36): the host and its node.
+    "org-node-domain.added" => OrgNodeDomainAdded { host: String, org_node: Uuid }
+    /// `org-node-domain.verified`: the host and the holding's generation.
+    "org-node-domain.verified" => OrgNodeDomainVerified { host: String, generation: i64 }
+    /// `org-node-domain.lapsed`: the host and why (`proof-missing`, `taken-over`, `reserved`).
+    "org-node-domain.lapsed" => OrgNodeDomainLapsed { host: String, reason: String }
+    /// `org-node-domain.expired`: the host and its status when the job deleted it.
+    "org-node-domain.expired" => OrgNodeDomainExpired { host: String, status: String }
+    /// `org-node-domain.moved`: the host and the old and new nodes.
+    "org-node-domain.moved" => OrgNodeDomainMoved { host: String, old_org_node: Uuid, new_org_node: Uuid }
+    /// `org-node-domain.removed`: the host and its status when removed.
+    "org-node-domain.removed" => OrgNodeDomainRemoved { host: String, status: String }
+    /// `domain-certificate.issued`: the host, the generation and `notAfter` (RFC 3339).
+    "domain-certificate.issued" => DomainCertificateIssued { host: String, generation: i64, not_after: String }
+    /// `domain-certificate.renewed`: as `issued`.
+    "domain-certificate.renewed" => DomainCertificateRenewed { host: String, generation: i64, not_after: String }
+    /// `domain-certificate.failed`: the ACME problem type, never a key or a nonce.
+    "domain-certificate.failed" => DomainCertificateFailed { host: String, generation: i64, error_type: String }
+    /// `domain-certificate.revocation-failed`: the attempts made.
+    "domain-certificate.revocation-failed" => DomainCertificateRevocationFailed { host: String, generation: i64, attempts: i64 }
+    /// `domain-certificate.key-read`: the edge call's `jti`, never the key.
+    "domain-certificate.key-read" => DomainCertificateKeyRead { host: String, generation: i64, jti: String }
     /// `org-node-invitation.sent` (kn-dev spec p9/07 R36): the ids and whether the email had a
     /// user, never an email or a name.
     "org-node-invitation.sent" => OrgNodeInvitationSent {

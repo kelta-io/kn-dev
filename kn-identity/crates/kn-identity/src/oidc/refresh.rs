@@ -84,14 +84,21 @@ pub struct RefreshCookie {
     pub name: &'static str,
     /// `Secure`.
     pub secure: bool,
-    /// `<path of I>/oauth2/`.
+    /// `<path of I>/oauth2/`, or `/oauth2/` on a custom host (kn-dev spec p9/10 R28).
     pub path: String,
 }
 
 impl RefreshCookie {
-    /// The cookie of `ctx`'s issuer.
+    /// The cookie of `ctx`'s issuer. A request the edge forwarded from an `ACTIVE` custom host of
+    /// the issuer's tenant (`ctx.custom_host`, kn-dev spec p9/10 R28) gets the same cookie at
+    /// `Path=/oauth2/` on that host: the browser sent the call to `https://<host>/oauth2/…`, so
+    /// the cookie lives on that host only (no `Domain`, as everywhere).
     pub fn of(state: &Identity, ctx: &TenantCtx) -> Self {
-        Self::new(&state.issuer, &ctx.issuer_path)
+        if ctx.custom_host.is_some() {
+            Self::new(&state.issuer, "")
+        } else {
+            Self::new(&state.issuer, &ctx.issuer_path)
+        }
     }
 
     /// The cookie of the tenant issuer whose path is `issuer_path`, under `base`: its name and
@@ -136,13 +143,17 @@ impl RefreshCookie {
     }
 }
 
-/// The cookie client's `Origin` rule: the request carries an `Origin` that is `I`'s own or
-/// listed in `identity.cors.allowed-origins`; otherwise nothing is read, redeemed or spent.
-pub fn origin_allowed(state: &Identity, headers: &HeaderMap) -> bool {
+/// The cookie client's `Origin` rule: the request carries an `Origin` that is `I`'s own, listed
+/// in `identity.cors.allowed-origins`, or `https://<host>` of an `ACTIVE` custom host of `ctx`'s
+/// tenant (kn-dev spec p9/10 R28; never another tenant's); otherwise nothing is read, redeemed or
+/// spent.
+pub fn origin_allowed(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) else {
         return false;
     };
-    origin == state.issuer.origin() || state.settings.platform().cors_origins().iter().any(|o| o == origin)
+    origin == state.issuer.origin()
+        || state.settings.platform().cors_origins().iter().any(|o| o == origin)
+        || state.hosts.is_origin_of(ctx.id(), origin)
 }
 
 /// A response's `Set-Cookie`.

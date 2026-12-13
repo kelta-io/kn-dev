@@ -124,9 +124,36 @@ profiles of the run and a node admin signed in bound at A) with the `OIDC_*` var
 System Administrator bound at A with a member profile). The branding case of `node-admin.spec.ts`
 (R28–R30) is tagged `p9/08` too: it runs once slice 08's node setting scope is built.
 
-Slice p9/10's cases (specified, not built yet) need the `domains` overlay: Pebble as the test ACME
-CA and `pebble-challtestsrv` as the DNS the platform asks for proofs
-([`support/domains.ts`](support/domains.ts)).
+**p9/10's first runs (2026-12-13), without the `domains` overlay:** the machine's Docker could
+not pull Pebble's images from ghcr.io, so the stack was `compose.yaml` with
+`compose/overlays/test.yaml`, written with `KN_DOMAINS=1 scripts/stack-origin.sh`, with tenant B,
+`PLATFORM_TOKEN`, `ALLOW_MUTATION=1` and a fresh `ADMIN_TOKEN` per spec file. With `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05,p9/07,p9/08,p9/10`, 170 cases passed, 1 failed and 148 were
+skipped, twice in a row. All 12 runnable `@p9-10` cases pass; the 17 that need the DNS stand-in,
+`EDGE_TLS_URL` or Pebble skip. The one failure is `node-admin.spec.ts › brands its own node and below`
+(`@p9-07 @p9-08`): `/api/admin/setting-values` is `root-only` on main too, so a node admin's write at
+its node waits for p9/07 R6. The first run found one fault in the server, fixed in the slice: a
+missing `orgNode` answered the generic `nullable`, not R3's `required`. It found two in the suite:
+the removal case needs the DNS stand-in (`DNS_ERROR`, not `RECORD_MISSING`, without it), and tenant
+B's cross-tenant node is `orgNodeNotInReach` once p9/07 is built. The overlay's cases still need a
+run on a machine that can pull Pebble.
+
+Slice p9/10's cases (built) need the `domains` overlay
+([`compose/overlays/domains.yaml`](../../compose/overlays/domains.yaml), `.claude/docs/stacks.md` →
+Custom domains overlay): Pebble as the test ACME CA and `pebble-challtestsrv` as the DNS the platform
+asks for proofs ([`support/domains.ts`](support/domains.ts)). Bring the stack up with it, write its
+fixtures with `KN_DOMAINS=1 scripts/stack-origin.sh` (after first access), fetch Pebble's issuing
+root, and run with `p9/10` in `KN_SLICES`, beside `API_BASE_URL`, `ADMIN_TOKEN` and the `OIDC_*`
+variables (Environment, above):
+
+```bash
+docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/domains.yaml up --build --wait
+KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
+curl -sf --cacert compose/pebble/pebble-minica-root.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
+cd acceptance/org-tree && DNS_STAND_IN_URL=http://localhost:8055 EDGE_TLS_URL=https://localhost:8443 \
+  CUSTOM_HOST_CA_FILE=/tmp/pebble-root.pem OIDC_SPA_CLIENT_ID=kelta-platform \
+  KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/10 npx playwright test tests/domains.spec.ts tests/custom-hosts.spec.ts
+```
 
 - `DNS_STAND_IN_URL`: the DNS stand-in's management API (`/set-txt`, `/clear-txt`). Every case
   that activates a host needs it; without it only the add, validation and permission cases run.
@@ -150,7 +177,8 @@ to a few seconds, so the takeover case confirms within its checks.
 The test hosts are `<tag>-<run>.domains.example.test`, which resolve nowhere: the cases name the host
 in `Host` and SNI and never look it up. Every case deletes its domains and clears its TXT records.
 The quota case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1`; the takeover case needs tenant B.
-Add `p9/10` to `KN_SLICES` once the slice is built.
+The overlay's fixtures set tenant A's own quota values to `null` and the takeover confirmation to
+5 s.
 
 Slice p9/09's cases (specified, not built yet) need the `domains` overlay's DNS stand-in for the
 proof, as p9/10's do, and the Phase 5 test overlay's Keycloak for the federation cases

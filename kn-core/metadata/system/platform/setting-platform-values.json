@@ -145,6 +145,54 @@
       "tier": "UNLIMITED",
       "key": "quota.max-org-nodes",
       "value": 10000
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.max-custom-domains",
+      "value": 0
+    },
+    {
+      "scope": "tier",
+      "tier": "FREE",
+      "key": "quota.custom-domain-adds-per-day",
+      "value": 0
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.max-custom-domains",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "PROFESSIONAL",
+      "key": "quota.custom-domain-adds-per-day",
+      "value": 20
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.max-custom-domains",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "ENTERPRISE",
+      "key": "quota.custom-domain-adds-per-day",
+      "value": 20
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.max-custom-domains",
+      "value": 25
+    },
+    {
+      "scope": "tier",
+      "tier": "UNLIMITED",
+      "key": "quota.custom-domain-adds-per-day",
+      "value": 20
     }
   ]
 }

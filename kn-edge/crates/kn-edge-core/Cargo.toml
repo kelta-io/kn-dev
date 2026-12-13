@@ -39,12 +39,17 @@ kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
 opentelemetry.workspace = true
+# The custom hosts' RFC 8737 challenge certificate (kn-dev spec p9/10 R22), on the workspace's
+# aws-lc-rs backend.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 reqwest.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
+tokio.features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"]
+tokio-rustls = { workspace = true, features = ["aws_lc_rs", "tls12"] }
 tokio-util.workspace = true
 tokio-util.features = ["rt"]
 tracing.workspace = true

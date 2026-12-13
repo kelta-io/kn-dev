@@ -725,6 +725,8 @@ org-assignments on Delete: org-assignments.orgNode
 org-assignments on Delete: org-assignments.profile
 org-assignments on Delete: org-assignments.status
 org-assignments on Delete: org-assignments.user
+org-node-domains on Delete: org-node-domains.host
+org-node-domains on Delete: org-node-domains.status
 ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write key: ui-messages.messageSet

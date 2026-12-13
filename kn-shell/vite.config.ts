@@ -122,6 +122,12 @@ function devConfig(): Plugin {
         res.setHeader('Cache-Control', 'no-cache');
         res.end(JSON.stringify({ issuerBase, clientId: 'kelta-platform', version: 'dev' }));
       });
+      // The dev server is a platform host: the edge answers `host.json` only on a custom host
+      // (kn-dev spec p9/10 R24), and the SPA fallback must not answer it with the page.
+      server.middlewares.use('/ui/shell/host.json', (_req, res) => {
+        res.statusCode = 404;
+        res.end();
+      });
     },
   };
 }

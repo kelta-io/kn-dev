@@ -48,6 +48,7 @@ use crate::credential::Offered;
 use crate::errors::{self, EdgeError, answers_json_api, is_api_target, render};
 use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
 use crate::headers::{self, DEFAULT_PROFILE};
+use crate::hosts::{CUSTOM_HOSTS, CustomHost, HostRegistry};
 use crate::jwks::Jwks;
 use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
@@ -67,6 +68,7 @@ use crate::settings::{
 };
 use crate::tenant::{Learned, TENANTS, TenantDoc, Tenants};
 use crate::tenant_policies::{GuestGate, ModuleRoutes};
+use crate::tls::{Certificates, TlsSettings};
 use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
 use crate::usage::ApiCalls;
@@ -99,6 +101,9 @@ pub struct RequestHead {
     pub chunked: bool,
     /// `Content-Length`, when the adapter read one.
     pub content_length: Option<u64>,
+    /// The connection's normalized SNI on the TLS listener (kn-dev spec p9/10 R22); `None` on
+    /// the public listener.
+    pub tls_sni: Option<String>,
 }
 
 impl fmt::Debug for RequestHead {
@@ -113,6 +118,7 @@ impl fmt::Debug for RequestHead {
             .field("proxy_source", &self.proxy_source)
             .field("chunked", &self.chunked)
             .field("content_length", &self.content_length)
+            .field("tls_sni", &self.tls_sni)
             .finish()
     }
 }
@@ -458,6 +464,9 @@ pub struct EdgeOptions {
     /// The guest budgets' ledger: `None` debits through [`Edge::admission`], and a test passes a
     /// fake.
     pub guest_ledger: Option<Arc<dyn GuestLedger>>,
+    /// `KN_EDGE_TLS_PORT` is set (kn-dev spec p9/10 R22): the TLS listener serves the custom
+    /// hosts, and the public listener answers them `421`.
+    pub tls_listener: bool,
 }
 
 struct Inner {
@@ -482,6 +491,9 @@ struct Inner {
     /// Tenants whose settings view an anonymous guest request is loading in the background.
     cold_loads: Arc<Mutex<HashSet<Uuid>>>,
     admission: Arc<RateAdmission>,
+    hosts: HostRegistry,
+    certificates: Certificates,
+    tls_listener: bool,
 }
 
 /// Whether `client` is in `edge.rate-limit.exempt-cidrs`. A value that cannot be read answers `503`,
@@ -672,6 +684,24 @@ impl Edge {
         let guest_ledger = options
             .guest_ledger
             .unwrap_or_else(|| Arc::new(admission::LedgerGuests(admission.clone())));
+        let read_timeout = settings
+            .live_platform()
+            .map(|values| values.millis(settings::CUSTOM_HOSTS_READ_TIMEOUT));
+        let hosts = HostRegistry::new(options.core.clone(), read_timeout.clone());
+        let certificates = Certificates::new(
+            options.core.clone(),
+            hosts.clone(),
+            signer.clone(),
+            TlsSettings {
+                cache_entries: settings.live_platform().map(|values| {
+                    usize::try_from(values.u64(settings::TLS_CERTIFICATE_CACHE_ENTRIES)).unwrap_or(usize::MAX)
+                }),
+                key_read_interval: settings
+                    .live_platform()
+                    .map(|values| values.seconds(settings::TLS_KEY_READ_INTERVAL)),
+                read_timeout,
+            },
+        );
         Ok(Self {
             inner: Arc::new(Inner {
                 tenants: Tenants::new(options.core.clone()),
@@ -694,6 +724,9 @@ impl Edge {
                 upstreams: options.upstreams,
                 signer,
                 settings,
+                hosts,
+                certificates,
+                tls_listener: options.tls_listener,
             }),
         })
     }
@@ -752,7 +785,23 @@ impl Edge {
                 timeout,
             )),
             guest_ledger: None,
+            tls_listener: config.tls_port.is_some(),
         })
+    }
+
+    /// The custom-host registry (kn-dev spec p9/10 R19).
+    pub fn hosts(&self) -> &HostRegistry {
+        &self.inner.hosts
+    }
+
+    /// The TLS listener's certificates and handshake (kn-dev spec p9/10 R22).
+    pub fn certificates(&self) -> &Certificates {
+        &self.inner.certificates
+    }
+
+    /// Whether `KN_EDGE_TLS_PORT` is set.
+    pub fn has_tls_listener(&self) -> bool {
+        self.inner.tls_listener
     }
 
     /// The issuer base.
@@ -881,6 +930,19 @@ impl Edge {
                     edge.inner.policies.invalidate();
                 }
                 async { Ok(()) }
+            }
+        });
+        // Kn-dev spec p9/10 R19, R22: the registry changes here only, and every host a delivery
+        // touched loses its cached certificate.
+        dispatcher = dispatcher.on(CUSTOM_HOSTS, {
+            let edge = edge.clone();
+            move |delivery| {
+                let edge = edge.clone();
+                async move {
+                    let touched = edge.inner.hosts.apply(&delivery).await?;
+                    edge.inner.certificates.drop_touched(&touched);
+                    Ok(())
+                }
             }
         });
         dispatcher = dispatcher
@@ -1116,6 +1178,29 @@ impl Edge {
         ))
     }
 
+    /// The custom host this request names (kn-dev spec p9/10 R20, R22), or `None` for any other
+    /// host. On the TLS listener the `Host` must be the connection's SNI and still a host of the
+    /// registry; on the public listener a custom host is misdirected while the TLS listener
+    /// serves custom hosts. Both are `421`.
+    fn custom_host(&self, head: &RequestHead, raw_host: Option<&str>) -> Result<Option<CustomHost>, EdgeError> {
+        let name = raw_host
+            .and_then(|value| routing::normalize_host(value, PublicScheme::Https))
+            .map(|host| host_name(&host).to_owned());
+        if let Some(sni) = &head.tls_sni {
+            if name.as_deref() != Some(sni.as_str()) {
+                return Err(EdgeError::MisdirectedRequest);
+            }
+            return self.inner.hosts.get(sni).map(Some).ok_or(EdgeError::MisdirectedRequest);
+        }
+        let Some(found) = name.and_then(|name| self.inner.hosts.get(&name)) else {
+            return Ok(None);
+        };
+        if self.inner.tls_listener {
+            return Err(EdgeError::MisdirectedRequest);
+        }
+        Ok(Some(found))
+    }
+
     /// Steps 1–14 for one request head.
     ///
     /// Each step that can wait is a child span of the current span (`edge.rate.preauth`,
@@ -1148,7 +1233,7 @@ impl Edge {
         if health::is_health_request(&head.method, &head.target) {
             return Decision::Health;
         }
-        if phase == Phase::Starting || !self.inner.tenants.is_loaded() {
+        if phase == Phase::Starting || !self.inner.tenants.is_loaded() || !self.inner.hosts.is_loaded() {
             return self.refuse(&answer, &EdgeError::UNAVAILABLE);
         }
         let Some(table) = self.inner.routes.current() else {
@@ -1204,12 +1289,31 @@ impl Edge {
             return self.refuse(&answer, &EdgeError::HeadersTooLarge(max_header_bytes));
         }
 
-        // 6. Base and tenant.
-        let host = headers
-            .get(HOST)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| routing::normalize_host(v, scheme));
-        let location = routing::locate(&table, &self.inner.issuer, host.as_deref(), method, &path);
+        // 6. Base and tenant. A custom host names its tenant (kn-dev spec p9/10 R20–R22): its
+        // public scheme is `https`, and its `Host` must be the connection's SNI on the TLS
+        // listener.
+        let raw_host = headers.get(HOST).and_then(|v| v.to_str().ok());
+        let custom = match self.custom_host(head, raw_host) {
+            Ok(custom) => custom,
+            Err(error) => return self.refuse(&answer, &error),
+        };
+        let scheme = if custom.is_some() || head.tls_sni.is_some() {
+            PublicScheme::Https
+        } else {
+            scheme
+        };
+        let location = match &custom {
+            Some(custom) => {
+                let Some(holder) = self.inner.tenants.routable_by_id(custom.tenant_id) else {
+                    return self.refuse(&answer, &EdgeError::TenantNotFound(custom.host.clone()));
+                };
+                routing::locate_custom(&table, &self.inner.issuer, &holder.slug, &path)
+            }
+            None => {
+                let host = raw_host.and_then(|v| routing::normalize_host(v, scheme));
+                routing::locate(&table, &self.inner.issuer, host.as_deref(), method, &path)
+            }
+        };
         answer.meta_path.clone_from(&location.meta_path);
         // The preauth bundle (spec p2/18, Admission item 1): after `locate` and an in-memory route
         // find, before `learn` and any tenant work. An unlimited policy makes no call.
@@ -1269,26 +1373,29 @@ impl Edge {
 
         // 7. Route.
         let rest: Vec<&str> = location.rest.iter().map(String::as_str).collect();
-        let compiled = match table.find(base, tenant.is_some(), with_root, &rest, method) {
+        let kind = location.custom;
+        let compiled = match table.find_kind(base, tenant.is_some(), with_root, &rest, method, kind) {
             Found::Route(route) => route,
-            Found::MethodNotAllowed(allow) => match table.find(base, tenant.is_some(), with_root, &rest, Method::Get) {
-                // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
-                // p8/07 C3): step 8 answers it.
-                Found::Route(route)
-                    if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
-                {
-                    route
+            Found::MethodNotAllowed(allow) => {
+                match table.find_kind(base, tenant.is_some(), with_root, &rest, Method::Get, kind) {
+                    // A preflight of a `cors: public` route, whose one method is `GET` (kn-dev spec
+                    // p8/07 C3): step 8 answers it.
+                    Found::Route(route)
+                        if route.route.cors == Cors::Public && cors::is_preflight(&head.method, &headers) =>
+                    {
+                        route
+                    }
+                    _ => {
+                        return self.refuse(
+                            &answer,
+                            &EdgeError::MethodNotAllowed {
+                                method: head.method.clone(),
+                                allow,
+                            },
+                        );
+                    }
                 }
-                _ => {
-                    return self.refuse(
-                        &answer,
-                        &EdgeError::MethodNotAllowed {
-                            method: head.method.clone(),
-                            allow,
-                        },
-                    );
-                }
-            },
+            }
             Found::NotFound => return self.refuse(&answer, &not_found),
         };
         // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
@@ -1489,6 +1596,20 @@ impl Edge {
                     robots(method, self.settings().platform().get::<String>(settings::ROBOTS_TXT)),
                 );
             }
+            Target::Handler(Handler::CustomHost) => {
+                // Kn-dev spec p9/10 C19: the shell asks which tenant a custom host holds.
+                let Some(custom) = &custom else {
+                    return self.refuse(&answer, &not_found);
+                };
+                let Some(holder) = self.inner.tenants.routable_by_id(custom.tenant_id) else {
+                    return self.refuse(&answer, &EdgeError::TenantNotFound(custom.host.clone()));
+                };
+                let mut reply = self.finish_reply(&answer, custom_host_document(method, &holder.slug));
+                reply
+                    .headers
+                    .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                return Decision::Reply(reply);
+            }
             Target::Handler(Handler::AppleAppSiteAssociation) => {
                 let ids = self.settings().platform().get::<Vec<String>>(settings::APPLE_APP_IDS);
                 return match apple_app_site_association(method, &ids) {
@@ -1552,6 +1673,8 @@ impl Edge {
                 resource: verified.as_ref().and_then(|v| v.resource.as_deref()),
                 // Kn-dev spec p6/09 C2: an `app` caller's client id on a `credential-source` route.
                 app: verified.as_ref().and_then(|v| v.app(route)),
+                // Kn-dev spec p9/10 R23: the custom host's org node, on custom-host requests only.
+                host_node: custom.as_ref().map(|c| c.org_node_id),
             };
             let Some(assertion) = self
                 .inner
@@ -2666,9 +2789,37 @@ fn is_module_route(route: &Route) -> bool {
 }
 
 /// `/robots.txt`: `200 text/plain`; `HEAD` gets the headers only.
+/// A normalized host without its port (a custom host never carries one).
+fn host_name(host: &str) -> &str {
+    if host.starts_with('[') {
+        return host;
+    }
+    host.rsplit_once(':').map_or(host, |(name, _)| name)
+}
+
 fn robots(method: Method, body: String) -> Reply {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+    Reply {
+        status: StatusCode::OK,
+        headers,
+        body: if method == Method::Head {
+            Bytes::new()
+        } else {
+            Bytes::from(body)
+        },
+        close: false,
+        stamp: Box::default(),
+    }
+}
+
+/// `GET /ui/shell/host.json` on a custom host (kn-dev spec p9/10 C19): `{"slug"}` of the
+/// holder, `200 application/json`; `HEAD` gets the headers only.
+fn custom_host_document(method: Method, slug: &str) -> Reply {
+    let body = serde_json::json!({ "slug": slug }).to_string();
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
     Reply {
         status: StatusCode::OK,
@@ -5288,5 +5439,212 @@ mod tests {
                 "createdAt {created}"
             );
         }
+    }
+
+    /// Kn-dev spec p9/10 R20: on a custom host the tenant comes from the registry, never from a
+    /// slug: `/api/users` reaches `acme`. A holder that is not routable is `404
+    /// TENANT_NOT_FOUND`, and a token of another tenant is `401`.
+    #[tokio::test]
+    async fn a_custom_host_takes_its_tenant_from_the_registry() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let host = ("host", testing::CUSTOM_HOST);
+        let forwarded = plan(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/api/users", &[host]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(forwarded.tenant, Some(builder.tenant));
+        assert_eq!(forwarded.target, b"/acme/api/users");
+        assert_eq!(forwarded.set.get(X_FORWARDED_HOST).unwrap(), testing::CUSTOM_HOST);
+        assert_eq!(forwarded.set.get(X_FORWARDED_PROTO).unwrap(), "https");
+
+        // Another tenant's token: 401, though its own slug would route.
+        let other = builder.core.add_tenant("globex", "ACTIVE");
+        let user = builder.core.add_principal(other, "ACTIVE", &["API_ACCESS"]);
+        let token = builder.token_with(|claims| {
+            claims["iss"] = json!(format!("{}/globex", builder.issuer_base()));
+            claims["aud"] = json!(format!("{}/globex/api", builder.issuer_base()));
+            claims["tenant_id"] = json!(other.to_string());
+            claims["sub"] = json!(user.to_string());
+        });
+        let bearer = format!("Bearer {token}");
+        let refused = reply(
+            edge.decide(
+                &testing::head("GET", "/api/users", &[host, ("authorization", &bearer)]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+
+        // A holder that stops being routable: 404 TENANT_NOT_FOUND, never another tenant.
+        let suspended = builder.core.add_tenant("initech", "SUSPENDED");
+        let shop = builder.core.add_custom_host("shop.example.test", suspended);
+        edge.hosts()
+            .apply(&kn_nats::testing::config_delivery(
+                crate::hosts::CUSTOM_HOSTS,
+                None,
+                shop.domain_id,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        let refused = reply(
+            edge.decide(
+                &testing::head("GET", "/api/users", &[("host", "shop.example.test")]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        assert_eq!(code(&refused), "TENANT_NOT_FOUND");
+    }
+
+    /// Kn-dev spec p9/10 C14: a host that is neither the platform's nor a custom host resolves
+    /// as before the slice (the slug from the path), and the platform host is unchanged.
+    #[tokio::test]
+    async fn an_unknown_host_resolves_as_today() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        for host in [testing::APP_HOST, "other.example.test"] {
+            let decision = edge
+                .decide(
+                    &testing::authorized(&builder, "GET", "/acme/api/users", &[("host", host)]),
+                    Phase::Ready,
+                )
+                .await;
+            let claims = testing::assertion_claims(&decision).unwrap();
+            assert!(claims.get("hnid").is_none(), "{host}");
+            let forwarded = plan(decision);
+            assert_eq!(forwarded.target, b"/acme/api/users", "{host}");
+            // `/api/users` without a slug is not a tenant path there.
+            let unscoped = edge
+                .decide(
+                    &testing::authorized(&builder, "GET", "/api/users", &[("host", host)]),
+                    Phase::Ready,
+                )
+                .await;
+            assert_eq!(reply(unscoped).status, StatusCode::NOT_FOUND, "{host}");
+        }
+        // `host.json` is the custom host's only.
+        let platform = reply(
+            edge.decide(&testing::head("GET", "/ui/shell/host.json", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(platform.status, StatusCode::NOT_FOUND);
+    }
+
+    /// Kn-dev spec p9/10 R22: the public listener serves a custom host only while no TLS
+    /// listener is configured; with one it answers `421`. On the TLS listener the `Host` must be
+    /// the connection's SNI and a host the registry still holds.
+    #[tokio::test]
+    async fn misdirected_requests_are_421() {
+        let builder = EdgeBuilder::new().tls_listener();
+        let (edge, row) = testing::custom_host_edge(&builder).await;
+        let host = ("host", testing::CUSTOM_HOST);
+        let misdirected = reply(
+            edge.decide(&testing::head("GET", "/api/users", &[host]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(misdirected.status, StatusCode::MISDIRECTED_REQUEST);
+        assert_eq!(code(&misdirected), "MISDIRECTED_REQUEST");
+        // The platform host is unaffected.
+        assert!(matches!(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Ready
+            )
+            .await,
+            Decision::Forward(_)
+        ));
+
+        let mut over_tls = testing::authorized(&builder, "GET", "/api/users", &[host]);
+        over_tls.tls_sni = Some(testing::CUSTOM_HOST.to_owned());
+        assert!(matches!(
+            edge.decide(&over_tls, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
+        // Another Host on that connection.
+        let mut crossed = testing::head("GET", "/acme/api/users", &[]);
+        crossed.tls_sni = Some(testing::CUSTOM_HOST.to_owned());
+        assert_eq!(
+            reply(edge.decide(&crossed, Phase::Ready).await).status,
+            StatusCode::MISDIRECTED_REQUEST
+        );
+        // The host leaves the registry while the connection stays open.
+        builder.core.remove_custom_host(testing::CUSTOM_HOST);
+        edge.hosts()
+            .apply(&kn_nats::testing::config_delivery(
+                crate::hosts::CUSTOM_HOSTS,
+                None,
+                row.domain_id,
+                kn_nats::config::ConfigChange::Deleted,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            reply(edge.decide(&over_tls, Phase::Ready).await).status,
+            StatusCode::MISDIRECTED_REQUEST
+        );
+    }
+
+    /// Kn-dev spec p9/10 C19: `GET /ui/shell/host.json` on a custom host names its holder's
+    /// slug and is never cached.
+    #[tokio::test]
+    async fn host_json_names_the_slug() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let answer = reply(
+            edge.decide(
+                &testing::head("GET", "/ui/shell/host.json", &[("host", testing::CUSTOM_HOST)]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(answer.headers.get(CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(answer.headers.get(CONTENT_TYPE).unwrap(), "application/json");
+        let body: Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(body, json!({"slug": "acme"}));
+    }
+
+    /// Kn-dev spec p9/10 R21: on a custom host, `https://<host>` is the request's own origin, so
+    /// a same-host `Origin` is not cross-origin even when no CORS origin is configured.
+    #[tokio::test]
+    async fn the_custom_host_is_its_own_origin() {
+        let builder = EdgeBuilder::new();
+        let (edge, _) = testing::custom_host_edge(&builder).await;
+        let origin = format!("https://{}", testing::CUSTOM_HOST);
+        let same = edge
+            .decide(
+                &testing::authorized(
+                    &builder,
+                    "GET",
+                    "/api/users",
+                    &[("host", testing::CUSTOM_HOST), ("origin", &origin)],
+                ),
+                Phase::Ready,
+            )
+            .await;
+        assert!(matches!(same, Decision::Forward(_)), "{same:?}");
+        let other = reply(
+            edge.decide(
+                &testing::authorized(
+                    &builder,
+                    "GET",
+                    "/api/users",
+                    &[
+                        ("host", testing::CUSTOM_HOST),
+                        ("origin", "https://elsewhere.example.test"),
+                    ],
+                ),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(other.status, StatusCode::FORBIDDEN);
     }
 }

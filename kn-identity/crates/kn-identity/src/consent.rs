@@ -1003,6 +1003,8 @@ pub(crate) mod tests {
                 dpop_jkt: None,
                 resource: None,
                 url_client: None,
+                host_node: None,
+                host_hint: None,
             },
             approved: Vec::new(),
             prompted: false,

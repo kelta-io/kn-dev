@@ -118,6 +118,33 @@ impl Worker {
             .await
             .map_err(|_| crate::delivery::Failure::SettingsUnavailable)
     }
+    /// The From address of an attempt through the tenant's own relay at the message's node
+    /// (kn-dev spec p9/10 R34, C13): `notify.relay.from-address` read fresh at a non-root
+    /// message's node from core's effective route, within `notify.core-call.timeout-ms`, so a
+    /// node's address (else its nearest ancestor's, else the tenant's) is the sender. `Ok(None)`
+    /// keeps the relay's own (a root message, the platform relay, or a port call's own
+    /// `fromAddress`). A `null` there is no address, `RELAY_NOT_CONFIGURED` as at the root. A
+    /// failed read fails the attempt `TENANT_UNAVAILABLE`, retried with backoff, as the name's.
+    /// The platform relay always sends from `notify.from.address` (p5/12 C10): no read.
+    async fn node_from_address(
+        &self,
+        tenant: uuid::Uuid,
+        attempt: &store::Attempt,
+        relay: &crate::settings::Relay,
+        values: &crate::settings::Values,
+    ) -> Result<Option<NodeAddress>, crate::delivery::Failure> {
+        let Some(node) = attempt.org_node else {
+            return Ok(None);
+        };
+        if relay.tenant().is_none() || attempt.headers.from_address.is_some() {
+            return Ok(None);
+        }
+        self.core
+            .relay_from_address_at(tenant, node, values.core_timeout())
+            .await
+            .map(|address| Some(NodeAddress(address)))
+            .map_err(|_| crate::delivery::Failure::SettingsUnavailable)
+    }
     /// The background task name is part of the service wiring inventory.
     pub fn task(&self) -> kn_service::BackgroundTask {
         let worker = self.clone();
@@ -276,7 +303,8 @@ impl Worker {
             .as_deref()
             .is_some_and(|from| !crate::ports::from_address(&relay, from));
         // No read for an attempt that already failed.
-        let node_name = if from_refused || matches!(unsubscribe, Some(Err(_))) {
+        let failed_already = from_refused || matches!(unsubscribe, Some(Err(_)));
+        let node_name = if failed_already {
             Ok(None)
         } else {
             self.node_from_name(tenant.as_uuid(), &attempt, &values)
@@ -285,12 +313,22 @@ impl Worker {
         if let Ok(Some(name)) = &node_name {
             settings.from_name = Some(name.as_str());
         }
+        let node_address = if failed_already || node_name.is_err() {
+            Ok(None)
+        } else {
+            self.node_from_address(tenant.as_uuid(), &attempt, &relay, &values)
+                .await
+        };
+        if let Ok(Some(NodeAddress(address))) = &node_address {
+            settings.from_address = address.as_deref();
+        }
+        let node_failure = node_name.as_ref().err().or(node_address.as_ref().err());
         let link = match unsubscribe {
             Some(Ok(link)) => Ok(Some(link)),
             Some(Err(failure)) => Err(failure),
             None => Ok(None),
         };
-        let prepared = match (link, node_name.as_ref().err()) {
+        let prepared = match (link, node_failure) {
             _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
             (Err(failure), _) | (Ok(_), Some(&failure)) => Err(failure),
             (Ok(link), None) => smtp::prepare_with(
@@ -419,3 +457,6 @@ async fn nak(message: &Message, delay: Duration) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests;
+
+/// A node's effective `notify.relay.from-address` (kn-dev spec p9/10 R34): `None` is `null`.
+struct NodeAddress(Option<String>);

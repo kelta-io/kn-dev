@@ -1107,6 +1107,7 @@ mod tests {
                 "MANAGE_CONNECTED_APPS",
                 "MANAGE_CREDENTIALS",
                 "MANAGE_DELEGATED_ADMINS",
+                "MANAGE_DOMAINS",
                 "MANAGE_EGRESS",
                 "MANAGE_MODULES",
                 "MANAGE_ORG_TREE",

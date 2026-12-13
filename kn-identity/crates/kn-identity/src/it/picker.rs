@@ -172,3 +172,80 @@ async fn no_live_assignment_no_code(pool: PgPoolOptions, connect: PgConnectOptio
         Some(crate::assignments::picker::NO_ACTIVE_ASSIGNMENT)
     );
 }
+
+/// Kn-dev spec p9/10 R31: on a custom host, R11 (b) and (c) consider only the live assignments at
+/// or below its node, so the one used last elsewhere is not picked; with two there and none used,
+/// `prompt=none` is `account_selection_required` and the picker shows every row, those at or
+/// below the host node first.
+#[sqlx::test(migrations = false)]
+async fn host_node_orders_the_picker(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::it::hosts::{HOST, HOST_CALLBACK, HOST_ORIGIN};
+    let s = stack(pool, connect).await;
+    let (ada, team, sales) = s.ada_with_two().await;
+    let support = s.h.core.add_node("Support", None);
+    let elsewhere = s.h.core.add_assignment(s.tenant, ada.user_id, support, "Support", &[]);
+    s.h.custom_host(HOST, s.tenant, sales).await;
+
+    // "Support" is used last (picked on the issuer's own callback).
+    let mut jar = Jar::default();
+    let posted = s.sign_in(&mut jar, "ada@example.test", PASSWORD).await;
+    let request = picker_of(&posted).expect("the picker");
+    let chosen = s.pick(&mut jar, &request, elsewhere).await;
+    assert!(chosen.location_query().contains_key("code"), "{}", chosen.location());
+
+    // On the host: (b) skips it, (c) binds the one at the host node; no picker.
+    let asked = s.host_authorize(&mut jar, &[]).await;
+    assert!(asked.location().starts_with(HOST_CALLBACK), "{}", asked.location());
+    let code = asked.location_query()["code"].clone();
+    let answer = s.host_redeem(&code, Some(HOST), HOST_ORIGIN).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let claims = claims_of(answer.json()["access_token"].as_str().unwrap());
+    assert_eq!(claims["org_assignment"], json!(team.to_string()));
+
+    // Bob: the root, "Sales" and "East" below it, none used: (c) finds two at the host.
+    let bob = s.user_with_password("bob@example.test", PASSWORD).await;
+    let root = root_assignment(s.tenant, bob.user_id);
+    let bob_sales = s.h.core.add_assignment(s.tenant, bob.user_id, sales, "Sales", &[]);
+    let east = s.h.core.add_node("East", Some(sales));
+    let bob_east = s.h.core.add_assignment(s.tenant, bob.user_id, east, "East", &[]);
+    let mut jar = Jar::default();
+    let posted = s.host_sign_in(&mut jar, "bob@example.test", &[]).await;
+    let request = picker_of(&posted).expect("the picker");
+    let page = s.picker_page(&jar, &request).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    let at = |id: Uuid| {
+        page.body
+            .find(&id.to_string())
+            .unwrap_or_else(|| panic!("{id}: {}", page.body))
+    };
+    assert!(at(bob_sales) < at(root) && at(bob_east) < at(root), "{}", page.body);
+    let none = s.host_authorize(&mut jar, &[("prompt", "none")]).await;
+    assert!(none.location().starts_with(HOST_CALLBACK), "{}", none.location());
+    assert_eq!(none.location_query()["error"], "account_selection_required");
+    // Any row may be chosen.
+    let chosen = s.pick(&mut jar, &request, root).await;
+    assert!(chosen.location().starts_with(HOST_CALLBACK), "{}", chosen.location());
+}
+
+/// Kn-dev spec p9/08 R16, p9/10 R31: `kn_org_node` never picks, on the issuer's callback or on a
+/// custom host: with two live assignments and none used, the hint naming one still shows the
+/// picker.
+#[sqlx::test(migrations = false)]
+async fn the_hint_never_picks(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::it::hosts::HOST;
+    let s = stack(pool, connect).await;
+    let (_, _, sales) = s.ada_with_two().await;
+    let hint = sales.to_string();
+    let mut jar = Jar::default();
+    let posted = s
+        .sign_in_with(&mut jar, "ada@example.test", PASSWORD, &[("kn_org_node", &hint)])
+        .await;
+    assert!(picker_of(&posted).is_some(), "the picker: {}", posted.location());
+
+    s.h.custom_host(HOST, s.tenant, s.tenant).await;
+    let mut jar = Jar::default();
+    let posted = s
+        .host_sign_in(&mut jar, "ada@example.test", &[("kn_org_node", &hint)])
+        .await;
+    assert!(picker_of(&posted).is_some(), "the picker: {}", posted.location());
+}

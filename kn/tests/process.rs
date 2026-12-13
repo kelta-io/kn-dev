@@ -295,6 +295,7 @@ async fn missing_revocations_bucket_is_not_ready(pool: PgPoolOptions, connect: P
             loopback: kn::serve::LOOPBACK,
             public: kn_edge::bind("127.0.0.1:0".parse().unwrap()).unwrap(),
             health: None,
+            tls: None,
         };
         let tasks: Vec<&str> = kn::services(&config, listeners)
             .unwrap()

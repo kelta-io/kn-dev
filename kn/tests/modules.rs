@@ -73,6 +73,7 @@ impl Stack {
             loopback,
             public: kn_edge::bind(SocketAddr::from(([127, 0, 0, 1], port))).unwrap(),
             health: None,
+            tls: None,
         };
         let mut process = Process::new(kn::BUILD).timings(Timings {
             drain_delay: Duration::from_millis(200),

@@ -24,6 +24,7 @@ pub mod device_sessions;
 pub mod direct;
 pub mod federation;
 pub mod headless;
+pub mod hosts;
 pub mod internal;
 pub mod keys;
 pub mod magic_link;
@@ -137,6 +138,7 @@ fn wire(bootstrap: &Bootstrap, identity: &IdentityConfig, binary: &'static str) 
     // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
     let trace_keys = keys.clone();
     let tenants = Tenants::new(core.clone());
+    let hosts = hosts::Hosts::new(core.clone());
     let connected_apps = connected_apps::ConnectedApps::new(core.clone());
     if identity.direct_login_allowed {
         tracing::warn!(
@@ -155,6 +157,7 @@ fn wire(bootstrap: &Bootstrap, identity: &IdentityConfig, binary: &'static str) 
         internal_token: bootstrap.internal_token.clone(),
         settings: settings.clone(),
         tenants: tenants.clone(),
+        hosts: hosts.clone(),
         connected_apps: connected_apps.clone(),
         core,
         core_keys: core_keys.clone(),
@@ -265,7 +268,8 @@ pub fn service(
         &core_keys,
         &job_calls,
     )
-    .on(connected_apps::CONFIG, wiring::connected_apps_handler(state.clone()));
+    .on(connected_apps::CONFIG, wiring::connected_apps_handler(state.clone()))
+    .on(hosts::CUSTOM_HOSTS, wiring::custom_hosts_handler(state.hosts.clone()));
     // After the settings handler of each name (handlers run in order): a lowered history depth
     // prunes (kn-dev spec p5/04 C5).
     let prunes = password::history::Prunes::default();
@@ -277,6 +281,7 @@ pub fn service(
         nats.clone(),
         settings.clone(),
         tenants,
+        state.hosts.clone(),
         dispatcher,
         state.hasher.clone(),
     );

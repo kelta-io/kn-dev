@@ -864,3 +864,50 @@ async fn a_sandbox_gets_its_own_root(pool: PgPoolOptions, connect: PgConnectOpti
         ]
     );
 }
+
+/// Kn-dev spec p9/10 R37 (the test map's `domains_it::decommission_releases_and_deletes_before_nodes`):
+/// archiving a sandbox decommissions it, which releases every host it holds and deletes its
+/// domains in the decommission, so no `RESTRICT` from a domain keeps a node and no key outlives it.
+pub(crate) async fn decommission_releases_and_deletes_before_nodes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (id, dev) = active(&h, &h.a, "dev", false).await;
+    let north = h.region_node(&dev, "North").await;
+    let (status, body) = super::domains::add(&h, &dev, "dev.example.com", north).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let domain = resource_id(&body);
+    super::domains::hold(&h, &dev, &domain, "dev.example.com").await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE org_node_domain SET status = 'ACTIVE' WHERE id = $1::uuid")
+        .bind(&domain)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &sandbox(&h.a, &id, "archives"),
+            &h.a,
+            Some(h.a.admin),
+            Some(action("sandbox-archives")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let archived = settled(&h, &h.a, &id).await;
+    assert_eq!(archived["status"], json!("ARCHIVED"), "{archived}");
+    assert_eq!(super::domains::held(&h, "dev.example.com").await, 0, "released");
+    let domains: i64 = sqlx::query_scalar("SELECT count(*) FROM org_node_domain WHERE tenant_id = $1")
+        .bind(dev.uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(domains, 0, "deleted with the decommission");
+    let nodes: i64 = sqlx::query_scalar("SELECT count(*) FROM org_node WHERE id = $1")
+        .bind(north)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(
+        nodes, 1,
+        "the node stays for the tenant's later removal, no longer restricted"
+    );
+}

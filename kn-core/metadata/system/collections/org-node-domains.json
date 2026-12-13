@@ -1,0 +1,156 @@
+{
+  "name": "org-node-domains",
+  "displayName": "Org node domains",
+  "description": "A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.",
+  "table": "org_node_domain",
+  "naturalKey": [
+    "host"
+  ],
+  "kind": "data",
+  "fieldGrants": false,
+  "immutableFields": [
+    "host"
+  ],
+  "readPermission": [
+    "MANAGE_DOMAINS",
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "MANAGE_DOMAINS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves."
+  },
+  "fields": [
+    {
+      "name": "host",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 253
+      },
+      "description": "The host, lower case A-labels (R1, C16). Never changes."
+    },
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "required": true,
+      "reference": {
+        "collection": "org-nodes",
+        "onDelete": "restrict"
+      },
+      "description": "The node the host routes to. A node a domain names cannot be deleted (R7)."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "PENDING, ACTIVE or LAPSED; follows custom_host (R12).",
+      "enum": [
+        "PENDING",
+        "ACTIVE",
+        "LAPSED"
+      ]
+    },
+    {
+      "name": "token",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "The proof's token (R9): served inside verification.recordValue.",
+      "serverOnly": true
+    },
+    {
+      "name": "recordName",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "The proof's record name, fixed at the add (R9): served inside verification.",
+      "serverOnly": true
+    },
+    {
+      "name": "proofMissingSince",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the re-check first missed the proof of an ACTIVE row (R14)."
+    },
+    {
+      "name": "lastCheckedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "The last check, asked or scheduled."
+    },
+    {
+      "name": "lastCheckResult",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "The last check's result (R10).",
+      "enum": [
+        "VERIFIED",
+        "RECORD_MISSING",
+        "IN_USE",
+        "TAKEOVER_PENDING",
+        "DNS_ERROR"
+      ]
+    },
+    {
+      "name": "lapsedReason",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "Why the row lapsed; set exactly when status is LAPSED.",
+      "enum": [
+        "proof-missing",
+        "taken-over",
+        "reserved"
+      ]
+    },
+    {
+      "name": "statusChangedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When status last changed."
+    },
+    {
+      "name": "lastApiCheckAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "The last check asked through the API, for R11's interval.",
+      "serverOnly": true
+    },
+    {
+      "name": "certificateStatus",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "The host's certificate state (R15): served inside certificate.",
+      "serverOnly": true,
+      "enum": [
+        "NONE",
+        "PENDING",
+        "ISSUED",
+        "FAILED"
+      ]
+    },
+    {
+      "name": "certificateNotAfter",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "Served inside certificate.",
+      "serverOnly": true
+    },
+    {
+      "name": "certificateErrorType",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "The last ACME problem type: served inside certificate.",
+      "serverOnly": true
+    },
+    {
+      "name": "certificateErrorDetail",
+      "type": "STRING",
+      "systemMaintained": true,
+      "description": "The last ACME problem detail: served inside certificate.",
+      "serverOnly": true
+    }
+  ]
+}

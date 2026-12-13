@@ -277,7 +277,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   });
 
   test('a removed domain is gone', async ({ request }) => {
-    // R6: 204, then 404; its checks go with it
+    // R6: 204, then 404; its checks go with it (the check needs a resolver that answers NXDOMAIN)
+    test.skip(dnsStandIn === null, DNS_WAIT);
     const root = await ownTenantId(request, admin);
     const owned: string[] = [];
     try {

@@ -3,6 +3,8 @@
 Covers spec p4/16 C19: the script never sets `edge.isolated-ui.origin`, the retired isolated
 module UI origin, in any phase. Spec p5/19 C12: a sign-in whose token answer holds a
 refresh token revokes its grant at the discovery document's revocation endpoint before it exits.
+Kn-dev spec p9/10 §6: with KN_DOMAINS=1 it writes the domains overlay's fixtures, the tenant's
+quotas at scope tenant, and a rerun writes nothing again.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -32,13 +34,14 @@ class Fake:
         self.refresh = None
         self.revocations = []
 
-    def store(self, key, value):
-        if key not in self.values:
-            self.values[key] = (str(self.next_id), value)
+    def store(self, key, value, scope='platform'):
+        stored = (key, scope)
+        if stored not in self.values:
+            self.values[stored] = (str(self.next_id), value)
             self.next_id += 1
         else:
-            self.values[key] = (self.values[key][0], value)
-        self.writes.append(key)
+            self.values[stored] = (self.values[stored][0], value)
+        self.writes.append(key if scope == 'platform' else stored)
 
 
 def handler_for(fake):
@@ -78,16 +81,17 @@ def handler_for(fake):
                 key = url.path[len(prefix):]
                 if key not in fake.definitions:
                     return self.reply(404, {'errors': [{'code': 'NOT_FOUND'}]})
-                value = fake.values.get(key, (None, DEFAULTS.get(key)))[1]
+                value = fake.values.get((key, 'platform'), (None, DEFAULTS.get(key)))[1]
                 return self.reply(200, {'data': {'type': 'effective-settings', 'id': key,
                                                  'attributes': {'value': value}}})
             if url.path == f'/{SLUG}/api/admin/setting-values':
                 key = query['filter[key]'][0]
+                scope = query['filter[scope]'][0]
                 rows = []
-                if key in fake.values:
-                    row_id, value = fake.values[key]
+                if (key, scope) in fake.values:
+                    row_id, value = fake.values[(key, scope)]
                     rows.append({'type': 'setting-values', 'id': row_id,
-                                 'attributes': {'key': key, 'scope': 'platform', 'value': value}})
+                                 'attributes': {'key': key, 'scope': scope, 'value': value}})
                 return self.reply(200, {'data': rows})
             return self.reply(404)
 
@@ -109,17 +113,18 @@ def handler_for(fake):
                 return self.reply(200)
             if url.path == f'/{SLUG}/api/admin/setting-values':
                 attributes = json.loads(raw)['data']['attributes']
-                fake.store(attributes['key'], attributes['value'])
-                return self.reply(201, {'data': {'type': 'setting-values', 'id': fake.values[attributes['key']][0]}})
+                fake.store(attributes['key'], attributes['value'], attributes['scope'])
+                stored = (attributes['key'], attributes['scope'])
+                return self.reply(201, {'data': {'type': 'setting-values', 'id': fake.values[stored][0]}})
             return self.reply(404)
 
         def do_PATCH(self):
             url = urlsplit(self.path)
             row_id = unquote(url.path.rsplit('/', 1)[-1])
             value = json.loads(self.body())['data']['attributes']['value']
-            for key, (stored_id, _) in fake.values.items():
+            for (key, scope), (stored_id, _) in fake.values.items():
                 if stored_id == row_id:
-                    fake.store(key, value)
+                    fake.store(key, value, scope)
                     return self.reply(200, {'data': {'type': 'setting-values', 'id': row_id}})
             return self.reply(404)
 
@@ -132,6 +137,12 @@ DEFAULTS = {
     'platform.public-base-url': '',
     'net.egress.allowed-hosts': [],
     ISOLATED: '',
+    'domains.dns.resolvers': [],
+    'domains.acme.directory-url': None,
+    'domains.acme.terms-of-service-agreed': False,
+    'domains.takeover.confirm-seconds': 300,
+    'quota.max-custom-domains': 25,
+    'quota.custom-domain-adds-per-day': 20,
 }
 
 
@@ -144,7 +155,7 @@ class StackOrigin(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return fake, server.server_address[1]
 
-    def run_script(self, port, phase):
+    def run_script(self, port, phase, extra=None):
         env = {
             'PATH': os.environ['PATH'],
             'ADMIN_PASSWORD': 'pw',
@@ -154,6 +165,7 @@ class StackOrigin(unittest.TestCase):
             'KN_PHASE': str(phase),
             'SETTLE_SECONDS': '5',
             'HTTP_TIMEOUT': '5',
+            **(extra or {}),
         }
         result = subprocess.run(['bash', str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -182,6 +194,28 @@ class StackOrigin(unittest.TestCase):
         fake, port = self.serve(DEFAULTS)
         self.run_script(port, 1)
         self.assertEqual(fake.revocations, [])
+
+    def test_the_domains_overlay_writes_its_fixtures(self):
+        fake, port = self.serve(DEFAULTS)
+        self.run_script(port, 1)
+        # Without KN_DOMAINS nothing of the overlay is written.
+        self.assertEqual([w for w in fake.writes if 'domains' in str(w) or not isinstance(w, str)], [])
+        self.run_script(port, 1, {'KN_DOMAINS': '1'})
+        platform = {key: value for (key, scope), (_, value) in fake.values.items() if scope == 'platform'}
+        self.assertEqual(platform['domains.dns.resolvers'], ['10.254.53.53:8053'])
+        self.assertEqual(platform['domains.acme.directory-url'], 'https://pebble:14000/dir')
+        self.assertIs(platform['domains.acme.terms-of-service-agreed'], True)
+        self.assertEqual(platform['domains.takeover.confirm-seconds'], 5)
+        self.assertIn('pebble:14000', platform['net.egress.allowed-hosts'])
+        for key in ('quota.max-custom-domains', 'quota.custom-domain-adds-per-day'):
+            self.assertIn((key, 'tenant'), fake.values)
+            self.assertIsNone(fake.values[(key, 'tenant')][1])
+            self.assertNotIn(key, platform)
+        # A rerun finds the platform fixtures in place and writes none of them again.
+        before = len([w for w in fake.writes if isinstance(w, str) and w.startswith('domains.')])
+        self.run_script(port, 1, {'KN_DOMAINS': '1'})
+        after = len([w for w in fake.writes if isinstance(w, str) and w.startswith('domains.')])
+        self.assertEqual(before, after)
 
 
 if __name__ == '__main__':

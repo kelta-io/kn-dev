@@ -36,17 +36,21 @@ answer carries the enabled `auth-methods` rows, the tenant-scope theme and the i
 Spec: kn-dev `specs/p9/08-node-settings-and-branding.md` R14–R17, C8. Code: `pages/branding.rs`,
 `delivery/node.rs`.
 
-- A page is branded by one org node, picked by `pages::branding_node` in R15's order:
+- A page is branded by one org node, picked by `pages::branding_node` in kn-dev spec p9/10
+  R30's order (08's R15 with the custom host's node):
   1. (a) the picked assignment's node (`Pending.org_node`, set by the picker's step-up; the
      consent request's `assignment.pick.node`), for the consent page and the sign-in and MFA
      steps after the pick;
   2. (b) the request's hint: `kn_org_node` on the original authorize URL, read from the pending
-     state's `authorize_url` as `ui_locales` is (`Pending::branding`);
-  3. (c) outside an authorization only, the page's own `kn_org_node` query parameter:
+     state's `authorize_url` as `ui_locales` is (`Pending::branding`), when the authorization
+     has no host node, or when the hint names the host node or a node below it
+     (`Grant.host_hint`, judged once at authorize; `Branding::of_grant`);
+  3. (b′) the host node (`Grant.host_node`, the node of the custom host the redirect URI names);
+  4. (c) outside an authorization only, the page's own `kn_org_node` query parameter:
      forgot-password, magic-link, claim and verify-email;
-  4. (d) the root.
+  5. (d) the root.
 
-  Slice 10 (R29, R30) amends this one function.
+  Test: `pages::branding::tests::branding_node_order`.
 - A hint counts only as one UUID other than the root (`Uuid::try_parse` on a single
   `kn_org_node`). Anything else, an external key included, is no hint and never an error.
 - A node other than the root goes to core's read as `orgNode`. Core answers `orgNodeId` (the
@@ -55,7 +59,9 @@ Spec: kn-dev `specs/p9/08-node-settings-and-branding.md` R14–R17, C8. Code: `p
   keeps `kn_org_node=<orgNodeId>` (`branding::with_node`), so the post's answer is branded alike.
 - R16: the node only brands. It never picks or preselects an assignment, never changes the
   methods or a credential check, and never reaches a code, a grant, a token or the audit log.
-  Sign-out pages and the error pages before a request is proven stay at the root.
+  Sign-out pages and the error pages before a request is proven stay at the root, except that a
+  sign-out whose checked post-logout URI is on a custom host is branded by that host's node
+  (kn-dev spec p9/10 R29, `Branding::host`).
 - The `<title>`, the logo's `alt`, the name shown without a logo and every `{tenant}` of the copy
   take `brandName` (re-checked: 1–100 characters, not blank, no control or format character),
   else the tenant's name. The theme is handled as before.
