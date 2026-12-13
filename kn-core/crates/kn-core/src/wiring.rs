@@ -398,6 +398,26 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p9/02 R7: `org-assignments` sets a profile as `users` does, so it takes the
+    /// users write permission and read permission, and the agent tier `{read: true, write:
+    /// plan}`, as `users`.
+    #[test]
+    fn agent_tiers_match_the_write_permission() {
+        let registry = registry().unwrap();
+        let users = &registry.get("users").unwrap().spec;
+        let assignments = &registry.get(core_org_tree::assignments::ASSIGNMENTS).unwrap().spec;
+        let sorted = |list: &Option<Vec<String>>| {
+            let mut list = list.clone().unwrap_or_default();
+            list.sort();
+            list
+        };
+        assert_eq!(sorted(&assignments.write_permission), sorted(&users.write_permission));
+        assert_eq!(sorted(&assignments.read_permission), sorted(&users.read_permission));
+        let tier = |spec: &core_model::CollectionSpec| spec.agent.as_ref().map(|a| (a.read, a.write));
+        assert_eq!(tier(assignments), tier(users));
+        assert_eq!(tier(assignments), Some((true, core_model::spec::AgentWrite::Plan)));
+    }
+
     #[test]
     fn reserved_names_come_from_the_contract_list() {
         let reserved = reserved_segments();

@@ -712,7 +712,7 @@ async fn demoted_during_the_wait_is_refused(pool: PgPoolOptions, connect: PgConn
         .execute(writer.conn())
         .await
         .unwrap();
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(lesser)
         .bind(h.a.admin)
         .execute(writer.conn())
@@ -1179,8 +1179,12 @@ impl Harness {
 
     async fn move_to_profile(&self, tenant: &T, user: Uuid, name: &str) {
         let profile = self.profile(tenant, name).await;
-        self.execute("UPDATE platform_user SET profile_id = $1 WHERE id = $2", profile, user)
-            .await;
+        self.execute(
+            "SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)",
+            profile,
+            user,
+        )
+        .await;
     }
 
     /// The value of `query.page-size.default` now needs [`RARE`].

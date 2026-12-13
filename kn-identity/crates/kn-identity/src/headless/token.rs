@@ -276,6 +276,19 @@ async fn redeem(
     let data = crate::pages::read::sign_in_data(state, ctx, &[])
         .await
         .map_err(|_| TokenError::Unavailable)?;
+    // Kn-dev spec p9/02 R15, R33: the user's live assignments, read before the lock (no core call
+    // under it). `None`: no active user at the link's address.
+    let found = match state.core.lookup(ctx.id(), &link.login).await {
+        Ok(found) if found.user_id == user => Some(found),
+        Ok(_) | Err(crate::core_client::CoreError::NotFound) => None,
+        Err(crate::core_client::CoreError::Unavailable(_)) => return Err(TokenError::Unavailable),
+    };
+    // The tenant's `magic-link` method for the user's type (a tenant has at most one).
+    let magic_link = |user_type: &str| {
+        data.methods
+            .iter()
+            .find(|m| m.kind == crate::core_client::sign_in::MAGIC_LINK_KIND && m.signs_in(user_type))
+    };
     loop {
         let observation = match state.core.security_subject(tenant.as_uuid(), user, deadline).await {
             Ok(value) => Some(value),
@@ -320,9 +333,7 @@ async fn redeem(
                     && current.recipient() == Some(link.login.as_str())
                     && !current.protected
                     && !platform_admin
-                    && data
-                        .magic_link_offered(&row.user_type, row.profile_name.as_deref())
-                        .is_some()
+                    && magic_link(&row.user_type).is_some()
             }
             _ => false,
         };
@@ -351,11 +362,21 @@ async fn redeem(
         let Some((row, _)) = fresh else {
             return Err(TokenError::Unavailable);
         };
-        let Some(method) = data.magic_link_offered(&row.user_type, row.profile_name.as_deref()) else {
+        let Some(method) = magic_link(&row.user_type) else {
             return Err(TokenError::Unavailable);
         };
-        // Headless sign-in has no MFA step (C12): the link stays open for a hosted sign-in.
-        let done = match crate::mfa::decide(&mut tx, &lock, method, row.profile_name.as_deref(), None).await? {
+        // Kn-dev spec p9/02 R15: the default rule, without a picker; R33: the method's `profiles`
+        // judged on the live assignments. None the method allows: nothing is spent.
+        let Some(chosen) = found
+            .as_ref()
+            .and_then(|found| crate::assignments::non_interactive(found, method, state.clock.now()))
+        else {
+            tx.rollback().await.map_err(|_| TokenError::Unavailable)?;
+            return Err(INVALID_GRANT);
+        };
+        // Headless sign-in has no MFA step (C12): the link stays open for a hosted sign-in. R33:
+        // the rule is the picked profile's.
+        let done = match crate::mfa::decide(&mut tx, &lock, method, Some(&chosen.profile_name), None).await? {
             crate::mfa::Decision::Done(done) => done,
             crate::mfa::Decision::Step(_) => {
                 tx.rollback().await.map_err(|_| TokenError::Unavailable)?;
@@ -376,7 +397,9 @@ async fn redeem(
             user_type: row.user_type.clone(),
             display_name: row.display_name.clone(),
             email_verified: row.email_verified,
-        };
+            binding: None,
+        }
+        .bound(chosen.pick, Some(chosen.profile_id), Some(chosen.profile_name.clone()));
         let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
         let refresh_token = if client.refresh_tokens {
             let (expires_at, family_expires_at) = refresh::lifetimes(values, issued_at, None);
@@ -424,6 +447,8 @@ async fn redeem(
                         expires_at: *expires_at,
                         family_expires_at: *family_expires_at,
                     }),
+                binding: chosen.pick.bound(),
+                sign_in_method: Some(&method.name),
             },
         )
         .await;
@@ -474,6 +499,7 @@ async fn redeem(
             );
         }
         crate::metrics::connected_app_token("authorization_code", "issued");
+        crate::assignments::record_use(state, ctx.id(), chosen.pick.assignment).await;
         return Ok(refresh::token_answer(
             client,
             &refresh::RefreshCookie::of(state, ctx),

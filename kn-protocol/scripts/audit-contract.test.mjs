@@ -43,10 +43,12 @@ test('the catalog names the spec\'s lanes', () => {
   // .unknown (all ordinary).
   // Kn-dev spec p9/01 R22: org-node.created, .moved, .retyped, .status-changed, .updated, .deleted
   // (all ordinary).
-  assert.equal(audit.length, 133)
+  // Kn-dev spec p9/02 R9, R22: org-assignment.created, .updated, .deleted and
+  // session.assignment-switched (all ordinary).
+  assert.equal(audit.length, 137)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 99)
+  assert.equal(lane('ordinary').length, 103)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })

@@ -226,6 +226,7 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
                     &actor,
                     &attributes(&format!("t{i}")),
                     limits,
+                    core_identity_data::pats::MintBinding::Root,
                 )
                 .await;
                 if minted.is_ok() {
@@ -268,6 +269,7 @@ async fn service_user_cannot_hold_a_token(pool: PgPoolOptions, connect: PgConnec
         &actor,
         &attributes("svc"),
         Limits::default(),
+        core_identity_data::pats::MintBinding::Root,
     )
     .await;
     assert!(matches!(refused, Err(PatError::Service)), "{refused:?}");

@@ -46,6 +46,7 @@ fn built_from_embedded_package_without_db() {
             "ui-hierarchies",
             "org-node-types",
             "org-nodes",
+            "org-assignments",
             "ui-messages",
             "ui-slot-assignments",
             "validation-rules",

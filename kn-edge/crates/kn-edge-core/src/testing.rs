@@ -44,7 +44,7 @@ use crate::clients::{CallError, CoreApi, KeySource, RateError};
 use crate::guest::{self, GuestDebit, GuestLedger, LedgerAnswer};
 use crate::pat::{LastUsed, PatDoc};
 use crate::pipeline::{Edge, EdgeOptions, RequestHead};
-use crate::principal::Principal;
+use crate::principal::{Assignment, Principal};
 use crate::settings::{self, Values};
 use crate::tenant::TenantDoc;
 use crate::usage::UsageReport;
@@ -589,6 +589,10 @@ struct CoreState {
     module_routes: HashMap<Uuid, Value>,
     /// User → (the tenant core serves it under, the principal).
     principals: HashMap<Uuid, (Uuid, Principal)>,
+    /// Assignment id → (its user, the assignment) (kn-dev spec p9/02).
+    assignments: HashMap<Uuid, (Uuid, Assignment)>,
+    /// User → its root assignment.
+    root_assignments: HashMap<Uuid, Uuid>,
     /// Tenant → its installs' delegation profiles (kn-dev spec p5/01 C6), held by nobody: profile
     /// → its grants, compiled into the tenant document beside the principals' profiles.
     delegation_profiles: HashMap<Uuid, BTreeMap<Uuid, BTreeSet<String>>>,
@@ -637,6 +641,7 @@ pub struct FakeCore {
     route_calls: AtomicUsize,
     policy_calls: AtomicUsize,
     principal_calls: AtomicUsize,
+    principal_assignments: Mutex<Vec<Option<Uuid>>>,
     principal_pause: Mutex<Option<PrincipalPause>>,
     tenant_policy_pause: Mutex<Option<PrincipalPause>>,
     policy_pause: Mutex<Option<PrincipalPause>>,
@@ -668,6 +673,8 @@ impl Default for FakeCore {
                 tenant_policy_docs: HashMap::new(),
                 module_routes: HashMap::new(),
                 principals: HashMap::new(),
+                assignments: HashMap::new(),
+                root_assignments: HashMap::new(),
                 delegation_profiles: HashMap::new(),
                 pats: HashMap::new(),
                 last_used: Vec::new(),
@@ -679,6 +686,7 @@ impl Default for FakeCore {
             route_calls: AtomicUsize::new(0),
             policy_calls: AtomicUsize::new(0),
             principal_calls: AtomicUsize::new(0),
+            principal_assignments: Mutex::new(Vec::new()),
             principal_pause: Mutex::new(None),
             tenant_policy_pause: Mutex::new(None),
             policy_pause: Mutex::new(None),
@@ -699,6 +707,17 @@ impl Default for FakeCore {
 
 fn at(seconds: i64) -> Timestamp {
     Timestamp::from_second(seconds).unwrap()
+}
+
+/// A live assignment `id` at `node`, never cut off.
+fn assignment(id: Uuid, node: Uuid) -> Assignment {
+    Assignment {
+        id,
+        org_node_id: node,
+        status: "ACTIVE".to_owned(),
+        effectively_suspended: false,
+        access_cutoff_at: None,
+    }
 }
 
 impl FakeCore {
@@ -810,11 +829,47 @@ impl FakeCore {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         };
         let mut state = self.state();
         state.principals.insert(user, (tenant, principal));
+        // Every user holds an `ACTIVE` assignment at the root (the node with the tenant's id).
+        let root = Uuid::now_v7();
+        state.assignments.insert(root, (user, assignment(root, tenant)));
+        state.root_assignments.insert(user, root);
         *state.tenant_policy_versions.entry(tenant).or_default() += 1;
         user
+    }
+
+    /// `user`'s root assignment (kn-dev spec p9/02): every principal holds one. For a user core
+    /// does not know, a stable id that names no assignment.
+    pub fn root_assignment(&self, user: Uuid) -> Uuid {
+        *self.state().root_assignments.entry(user).or_insert_with(Uuid::now_v7)
+    }
+
+    /// A new `ACTIVE` assignment of `user` at `node`; its id.
+    pub fn add_assignment(&self, user: Uuid, node: Uuid) -> Uuid {
+        let id = Uuid::now_v7();
+        self.state().assignments.insert(id, (user, assignment(id, node)));
+        id
+    }
+
+    /// Changes the assignment `id` as core would answer it from now on.
+    pub fn change_assignment(&self, id: Uuid, change: impl FnOnce(&mut Assignment)) {
+        if let Some((_, assignment)) = self.state().assignments.get_mut(&id) {
+            change(assignment);
+        }
+    }
+
+    /// Core's answer for `user` read with its root assignment, as the edge reads a root token's.
+    pub async fn bound_principal(&self, tenant: Uuid, user: Uuid) -> Result<Principal, CallError> {
+        let root = self.root_assignment(user);
+        self.principal(tenant, user, Some(root)).await
+    }
+
+    /// The `orgAssignment` of every principal call, in order.
+    pub fn principal_assignments(&self) -> Vec<Option<Uuid>> {
+        self.principal_assignments.lock().unwrap().clone()
     }
 
     /// Core now answers `user` under `tenant`, with the principal's own tenant unchanged.
@@ -980,14 +1035,28 @@ impl FakeCore {
 
 impl FakeCore {
     /// A live token of `user` in `tenant`: the token, its hash and core's answer.
+    /// The PAT is bound to the user's root assignment and was created a minute ago.
     pub fn add_pat(&self, tenant: Uuid, user: Uuid, expires_at: Timestamp) -> (String, String, PatDoc) {
+        let doc = PatDoc {
+            id: Uuid::now_v7(),
+            user_id: user,
+            expires_at,
+            org_assignment_id: self.root_assignment(user),
+            org_node_id: tenant,
+            created_at: Timestamp::now() - jiff::SignedDuration::from_secs(60),
+        };
+        self.add_pat_doc(tenant, doc)
+    }
+
+    /// A live token in `tenant` whose lookup answers `doc` under a new id: the token, its hash
+    /// and core's answer.
+    pub fn add_pat_doc(&self, tenant: Uuid, doc: PatDoc) -> (String, String, PatDoc) {
         let random: String = Uuid::now_v7().simple().to_string() + &Uuid::new_v4().simple().to_string();
         let token = format!("klt_{}", &random[random.len() - 40..]);
         let hash = crate::pat::sha256_hex(&token);
         let doc = PatDoc {
             id: Uuid::now_v7(),
-            user_id: user,
-            expires_at,
+            ..doc
         };
         self.state().pats.insert((tenant, hash.clone()), doc.clone());
         (token, hash, doc)
@@ -1235,14 +1304,41 @@ impl CoreApi for FakeCore {
         .boxed()
     }
 
-    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
+    /// As core answers it (kn-dev spec p9/02 C14): with `assignment`, that assignment's profile
+    /// and permissions (the fake keeps one per user) and the assignment, `None` when it is not
+    /// the user's; without, the status fields only.
+    fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        assignment: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<Principal, CallError>> {
         self.principal_calls.fetch_add(1, Ordering::SeqCst);
-        let answer = self
-            .down("principals")
-            .and_then(|()| match self.state().principals.get(&user) {
-                Some((served, principal)) if *served == tenant => Ok(principal.clone()),
+        self.principal_assignments.lock().unwrap().push(assignment);
+        let answer = self.down("principals").and_then(|()| {
+            let state = self.state();
+            match state.principals.get(&user) {
+                Some((served, principal)) if *served == tenant => {
+                    let mut principal = principal.clone();
+                    match assignment {
+                        Some(id) => {
+                            principal.assignment = state
+                                .assignments
+                                .get(&id)
+                                .filter(|(owner, _)| *owner == user)
+                                .map(|(_, assignment)| assignment.clone());
+                        }
+                        None => {
+                            principal.profile_id = None;
+                            principal.system_permissions = Vec::new();
+                            principal.platform_admin = false;
+                        }
+                    }
+                    Ok(principal)
+                }
                 _ => Err(CallError::NotFound),
-            });
+            }
+        });
         let pause = self.principal_pause.lock().unwrap().take();
         async move {
             if let Some((observed, release)) = pause {
@@ -1674,14 +1770,42 @@ impl EdgeBuilder {
             "jti": Uuid::now_v7().to_string(),
             "auth_method": "internal",
             "client_id": "spa",
+            "org_node": self.tenant.to_string(),
+            "org_assignment": self.core.root_assignment(self.user).to_string(),
         })
     }
 
-    /// A valid access token with `change` applied to its claims.
+    /// A valid access token bound to `binding` (kn-dev spec p9/02).
+    pub fn token_at(&self, binding: kn_service::assertion::Binding) -> String {
+        self.token_with(|claims| {
+            claims["org_node"] = json!(binding.node.to_string());
+            claims["org_assignment"] = json!(binding.assignment.to_string());
+        })
+    }
+
+    /// A valid access token with `change` applied to its claims. A change of `sub` or
+    /// `tenant_id` that leaves the binding alone binds the token to that user's root assignment
+    /// in that tenant, as kn-identity would.
     pub fn token_with(&self, change: impl FnOnce(&mut Value)) -> String {
         let mut claims = self.claims();
         change(&mut claims);
+        self.rebind(&mut claims);
         self.issuer.sign(&self.issuer.header(), &claims)
+    }
+
+    /// The root binding of the claims' own `sub` and `tenant_id`, when `change` moved either and
+    /// kept the builder user's binding.
+    fn rebind(&self, claims: &mut Value) {
+        let own_root = self.core.root_assignment(self.user).to_string();
+        if claims["org_assignment"] != json!(own_root) || claims["org_node"] != json!(self.tenant.to_string()) {
+            return;
+        }
+        if let Some(user) = claims["sub"].as_str().and_then(|s| Uuid::parse_str(s).ok()) {
+            claims["org_assignment"] = json!(self.core.root_assignment(user).to_string());
+        }
+        if let Some(tenant) = claims["tenant_id"].as_str() {
+            claims["org_node"] = json!(tenant);
+        }
     }
 
     /// A valid access token.
@@ -1706,6 +1830,7 @@ impl EdgeBuilder {
     pub fn delegated_token_with(&self, actor: Uuid, change: impl FnOnce(&mut Value)) -> String {
         let mut claims = self.delegated_claims(actor, Uuid::now_v7());
         change(&mut claims);
+        self.rebind(&mut claims);
         self.issuer.sign(&self.issuer.header(), &claims)
     }
 }
@@ -1734,6 +1859,13 @@ fn principal_json(principal: &Principal) -> Value {
         "retiredAt": principal.retired_at.map(|at| at.to_string()),
         "tenantModuleId": principal.tenant_module_id,
         "delegationProfileId": principal.delegation_profile_id,
+        "assignment": principal.assignment.as_ref().map(|assignment| json!({
+            "id": assignment.id,
+            "orgNodeId": assignment.org_node_id,
+            "status": assignment.status,
+            "effectivelySuspended": assignment.effectively_suspended,
+            "accessCutoffAt": assignment.access_cutoff_at.map(|at| at.to_string()),
+        })),
     })
 }
 
@@ -1860,8 +1992,18 @@ impl EdgeBuilder {
             .route(
                 "/internal/principals/{tenant}/{user}",
                 get(
-                    |State(stub): State<Stub>, Path((tenant, user)): Path<(Uuid, Uuid)>| async move {
-                        stub_answer(stub.core.principal(tenant, user).await.map(|p| principal_json(&p)))
+                    |State(stub): State<Stub>, Path((tenant, user)): Path<(Uuid, Uuid)>, uri: http::Uri| async move {
+                        let assignment = uri.query().and_then(|query| {
+                            url::form_urlencoded::parse(query.as_bytes())
+                                .find(|(name, _)| name == "orgAssignment")
+                                .and_then(|(_, value)| Uuid::parse_str(&value).ok())
+                        });
+                        stub_answer(
+                            stub.core
+                                .principal(tenant, user, assignment)
+                                .await
+                                .map(|p| principal_json(&p)),
+                        )
                     },
                 ),
             )

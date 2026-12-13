@@ -163,6 +163,10 @@ pub struct DelegationClaims {
     pub tenant_module_id: String,
     /// The caller's credential.
     pub source: GrantSource,
+    /// The source credential's org assignment (kn-dev spec p9/02 R18; kn-protocol
+    /// `delegation-grant.v1` `claims.org_assignment`): kn-identity mints only when it equals the
+    /// source's own binding, and the delegated token carries it.
+    pub org_assignment: String,
     /// The shortest life, in seconds, the token must have: the route's `timeoutMs`, rounded up.
     pub min_lifetime: i64,
     /// Issued at, Unix seconds.
@@ -193,6 +197,8 @@ pub struct DelegationRequest<'a> {
     pub audience: &'a str,
     /// The caller's credential.
     pub source: GrantSource,
+    /// The source's org assignment (kn-dev spec p9/02).
+    pub org_assignment: &'a str,
     /// Seconds.
     pub min_lifetime: i64,
     /// The source's resource URI, when the source is a resource token (kn-dev spec p8/07 C6).
@@ -212,6 +218,7 @@ impl DelegationClaims {
             tenant_id: request.tenant_id.to_owned(),
             tenant_module_id: request.tenant_module_id.to_owned(),
             source: request.source,
+            org_assignment: request.org_assignment.to_owned(),
             min_lifetime: request.min_lifetime,
             iat,
             exp: iat + GRANT_LIFETIME_SECONDS,
@@ -476,6 +483,7 @@ mod tests {
                     jti: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01".to_owned(),
                     exp: 4_600,
                 },
+                org_assignment: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b01",
                 min_lifetime: 35,
                 resource: None,
             },

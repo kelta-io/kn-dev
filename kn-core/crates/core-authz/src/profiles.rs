@@ -259,8 +259,9 @@ impl ValidatorHook for BuiltInProfiles {
     }
 }
 
-/// Whether users of the transaction's tenant hold profile `$2`.
-const HELD_BY_USERS: &str = "SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND profile_id = $2)";
+/// Whether users of the transaction's tenant hold profile `$2`: an assignment at any node (kn-dev
+/// spec p9/02 R6, C2: "who holds this profile" reads `org_assignment`, not the root projection).
+const HELD_BY_USERS: &str = "SELECT EXISTS (SELECT 1 FROM org_assignment WHERE tenant_id = $1 AND profile_id = $2)";
 
 impl DeleteGuard for BuiltInProfiles {
     fn check<'a>(

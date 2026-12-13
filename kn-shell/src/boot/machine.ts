@@ -57,6 +57,11 @@ export type BootState =
       readonly config: ShellConfig;
       readonly workspace: Workspace;
       readonly email: string | null;
+      /**
+       * The edge refused the binding (`403 ORG_NODE_NOT_ENFORCED`, kn-dev spec p9/02 R28): the
+       * page offers "Choose where to work", a sign-in with `prompt=select_account` (C16).
+       */
+      readonly chooseWhere: boolean;
     }
   | {
       readonly kind: 'ready';
@@ -110,6 +115,9 @@ async function refreshAtBoot(config: ShellConfig, slug: string, seen: number, de
     await deps.sleep(backoffMs(attempt, outcome.error.retryAfterMs));
   }
 }
+
+/** The edge's answer to a binding below the root outside its allow-list (kn-dev spec p9/02 R28). */
+export const ORG_NODE_NOT_ENFORCED = 'ORG_NODE_NOT_ENFORCED';
 
 /** A safe-mode read the server refused: the caller is not eligible (any more). */
 const refusedSafeRead = (error: unknown): boolean =>
@@ -250,6 +258,7 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
         config,
         workspace,
         email: sessionEmail(readSession(deps.localStorage, slug, issuer) ?? session),
+        chooseWhere: error.code === ORG_NODE_NOT_ENFORCED,
       };
     }
     if (error.status === 404 && error.code === 'TENANT_NOT_FOUND') {

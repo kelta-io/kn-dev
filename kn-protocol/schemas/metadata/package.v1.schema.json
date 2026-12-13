@@ -22142,7 +22142,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -22425,7 +22426,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -22636,7 +22638,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -22859,7 +22862,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23147,7 +23151,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23192,6 +23197,47 @@
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.token.reuse-detected",
           "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A first-party client's refresh named another assignment (`org_assignment`) and the grant was rebound to it (kn-dev spec p9/02 R19-R22). The target is the grant, `user` the signed-in user; details hold the old and new assignment ids and the client id. The grant's old access tokens were revoked by token.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "fromAssignment": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "toAssignment": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId",
+              "fromAssignment",
+              "toAssignment"
+            ],
+            "type": "object"
+          },
+          "displayName": "Switched assignment",
+          "lane": "ordinary",
+          "name": "session.assignment-switched",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p9/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.session.assignment-switched"
         },
         {
           "audit": true,
@@ -23370,7 +23416,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23599,7 +23646,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -23828,7 +23876,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -24041,7 +24090,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -24254,7 +24304,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25155,7 +25206,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25212,7 +25264,10 @@
                 "enum": [
                   "self",
                   "admin",
-                  "user-inactive"
+                  "user-inactive",
+                  "assignment-removed",
+                  "assignment-suspended",
+                  "node-suspended"
                 ],
                 "type": "string"
               }
@@ -25330,7 +25385,10 @@
                     "enum": [
                       "self",
                       "admin",
-                      "user-inactive"
+                      "user-inactive",
+                      "assignment-removed",
+                      "assignment-suspended",
+                      "node-suspended"
                     ],
                     "type": "string"
                   }
@@ -25374,7 +25432,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25607,7 +25666,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -25828,7 +25888,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -26175,7 +26236,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -26484,7 +26546,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -27300,6 +27363,146 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "A user was given an assignment: a profile at an org node (kn-dev spec p9/02 R9). The target is the assignment, `user` the assignee; details hold the user, node and profile ids, never a name. A `users` write that sets `profileId` emits it for the root assignment beside `user.profile-changed`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "profile": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "user": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user",
+              "orgNode",
+              "profile"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org assignment created",
+          "lane": "ordinary",
+          "name": "org-assignment.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-assignment.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An assignment's profile or status changed (kn-dev spec p9/02 R9). The target is the assignment; details hold the user, node and profile ids (the new profile) and `fields`, which of `profile` and `status` changed. A suspension ends the assignment's credentials (R29).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "fields": {
+                "items": {
+                  "enum": [
+                    "profile",
+                    "status"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "profile": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "ACTIVE",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              "user": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user",
+              "orgNode",
+              "profile",
+              "fields"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org assignment updated",
+          "lane": "ordinary",
+          "name": "org-assignment.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-assignment.updated"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An assignment was removed (kn-dev spec p9/02 R9): its credentials end (R29). The target is the assignment; details hold the user, node and profile ids.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "orgNode": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "profile": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "user": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user",
+              "orgNode",
+              "profile"
+            ],
+            "type": "object"
+          },
+          "displayName": "Org assignment deleted",
+          "lane": "ordinary",
+          "name": "org-assignment.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p9/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.org-assignment.deleted"
+        },
+        {
+          "audit": true,
           "category": "record",
           "description": "A bulk record job was created from an uploaded file and queued (kn-dev spec p6/09 C16). The target is the bulk-jobs row; the actor is the owner. Details never carry the file name, a cell or a match value.",
           "detailsSchema": {
@@ -27703,7 +27906,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -30245,7 +30449,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -30470,7 +30675,8 @@
                       "egress-host",
                       "bulk-job",
                       "document",
-                      "org-node"
+                      "org-node",
+                      "org-assignment"
                     ]
                   }
                 },
@@ -36307,6 +36513,10 @@
               "route": "core.app.home"
             },
             {
+              "action": "shell.switch-assignment",
+              "key": "assignment"
+            },
+            {
               "action": "shell.theme-mode",
               "key": "mode"
             },
@@ -36777,6 +36987,89 @@
       "table": "org_node",
       "writePermission": [
         "MANAGE_ORG_TREE"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A user's assignments (kn-dev spec p9/02): a profile the user holds at a node of the tenant's org tree, one per user per node. The one at the root is the user's root assignment, which users.profileId reads. A credential acts as one assignment; suspending or removing it ends that assignment's credentials. Data, not config: in no tree, export, plan or bundle. Read like users (VIEW_ALL_DATA, MODIFY_ALL_DATA or MANAGE_USERS), written with MANAGE_USERS or MODIFY_ALL_DATA.",
+      "displayName": "Org assignments",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "user_id",
+          "description": "The user. Never changes: moving someone is a delete and a create.",
+          "name": "user",
+          "reference": {
+            "collection": "users",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "org_node_id",
+          "description": "The node. Never changes. A node an assignment names cannot be deleted.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "profile_id",
+          "description": "The profile the user holds at the node. Not a delegation profile; a service profile only at the root of its own SERVICE user.",
+          "name": "profile",
+          "reference": {
+            "collection": "profiles",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "default": "ACTIVE",
+          "description": "ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume.",
+          "enum": [
+            "ACTIVE",
+            "SUSPENDED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "column": "last_used_at",
+          "description": "When a sign-in or a switch last picked the assignment.",
+          "name": "lastUsedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "user",
+        "orgNode"
+      ],
+      "kind": "data",
+      "name": "org-assignments",
+      "naturalKey": [
+        "user",
+        "orgNode"
+      ],
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "table": "org_assignment",
+      "writePermission": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
       ]
     },
     {

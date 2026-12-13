@@ -358,7 +358,7 @@ impl Parts {
 pub(crate) async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let sets = [crate::schema::migrations()];
     let fingerprint =
-        kn_db::testing::migrations_fingerprint(&sets, &format!("{}\nrecords_it one tenant", env!("CARGO_PKG_VERSION")));
+        kn_db::testing::migrations_fingerprint(&sets, &crate::testing::template_extra("\nrecords_it one tenant"));
     TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
         crate::testing::migrate(tdb).await;
         provision_tenant(tdb).await;

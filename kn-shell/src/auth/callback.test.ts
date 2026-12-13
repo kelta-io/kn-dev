@@ -185,6 +185,13 @@ describe('the callback', () => {
     expect(odd).toEqual({ ok: false, code: 'unknown' });
   });
 
+  it('no active assignment reaches the login page as its own code (kn-dev spec p9/02 R13)', async () => {
+    const answer = { error: 'access_denied', error_description: 'No active assignment', state: transaction.state };
+    const result = await completeCallback(CONFIG, SLUG, callbackUrl({ ...answer, iss: ISSUER }), setup.deps);
+    expect(result).toEqual({ ok: false, code: 'no_active_assignment' });
+    expect(setup.navigation.moves).toEqual([['replace', `/${SLUG}/login?error=no_active_assignment`]]);
+  });
+
   it('an ID token with another iss, aud or nonce is refused', async () => {
     for (const claims of [
       { iss: 'https://auth.example.com/other-co', nonce: transaction.nonce },

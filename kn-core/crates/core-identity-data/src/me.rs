@@ -60,6 +60,9 @@ pub struct Principal {
     /// Whether the request is a read (kn-dev spec p8/06 R4): a `GET` or `HEAD`, or a `POST` on
     /// core-authz's `delegated::COMPUTE_ONLY` list. Set by core-authz's admission only.
     pub read_intent: bool,
+    /// The assignment the request is bound to (kn-dev spec p9/02 R26), whose profile
+    /// `profile_id` names; `None` for an unbound read or a user without the named assignment.
+    pub assignment: Option<crate::assignments::Assignment>,
 }
 
 /// The second side of a delegated request (kn-dev spec p5/01 C6, C11): the install's service
@@ -191,6 +194,7 @@ mod tests {
             delegation: None,
             read_only_system: BTreeSet::new(),
             read_intent: false,
+            assignment: None,
         }
     }
 

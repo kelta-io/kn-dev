@@ -18,7 +18,9 @@
 #   2. Read `identity.clients` (GET /api/admin/settings/identity.clients) and copy the
 #      TEMPLATE_CLIENT_ID entry (the platform SPA): its redirect rule and URIs, scopes, lifetimes,
 #      claims and API access. The copy gets REFRESH_CLIENT_ID, `refreshTokens: true`,
-#      `refreshTokenCookie: false` and `postLogoutRedirectRule: redirect-origin`. An entry with
+#      `refreshTokenCookie: false`, `firstParty: false` (it is not the platform's own client: no
+#      delegation source, no assignment switch, kn-dev spec p5/01 C8, p9/02 R19) and
+#      `postLogoutRedirectRule: redirect-origin`. An entry with
 #      that id is replaced, so a rerun changes nothing.
 #   3. Write the list as the platform value, a `setting-values` resource (spec p2/40 → Settings):
 #      PATCH /api/admin/setting-values/{id} of the stored one, or POST /api/admin/setting-values.
@@ -241,6 +243,7 @@ TEMPLATE="$TEMPLATE_CLIENT_ID" REFRESH="$REFRESH_CLIENT_ID" SIGN_IN="$SIGN_IN_CL
       type: "public",
       refreshTokens: true,
       refreshTokenCookie: false,
+      firstParty: false,
       postLogoutRedirectRule: "redirect-origin"
     }) as $client
   | {current: $clients,

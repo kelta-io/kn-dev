@@ -32,9 +32,84 @@ pub const GRANT_HOLDERS: &str = "grant-holders";
 /// The detail of a refused change to a grant holder.
 pub const GRANT_HOLDER_DETAIL: &str = "Platform admins are managed by platform admins";
 
-/// Binds the grant-holder stage to `users`.
+/// The `org-assignments` collection (kn-dev spec p9/02).
+pub const ORG_ASSIGNMENTS: &str = "org-assignments";
+
+/// Binds the grant-holder stage to `users` and to `org-assignments` (kn-dev spec p9/02 R8).
 pub fn bind(builder: HooksBuilder, _grants: &Grants) -> HooksBuilder {
-    builder.access(USERS, GRANT_HOLDERS, Arc::new(GrantHolders))
+    builder.access(USERS, GRANT_HOLDERS, Arc::new(GrantHolders)).access(
+        ORG_ASSIGNMENTS,
+        GRANT_HOLDERS,
+        Arc::new(RootAssignmentHolders),
+    )
+}
+
+/// Kn-dev spec p9/02 R8, spec p1/06 C23 on a root assignment: only a platform admin creates,
+/// changes or removes the root assignment of a user who holds a platform-admin grant (`403`).
+/// The record routes prepare an `org-assignments` write as a profile write (the admin lock, the
+/// grantees, the commit's `LAST_PLATFORM_ADMIN` count over the root projection), so this hook
+/// only decides who may write. A non-root assignment never counts.
+#[derive(Debug)]
+pub struct RootAssignmentHolders;
+
+fn uuid_of(record: Option<&Record>, name: &str) -> Option<Uuid> {
+    record?.get(name)?.as_str().and_then(|s| Uuid::parse_str(s).ok())
+}
+
+impl AccessHook for RootAssignmentHolders {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let Some(tenant) = tx.tenant() else {
+                return Ok(());
+            };
+            let node = uuid_of(stored, "orgNode").or_else(|| uuid_of(body, "orgNode"));
+            if node != Some(tenant.as_uuid()) {
+                return Ok(());
+            }
+            let Some(user) = uuid_of(stored, "user").or_else(|| uuid_of(body, "user")) else {
+                return Ok(());
+            };
+            match tx {
+                Tx::Tenant(_) => {
+                    let Some(evidence) = context.user_authorization else {
+                        // A trusted tenant writer (a users write's own root assignment, the
+                        // module host, a connected app's principal) runs its own guards.
+                        return Ok(());
+                    };
+                    let Some(plan) = crate::records::user_write_plan(evidence) else {
+                        return Err(WriteError::Internal("assignment security plan unavailable".into()));
+                    };
+                    if plan.grantees.contains(&user) && !evidence.platform_admin() {
+                        return Err(forbidden(GRANT_HOLDER_DETAIL));
+                    }
+                }
+                Tx::PlatformFor(t, _) | Tx::Platform(t) => {
+                    if matches!(context.actor, Actor::Platform(_) | Actor::PlatformAdmin { .. }) {
+                        return Ok(());
+                    }
+                    let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(tenant.as_uuid()).bind(user).fetch_one(t.conn()).await?;
+                    if protected {
+                        return Err(forbidden(GRANT_HOLDER_DETAIL));
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        vec![
+            StoredRead::new(Trigger::AnyUpdate, ORG_ASSIGNMENTS, "orgNode"),
+            StoredRead::new(Trigger::AnyUpdate, ORG_ASSIGNMENTS, "user"),
+        ]
+    }
 }
 
 fn forbidden(detail: &str) -> WriteError {

@@ -29,6 +29,7 @@ fn principal(tenant: TenantId, profile: Uuid, user_type: &str, platform_admin: b
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        assignment: None,
     }
 }
 

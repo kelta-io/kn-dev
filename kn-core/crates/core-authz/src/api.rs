@@ -343,6 +343,7 @@ where
     routes
         .get_api("/{slug}/api/me", &ME, enveloped(me))
         .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
+        .get_api("/{slug}/api/me/org-assignments", &ME, enveloped(me_org_assignments))
         .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
         .get_api(
             "/{slug}/api/ui/messages",
@@ -753,6 +754,18 @@ async fn me(
             Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),
         )
         .relationship("profile", Relationship::to_one(profile))
+        // Kn-dev spec p9/02 R27: the bound assignment and its node.
+        .relationship(
+            "orgAssignment",
+            Relationship::to_one(Some(Identifier::new(
+                "org-assignments",
+                caller.binding.assignment.to_string(),
+            ))),
+        )
+        .relationship(
+            "orgNode",
+            Relationship::to_one(Some(Identifier::new("org-nodes", caller.binding.node.to_string()))),
+        )
         .relationship(
             "tenant",
             Relationship::to_one(Some(Identifier::new(TENANTS, caller.tenant.id.as_uuid().to_string()))),
@@ -768,6 +781,90 @@ async fn me(
     let mut document_ = Document::resource(data);
     if !include.is_empty() {
         document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
+    }
+    Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+/// `GET /{slug}/api/me/org-assignments` (kn-dev spec p9/02 R27): the caller's live assignments
+/// as `org-assignments` resources; `include` takes `orgNode` (node `name` and `nodeType` only)
+/// and `profile` (`name` only). `API_ACCESS` only, no paging.
+async fn me_org_assignments(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    params: QueryParams,
+) -> Result<Response, ApiError> {
+    let include = params.include().unwrap_or_default();
+    if let Some(path) = include.iter().find(|p| **p != "orgNode" && **p != "profile") {
+        return Err(ApiError::from(
+            kn_jsonapi::ErrorObject::new(
+                StatusCode::BAD_REQUEST,
+                kn_jsonapi::INVALID_QUERY,
+                format!("Relationship '{path}' cannot be included"),
+            )
+            .with_source(kn_jsonapi::Source::Parameter("include".into())),
+        ));
+    }
+    let caller = state.auth.signed_in(&head).await?;
+    if !caller.principal.has(API_ACCESS) {
+        return Err(ApiError::forbidden("API access required"));
+    }
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let live = core_identity_data::assignments::live_of(&mut tx, caller.principal.user_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    let links = LinkBuilder::new(&slug);
+    let user = caller.principal.user_id.to_string();
+    let mut data = Vec::with_capacity(live.len());
+    let mut included = Vec::new();
+    let mut seen = BTreeSet::new();
+    for assignment in &live {
+        let node = assignment.org_node_id.to_string();
+        let profile = assignment.profile_id.to_string();
+        data.push(
+            Resource::new("org-assignments", assignment.id.to_string())
+                .attribute("status", "ACTIVE")
+                .attribute("lastUsedAt", assignment.last_used_at.map(|at| at.to_string()))
+                .attribute("createdAt", assignment.created_at.to_string())
+                .relationship(
+                    "user",
+                    Relationship::to_one(Some(Identifier::new("users", user.clone()))),
+                )
+                .relationship(
+                    "orgNode",
+                    Relationship::to_one(Some(Identifier::new("org-nodes", node.clone()))),
+                )
+                .relationship(
+                    "profile",
+                    Relationship::to_one(Some(Identifier::new("profiles", profile.clone()))),
+                )
+                .self_link(links.path(&["org-assignments", &assignment.id.to_string()]))
+                .build()
+                .map_err(|e| ApiError::internal(&e))?,
+        );
+        if include.contains(&"orgNode") && seen.insert(("org-nodes", node.clone())) {
+            included.push(
+                // `nodeType` as `org-nodes` serves it: the type's name, an attribute.
+                Resource::new("org-nodes", node.clone())
+                    .attribute("name", assignment.org_node_name.clone())
+                    .attribute("nodeType", assignment.org_node_type.clone())
+                    .build()
+                    .map_err(|e| ApiError::internal(&e))?,
+            );
+        }
+        if include.contains(&"profile") && seen.insert(("profiles", profile.clone())) {
+            included.push(
+                Resource::new("profiles", profile.clone())
+                    .attribute("name", assignment.profile_name.clone())
+                    .build()
+                    .map_err(|e| ApiError::internal(&e))?,
+            );
+        }
+    }
+    let mut document_ = Document::collection(data);
+    if !include.is_empty() {
+        document_ = document_.include(included);
     }
     Ok(document(StatusCode::OK, document_.to_value()))
 }

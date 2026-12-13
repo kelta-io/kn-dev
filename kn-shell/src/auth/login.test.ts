@@ -1,4 +1,9 @@
+import { I18nProvider } from '@kn/ui';
+import { render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
+import { MESSAGES } from '../i18n/messages.ts';
+import { LoginPage } from '../pages/LoginPage.tsx';
 import {
   CONFIG,
   discoveryRoute,
@@ -12,13 +17,16 @@ import {
 } from '../testing/fakes.ts';
 import { justLoggedOutKey, loginAttemptsKey, returnToKey, transactionKey } from './keys.ts';
 import {
+  callbackErrorCode,
   loginErrorMessageKey,
   loginMode,
   reauthenticate,
   rememberReturnPath,
   type SignInDeps,
+  selectAssignment,
   startSignIn,
 } from './login.ts';
+import { authMessages } from './messages.ts';
 import { readTransaction } from './transaction.ts';
 
 function deps(routes = discoveryRoute(), now = 1_000_000) {
@@ -51,6 +59,50 @@ describe('the login page and the authorization request', () => {
       kind: 'error',
       messageKey: 'auth.error.generic',
     });
+  });
+
+  it('no active assignment shows its message', () => {
+    // kn-dev spec p9/02 R13, §5 Q1: the description is compared, never shown.
+    const answer = new URLSearchParams({ error: 'access_denied', error_description: 'No active assignment' });
+    expect(callbackErrorCode(answer)).toBe('no_active_assignment');
+    expect(callbackErrorCode(new URLSearchParams({ error: 'access_denied', error_description: 'x' }))).toBe(
+      'access_denied',
+    );
+    expect(
+      callbackErrorCode(new URLSearchParams({ error: 'login_required', error_description: 'No active assignment' })),
+    ).toBe('login_required');
+    const mode = loginMode('?error=no_active_assignment', new MemoryStorage(), SLUG);
+    expect(mode).toEqual({ kind: 'no-assignment', messageKey: 'auth.error.no_active_assignment' });
+    expect(authMessages['auth.error.no_active_assignment']).toBe(
+      'Your account has no access to this workspace. Contact your administrator.',
+    );
+
+    // The page shows the message and Sign out, never Sign in (signing in again lands here again).
+    const { deps: d } = deps();
+    render(
+      createElement(
+        I18nProvider,
+        { messages: MESSAGES } as Parameters<typeof I18nProvider>[0],
+        createElement(LoginPage, {
+          config: CONFIG,
+          workspace: { slug: SLUG, name: 'Acme' },
+          search: '?error=no_active_assignment',
+          deps: { ...d, localStorage: new MemoryStorage(), document },
+        }),
+      ),
+    );
+    expect(screen.getByText('Your account has no access to this workspace. Contact your administrator.')).toBeVisible();
+    expect(screen.getByTestId('sign-out-button')).toBeVisible();
+    expect(screen.queryByTestId('sign-in-button')).toBeNull();
+  });
+
+  it('choose where to work asks for prompt=select_account and comes back to the page (kn-dev spec p9/02 C16)', async () => {
+    const { deps: d, navigation, sessionStorage } = deps();
+    await expect(selectAssignment(CONFIG, SLUG, `/${SLUG}/app/home`, d)).resolves.toEqual({ kind: 'redirected' });
+    expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.get('prompt')).toBe('select_account');
+    expect(readTransaction(sessionStorage, SLUG)?.returnTo).toBe(`/${SLUG}/app/home`);
+    // A manual trip: the loop guard never counts it.
+    expect(sessionStorage.getItem(loginAttemptsKey(SLUG))).toBeNull();
   });
 
   it('the login page starts sign-in at once unless signed out', () => {

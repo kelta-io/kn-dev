@@ -13,6 +13,7 @@ import {
   SLUG,
 } from '../testing/fakes.ts';
 import {
+  assignmentSwitchKey,
   CALLBACK_PROCESSED_KEY,
   justLoggedOutKey,
   loginAttemptsKey,
@@ -49,6 +50,7 @@ function make(routes = discoveryRoute()) {
   });
   localStorage.setItem(recentRecordsKey(SLUG), '[]');
   localStorage.setItem(themeKey(SLUG), '{}');
+  localStorage.setItem(assignmentSwitchKey(SLUG), '1');
   localStorage.setItem(themeKey('other-co'), '{}');
   localStorage.setItem('kelta_recent_tenants', '[]');
   for (const key of [transactionKey(SLUG), loginAttemptsKey(SLUG), returnToKey(SLUG), CALLBACK_PROCESSED_KEY]) {
@@ -74,6 +76,7 @@ describe('sign-out', () => {
     expect(localStorage.getItem(sessionKey(SLUG))).toBeNull();
     expect(localStorage.getItem(recentRecordsKey(SLUG))).toBeNull();
     expect(localStorage.getItem(themeKey(SLUG))).toBeNull();
+    expect(localStorage.getItem(assignmentSwitchKey(SLUG))).toBeNull();
     // Other workspaces and the remembered workspaces stay.
     expect(localStorage.getItem(sessionKey('other-co'))).not.toBeNull();
     expect(localStorage.getItem(themeKey('other-co'))).toBe('{}');

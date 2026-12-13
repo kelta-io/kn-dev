@@ -30,13 +30,60 @@ pub(crate) async fn migrate(tdb: &TestDatabase) {
     if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }
+    let mut admin = tdb.admin().await;
+    // Once per database: a test that runs the job again keeps the fixtures it has.
+    let installed: bool = sqlx::query_scalar("SELECT to_regnamespace('kn_test') IS NOT NULL")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    if installed {
+        return;
+    }
+    if let Err(e) = sqlx::raw_sql(TEST_ROOT_ASSIGNMENT_IDS).execute(&mut admin).await {
+        panic!("the test assignment fixtures: {e}");
+    }
+}
+
+/// Test databases only (kn-dev spec p9/02): the default root assignment ids and the fixtures'
+/// `kn_test.root_profile` (see the file).
+const TEST_ROOT_ASSIGNMENT_IDS: &str = include_str!("testing/assignments.sql");
+
+/// A template fingerprint's extra text for `name`: the crate version and the hash of
+/// [`TEST_ROOT_ASSIGNMENT_IDS`], which every template carries, so a change to it is a new template.
+pub(crate) fn template_extra(name: &str) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::hash::DefaultHasher::new();
+    TEST_ROOT_ASSIGNMENT_IDS.hash(&mut hasher);
+    format!("{}+fixtures-{:016x}{name}", env!("CARGO_PKG_VERSION"), hasher.finish())
+}
+
+/// `claims` with the default binding (`nid`, `aid`) of their `sub` in `tid` added when they have a
+/// subject and no `nid`, as [`Running::assertion`] signs them (kn-dev spec p9/02 R26).
+pub(crate) fn bound(mut claims: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = claims.as_object_mut()
+        && !object.contains_key("nid")
+        && let Some(subject) = object
+            .get("sub")
+            .and_then(|v| v.as_str())
+            .and_then(|v| Uuid::try_parse(v).ok())
+        && let Some(tenant) = object
+            .get("tid")
+            .and_then(|v| v.as_str())
+            .and_then(|v| Uuid::try_parse(v).ok())
+    {
+        let binding = kn_service::assertion::testing::default_binding(tenant, subject);
+        object.insert("nid".to_owned(), serde_json::json!(binding.node.to_string()));
+        object.insert("aid".to_owned(), serde_json::json!(binding.assignment.to_string()));
+    }
+    claims
 }
 
 /// A `sqlx::test` database with the role contract, migrated to head: a copy of one template
 /// per Postgres server, migrated once by the first test (kn-sdk-rust `kn_db::testing`).
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
     let sets = [crate::schema::migrations()];
-    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, env!("CARGO_PKG_VERSION"));
+    let extra = template_extra("");
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, &extra);
     TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| migrate(tdb).await).await
 }
 
@@ -933,6 +980,12 @@ impl Running {
             .for_request(crate::AUDIENCE, tenant, user, method, path_and_query)
     }
 
+    /// `claims` signed as they are, with the default binding of their subject added
+    /// ([`bound`]).
+    pub(crate) fn sign_bound(&self, claims: &serde_json::Value) -> String {
+        self.signer.sign_claims(&bound(claims.clone()))
+    }
+
     /// `http://<addr><path>`.
     pub(crate) fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.addr)
@@ -1011,8 +1064,9 @@ pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
     }
 }
 
-/// Deletes the `org-node.created` audit events provisioning left (kn-dev spec p9/01 R7: every
-/// tenant's root is audited) from the audit queues and the pending tables, which hold their
+/// Deletes the `org-node.created` and `org-assignment.created` audit events provisioning left
+/// (kn-dev spec p9/01 R7: every tenant's root is audited; p9/02 R9: so is the first admin's root
+/// assignment) from the audit queues and the pending tables, which hold their
 /// charge, for fixtures that count their own audit events from an empty queue. Returns how many
 /// events it deleted.
 pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
@@ -1021,7 +1075,7 @@ pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
         "SELECT (p ->> 'eventId')::uuid FROM \
          (SELECT convert_from(payload, 'UTF8')::jsonb AS p FROM audit_queue.outbox \
           UNION ALL SELECT convert_from(payload, 'UTF8')::jsonb FROM audit_queue.platform_outbox) q \
-         WHERE p ->> 'eventType' = 'org-node.created'",
+         WHERE p ->> 'eventType' IN ('org-node.created', 'org-assignment.created')",
     )
     .fetch_all(&mut admin)
     .await

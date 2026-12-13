@@ -585,11 +585,21 @@ pub(crate) async fn owner_caller(state: &AuthzState, owner: &SandboxOwner) -> Re
     let principal = principal
         .filter(|p| p.status == "ACTIVE" && p.user_type == "INTERNAL")
         .ok_or_else(|| forbidden(OWNER_INACTIVE, "The owner's sandbox user is not active"))?;
+    // Kn-dev spec p9/02 R26: the owner's sandbox user acts at the sandbox's root.
+    let binding = kn_service::assertion::Binding {
+        node: sandbox.id.as_uuid(),
+        assignment: principal
+            .assignment
+            .as_ref()
+            .map(|a| a.id)
+            .ok_or_else(|| forbidden(OWNER_INACTIVE, "The owner's sandbox user is not active"))?,
+    };
     Ok(Caller {
         tenant: sandbox,
         principal,
         amr: Some(Amr::Oidc),
         client: None,
+        binding,
     })
 }
 

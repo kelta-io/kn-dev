@@ -65,46 +65,89 @@ export function refreshSession(
     if (!canRefresh(session, deps.now())) {
       return { kind: 'unavailable' };
     }
-    let as: oauth.AuthorizationServer;
-    try {
-      as = await discover(config, slug, deps);
-    } catch (error) {
-      return { kind: 'failed', error: error as IssuerCallError };
+    const answer = await refreshGrant(config, slug, new URLSearchParams(), deps);
+    if (answer.kind === 'ended') {
+      return { kind: 'ended' };
     }
-    const client = spaClient(config);
-    const violations = watchCspViolations();
-    let tokens: oauth.TokenEndpointResponse;
-    try {
-      // No `refresh_token` parameter: kn-identity reads the cookie (spec p1/09b).
-      const response = await oauth.genericTokenEndpointRequest(
-        as,
-        client,
-        oauth.None(),
-        'refresh_token',
-        new URLSearchParams(),
-        requestOptions(issuer, deps, credentialEndpoints(as)),
-      );
-      if (response.status === 401) {
-        removeSession(deps.localStorage, slug);
-        return { kind: 'ended' };
-      }
-      if (response.status >= 500) {
-        return { kind: 'failed', error: await failureOf(response) };
-      }
-      tokens = await oauth.processGenericTokenEndpointResponse(as, client, response);
-    } catch (error) {
-      if (error instanceof oauth.ResponseBodyError && (error.status === 401 || error.error === 'invalid_grant')) {
-        removeSession(deps.localStorage, slug);
-        return { kind: 'ended' };
-      }
-      return { kind: 'failed', error: await classifyIssuerError(error, violations, new URL(issuer).origin) };
-    } finally {
-      violations.stop();
+    if (answer.kind !== 'tokens') {
+      return { kind: 'failed', error: answer.error };
     }
-    const idToken = typeof tokens.id_token === 'string' ? tokens.id_token : session.idToken;
-    writeSession(deps.localStorage, slug, sessionFromTokens(tokens, idToken, issuer, deps.now()));
+    storeTokens(deps, slug, issuer, answer.tokens, session.idToken);
     return { kind: 'refreshed' };
   });
+}
+
+/** What the refresh grant answered (spec p1/09b). */
+export type GrantAnswer =
+  | { kind: 'tokens'; tokens: oauth.TokenEndpointResponse }
+  /** 401 or 400 `invalid_grant`: the session is already removed. */
+  | { kind: 'ended' }
+  /** Another OAuth error (`error` is its code); the session is kept. */
+  | { kind: 'refused'; code: string; error: IssuerCallError }
+  /** The issuer could not be reached or answered 5xx; the session is kept. */
+  | { kind: 'failed'; error: IssuerCallError };
+
+/**
+ * Sends the refresh grant with `parameters` beside `grant_type` (the switch adds
+ * `org_assignment`, kn-dev spec p9/02 R19). The caller holds the refresh lock. No
+ * `refresh_token` parameter: kn-identity reads the cookie (spec p1/09b).
+ */
+export async function refreshGrant(
+  config: ShellConfig,
+  slug: string,
+  parameters: URLSearchParams,
+  deps: RefreshDeps,
+): Promise<GrantAnswer> {
+  const issuer = tenantIssuer(config.issuerBase, slug);
+  let as: oauth.AuthorizationServer;
+  try {
+    as = await discover(config, slug, deps);
+  } catch (error) {
+    return { kind: 'failed', error: error as IssuerCallError };
+  }
+  const client = spaClient(config);
+  const violations = watchCspViolations();
+  try {
+    const response = await oauth.genericTokenEndpointRequest(
+      as,
+      client,
+      oauth.None(),
+      'refresh_token',
+      parameters,
+      requestOptions(issuer, deps, credentialEndpoints(as)),
+    );
+    if (response.status === 401) {
+      removeSession(deps.localStorage, slug);
+      return { kind: 'ended' };
+    }
+    if (response.status >= 500) {
+      return { kind: 'failed', error: await failureOf(response) };
+    }
+    return { kind: 'tokens', tokens: await oauth.processGenericTokenEndpointResponse(as, client, response) };
+  } catch (error) {
+    if (error instanceof oauth.ResponseBodyError && (error.status === 401 || error.error === 'invalid_grant')) {
+      removeSession(deps.localStorage, slug);
+      return { kind: 'ended' };
+    }
+    const failure = await classifyIssuerError(error, violations, new URL(issuer).origin);
+    return error instanceof oauth.ResponseBodyError
+      ? { kind: 'refused', code: error.error, error: failure }
+      : { kind: 'failed', error: failure };
+  } finally {
+    violations.stop();
+  }
+}
+
+/** Stores a token answer as the workspace's session; an answer without an ID token keeps `idToken`. */
+export function storeTokens(
+  deps: Pick<RefreshDeps, 'localStorage' | 'now'>,
+  slug: string,
+  issuer: string,
+  tokens: oauth.TokenEndpointResponse,
+  idToken: string,
+): void {
+  const next = typeof tokens.id_token === 'string' ? tokens.id_token : idToken;
+  writeSession(deps.localStorage, slug, sessionFromTokens(tokens, next, issuer, deps.now()));
 }
 
 /** When the next refresh is due: 30 s before `expiresAt`, never in the past. */

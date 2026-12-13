@@ -746,3 +746,21 @@ literals in consumers change with the pin:
   `ui-bundle-manifest.v1.schema.json` symlinks are deleted.
 
 Out-of-tree modules get it from the first `sdk-rust` release after this change.
+
+## P9/02 assignment bindings
+
+kn-dev spec p9/02 R18, R25 (security paths). Struct literals of the types below change in
+consumers.
+
+- **`kn-service::assertion`**: `Assertion::binding` (`Option<Binding>`: `node` and `assignment`,
+  the assertion's `nid` and `aid`; `Binding::is_root(tenant)` is `node == tenant`). A user
+  assertion (`sub`) carries both or is refused (`Malformed`: "sub needs nid and aid"); one
+  without `sub` carries neither ("nid and aid need sub"); each must be a UUID. kn-protocol
+  `kn-assertion.v1`'s `dependentRequired` says the same. Testing: every `TestSigner::for_*` signs
+  a binding for its subject, `TestSigner::bound(binding)` names it, else
+  `testing::default_binding(tenant, subject)` (the root node, a stable fake assignment id);
+  `sign_claims` adds nothing. Tests: `assertion::tests::{a_valid_assertion_is_accepted,
+  sub_without_nid_or_aid_is_refused, the_test_signer_binds_every_subject}`.
+- **`kn-jose::grant`**: `DelegationClaims.org_assignment` and `DelegationRequest.org_assignment`
+  (kn-protocol `delegation-grant.v1` `claims.org_assignment`): the source credential's
+  assignment, which kn-identity mints only when it equals the source's own binding.

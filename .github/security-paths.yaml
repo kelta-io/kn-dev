@@ -96,6 +96,21 @@ paths:
   - path: /kn-sdk-rust/crates/kn-audit/sql/pending.sql
     spec: p9/01
     reason: "the audit pending table's tenant_isolation policy text (C6)"
+  - path: /kn-core/metadata/system/collections/org-assignments.json
+    spec: p9/02
+    reason: "who may grant a profile at a node, and the collection's agent tier (R7)"
+  - path: /kn-core/crates/kn-core/migrations/0130_org_assignments.sql
+    spec: p9/02
+    reason: "the org_assignment table and its policy, the projection's one-writer triggers on platform_user.profile_id, the moved profile triggers and the node cutoff (C1–C3)"
+  - path: /kn-core/crates/core-identity-data/src/me.rs
+    spec: p9/02
+    reason: "what a caller learns about its own binding and assignments (R27)"
+  - path: /kn-core/crates/core-identity-data/src/assignments.rs
+    spec: p9/02
+    reason: "which assignments are live, the one read every binding check uses (R2)"
+  - path: /kn-core/crates/core-realtime/
+    spec: p9/02
+    reason: "which realtime socket stays open for which binding (R32)"
   - path: /kn-core/crates/core-modules/
     spec: rule 10
     reason: "kn-core security path (rule 10)"

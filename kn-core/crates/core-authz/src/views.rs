@@ -136,7 +136,23 @@ macro_rules! setup_access {
             ") OR (p.name <> 'MANAGE_TENANTS' AND EXISTS ( \
            SELECT 1 FROM profile_system_permission s \
            JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-           WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = p.name))))"
+           WHERE s.tenant_id = t.id AND s.profile_id = b.profile_id AND s.permission_name = p.name))))"
+        )
+    };
+}
+
+/// The caller's profile (kn-dev spec p9/02 R26, C2): its bound assignment's when the request names
+/// one (`$n`, live: `ACTIVE`), else the root projection `platform_user.profile_id` (a run's or a
+/// write's own subject, which binds at the root).
+macro_rules! bound_profile {
+    ($assignment:literal) => {
+        concat!(
+            "SELECT CASE WHEN ",
+            $assignment,
+            "::uuid IS NULL THEN u.profile_id ELSE (SELECT oa.profile_id FROM org_assignment oa \
+             WHERE oa.tenant_id = u.tenant_id AND oa.user_id = u.id AND oa.id = ",
+            $assignment,
+            "::uuid AND oa.status = 'ACTIVE') END AS profile_id"
         )
     };
 }
@@ -144,22 +160,23 @@ macro_rules! setup_access {
 /// Every fact an admission decides on, in one statement of the narrowed transaction: `$1` tenant,
 /// `$2` subject, `$3` view name, `$4` setup-grade names, `$5` the observed grant, `$6` the fixed
 /// keys, `$7` an extra permission the caller needs, `$8` also every view offered to agents (kn-dev
-/// spec p8/10 R7's batch: false on every other path, so the statement is the render's).
+/// spec p8/10 R7's batch: false on every other path, so the statement is the render's), `$9` the
+/// caller's bound assignment (kn-dev spec p9/02 R26; null: the root projection).
 const PROOF: &str = concat!(
     // The caller facts are independent of the requested view. Materialization prevents
     // PostgreSQL from re-running the setup-route check for every view in a manifest batch.
     "WITH caller AS MATERIALIZED ( \
-     SELECT t.id AS tenant_id, t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
+     SELECT t.id AS tenant_id, t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, b.profile_id, \
      h.incarnation, h.catalog_generation, h.limit_generation, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'API_ACCESS') AS api_access, \
+       WHERE s.tenant_id = t.id AND s.profile_id = b.profile_id AND s.permission_name = 'API_ACCESS') AS api_access, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = $7) AS extra_held, \
+       WHERE s.tenant_id = t.id AND s.profile_id = b.profile_id AND s.permission_name = $7) AS extra_held, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'VIEW_SETUP') AS view_setup, ",
+       WHERE s.tenant_id = t.id AND s.profile_id = b.profile_id AND s.permission_name = 'VIEW_SETUP') AS view_setup, ",
     setup_access!("$4", "$5"),
     " AS setup_access, \
      COALESCE((SELECT jsonb_object_agg(sv.key, sv.value) FROM setting_value sv \
@@ -168,6 +185,9 @@ const PROOF: &str = concat!(
      JOIN authz_revision a ON a.tenant_id = t.id \
      JOIN ui_input_tenant_head h ON h.tenant_id = t.id \
      LEFT JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
+     LEFT JOIN LATERAL (",
+    bound_profile!("$9"),
+    ") b ON true \
      WHERE t.id = $1) \
      SELECT caller.*, v.name AS view_name, v.id AS view_id, v.active, v.published, v.area, v.required_permission, \
      v.offered_to_agents, v.form_factor, \
@@ -181,13 +201,17 @@ const PROOF: &str = concat!(
 );
 
 /// The caller facts the message catalog needs (spec p2/41 → Copy), in the caller's `TenantTx`:
-/// `$1` tenant, `$2` subject, `$3` setup-grade names, `$4` the caller's platform-admin grant.
+/// `$1` tenant, `$2` subject, `$3` setup-grade names, `$4` the caller's platform-admin grant, `$5`
+/// the caller's bound assignment (kn-dev spec p9/02 R26).
 /// `setup` is admission's setup bit: an `INTERNAL` user and [`setup_access!`].
 const CALLER_FACTS: &str = concat!(
     "SELECT u.locale, (u.user_type = 'INTERNAL' AND ",
     setup_access!("$3", "$4"),
     ") AS setup \
-     FROM tenant t JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 WHERE t.id = $1"
+     FROM tenant t JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
+     LEFT JOIN LATERAL (",
+    bound_profile!("$5"),
+    ") b ON true WHERE t.id = $1"
 );
 
 /// The caller's `users.locale` and setup bit (see [`CALLER_FACTS`]); `granted` is the caller's
@@ -199,12 +223,14 @@ pub(crate) async fn caller_facts(
     user: Uuid,
     granted: bool,
     setup_grade: &[String],
+    assignment: Option<Uuid>,
 ) -> Result<(Option<String>, bool), sqlx::Error> {
     let row: Option<(Option<String>, Option<bool>)> = sqlx::query_as(CALLER_FACTS)
         .bind(tenant)
         .bind(user)
         .bind(setup_grade)
         .bind(granted)
+        .bind(assignment)
         .fetch_optional(tx.conn())
         .await?;
     Ok(row.map_or((None, false), |(locale, setup)| (locale, setup.unwrap_or(false))))
@@ -688,6 +714,7 @@ async fn proof_rows(
         .bind(keys)
         .bind(extra)
         .bind(offered)
+        .bind(subject.assignment)
         .fetch_all(tx.conn())
         .await
         .map_err(|e| ApiError::busy(&e))?;
@@ -743,6 +770,9 @@ pub struct Subject {
     pub slug: String,
     /// The user.
     pub user: Uuid,
+    /// The user's bound assignment (kn-dev spec p9/02 R26): its profile decides; `None` reads the
+    /// root projection (a write's or a run's subject, bound at the root).
+    pub assignment: Option<Uuid>,
 }
 
 /// A served definition.
@@ -2181,6 +2211,7 @@ pub(crate) fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
         scope: caller.tenant.scope(),
         slug,
         user: caller.principal.user_id,
+        assignment: Some(caller.binding.assignment),
     }
 }
 

@@ -132,6 +132,7 @@ async fn a_bundle_being_rebuilt_is_no_refusal_of_a_definition_write(pool: PgPool
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        assignment: None,
     };
     // Never loaded: no usable bundle.
     assert_eq!(authorization.definition_refused(&admin, "things", None, None), None);

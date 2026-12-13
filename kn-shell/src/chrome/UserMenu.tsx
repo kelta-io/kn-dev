@@ -3,7 +3,10 @@
 // when its route exists and `pat.self-service-enabled` is on, or the caller holds a token
 // (kn-dev spec p2/01); `shell.theme-mode` and `shell.density` are radio groups whose choice
 // applies at once and is written as the caller's own value (kn-dev spec p2/23 → Shell, R2, R7).
+// `shell.switch-assignment` is a radio group of the caller's live assignments, shown only with more
+// than one, the active one checked; a choice switches this sign-in (kn-dev spec p9/02 C16).
 
+import type { UiMenuItems } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import type { MenuArea } from '@kn/shell-api/setup';
 import {
@@ -15,6 +18,7 @@ import {
   MenuRadioGroup,
   MenuSeparator,
   THEME_MODES,
+  toast,
   useT,
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -27,6 +31,65 @@ import { useRegionItems } from './MenuItems.tsx';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
 const API_TOKENS_ROUTE = 'core.account.tokens';
+
+/**
+ * A `user` row with its action as a string: `@kn/sdk`'s generated enum does not name
+ * `shell.switch-assignment` until kn-protocol's `ui-menu-items.v1` does (kn-dev spec p9/02 C16).
+ */
+type MenuRow = Omit<UiMenuItems[number], 'action'> & { readonly action?: string };
+
+/** One of the caller's live assignments, as `GET /api/me/org-assignments` names it (R27). */
+export interface AssignmentChoice {
+  readonly id: string;
+  readonly node: string;
+  readonly profile: string;
+}
+
+interface Resource {
+  readonly type?: unknown;
+  readonly id?: unknown;
+  readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly relationships?: Readonly<
+    Record<string, { readonly data?: { readonly type?: unknown; readonly id?: unknown } | null }>
+  >;
+}
+
+/** The list's rows with their node's and profile's names from `included`; a row without both is left out. */
+export function assignmentChoices(document: {
+  readonly data?: readonly Resource[];
+  readonly included?: readonly Resource[];
+}): AssignmentChoice[] {
+  const included = document.included ?? [];
+  const nameOf = (
+    relationship: { readonly data?: { readonly type?: unknown; readonly id?: unknown } | null } | undefined,
+  ) => {
+    const target = relationship?.data;
+    const found = included.find((resource) => resource.type === target?.type && resource.id === target?.id);
+    const name = found?.attributes?.name;
+    return typeof name === 'string' ? name : null;
+  };
+  return (document.data ?? []).flatMap((row): AssignmentChoice[] => {
+    const node = nameOf(row.relationships?.orgNode);
+    const profile = nameOf(row.relationships?.profile);
+    return typeof row.id === 'string' && node !== null && profile !== null ? [{ id: row.id, node, profile }] : [];
+  });
+}
+
+/** The caller's live assignments, read only when the menu has the switch row. */
+function useAssignments(enabled: boolean): readonly AssignmentChoice[] {
+  const api = useApi();
+  const listed = useQuery({
+    queryKey: ['org-assignments', 'me'],
+    queryFn: async () => {
+      const answer = await api.get<Parameters<typeof assignmentChoices>[0]>('/api/me/org-assignments', {
+        query: { include: 'orgNode,profile' },
+      });
+      return assignmentChoices(answer.data);
+    },
+    enabled,
+  });
+  return listed.data ?? [];
+}
 
 /**
  * Whether the menu shows API tokens: the route exists and self-service is on; with it off, only
@@ -57,7 +120,20 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const who = shell.email ?? shell.workspace.name;
   const apiTokens = useApiTokensEntry();
 
-  const rows = useRegionItems('user', area);
+  const rows: readonly MenuRow[] = useRegionItems('user', area);
+  const assignments = useAssignments(rows.some((row) => row.action === 'shell.switch-assignment'));
+  const chooseAssignment = (id: string): void => {
+    if (id === shell.principal.orgAssignmentId) {
+      return;
+    }
+    void shell.switchAssignment(id).then((outcome) => {
+      if (outcome.kind === 'invalid-target') {
+        toast(t('shell.assignment.invalid'), 'danger');
+      } else if (outcome.kind === 'failed') {
+        toast(t('shell.assignment.failed'), 'danger');
+      }
+    });
+  };
 
   const actions: Readonly<Record<string, MenuItem | null>> = {
     'shell.switch-workspace': {
@@ -97,6 +173,29 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   });
   // The radio groups, in the order of their rows, after the items.
   const groups = rows.flatMap((row): ReactNode[] => {
+    if (row.action === 'shell.switch-assignment') {
+      return assignments.length > 1
+        ? [
+            <MenuChoice
+              key={row.key}
+              label={t('shell.menu.whereYouWork')}
+              value={shell.principal.orgAssignmentId ?? ''}
+              values={assignments.map((assignment) => assignment.id)}
+              onChoose={chooseAssignment}
+              option={(id) => {
+                const assignment = assignments.find((candidate) => candidate.id === id);
+                return {
+                  label: t('shell.menu.assignment', {
+                    node: assignment?.node ?? '',
+                    profile: assignment?.profile ?? '',
+                  }),
+                  testId: `assignment-${id}`,
+                };
+              }}
+            />,
+          ]
+        : [];
+    }
     if (row.action === 'shell.theme-mode') {
       return [
         <MenuChoice

@@ -34,6 +34,27 @@ pub struct Subject {
     pub display_name: String,
     /// `email_verified`: core's `emailVerifiedAt` is set (kn-dev spec p5/03 C10).
     pub email_verified: bool,
+    /// `org_node` and `org_assignment` (kn-dev spec p9/02 R18): the assignment the token is bound
+    /// to, whose profile `profile_id` and `profile_name` are. `None` only before the pick
+    /// ([`crate::consent::step`]); a token is never issued without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<crate::assignments::Pick>,
+}
+
+impl Subject {
+    /// The subject bound to `pick`, with that assignment's profile.
+    #[must_use]
+    pub fn bound(
+        mut self,
+        pick: crate::assignments::Pick,
+        profile_id: Option<Uuid>,
+        profile_name: Option<String>,
+    ) -> Self {
+        self.binding = Some(pick);
+        self.profile_id = profile_id;
+        self.profile_name = profile_name;
+        self
+    }
 }
 
 /// What one issue needs.
@@ -105,6 +126,9 @@ fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
         "profile_id" => json!(s.profile_id?),
         "profile_name" => json!(s.profile_name.as_ref()?),
         "user_type" => json!(s.user_type),
+        // Kn-dev spec p9/02 R18.
+        "org_node" => json!(s.binding?.node),
+        "org_assignment" => json!(s.binding?.assignment),
         _ => return None,
     })
 }
@@ -192,6 +216,8 @@ fn access_token(keys: &SigningKeys, a: &Access<'_>) -> (String, Uuid, Timestamp)
         "profile_id": s.profile_id,
         "profile_name": s.profile_name,
         "user_type": s.user_type,
+        "org_node": s.binding.map(|b| b.node),
+        "org_assignment": s.binding.map(|b| b.assignment),
         "auth_method": a.auth_method,
         "iat": secs(iat),
         "nbf": secs(iat),
@@ -483,6 +509,8 @@ pub fn issue_resource(keys: &SigningKeys, issue: &Issue<'_>, resource: &str) -> 
         "profile_id": s.profile_id,
         "profile_name": s.profile_name,
         "user_type": s.user_type,
+        "org_node": s.binding.map(|b| b.node),
+        "org_assignment": s.binding.map(|b| b.assignment),
         "auth_method": AUTH_METHOD_APP,
         "iat": secs(iat),
         "nbf": secs(iat),
@@ -589,6 +617,11 @@ pub(crate) mod tests {
             user_type: "INTERNAL".into(),
             display_name: "A B".into(),
             email_verified: false,
+            binding: Some(crate::assignments::Pick {
+                assignment: Uuid::now_v7(),
+                node: Uuid::now_v7(),
+                at: Timestamp::now(),
+            }),
         }
     }
 

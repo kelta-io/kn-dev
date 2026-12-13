@@ -291,9 +291,13 @@ struct Plan<'a> {
     ttl: std::time::Duration,
     /// `identity.portal-invite.ttl-seconds` (kn-dev spec p5/10).
     portal_ttl: std::time::Duration,
-    /// The tenant's sign-in data, read outside the locks: a portal invite needs a `magic-link`
-    /// method offered to its target, so a `PORTAL` target without it is unavailable.
-    sign_in: Option<crate::core_client::sign_in::SignInData>,
+    /// The tenant's sign-in data and the target's live assignments, read outside the locks: a
+    /// portal invite needs a `magic-link` method that allows one of them (kn-dev spec p9/02 R33),
+    /// so a `PORTAL` target without them is unavailable.
+    sign_in: Option<(
+        crate::core_client::sign_in::SignInData,
+        Vec<crate::core_client::LiveAssignment>,
+    )>,
     limit: usize,
     context: &'a kn_nats::EventContext,
     /// `identity.email-verification.window-seconds` (only [`Command::Verify`] counts).
@@ -366,12 +370,12 @@ impl Plan<'_> {
             let Some(recipient) = current.recipient() else {
                 return Err(Failure::Ineligible);
             };
-            let data = self.sign_in.as_ref().ok_or(Failure::Unavailable)?;
+            let (data, live) = self.sign_in.as_ref().ok_or(Failure::Unavailable)?;
             let found = core_identity_data::signin::by_id(&mut tx, self.user)
                 .await
                 .map_err(|_| Failure::Unavailable)?;
             let offered = found.as_ref().is_some_and(|(row, _)| {
-                data.magic_link_offered(&row.user_type, row.profile_name.as_deref())
+                data.magic_link_allowing(&row.user_type, live.iter().map(|a| a.profile_name.as_str()))
                     .is_some()
             });
             if !offered {
@@ -582,10 +586,15 @@ pub async fn execute(
     // A portal invite's offer check (kn-dev spec p5/10), read outside every lock; best effort, so
     // an `INTERNAL` target never waits on it.
     let sign_in = if command == Command::Invite {
-        tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, &[]))
+        let data = tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, &[]))
             .await
             .ok()
-            .and_then(Result::ok)
+            .and_then(Result::ok);
+        let live = tokio::time::timeout_at(deadline, crate::assignments::live_of_user(state, tenant, target.user))
+            .await
+            .ok()
+            .and_then(Result::ok);
+        data.zip(live)
     } else {
         None
     };

@@ -35,6 +35,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-hierarchies`](#ui-hierarchies) | `ui_hierarchy` | core package | `config` |
 | [`org-node-types`](#org-node-types) | `org_node_type` | core package | `config` |
 | [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
+| [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -724,6 +725,26 @@ Org nodes · table `org_node` · core package · kind `data` · tenancy `tenant`
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. A node is effectively suspended when it or an ancestor is SUSPENDED; the root is always ACTIVE. |
 | `externalKey` | `STRING` | `external_key` | unique, ≤ 200 chars | The provider's own id for the node (a CRM account, a billing id), unique in the tenant: an integration finds a node by it. |
 | `parent` | `LOOKUP` → `org-nodes` | `parent_id` |  | The node above it. Every node but the root has one (`400 required` without it, from the org tree's own check: the root has none and never gets one); a move changes it, never into the node's own subtree (HIERARCHY_CYCLE). |
+
+## `org-assignments`
+
+A user's assignments (kn-dev spec p9/02): a profile the user holds at a node of the tenant's org tree, one per user per node. The one at the root is the user's root assignment, which users.profileId reads. A credential acts as one assignment; suspending or removing it ends that assignment's credentials. Data, not config: in no tree, export, plan or bundle. Read like users (VIEW_ALL_DATA, MODIFY_ALL_DATA or MANAGE_USERS), written with MANAGE_USERS or MODIFY_ALL_DATA.
+
+Org assignments · table `org_assignment` · core package · kind `data` · tenancy `tenant` · natural key `user`, `orgNode`
+
+Immutable: `user`, `orgNode`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` | required | The user. Never changes: moving someone is a delete and a create. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node. Never changes. A node an assignment names cannot be deleted. |
+| `profile` | `LOOKUP` → `profiles` | `profile_id` | required | The profile the user holds at the node. Not a delegation profile; a service profile only at the root of its own SERVICE user. |
+| `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume. |
+| `lastUsedAt` | `DATETIME` | `last_used_at` | system-maintained | When a sign-in or a switch last picked the assignment. |
 
 ## `ui-messages`
 

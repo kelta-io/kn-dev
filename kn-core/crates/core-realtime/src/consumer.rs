@@ -15,6 +15,16 @@ pub(crate) const RECORD_SUBJECTS: &str = "kelta.record.changed.>";
 /// The principal invalidations: `kn.inval.principal.<userId>` (spec p1/06 C16).
 pub(crate) const PRINCIPAL_SUBJECTS: &str = "kn.inval.principal.>";
 
+/// The node invalidations: `kn.inval.org-node.<nodeId>` (kn-dev spec p9/02 C7, R32).
+pub(crate) const ORG_NODE_SUBJECTS: &str = "kn.inval.org-node.>";
+
+/// Whether `subject` is a node invalidation.
+pub(crate) fn is_org_node_subject(subject: &str) -> bool {
+    subject
+        .strip_prefix("kn.inval.org-node.")
+        .is_some_and(|node| Uuid::try_parse(node).is_ok())
+}
+
 /// The tenant and collection of a record subject.
 pub(crate) fn record_subject(subject: &str) -> Option<(TenantId, &str)> {
     let rest = subject.strip_prefix("kelta.record.changed.")?;
@@ -126,6 +136,8 @@ mod tests {
         let user = Uuid::now_v7();
         assert_eq!(principal_subject(&format!("kn.inval.principal.{user}")), Some(user));
         assert_eq!(principal_subject("kn.inval.principal.x"), None);
+        assert!(is_org_node_subject(&format!("kn.inval.org-node.{user}")));
+        assert!(!is_org_node_subject("kn.inval.org-node.x"));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! [`service`] is the one wiring of the service, used by the split binary (`kn-identity serve`,
 //! [`cli`]) and by the all-in-one `kn` binary in kn-dev.
 
+pub mod assignments;
 pub mod audit;
 pub mod authority;
 pub mod bot_challenge;

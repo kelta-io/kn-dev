@@ -1,12 +1,17 @@
 //! The principal (spec p1/10 → Principal; spec 06's rules; pipeline step 11).
 //!
-//! `GET /internal/principals/{tenantId}/{userId}`, bounded by `edge.internal-call.timeout-ms`.
-//! A `404` or a status other than `ACTIVE` answers `401 User is not active`; a failed call
-//! answers `503`. Answers are cached per `(tenantId, userId)` for
+//! `GET /internal/principals/{tenantId}/{userId}?orgAssignment=<id>`, bounded by
+//! `edge.internal-call.timeout-ms`: a user credential's principal is read with the assignment it
+//! is bound to (kn-dev spec p9/02 R25, C14), so the profile, permissions and platform-admin flag
+//! are that assignment's; a delegated token's acting principal is read without one (its status
+//! fields only). A `404` or a status other than `ACTIVE` answers `401 User is not active`; a
+//! failed call answers `503`. Answers are cached per `(tenantId, userId, assignment)` for
 //! `edge.principal-cache.ttl-seconds`, a `404` for `edge.principal-cache.negative-ttl-seconds`,
 //! at most `edge.principal-cache.max-entries` entries; concurrent misses make one call.
 //!
-//! Invalidation (spec 06 Q4): `kn.inval.principal.<userId>` drops the user;
+//! Invalidation (spec 06 Q4): `kn.inval.principal.<userId>` drops the user's entries, every
+//! assignment; `kn.inval.org-node.<nodeId>` drops every entry of the event's tenant (kn-dev spec
+//! p9/02 C7: a node's status change or move changes the assignments below it);
 //! `kn.config.profile-system-permissions.changed.<tenantId>` drops the tenant;
 //! `kn.config.platform-admins.changed` drops everything; `reloaded` on any of them, and so every
 //! NATS reconnect, drops everything. The principal is never sent upstream.
@@ -15,9 +20,11 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use kn_config::Live;
+use kn_nats::Owner;
 use kn_nats::config::ConfigDelivery;
 use kn_nats::streams::KN_INVAL;
 use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats};
+use kn_service::assertion::Binding;
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -34,10 +41,46 @@ pub const PROFILE_SYSTEM_PERMISSIONS: &str = "profile-system-permissions";
 pub const PLATFORM_ADMINS: &str = "platform-admins";
 /// The invalidation subjects of principals, `kn.inval.principal.<userId>`.
 pub const INVAL_FILTER: &str = "kn.inval.principal.>";
+/// The invalidation subjects of org nodes, `kn.inval.org-node.<nodeId>` (kn-dev spec p9/02 C7).
+pub const ORG_NODE_FILTER: &str = "kn.inval.org-node.>";
 /// The broadcast consumer of principal invalidations.
 pub const INVAL_CONSUMER: &str = "kn-edge-principal-inval";
 
 const INVAL_PREFIX: &str = "kn.inval.principal.";
+const ORG_NODE_PREFIX: &str = "kn.inval.org-node.";
+
+/// The status of a live assignment.
+const ACTIVE: &str = "ACTIVE";
+
+/// The assignment a principal read named (`principal.v1` `assignment`, kn-dev spec p9/02 C14).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Assignment {
+    /// The assignment.
+    pub id: Uuid,
+    /// Its node; the tenant's root has the tenant's id.
+    pub org_node_id: Uuid,
+    /// `ACTIVE` or `SUSPENDED`.
+    pub status: String,
+    /// The node or an ancestor is `SUSPENDED` (kn-dev spec p9/01 R14).
+    pub effectively_suspended: bool,
+    /// The effective cutoff (R34): a credential bound at or before it is dead.
+    pub access_cutoff_at: Option<Timestamp>,
+}
+
+/// Why a credential's binding is refused (kn-dev spec p9/02 R25, R34). Every one answers `401`
+/// with the reason `revoked`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingRefusal {
+    /// The assignment is missing, or another user's (`assignment` null, or another id).
+    Missing,
+    /// The assignment is at another node than the credential's `org_node`.
+    OtherNode,
+    /// The assignment is not `ACTIVE`, or its node is effectively suspended.
+    Suspended,
+    /// The credential was issued at or before the assignment's cutoff.
+    Cutoff,
+}
 
 /// A principal of spec 06 (`/internal/principals/…`). Unknown fields are ignored.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -73,20 +116,53 @@ pub struct Principal {
     /// server-side, never from the token and never from [`Principal::profile_id`].
     #[serde(default)]
     pub delegation_profile_id: Option<Uuid>,
+    /// The assignment the read named (kn-dev spec p9/02 C14): `None` when it is missing or
+    /// another user's, and on a read that named none.
+    #[serde(default)]
+    pub assignment: Option<Assignment>,
 }
 
 impl Principal {
     /// `true` when the user may call.
     pub fn is_active(&self) -> bool {
-        self.status == "ACTIVE"
+        self.status == ACTIVE
+    }
+
+    /// Checks a credential bound to `binding` and issued at `issued_at` (Unix seconds: an access
+    /// token's `iat`, a PAT's `createdAt`) against the assignment this principal was read with
+    /// (kn-dev spec p9/02 R25, R34): the assignment exists and is `binding`'s, sits at
+    /// `binding`'s node, is `ACTIVE` on a node that is not effectively suspended, and the
+    /// credential was issued after its cutoff (whole seconds; equal is refused).
+    pub fn check_binding(&self, binding: Binding, issued_at: i64) -> Result<(), BindingRefusal> {
+        let assignment = self
+            .assignment
+            .as_ref()
+            .filter(|assignment| assignment.id == binding.assignment)
+            .ok_or(BindingRefusal::Missing)?;
+        if assignment.org_node_id != binding.node {
+            return Err(BindingRefusal::OtherNode);
+        }
+        if assignment.status != ACTIVE || assignment.effectively_suspended {
+            return Err(BindingRefusal::Suspended);
+        }
+        if assignment
+            .access_cutoff_at
+            .is_some_and(|cutoff| issued_at <= cutoff.as_second())
+        {
+            return Err(BindingRefusal::Cutoff);
+        }
+        Ok(())
     }
 }
+
+/// The cache key: the tenant, the user, and the assignment the read named.
+type Key = (Uuid, Uuid, Option<Uuid>);
 
 /// The principal cache.
 #[derive(Clone)]
 pub struct Principals {
     core: Arc<dyn CoreApi>,
-    cache: Arc<TtlCache<(Uuid, Uuid), Principal, CallError>>,
+    cache: Arc<TtlCache<Key, Principal, CallError>>,
 }
 
 impl std::fmt::Debug for Principals {
@@ -108,11 +184,12 @@ impl Principals {
 
     #[cfg(test)]
     async fn get(&self, tenant: Uuid, user: Uuid, values: &Values) -> Result<Principal, EdgeError> {
-        let (answer, _) = self.fetch_bound(tenant, user, values).await;
+        let (answer, _) = self.fetch_bound((tenant, user, None), values).await;
         Self::validate(answer, tenant, user)
     }
 
-    async fn fetch_bound(&self, tenant: Uuid, user: Uuid, values: &Values) -> (Result<Principal, CallError>, u64) {
+    async fn fetch_bound(&self, key: Key, values: &Values) -> (Result<Principal, CallError>, u64) {
+        let (tenant, user, assignment) = key;
         let ttl = values.seconds(PRINCIPAL_TTL);
         let negative = values.seconds(PRINCIPAL_NEGATIVE_TTL);
         let max = usize::try_from(values.u64(PRINCIPAL_MAX)).unwrap_or(usize::MAX);
@@ -120,14 +197,14 @@ impl Principals {
         let (answer, hit, epoch) = self
             .cache
             .get_or_fetch_with_epoch(
-                (tenant, user),
+                key,
                 max,
                 |answer| match answer {
                     Ok(_) => Some(ttl),
                     Err(CallError::NotFound) => Some(negative),
                     Err(CallError::Unavailable(_)) => None,
                 },
-                move || Box::pin(async move { core.principal(tenant, user).await }),
+                move || Box::pin(async move { core.principal(tenant, user, assignment).await }),
             )
             .await;
         metrics().principal_cache(hit);
@@ -151,16 +228,19 @@ impl Principals {
     /// that binding landed since. At most one refresh follows a raced invalidation; another
     /// race/fetch failure denies. An old in-flight RPC answer cannot authorize even when it
     /// was correctly refused cache insertion. Status checks share the same decision barrier.
+    /// `assignment` is the credential's bound assignment (kn-dev spec p9/02 R25).
     pub async fn authorize<R>(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         values: &Values,
         mut decide: impl FnMut(&Principal) -> Result<R, EdgeError>,
     ) -> Result<R, EdgeError> {
+        let key = (tenant, user, assignment);
         for _ in 0..2 {
-            let (answer, epoch) = self.fetch_bound(tenant, user, values).await;
-            if let Some(decision) = self.cache.with_epoch(&(tenant, user), epoch, || {
+            let (answer, epoch) = self.fetch_bound(key, values).await;
+            if let Some(decision) = self.cache.with_epoch(&key, epoch, || {
                 let principal = Self::validate(answer, tenant, user)?;
                 decide(&principal)
             }) {
@@ -171,8 +251,9 @@ impl Principals {
     }
 
     /// [`Principals::authorize`] for a delegated token (kn-dev spec p5/01 C14): the caller
-    /// `user` and the acting principal `actor`, each through the cache and its own
-    /// `kn.inval.principal.<id>`. `decide` runs only while neither binding was invalidated since
+    /// `user`, read with the token's `assignment` (kn-dev spec p9/02 R25), and the acting
+    /// principal `actor`, read without one (only its status fields and delegation profile are
+    /// read), each through the cache and its own `kn.inval.principal.<id>`. `decide` runs only while neither binding was invalidated since
     /// its answer was fetched, and gets the caller (validated as [`Principals::authorize`] does)
     /// and the actor's own validation, so the caller decides how an inactive actor is refused. At
     /// most one refresh follows a raced invalidation; another race denies.
@@ -180,35 +261,34 @@ impl Principals {
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         actor: Uuid,
         values: &Values,
         mut decide: impl FnMut(&Principal, Result<&Principal, EdgeError>) -> Result<R, EdgeError>,
     ) -> Result<R, EdgeError> {
+        let (key, actor_key) = ((tenant, user, assignment), (tenant, actor, None));
         for _ in 0..2 {
-            let (answer, epoch) = self.fetch_bound(tenant, user, values).await;
-            let (actor_answer, actor_epoch) = self.fetch_bound(tenant, actor, values).await;
-            if let Some(decision) =
-                self.cache
-                    .with_epochs(&[(&(tenant, user), epoch), (&(tenant, actor), actor_epoch)], || {
-                        let principal = Self::validate(answer, tenant, user)?;
-                        let acting = Self::validate(actor_answer, tenant, actor);
-                        decide(&principal, acting.as_ref().map_err(Clone::clone))
-                    })
-            {
+            let (answer, epoch) = self.fetch_bound(key, values).await;
+            let (actor_answer, actor_epoch) = self.fetch_bound(actor_key, values).await;
+            if let Some(decision) = self.cache.with_epochs(&[(&key, epoch), (&actor_key, actor_epoch)], || {
+                let principal = Self::validate(answer, tenant, user)?;
+                let acting = Self::validate(actor_answer, tenant, actor);
+                decide(&principal, acting.as_ref().map_err(Clone::clone))
+            }) {
                 return decision;
             }
         }
         Err(EdgeError::UNAVAILABLE)
     }
 
-    /// Drops `user`'s entries.
+    /// Drops `user`'s entries, every assignment's.
     pub fn drop_user(&self, user: Uuid) {
-        self.cache.remove_where(move |(_, u)| *u == user);
+        self.cache.remove_where(move |(_, u, _)| *u == user);
     }
 
     /// Drops `tenant`'s entries.
     pub fn drop_tenant(&self, tenant: Uuid) {
-        self.cache.remove_where(move |(t, _)| *t == tenant);
+        self.cache.remove_where(move |(t, _, _)| *t == tenant);
     }
 
     /// Drops everything.
@@ -226,11 +306,21 @@ impl Principals {
         self.cache.is_empty()
     }
 
-    /// The handler of the `kn.inval.principal.>` broadcast. A subject without a user id drops
-    /// everything (fail safe).
+    /// The handler of the `kn.inval.principal.>` and `kn.inval.org-node.>` broadcast. A
+    /// principal subject drops its user; an org-node subject drops every entry of the event's
+    /// tenant (kn-dev spec p9/02 C7: the node's assignments are not known here). A principal
+    /// subject without a user id, and an org-node event that is not a tenant's, drop everything
+    /// (fail safe).
     pub fn on_inval(&self, delivery: &Delivery) {
         match delivery {
             Delivery::Reloaded => self.drop_all(),
+            Delivery::Message(message) if message.subject.starts_with(ORG_NODE_PREFIX) => match message.owner {
+                Owner::Tenant(tenant) => self.drop_tenant(tenant.as_uuid()),
+                Owner::Platform => {
+                    tracing::warn!(subject = %message.subject, "org-node invalidation without a tenant; dropping every entry");
+                    self.drop_all();
+                }
+            },
             Delivery::Message(message) => match message
                 .subject
                 .strip_prefix(INVAL_PREFIX)
@@ -263,8 +353,8 @@ impl Principals {
     }
 }
 
-/// Subscribes to principal invalidations on `KN_INVAL`. Call before serving: changes that
-/// arrive meanwhile wait on the consumer.
+/// Subscribes to principal and org-node invalidations on `KN_INVAL`. Call before serving:
+/// changes that arrive meanwhile wait on the consumer.
 pub async fn subscribe(
     nats: &Nats,
     settings: Live<BroadcastSettings>,
@@ -273,7 +363,7 @@ pub async fn subscribe(
     Broadcast::subscribe(
         nats,
         KN_INVAL,
-        vec![INVAL_FILTER.to_owned()],
+        vec![INVAL_FILTER.to_owned(), ORG_NODE_FILTER.to_owned()],
         INVAL_CONSUMER,
         settings,
         cancel,
@@ -533,6 +623,7 @@ mod tests {
         let core = Arc::new(FakeCore::default());
         let tenant = Uuid::now_v7();
         let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let root = core.root_assignment(user);
         let old_profile = Uuid::now_v7();
         let new_profile = Uuid::now_v7();
         core.set_principal_profile(user, Some(old_profile));
@@ -541,7 +632,7 @@ mod tests {
         let deciding = principals.clone();
         let request = tokio::spawn(async move {
             deciding
-                .authorize(tenant, user, &values(), |principal| {
+                .authorize(tenant, user, Some(root), &values(), |principal| {
                     assert_eq!(
                         principal.profile_id,
                         Some(new_profile),
@@ -572,12 +663,13 @@ mod tests {
         let core = Arc::new(FakeCore::default());
         let tenant = Uuid::now_v7();
         let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let root = core.root_assignment(user);
         let principals = Principals::new(core.clone());
         let (observed, release) = core.pause_next_principal();
         let deciding = principals.clone();
         let request = tokio::spawn(async move {
             deciding
-                .authorize(tenant, user, &values(), |_| Ok::<_, EdgeError>(()))
+                .authorize(tenant, user, Some(root), &values(), |_| Ok::<_, EdgeError>(()))
                 .await
         });
         observed.notified().await;
@@ -596,12 +688,13 @@ mod tests {
         let core = Arc::new(FakeCore::default());
         let tenant = Uuid::now_v7();
         let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let root = core.root_assignment(user);
         let principals = Principals::new(core.clone());
         let (observed, release) = core.pause_next_principal();
         let deciding = principals.clone();
         let request = tokio::spawn(async move {
             deciding
-                .authorize(tenant, user, &values(), |_| -> Result<(), EdgeError> {
+                .authorize(tenant, user, Some(root), &values(), |_| -> Result<(), EdgeError> {
                     panic!("stale binding or failed refresh must not reach policy evaluation")
                 })
                 .await

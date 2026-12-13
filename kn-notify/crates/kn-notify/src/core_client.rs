@@ -620,25 +620,27 @@ impl Client {
         }
         Ok(value)
     }
-    /// Reads current permissions after verifying the signed assertion.
+    /// Reads current permissions after verifying the signed assertion. `assignment` is the
+    /// assertion's `aid` (kn-dev spec p9/02 C14): core answers that assignment's permissions,
+    /// and without one the user's status only (no permissions), as for a push's recipient.
     pub async fn principal(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Option<Uuid>,
         timeout: Duration,
     ) -> Result<Option<Principal>, Error> {
-        let value: Option<Principal> = self
-            .get(
-                self.url(&[
-                    "internal",
-                    "principals",
-                    &tenant.to_string(),
-                    &user.to_string(),
-                ])?,
-                timeout,
-                IDENTITY_RESPONSE_MAX,
-            )
-            .await?;
+        let mut url = self.url(&[
+            "internal",
+            "principals",
+            &tenant.to_string(),
+            &user.to_string(),
+        ])?;
+        if let Some(assignment) = assignment {
+            url.query_pairs_mut()
+                .append_pair("orgAssignment", &assignment.to_string());
+        }
+        let value: Option<Principal> = self.get(url, timeout, IDENTITY_RESPONSE_MAX).await?;
         if value
             .as_ref()
             .is_some_and(|value| value.tenant_id != tenant || value.user_id != user)
@@ -648,11 +650,13 @@ impl Client {
         Ok(value)
     }
     /// The via-keyed principal read of a delegated request (kn-dev spec p8/06 R5(a)): the meet of
-    /// `user` and the install whose service principal is `via`. An unknown `via` is `None`.
+    /// `user`, read at `assignment` (the assertion's `aid`, kn-dev spec p9/02 C14), and the
+    /// install whose service principal is `via`. An unknown `via` is `None`.
     pub async fn principal_via(
         &self,
         tenant: Uuid,
         user: Uuid,
+        assignment: Uuid,
         via: Uuid,
         timeout: Duration,
     ) -> Result<Option<ViaPrincipal>, Error> {
@@ -662,7 +666,9 @@ impl Client {
             &tenant.to_string(),
             &user.to_string(),
         ])?;
-        url.query_pairs_mut().append_pair("via", &via.to_string());
+        url.query_pairs_mut()
+            .append_pair("orgAssignment", &assignment.to_string())
+            .append_pair("via", &via.to_string());
         let value: Option<ViaPrincipal> = self.get(url, timeout, IDENTITY_RESPONSE_MAX).await?;
         if value.as_ref().is_some_and(|value| {
             value.principal.tenant_id != tenant

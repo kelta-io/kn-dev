@@ -717,16 +717,20 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
         json!({"email": "moved@example.com"}),
         json!({"username": "renamed"}),
     ];
-    for (n, change) in changes.into_iter().enumerate() {
+    let mut expected = 0;
+    for change in changes {
         f.update_user(&scope, &PROVISIONING, user, change.clone())
             .await
             .unwrap();
-        assert_eq!(count().await, i64::try_from(n).unwrap() + 1, "{change}");
+        // A `profileId` write is also the root assignment's write, which enqueues its own
+        // (kn-dev spec p9/02 R9).
+        expected += if change.get("profileId").is_some() { 2 } else { 1 };
+        assert_eq!(count().await, expected, "{change}");
     }
     f.update_user(&scope, &PROVISIONING, user, json!({"firstName": "Other"}))
         .await
         .unwrap();
-    assert_eq!(count().await, 4, "firstName is not a principal field");
+    assert_eq!(count().await, expected, "firstName is not a principal field");
 
     let mut tx = f.db.begin_platform("test: rolled-back user fixture").await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
@@ -747,7 +751,7 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
         .await
         .unwrap();
     tx.rollback().await.unwrap();
-    assert_eq!(count().await, 4, "a rolled-back write enqueues nothing");
+    assert_eq!(count().await, expected, "a rolled-back write enqueues nothing");
 }
 
 /// R12, R13, C14 (finding 19): the email is stored trimmed and lower-cased, a blank username is

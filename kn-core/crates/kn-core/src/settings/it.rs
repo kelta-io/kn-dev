@@ -110,7 +110,9 @@ async fn add_admin(tdb: &TestDatabase, tenant: &TenantScope) -> Uuid {
     let tenant_id = tenant_id.as_uuid();
     let db = tdb.db();
     let mut tx = crate::testing::security_fixture_tx(&db, &[tenant.id()]).await;
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,profile_id,updated_at) SELECT $1,$2,'admin@example.test','INTERNAL','ACTIVE',p.id,now() FROM profile p WHERE p.tenant_id=$2 AND p.name='System Administrator'").bind(id).bind(tenant_id).execute(tx.conn()).await.unwrap();
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'admin@example.test','INTERNAL','ACTIVE',now())").bind(id).bind(tenant_id).execute(tx.conn()).await.unwrap();
+    // Kn-dev spec p9/02 C2: the profile is the root assignment's.
+    sqlx::query("SELECT kn_test.root_profile($2, $1, (SELECT p.id FROM profile p WHERE p.tenant_id=$2 AND p.name='System Administrator'))").bind(id).bind(tenant_id).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
     id
 }
@@ -1457,7 +1459,14 @@ async fn api_pipeline_refusal_is_403(pool: PgPoolOptions, connect: PgConnectOpti
     let tenant_id = f.a.id();
     let tenant_id = tenant_id.as_uuid();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[f.a.id()]).await;
-    sqlx::query("UPDATE platform_user SET profile_id=(SELECT id FROM profile WHERE tenant_id=$1 AND name='Standard User') WHERE tenant_id=$1 AND id=$2").bind(tenant_id).bind(f.admin_a).execute(tx.conn()).await.unwrap();
+    sqlx::query(
+        "SELECT kn_test.root_profile($1, $2, (SELECT id FROM profile WHERE tenant_id=$1 AND name='Standard User'))",
+    )
+    .bind(tenant_id)
+    .bind(f.admin_a)
+    .execute(tx.conn())
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let api = Api::serve(&f).await;
     let (status, body) = api.create("admin", PAGE, "tenant", None, json!(50)).await;

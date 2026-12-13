@@ -1,9 +1,11 @@
 # P9.02 — Assignments and tokens
 
-> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q5 as recommended ("accept all five
+> **Status:** ✅ Built (implementer, 2026-12-12; Craig reviews the PR, CLAUDE.md rule 10). Every
+> rule of the test map has a passing test; the gaps the build found are settled in §6 → What the
+> build settled. Spec: Craig decided §5 Q1–Q5 as recommended ("accept all five
 > recommendations", 2026-12-12); Q5 replaces design call 8's RFC 8693 exchange with the
 > refresh-based switch. The reviewer bot reviewed it at `081c5f58` (7 blockers, 13 should fix,
-> 13 nits); every finding is answered (§9). No code, no contract and no passing test exists.
+> 13 nits); every finding is answered (§9).
 > **Security slice:** it changes kn-identity's tokens, kn-edge's assertion and kn-core's caller,
 > all security paths (CLAUDE.md rule 10; §8 lists the new ones). Craig reviews this spec and the implementation PR.
 > **Repos:** kn-core, kn-identity, kn-edge, kn-sdk-rust (`kn-service`, `kn-revocation`),
@@ -297,6 +299,80 @@ lacks `API_ACCESS`).
 | C4, C8 | `kn_identity::it::revoke::assignment_and_node_selectors`, `kn_identity::store::tests::reasons_match_the_checks` (grant and token) | kn-identity DB and unit tests |
 | C11 | R11's and R14's tests | black-box |
 | C16 | `kn-shell src/auth/switch.test.ts › switch refreshes under the refresh lock and reboots`, `…› step-up re-authorizes with select_account`, `src/auth/login.test.ts › no active assignment shows its message`, `src/boot/machine.test.ts › a refused boot offers choose where to work`, `src/chrome/UserMenu.test.tsx › switch action shows only with several assignments` | kn-shell unit tests (vitest) |
+
+### What the build settled
+
+The implementation PR found these gaps and settled them here. None changes a design call.
+
+- **Where the tests live.** The tests this table names under `core_org_tree::assignments::it`
+  and `authz_it::{pats, principal, caller}` need the HTTP gate, so they are in
+  `kn_core::authz_it::org_assignments` under the same names; `migrate::it` and `jobs_it`'s are in
+  `kn_core::org_tree_it::assignments`. kn-identity's are in `kn_identity::it::{picker, switch,
+  bind, token, bearer, id_token, direct, mfa, sign_in, sweeps, revoke}`.
+- **The delegation grant's claim** is `org_assignment`, snake_case like every claim of the grant
+  (`tenant_id`, `source`), not R18's `orgAssignment`.
+- **The menu action `shell.switch-assignment`** (C16) is a `ui-menus` action, so ops/ui-portability
+  R14c needs every renderer that draws ui-menus to implement it. The apple renderer's form is
+  the one §5 Q5 gives a client that cannot switch in place: it signs the workspace in again with
+  `prompt=select_account`, kn-identity's picker chooses, and the new session replaces the old,
+  whose refresh grant is revoked as sign-out revokes it. Its in-app switcher stays slice 13's.
+- **`GET /api/me/org-assignments`** is an agent tool (`listMyOrgAssignments`, read, toolset `me`),
+  as `/api/me` is; it needs `API_ACCESS` only. R27's included node carries `nodeType` as
+  `org-nodes` serves it, an attribute holding the type's name.
+- **R1's conflict** answers at `source.pointer` `/data/relationships/user`, with `meta.fields`
+  `["user", "orgNode"]`.
+- **A PAT's binding.** The self-service mint binds the caller's own assignment and ignores an
+  `orgAssignment` relationship; the admin mint reads it and defaults to the user's root.
+- **kn-shell's switch** reboots with a full load of `/{slug}/app`; the other tabs follow through
+  the storage key `kelta_auth_assignment_switched:<slug>` (Q2: one browser, one assignment).
+- **The edge.**
+  - A delegated token's acting principal (`act.sub`) is read without `orgAssignment` (status and
+    delegation profile only); the caller is read with the token's `aid`, and the cutoff uses the
+    delegated token's own `iat`.
+  - `NON_ROOT_ROUTES` matches the base, the method and the exact path (one `*` segment), since
+    `core.api` is a catch-all; safe mode's entries are `GET /api/ui/safe/manifest` and
+    `/messages`, and a `GET` entry does not admit `HEAD`.
+  - The binding checks (`401`) run before the tree guard (`403`), both before the route check; a
+    guard refusal is not `access.denied`. Reasons: a binding that is no longer live `revoked`,
+    missing claims `binding`, the guard `org-node-not-enforced`.
+  - A node invalidation the platform owns drops every cached principal (fail closed).
+- **kn-identity.**
+  - A pick carries the time it was read; redemption judges the cutoff against it, and a grant's
+    `bound_at` is the database clock.
+  - Revoke reasons: a missing assignment or one at another node `assignment-removed`; an
+    effectively suspended node `node-suspended`; anything else `assignment-suspended`; the
+    delegated grants a switch cascades to `assignment-switch`.
+  - The node rule is its own durable consumer, `kn-identity-org-nodes`.
+  - R20's method check reads `grant.sign_in_method` (migration `0019`; null is password). R33's
+    step-up is a fresh sign-in (`prompt=login`, the target preselected).
+  - R33 holds on every authentication path through one check (`assignments::method_allows`):
+    password, recovery, magic link, MFA, federation, delivery and headless. A path that cannot
+    know the pick yet judges the default pick, or the root when the picker decides; an unmet MFA
+    rule at the pick asks a fresh sign-in. A user with no live assignment is judged by the user
+    type alone, as a user without a profile was (a method that names profiles refuses them), so
+    an unrestricted method authenticates and R13 answers `access_denied` at the pick, not a
+    failed sign-in (`assignments::method_allows`).
+    Headless signup judges the app's signup profile, its only assignment.
+  - No live assignment: direct login `403 access_denied`; a headless link code `invalid_grant`,
+    the link unspent; a device approval made before this slice `invalid_grant`. Service and
+    machine tokens need a live root assignment.
+- **kn-core.**
+  - Deleting a profile an assignment holds answers `409 REFERENCED_RECORD`, today's code.
+  - While a root assignment is suspended, `platform_user.profile_id` reads null, so the
+    last-admin and lockout guards count live roots only; `org-assignments` is one of the
+    collections the lockout guard runs on (`409 AUTH_METHODS_LOCKOUT`).
+  - `create-root-assignments` gives anonymized and service users a root assignment too, and
+    revokes unbound PATs as `assignment-removed`.
+  - A node event's PAT revocation acts as the node's writer, or as the system grant cleanup when
+    there is none; the cutoff is stamped only when a strict ancestor is suspended.
+  - A users create audits `org-assignment.created` (R9), so provisioning emits one per admin.
+  - A `profileId` write enqueues two `kn.inval.principal` messages (users and the assignment);
+    that is harmless.
+  - `org_assignment` → `platform_user` restricts a delete, as PATs do.
+  - `/internal/principals` without `?orgAssignment` answers without a profile, permissions or
+    admin flag; a caller that needs them passes `?orgAssignment=root`.
+  - Realtime groups sockets by access token (`jti`), not by user, so a user's two sockets on two
+    assignments are judged each on its own.
 
 ## 7. Contracts touched
 

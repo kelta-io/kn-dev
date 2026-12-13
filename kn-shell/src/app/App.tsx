@@ -2,6 +2,7 @@
 // polite live region sit above every state; the static start-up notice goes once React renders.
 import { I18nProvider, LiveRegion, Toaster, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useState } from 'react';
+import { selectAssignment } from '../auth/login.ts';
 import { signOut } from '../auth/logout.ts';
 import { shellPaths } from '../boot/tenant.ts';
 import { useBoot } from '../boot/useBoot.ts';
@@ -54,6 +55,17 @@ function BootView({ deps, catalog }: { readonly deps: AppDeps; readonly catalog:
             onDashboard={() => deps.navigation.assign(shellPaths.app(state.workspace.slug))}
             onBack={() => window.history.back()}
             onSignOut={() => void signOut(state.config, state.workspace.slug, deps)}
+            {...(state.chooseWhere
+              ? {
+                  onChooseWhere: () =>
+                    void selectAssignment(
+                      state.config,
+                      state.workspace.slug,
+                      `${deps.location.pathname}${deps.location.search}`,
+                      deps,
+                    ),
+                }
+              : {})}
           />
         </BarePage>
       );

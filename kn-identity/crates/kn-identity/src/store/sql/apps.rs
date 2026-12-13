@@ -461,6 +461,8 @@ pub struct NewMachineGrant<'a> {
     pub expires_at: Timestamp,
     /// The token's `jti`.
     pub jti: Uuid,
+    /// The app principal's root assignment (kn-dev spec p9/02 R18).
+    pub binding: crate::assignments::Bound,
 }
 
 /// Inserts a machine grant (`grant_type` `client_credentials`, no session, no code) and its one
@@ -474,10 +476,10 @@ pub async fn insert_machine_grant(
     let tenant = tx.tenant().as_uuid();
     sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, created_at, \
-         updated_at, grant_type) \
+         updated_at, grant_type, org_assignment_id, org_node_id, bound_at) \
          VALUES ($1, $2, $3, $4, $5, to_timestamp($6::double precision / 1000000), \
          to_timestamp($7::double precision / 1000000), to_timestamp($6::double precision / 1000000), now(), \
-         'client_credentials')",
+         'client_credentials', $8, $9, to_timestamp($6::double precision / 1000000))",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -486,6 +488,8 @@ pub async fn insert_machine_grant(
     .bind(grant.scope)
     .bind(micros_f64(grant.at))
     .bind(micros_f64(grant.expires_at))
+    .bind(grant.binding.assignment)
+    .bind(grant.binding.node)
     .execute(tx.conn())
     .await?;
     sqlx::query(

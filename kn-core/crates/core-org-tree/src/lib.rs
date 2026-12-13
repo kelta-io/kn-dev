@@ -19,8 +19,10 @@
 //!
 //! Nothing here caches the tree or the types (C5): every read is in the write's transaction.
 
+pub mod assignments;
 mod audit;
 mod closure;
+pub mod node_events;
 mod nodes;
 mod root;
 mod types;
@@ -100,7 +102,7 @@ impl OrgTree {
 pub fn bind(builder: HooksBuilder, tree: &OrgTree) -> HooksBuilder {
     let nodes = Arc::new(nodes::NodeHooks(tree.clone()));
     let types = Arc::new(types::TypeHooks);
-    builder
+    let builder = builder
         .pre_lock(NODES, LOCK_HOOK, nodes.clone())
         .defaults(NODES, LOCK_HOOK, nodes.clone())
         .normalize(NODES, ROOT_HOOK, nodes.clone())
@@ -108,5 +110,7 @@ pub fn bind(builder: HooksBuilder, tree: &OrgTree) -> HooksBuilder {
         .effect(NODES, CLOSURE_HOOK, nodes.clone())
         .delete_guard(NODES, ROOT_HOOK, nodes)
         .validator(TYPES, PARENTS_HOOK, types.clone())
-        .delete_guard(TYPES, TYPE_IN_USE_HOOK, types)
+        .delete_guard(TYPES, TYPE_IN_USE_HOOK, types);
+    // Kn-dev spec p9/02: the assignments, after the node hooks (R6's guard after R13's).
+    assignments::bind(builder)
 }

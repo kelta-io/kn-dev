@@ -50,6 +50,7 @@ pub(crate) async fn read(
         caller.principal.user_id,
         caller.principal.platform_admin,
         registry.setup_grade(),
+        Some(caller.binding.assignment),
     )
     .await?;
     let chain = ui_messages::locale_chain(locale.as_deref());

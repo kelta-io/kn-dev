@@ -68,7 +68,7 @@ async fn consume(f: &Fixture, user: Uuid, amr: &str, quota: &str, amount: i64) -
     let (mut status, mut answer) = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
     for _ in 0..100 {
         let now = jiff::Timestamp::now().as_second();
-        let assertion = f.h.running.signer.sign_claims(&json!({
+        let assertion = f.h.running.sign_bound(&json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
             "tid": f.h.b.uuid(), "sub": user, "amr": amr, "htm": "POST", "htu": path,
         }));

@@ -109,6 +109,9 @@ struct Delegator {
     caller: Uuid,
     actor: Uuid,
     install: Uuid,
+    /// The source's assignment the request names (kn-dev spec p9/02 R18): the caller's root one
+    /// unless a test says.
+    assignment: Uuid,
     audience: String,
     clock: Arc<ManualClock>,
 }
@@ -127,6 +130,7 @@ impl Delegator {
             caller,
             actor,
             install,
+            assignment: crate::testing::root_assignment(tenant, caller),
             audience: format!("{ISSUER_BASE}/{slug}"),
             clock: h.clock.clone(),
         }
@@ -142,6 +146,7 @@ impl Delegator {
             caller: self.caller,
             actor,
             install,
+            assignment: self.assignment,
             audience: self.audience.clone(),
             clock: self.clock.clone(),
         }
@@ -153,11 +158,12 @@ impl Delegator {
 
     /// Fresh claims on kn-identity's clock, with a new `jti`.
     fn claims(&self, source: GrantSource, min_lifetime: i64) -> DelegationClaims {
-        let (caller, actor, tenant, install) = (
+        let (caller, actor, tenant, install, assignment) = (
             self.caller.to_string(),
             self.actor.to_string(),
             self.tenant.to_string(),
             self.install.to_string(),
+            self.assignment.to_string(),
         );
         DelegationClaims::new(
             DelegationRequest {
@@ -169,6 +175,7 @@ impl Delegator {
                 source,
                 min_lifetime,
                 resource: None,
+                org_assignment: &assignment,
             },
             self.now(),
             Uuid::new_v4().to_string(),
@@ -914,6 +921,8 @@ async fn claims(pool: PgPoolOptions, connect: PgConnectOptions) {
     );
     assert_eq!(claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(), 300);
     assert_eq!(claims["nbf"], claims["iat"]);
+    assert_eq!(claims["org_assignment"], d.assignment.to_string());
+    assert_eq!(claims["org_node"], s.tenant.to_string());
     jti_of(&claims);
     let names: BTreeSet<&str> = claims.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
@@ -928,6 +937,8 @@ async fn claims(pool: PgPoolOptions, connect: PgConnectOptions) {
             "iss",
             "jti",
             "nbf",
+            "org_assignment",
+            "org_node",
             "profile_id",
             "profile_name",
             "scope",
@@ -1232,6 +1243,7 @@ async fn issues_are_audited_once_per_window_and_source_type_with_repeats(
     let theirs = s.seed_grant(&bob, CLIENT, None).await;
     let mut claims = d.claims(source_of(&s, &theirs), 30);
     claims.sub = bob.user_id.to_string();
+    claims.org_assignment = crate::testing::root_assignment(s.tenant, bob.user_id).to_string();
     assert_ok(
         &request(&s.h.state, &claims.sign(&d.key).unwrap()).await,
         "another caller",
@@ -1466,6 +1478,86 @@ mod revoke {
 }
 
 // ---- kn-dev spec p8/07 C21: a resource token as a delegation source --------------------------
+
+/// Binds `seeded`'s grant to a new "Sales" assignment of the caller: the assignment and its node.
+async fn bind_to_sales(s: &Stack, d: &Delegator, seeded: &Seeded) -> (Uuid, Uuid) {
+    let node = s.h.core.add_node("Sales", None);
+    let team = s.h.core.add_assignment(s.tenant, d.caller, node, "Sales", &[]);
+    sqlx::query("UPDATE identity.grant SET org_assignment_id = $2, org_node_id = $3 WHERE id = $1")
+        .bind(seeded.grant)
+        .bind(team)
+        .bind(node)
+        .execute(&mut s.tdb.admin().await)
+        .await
+        .unwrap();
+    (team, node)
+}
+
+/// Kn-dev spec p9/02 R18: the delegated token carries the source grant's binding and its
+/// profile, re-read from core under the locks; the delegated grant row holds it.
+#[sqlx::test(migrations = false)]
+async fn carries_the_source_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, mut d, seeded) = db(pool, connect, Vec::new()).await;
+    let (team, node) = bind_to_sales(&s, &d, &seeded).await;
+    d.assignment = team;
+    let answer = request(&s.h.state, &d.assertion(source_of(&s, &seeded))).await;
+    assert_ok(&answer, "the source's assignment");
+    let claims = token_claims(&s.h, &answer);
+    assert_eq!(claims["org_assignment"], team.to_string());
+    assert_eq!(claims["org_node"], node.to_string());
+    assert_eq!(claims["profile_name"], "Sales");
+    let bound: Uuid =
+        sqlx::query_scalar("SELECT org_assignment_id FROM identity.grant WHERE actor_user_id IS NOT NULL")
+            .fetch_one(&mut s.tdb.admin().await)
+            .await
+            .unwrap();
+    assert_eq!(bound, team);
+}
+
+/// Kn-dev spec p9/02 R18: a request whose `org_assignment` is not the source grant's, or names a
+/// suspended assignment, is refused and mints nothing.
+#[sqlx::test(migrations = false)]
+async fn refuses_a_source_binding_that_differs(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, mut d, seeded) = db(pool, connect, Vec::new()).await;
+    let (team, _) = bind_to_sales(&s, &d, &seeded).await;
+    // The caller's root assignment, not the source's.
+    assert_refused(
+        &request(&s.h.state, &d.assertion(source_of(&s, &seeded))).await,
+        "another assignment",
+    );
+    d.assignment = Uuid::now_v7();
+    assert_refused(
+        &request(&s.h.state, &d.assertion(source_of(&s, &seeded))).await,
+        "an unknown assignment",
+    );
+    d.assignment = team;
+    s.h.core.suspend_assignment(team, jiff::Timestamp::now());
+    assert_refused(
+        &request(&s.h.state, &d.assertion(source_of(&s, &seeded))).await,
+        "a suspended assignment",
+    );
+    assert_eq!(delegated_tokens(&s).await, 0);
+}
+
+/// Kn-dev spec p9/02 R22: an access token revoked by token (a switch) is no source, though its
+/// grant lives on.
+#[sqlx::test(migrations = false)]
+async fn refuses_a_token_revoked_by_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, d, seeded) = db(pool, connect, Vec::new()).await;
+    let source = source_of(&s, &seeded);
+    sqlx::query(
+        "UPDATE identity.grant_token SET revoked_at = now(), revoke_reason = 'assignment-switch' WHERE access_jti = $1",
+    )
+    .bind(seeded.jti)
+    .execute(&mut s.tdb.admin().await)
+    .await
+    .unwrap();
+    assert_refused(
+        &request(&s.h.state, &d.assertion(source)).await,
+        "a token revoked by token",
+    );
+    assert_eq!(delegated_tokens(&s).await, 0);
+}
 
 fn oauth_resource(install: Uuid, principal: Uuid) -> crate::core_client::OauthResource {
     crate::core_client::OauthResource {

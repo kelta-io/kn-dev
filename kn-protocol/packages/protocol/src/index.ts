@@ -3994,7 +3994,7 @@ export type UiMenuItemsItem = {
   /** Expanded per caller in the manifest. setup-categories is top level only. */
   source?: "collections" | "setup-categories";
   /** Shell mechanism with a stable name. The catalog is closed: a new action is a schema change. */
-  action?: "shell.switch-workspace" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
+  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
 } & (unknown | unknown | unknown | unknown);
 
 /**
@@ -7753,6 +7753,20 @@ export type PrincipalResource = {
         id: string;
       };
     };
+    /** (kn-dev spec p9/02 R27) The org assignment the caller's credential is bound to; `profile` is its profile. */
+    orgAssignment: {
+      data: {
+        type: "org-assignments";
+        id: string;
+      };
+    };
+    /** (kn-dev spec p9/02 R27) That assignment's org node. */
+    orgNode: {
+      data: {
+        type: "org-nodes";
+        id: string;
+      };
+    };
     permissions: {
       data: {
         type: "principal-permissions";
@@ -8230,7 +8244,7 @@ export type RealtimeServerMessageManifestChanged = {
 };
 
 /**
- * The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). Other attributes are ignored; a missing `expiresAt` answers `400` `nullable`. `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now. `data.type` must be `personal-access-tokens` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`.
+ * The mint request (`POST /api/me/tokens`, `POST /api/admin/users/{userId}/tokens`). A token acts as one org assignment of its owner (kn-dev spec p9/02 R24): the self-service mint takes the caller's binding, the admin mint the `orgAssignment` relationship. Other attributes are ignored; a missing `expiresAt` answers `400` `nullable`. `expiresAt` must be after now and at most `pat.max-lifetime-days` days from now. `data.type` must be `personal-access-tokens` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`.
  *
  * Source: `schemas/core/personal-access-token.v1.schema.json#/$defs/create`.
  */
@@ -8240,6 +8254,19 @@ export type PersonalAccessTokenCreate = {
     attributes: {
       name: string;
       expiresAt: string;
+      [key: string]: unknown;
+    };
+    /** (kn-dev spec p9/02 R24) Only the admin route reads it; the self-service mint takes the caller's own binding and ignores it. */
+    relationships?: {
+      /** The live org assignment of the owner the token acts as; default the owner's root assignment. Anything else answers `400` `reference` at `/data/relationships/orgAssignment`. */
+      orgAssignment?: {
+        data: {
+          type: "org-assignments";
+          id: string;
+          [key: string]: unknown;
+        };
+        [key: string]: unknown;
+      };
       [key: string]: unknown;
     };
     [key: string]: unknown;

@@ -75,6 +75,9 @@ pub struct ConsentRequest {
     pub approved: Vec<String>,
     /// `prompt=consent` was asked.
     pub prompted: bool,
+    /// The assignment the code will be bound to (kn-dev spec p9/02 R11: the pick comes before
+    /// consent).
+    pub assignment: crate::assignments::Chosen,
     /// The end.
     pub expires_at: Timestamp,
 }
@@ -230,6 +233,13 @@ pub struct StepInput<'a> {
     /// The session cookie value `{user}.{id}`: the one presented, or the one set on the
     /// completion's answer.
     pub cookie_value: &'a str,
+    /// `prompt=select_account` (kn-dev spec p9/02 R11 (a)): the picker.
+    pub select_account: bool,
+    /// The assignment already picked (the picker's post, or a sign-in for a pick, R33).
+    pub pick: Option<Uuid>,
+    /// The original `<path of I>/oauth2/authorize?…`: the picker's request and a step-up's sign-in
+    /// resume it.
+    pub authorize_url: &'a str,
 }
 
 /// Why the step issued nothing.
@@ -289,6 +299,11 @@ pub async fn step(
         }
     }
     let grant = &grant;
+    // Kn-dev spec p9/02 R11: the assignment, before consent.
+    let (subject, chosen) = match crate::assignments::picker::pick(state, ctx, &client, grant, subject, &input).await? {
+        crate::assignments::picker::Picked::Bound(bound) => *bound,
+        crate::assignments::picker::Picked::Answer(location) => return Ok(location),
+    };
     let decision = if client.consent {
         let stored = stored_row(state, ctx, subject.user_id, &client.client_id).await?;
         match grant.resource.as_deref() {
@@ -347,6 +362,7 @@ pub async fn step(
         grant: grant.clone(),
         approved,
         prompted: input.prompt_consent,
+        assignment: chosen,
         expires_at: state.clock.now() + ttl,
     };
     let max_bytes = values.max_request_bytes() + REQUEST_OVERHEAD_BYTES;
@@ -399,6 +415,7 @@ async fn issue_code(
         acr: session.acr.clone().filter(|_| grant.acr_requested),
         amr: session.amr.clone(),
         session_key,
+        sign_in_method: session.auth_method.clone(),
         state: CodeState::Issued,
         grant_id: None,
         expires_at: state.clock.now() + CODE_TTL,
@@ -467,7 +484,7 @@ struct Checked {
 }
 
 /// Why a request failed C6.
-enum Refused {
+pub(crate) enum Refused {
     /// The `400` page, no form.
     Page,
     /// KV: the `503` page.
@@ -490,38 +507,19 @@ async fn check(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, id: &str)
     if request.tenant_id != ctx.id() {
         return Err(Refused::Page);
     }
-    // This browser's session cookie has the request's binding and names its session.
-    let spec = crate::oidc::signin::cookie_spec(state, ctx, &state.settings.platform());
-    let Some(cookie) = session::read_cookie(headers, &spec.name) else {
-        return Err(Refused::Page);
-    };
-    let Some(CookieValue::Session { user, id: session_id }) = session::parse(&cookie) else {
-        return Err(Refused::Page);
-    };
-    if session::binding(&cookie) != request.binding
-        || user != request.user_id
-        || session::session_key(ctx.id(), user, &session_id) != request.session_key
-    {
-        return Err(Refused::Page);
-    }
-    // The session still reads (idle and absolute limits) and is the request's.
-    let Some(tenant_id) = ctx.tenant_id() else {
-        return Err(Refused::Unavailable);
-    };
-    let idle = match state.settings.tenant(tenant_id).await {
-        Ok(values) => values.session_idle(),
-        Err(_) => return Err(Refused::Unavailable),
-    };
-    let session = match session::read(&state.kv, &request.session_key, now, idle).await {
-        Ok(Some(s)) if s.value.public_sid == request.public_sid => s.value,
-        Ok(_) => return Err(Refused::Page),
-        Err(_) => return Err(Refused::Unavailable),
-    };
-    if let Some(max) = request.max_age
-        && now.duration_since(session.auth_time).as_secs() > i64::try_from(max).unwrap_or(i64::MAX)
-    {
-        return Err(Refused::Page);
-    }
+    let session = browser_session(
+        state,
+        ctx,
+        headers,
+        &BoundTo {
+            user: request.user_id,
+            session_key: &request.session_key,
+            public_sid: request.public_sid,
+            binding: &request.binding,
+            max_age: request.max_age,
+        },
+    )
+    .await?;
     // The client still resolves, asks for consent, holds every scope and the redirect URI. A
     // URL client from the request's snapshot, its setting and hosts checked again (kn-dev spec
     // p8/07 C12).
@@ -547,7 +545,64 @@ async fn check(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, id: &str)
     Ok(Checked { read, client, session })
 }
 
-async fn refused(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, why: Refused) -> Response {
+/// What a request kept in `KN_IDENTITY_PENDING` is bound to: the browser's session.
+pub(crate) struct BoundTo<'a> {
+    /// The signed-in user.
+    pub user: Uuid,
+    /// The session's KV key.
+    pub session_key: &'a str,
+    /// Its public id.
+    pub public_sid: Uuid,
+    /// The SHA-256 of the session cookie value.
+    pub binding: &'a str,
+    /// The request's `max_age`.
+    pub max_age: Option<u64>,
+}
+
+/// C6's browser checks (kn-dev spec p9/02 R12 shares them): this browser's session cookie has
+/// the request's binding and names its session, which still reads (idle and absolute limits), is
+/// the request's, and is not older than `max_age`. Answers the session.
+pub(crate) async fn browser_session(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    bound: &BoundTo<'_>,
+) -> Result<Session, Refused> {
+    let now = state.clock.now();
+    let spec = crate::oidc::signin::cookie_spec(state, ctx, &state.settings.platform());
+    let Some(cookie) = session::read_cookie(headers, &spec.name) else {
+        return Err(Refused::Page);
+    };
+    let Some(CookieValue::Session { user, id: session_id }) = session::parse(&cookie) else {
+        return Err(Refused::Page);
+    };
+    if session::binding(&cookie) != bound.binding
+        || user != bound.user
+        || session::session_key(ctx.id(), user, &session_id) != bound.session_key
+    {
+        return Err(Refused::Page);
+    }
+    let Some(tenant_id) = ctx.tenant_id() else {
+        return Err(Refused::Unavailable);
+    };
+    let idle = match state.settings.tenant(tenant_id).await {
+        Ok(values) => values.session_idle(),
+        Err(_) => return Err(Refused::Unavailable),
+    };
+    let session = match session::read(&state.kv, bound.session_key, now, idle).await {
+        Ok(Some(s)) if s.value.public_sid == bound.public_sid => s.value,
+        Ok(_) => return Err(Refused::Page),
+        Err(_) => return Err(Refused::Unavailable),
+    };
+    if let Some(max) = bound.max_age
+        && now.duration_since(session.auth_time).as_secs() > i64::try_from(max).unwrap_or(i64::MAX)
+    {
+        return Err(Refused::Page);
+    }
+    Ok(session)
+}
+
+pub(crate) async fn refused(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, why: Refused) -> Response {
     let pages = tenant_pages(state, ctx, headers).await;
     match why {
         Refused::Page => pages.sign_in_error(NOT_VALID),
@@ -738,11 +793,13 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
         client_id = %crate::clients::url::log_id(&checked.client.client_id),
         "consent granted"
     );
+    let chosen = &request.assignment;
+    let subject = subject_of(&principal).bound(chosen.pick, Some(chosen.profile_id), Some(chosen.profile_name.clone()));
     issue_code(
         state,
         ctx,
         &request.grant,
-        subject_of(&principal),
+        subject,
         &checked.session,
         request.session_key.clone(),
     )
@@ -932,6 +989,15 @@ pub(crate) mod tests {
             },
             approved: Vec::new(),
             prompted: false,
+            assignment: crate::assignments::Chosen {
+                pick: crate::assignments::Pick {
+                    assignment: Uuid::now_v7(),
+                    node: Uuid::now_v7(),
+                    at: Timestamp::now(),
+                },
+                profile_id: Uuid::now_v7(),
+                profile_name: "Standard".into(),
+            },
             expires_at: Timestamp::now(),
         };
         let json = serde_json::to_value(&request).unwrap();

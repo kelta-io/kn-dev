@@ -104,6 +104,25 @@ The ID token keeps the grant's `sid`, `auth_time` and `acr`, and has no `nonce` 
 `token::grant` counts the refusals before step 2 (`TokenError::outcome`); `refresh::grant`
 counts the rest.
 
+## Assignments and the switch (kn-dev spec p9/02 R19 to R23)
+
+Every refresh re-reads the grant's assignment under the user lock (step 9a, after the expiry
+check): not live, or bound at or before its cutoff, revokes the grant (`assignment-removed`,
+`assignment-suspended` or `node-suspended`) and answers `invalid_grant`. The new access token's
+profile is the assignment's, read there.
+
+The switch is the refresh grant with `org_assignment=<id>`. Only a `firstParty` client may send
+it (else `400 invalid_request`, before anything is read). Under the lock, the target must be a
+live assignment of the grant's user (else `400 invalid_target`, one description for every
+case), and the grant's sign-in method (`grant.sign_in_method`, null for the password row) must
+allow its profile with an MFA rule the grant's `amr` meets (else
+`400 insufficient_user_authentication`). A refused switch spends and revokes nothing (the
+transaction rolls back). Then, in the refresh's transaction: `sql::rebind` (the grant's
+assignment, node and `bound_at = now()`), `Revocations::revoke_tokens` (every live access token of
+the grant, `grant_token.revoked_at` and `revoke_reason` `assignment-switch`, a `j.` marker each,
+and every delegated grant sourced from one of them), the rotation, `session.assignment-switched`
+(the grant, `clientId`, `fromAssignment`, `toAssignment`), one commit; then the use is recorded.
+
 ## Concurrency
 
 - Two rotations of one token both pass steps 4–8. The user lock orders their step 9: the second

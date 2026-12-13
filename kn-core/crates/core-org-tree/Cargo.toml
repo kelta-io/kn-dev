@@ -12,18 +12,23 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+core-identity-data.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
 core-settings.workspace = true
 futures.workspace = true
 kn-audit.workspace = true
 kn-config.workspace = true
+core-outbox.workspace = true
 kn-db.workspace = true
+kn-jobs.workspace = true
+kn-nats.workspace = true
 kn-outbox.workspace = true
 kn-settings.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
+tracing.workspace = true
 uuid.workspace = true
 uuid.features = ["v7"]

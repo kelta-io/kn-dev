@@ -112,6 +112,10 @@
           ]
         },
         {
+          "key": "assignment",
+          "action": "shell.switch-assignment"
+        },
+        {
           "key": "mode",
           "action": "shell.theme-mode"
         },

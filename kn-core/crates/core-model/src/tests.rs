@@ -47,6 +47,7 @@ fn every_collection_is_served_at_api_name() {
             "ui-hierarchies",
             "org-node-types",
             "org-nodes",
+            "org-assignments",
             "metrics",
             "ui-messages",
             "ui-views",

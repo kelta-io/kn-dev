@@ -3683,7 +3683,7 @@
         "toolset": "me"
       },
       "summary": "The caller as a `principals` resource.",
-      "description": "`id` the caller's user id; attributes `email`, `displayName`, `userType`, `status`,\n`platformAdmin`; relationships `user`, `profile` (`null` without one), `tenant` and\n`permissions` (`links.related` `/{slug}/api/me/permissions`). `include=permissions` adds\nthe `principal-permissions` resource to `included`; any other include path answers `400`\n`INVALID_QUERY`, `source.parameter` `include`.",
+      "description": "`id` the caller's user id; attributes `email`, `displayName`, `userType`, `status`,\n`platformAdmin`; relationships `user`, `profile` (`null` without one), `tenant` and\n`permissions` (`links.related` `/{slug}/api/me/permissions`), and (kn-dev spec p9/02 R27)\n`orgAssignment` (`org-assignments`) and `orgNode` (`org-nodes`): the assignment the\ncaller's credential is bound to and its node. `profile` is that assignment's profile, and\n`platformAdmin` holds only with the root binding. `include=permissions` adds\nthe `principal-permissions` resource to `included`; any other include path answers `400`\n`INVALID_QUERY`, `source.parameter` `include`.",
       "parameters": [
         {
           "name": "include",
@@ -3860,6 +3860,37 @@
       "body": null,
       "success": 204,
       "successMediaType": null
+    },
+    {
+      "name": "list_my_org_assignments",
+      "operationId": "listMyOrgAssignments",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/org-assignments",
+      "file": "openapi/core/me.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "me"
+      },
+      "summary": "The caller's own live org assignments (kn-dev spec p9/02 R27).",
+      "description": "Route `core.me.org-assignments`; needs `API_ACCESS` only, never the `org-assignments`\nread permission, and passes the edge with a non-root binding (R28). Each live assignment\nof the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`\nresource, ordered by `lastUsedAt` (most recent first, never used last), then node name.\n`include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only\n`name` and `nodeType` (the type's name, as `org-nodes` serves it), each `profiles` resource only `name`. Any other\ninclude path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a\nuser holds few assignments.",
+      "parameters": [
+        {
+          "name": "include",
+          "in": "query",
+          "required": false,
+          "family": "include",
+          "description": "Comma-separated relationship paths to include (compound document: full linkage, each\nresource once). An operation that admits it lists its paths; any other path answers\n`400` `INVALID_QUERY`, `source.parameter` `include`.\n",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
     },
     {
       "name": "get_my_permissions",
@@ -16889,6 +16920,7 @@
             "action": {
               "enum": [
                 "shell.switch-workspace",
+                "shell.switch-assignment",
                 "shell.api-tokens",
                 "shell.theme-mode",
                 "shell.density",
@@ -17283,6 +17315,7 @@
         "action": {
           "enum": [
             "shell.switch-workspace",
+            "shell.switch-assignment",
             "shell.api-tokens",
             "shell.theme-mode",
             "shell.density",

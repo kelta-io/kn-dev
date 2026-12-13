@@ -934,6 +934,8 @@ async fn claims(pool: PgPoolOptions, connect: PgConnectOptions) {
             "iss",
             "jti",
             "nbf",
+            "org_assignment",
+            "org_node",
             "profile_id",
             "profile_name",
             "scope",
@@ -1196,4 +1198,26 @@ async fn issues_are_audited_once_per_window_with_repeats(pool: PgPoolOptions, co
         .await
         .unwrap();
     assert_eq!(windows, 0);
+}
+
+/// Kn-dev spec p9/02 R18: a service token is bound to the principal's root assignment (node the
+/// tenant); without a live root assignment the mint is refused.
+#[sqlx::test(migrations = false)]
+async fn carry_the_root_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, g) = db(pool, connect, Vec::new()).await;
+    let answer = request(&s.h.state, &g.assertion()).await;
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.body);
+    let claims = token_claims(&s.h, &answer);
+    let root = crate::testing::root_assignment(s.tenant, g.principal);
+    assert_eq!(claims["org_assignment"], root.to_string());
+    assert_eq!(claims["org_node"], s.tenant.to_string());
+    let bound: Option<Uuid> = sqlx::query_scalar("SELECT org_assignment_id FROM identity.grant WHERE user_id = $1")
+        .bind(g.principal)
+        .fetch_one(&mut s.tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(bound, Some(root));
+    s.h.core.suspend_assignment(root, Timestamp::now());
+    let refused = request(&s.h.state, &g.assertion()).await;
+    assert_ne!(refused.status, StatusCode::OK, "{:?}", refused.body);
 }

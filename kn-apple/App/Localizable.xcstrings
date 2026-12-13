@@ -67,6 +67,17 @@
         }
       }
     },
+    "shell.menu.switchAssignment": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch assignment"
+          }
+        }
+      }
+    },
     "shell.menu.switchWorkspace": {
       "extractionState": "manual",
       "localizations": {

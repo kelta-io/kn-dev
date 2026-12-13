@@ -258,6 +258,12 @@ impl Api {
         let tenant_id =
             TenantId::from_uuid(assertion.tenant).map_err(|_| ApiError::unauthorized())?;
         let user = assertion.subject.ok_or_else(ApiError::unauthorized)?;
+        // Kn-dev spec p9/02 C14: permissions are the bound assignment's; the verifier gives a
+        // subject its binding always.
+        let assignment = assertion
+            .binding
+            .ok_or_else(ApiError::unauthorized)?
+            .assignment;
         let tenant = self
             .core
             .tenant(assertion.tenant, self.settings.platform().core_timeout())
@@ -279,7 +285,7 @@ impl Api {
             let via = assertion.actor.ok_or_else(forbidden)?;
             let read = self
                 .core
-                .principal_via(tenant.id, user, via, values.core_timeout())
+                .principal_via(tenant.id, user, assignment, via, values.core_timeout())
                 .await
                 .map_err(|_| unavailable())?
                 .ok_or_else(forbidden)?;
@@ -287,7 +293,7 @@ impl Api {
         } else {
             let principal = self
                 .core
-                .principal(tenant.id, user, values.core_timeout())
+                .principal(tenant.id, user, Some(assignment), values.core_timeout())
                 .await
                 .map_err(|_| unavailable())?
                 .ok_or_else(forbidden)?;

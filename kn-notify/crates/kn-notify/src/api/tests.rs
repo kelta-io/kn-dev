@@ -45,6 +45,8 @@ pub(crate) struct Core {
     pub(crate) via: Mutex<std::collections::BTreeMap<Uuid, ViaGrants>>,
     /// Every via-keyed read's `via`.
     pub(crate) via_reads: Mutex<Vec<Uuid>>,
+    /// The `orgAssignment` of every principal read, in order (kn-dev spec p9/02 C14).
+    pub(crate) assignment_reads: Mutex<Vec<Option<String>>>,
     /// The reservations core received: `(plan, body)`.
     pub(crate) reservations: Mutex<Vec<(Uuid, Value)>>,
     /// The `PLAN_MISMATCH` reason core answers, or `None` for `204`.
@@ -194,6 +196,17 @@ async fn principal(
     if !((tenant == core.a && user == core.user_a) || (tenant == core.b && user == core.user_b)) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    // As core answers (kn-dev spec p9/02 C14): permissions only at the caller's bound assignment
+    // (the test signer's default binding), and none without `orgAssignment`.
+    let asked = query.get("orgAssignment").cloned();
+    core.assignment_reads.lock().unwrap().push(asked.clone());
+    let bound = kn_service::assertion::testing::default_binding(tenant, user);
+    let assignment = asked.as_ref().map(|asked| {
+        (*asked == bound.assignment.to_string()).then(|| {
+            json!({"id":bound.assignment,"orgNodeId":bound.node,"status":"ACTIVE","effectivelySuspended":false,"accessCutoffAt":null})
+        })
+    });
+    let held = matches!(assignment, Some(Some(_)));
     if let Some(via) = query.get("via") {
         let Ok(via) = via.parse::<Uuid>() else {
             return StatusCode::NOT_FOUND.into_response();
@@ -202,9 +215,24 @@ async fn principal(
         let Some((system, read_only)) = core.via.lock().unwrap().get(&via).cloned() else {
             return StatusCode::NOT_FOUND.into_response();
         };
-        return Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system,"readOnlySystemPermissions":read_only,"via":via})).into_response();
+        let (system, read_only) = if held {
+            (system, read_only)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        return Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system,"readOnlySystemPermissions":read_only,"via":via,"assignment":assignment.flatten()})).into_response();
     }
-    Json(json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":core.permissions.lock().unwrap().clone()})).into_response()
+    let system = if held {
+        core.permissions.lock().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut body =
+        json!({"tenantId":tenant,"userId":user,"status":"ACTIVE","systemPermissions":system});
+    if let Some(assignment) = assignment {
+        body["assignment"] = assignment.unwrap_or(Value::Null);
+    }
+    Json(body).into_response()
 }
 async fn templates(
     State(core): State<Arc<Core>>,
@@ -449,6 +477,7 @@ impl Stack {
             records_down: AtomicBool::new(false),
             via: Mutex::new(std::collections::BTreeMap::new()),
             via_reads: Mutex::new(Vec::new()),
+            assignment_reads: Mutex::new(Vec::new()),
             reservations: Mutex::new(Vec::new()),
             mismatch: Mutex::new(None),
             outcomes: Mutex::new(Vec::new()),
@@ -815,6 +844,18 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(stack.core.principal_reads.load(Ordering::SeqCst) >= 4);
+    // Kn-dev spec p9/02 C14: every caller read names the assertion's bound assignment.
+    let bound = kn_service::assertion::testing::default_binding(tenant, user)
+        .assignment
+        .to_string();
+    let reads = stack.core.assignment_reads.lock().unwrap().clone();
+    assert!(reads.iter().all(Option::is_some), "{reads:?}");
+    assert!(
+        reads
+            .iter()
+            .any(|read| read.as_deref() == Some(bound.as_str())),
+        "{reads:?}"
+    );
     stack.stop().await;
 }
 fn smtp_test(password: &str) -> Value {

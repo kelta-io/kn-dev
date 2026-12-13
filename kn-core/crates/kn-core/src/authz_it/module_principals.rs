@@ -456,7 +456,12 @@ async fn principal_answers_service_rows(pool: PgPoolOptions, connect: PgConnectO
     let h = Harness::new(pool, connect).await;
     let id = Uuid::now_v7();
     let principal = h.principal(&h.b, id, "Sample sync", &system(&["VIEW_SETUP"])).await;
-    let path = format!("/internal/principals/{}/{}", h.b.uuid(), principal.user_id);
+    // Kn-dev spec p9/02 C14: a module's token is bound to its principal's root assignment.
+    let path = format!(
+        "/internal/principals/{}/{}?orgAssignment=root",
+        h.b.uuid(),
+        principal.user_id
+    );
     let (status, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["userType"], "SERVICE", "{body}");
@@ -1193,7 +1198,7 @@ async fn a_principal_cannot_open_the_realtime_socket(pool: PgPoolOptions, connec
             claims["cexp"] = json!(now + 3600);
             claims["cjti"] = json!(Uuid::now_v7().to_string());
         }
-        let assertion = h.running.signer.sign_claims(&claims);
+        let assertion = h.running.sign_bound(&claims);
         let mut request = format!("ws://{}{path}", h.running.addr).into_client_request().unwrap();
         let headers = request.headers_mut();
         headers.insert(kn_service::assertion::HEADER, assertion.parse().unwrap());
@@ -1384,13 +1389,14 @@ async fn delegation_profile_has_no_holder(pool: PgPoolOptions, connect: PgConnec
     // The trigger, below every write path.
     for user in [member, principal.user_id] {
         let mut admin = h.tdb.admin().await;
-        let refused = sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
-            .bind(profile)
-            .bind(user)
-            .execute(&mut admin)
-            .await
-            .unwrap_err()
-            .to_string();
+        let refused =
+            sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
+                .bind(profile)
+                .bind(user)
+                .execute(&mut admin)
+                .await
+                .unwrap_err()
+                .to_string();
         assert!(refused.contains("a delegation profile is held by no user"), "{refused}");
     }
 

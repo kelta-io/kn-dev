@@ -1485,18 +1485,23 @@ dependencies = [
 name = "core-org-tree"
 version = "0.0.0"
 dependencies = [
+ "core-identity-data",
  "core-metadata",
  "core-model",
+ "core-outbox",
  "core-settings",
  "futures",
  "kn-audit",
  "kn-config",
  "kn-db",
+ "kn-jobs",
+ "kn-nats",
  "kn-outbox",
  "kn-settings",
  "serde",
  "serde_json",
  "sqlx",
+ "tracing",
  "uuid",
 ]
 
@@ -4063,7 +4068,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.15.0"
+version = "1.16.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

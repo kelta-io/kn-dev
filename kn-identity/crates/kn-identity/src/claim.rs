@@ -715,6 +715,22 @@ pub async fn run_revocations(
         .await
         .map_err(|e| e.to_string())?;
     let mut messages = consumer.messages().await.map_err(|e| e.to_string())?;
+    // Kn-dev spec p9/02 R30: the node rule, its own durable consumer on the same stream.
+    let nodes = stream
+        .get_or_create_consumer(
+            crate::sweeps::NODE_CONSUMER,
+            pull::Config {
+                durable_name: Some(crate::sweeps::NODE_CONSUMER.to_owned()),
+                filter_subject: crate::sweeps::NODE_SUBJECTS.to_owned(),
+                ack_policy: AckPolicy::Explicit,
+                deliver_policy: DeliverPolicy::New,
+                ack_wait: Duration::from_secs(30),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut node_messages = nodes.messages().await.map_err(|e| e.to_string())?;
     let sweep = crate::sweeps::gap_sweep(state);
     tokio::pin!(sweep);
     let mut sweeping = true;
@@ -726,6 +742,21 @@ pub async fn run_revocations(
                 continue;
             }
             next = messages.next() => next,
+            node = node_messages.next() => {
+                let Some(message) = node else {
+                    return Err("the org-node consumer ended".to_owned());
+                };
+                let message = message.map_err(|e| e.to_string())?;
+                let header = message
+                    .headers
+                    .as_ref()
+                    .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
+                    .map(|v| v.as_str().to_owned());
+                let handled =
+                    crate::sweeps::on_node_event(state, &message.subject, header.as_deref(), &message.payload).await;
+                crate::sweeps::settle(&message, handled, state.settings.platform().sweep_retry()).await?;
+                continue;
+            }
         };
         let Some(message) = next else {
             return Err("the invalidation consumer ended".to_owned());
@@ -790,6 +821,7 @@ mod tests {
             retired_at: None,
             tenant_module_id: None,
             delegation_profile_id: None,
+            assignment: None,
         }
     }
 

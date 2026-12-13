@@ -14,7 +14,7 @@ import {
   recordingNavigation,
   SLUG,
 } from '../testing/fakes.ts';
-import { justLoggedOutKey, loginAttemptsKey, sessionKey } from './keys.ts';
+import { assignmentSwitchKey, justLoggedOutKey, loginAttemptsKey, sessionKey } from './keys.ts';
 import { localLocks } from './locks.ts';
 import { writeSession } from './storage.ts';
 import { useLoginPage } from './useLoginPage.ts';
@@ -123,6 +123,18 @@ describe('useSignedInSession', () => {
     expect(t.sessionStorage.getItem(justLoggedOutKey(SLUG))).toBe('true');
     unmount();
     window.dispatchEvent(new StorageEvent('storage', { key: sessionKey(SLUG), newValue: null }));
+    expect(t.navigation.moves).toHaveLength(1);
+  });
+
+  it('a switch in another tab reloads this page on the new binding (kn-dev spec p9/02 C16)', () => {
+    const t = signedIn(200, {});
+    const { unmount } = renderHook(() => useSignedInSession(CONFIG, SLUG, t.deps));
+    window.dispatchEvent(new StorageEvent('storage', { key: assignmentSwitchKey('other-co'), newValue: '1' }));
+    expect(t.navigation.moves).toEqual([]);
+    window.dispatchEvent(new StorageEvent('storage', { key: assignmentSwitchKey(SLUG), newValue: '1' }));
+    expect(t.navigation.moves).toEqual([['replace', `/${SLUG}/app/home`]]);
+    unmount();
+    window.dispatchEvent(new StorageEvent('storage', { key: assignmentSwitchKey(SLUG), newValue: '2' }));
     expect(t.navigation.moves).toHaveLength(1);
   });
 });

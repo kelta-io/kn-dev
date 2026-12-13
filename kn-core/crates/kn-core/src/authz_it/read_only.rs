@@ -110,7 +110,8 @@ async fn read_only_grant_drops_when_delegation_readable_turns_false(pool: PgPool
 async fn principal_with_via_is_two_sided(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (f, _, via) = installed(pool, connect).await;
     let admin = f.h.b.admin;
-    let path = format!("/internal/principals/{}/{admin}", f.h.b.uuid());
+    // Kn-dev spec p9/02 C14: the caller's side is its bound assignment's, here the root.
+    let path = format!("/internal/principals/{}/{admin}?orgAssignment=root", f.h.b.uuid());
     let (status, own) = f.h.internal(Method::GET, &path, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK, "{own}");
     let held = own["systemPermissions"].as_array().unwrap();
@@ -119,7 +120,7 @@ async fn principal_with_via_is_two_sided(pool: PgPoolOptions, connect: PgConnect
     assert!(own["via"].is_null(), "{own}");
 
     let (status, body) =
-        f.h.internal(Method::GET, &format!("{path}?via={via}"), Some(TOKEN), None)
+        f.h.internal(Method::GET, &format!("{path}&via={via}"), Some(TOKEN), None)
             .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let held: Vec<&str> = body["systemPermissions"]

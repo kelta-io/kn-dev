@@ -198,7 +198,8 @@ async fn a_lower_depth_applies_before_the_prune(
     let access = s.access("ada@example.test").await;
     let mut current = PASSWORD;
     for next in [NEW_PASSWORD, SECOND, THIRD, FOURTH] {
-        assert_eq!(s.change(Some(&access), current, next).await.status, 201);
+        let changed = s.change(Some(&access), current, next).await;
+        assert_eq!(changed.status, 201, "{next}: {}", changed.body);
         current = next;
     }
     assert_eq!(s.history(ada.user_id).await.len(), 4);

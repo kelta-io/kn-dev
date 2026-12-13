@@ -102,6 +102,108 @@ mod tests {
         assert_eq!(comment, "kept as written: ${tenant} ${flyway:user}");
     }
 
+    /// A tenant with one profile and one user without a profile, inserted as the superuser:
+    /// (tenant, profile, user).
+    async fn bare_user(admin: &mut sqlx::PgConnection, slug: &str) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
+        let (tenant, profile, user) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
+             VALUES ($1, $2, $2, 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .bind(slug)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO profile (id, tenant_id, name, is_system, updated_at) VALUES ($1, $2, 'P', false, now())",
+        )
+        .bind(profile)
+        .bind(tenant)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, updated_at) \
+             VALUES ($1, $2, 'u@example.com', 'INTERNAL', 'ACTIVE', now())",
+        )
+        .bind(user)
+        .bind(tenant)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+        (tenant, profile, user)
+    }
+
+    /// Kn-dev spec p9/02 R3, C2: nothing but the projection writes `platform_user.profile_id`. A
+    /// direct `UPDATE` or `INSERT` of a profile is refused, the superuser's too; a write that
+    /// leaves the column alone passes.
+    #[sqlx::test(migrations = false)]
+    async fn profile_id_has_one_writer(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, profile, user) = bare_user(&mut admin, "one-writer").await;
+        let refused = sqlx::query("UPDATE platform_user SET profile_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(user)
+            .bind(profile)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("root assignment's profile"), "{refused}");
+        let refused = sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, profile_id, updated_at) \
+             VALUES ($1, $2, 'v@example.com', 'INTERNAL', 'ACTIVE', $3, now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(tenant)
+        .bind(profile)
+        .execute(&mut admin)
+        .await
+        .unwrap_err();
+        assert!(refused.to_string().contains("root assignment's profile"), "{refused}");
+        sqlx::query("UPDATE platform_user SET first_name = 'Ada' WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(user)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
+    /// Kn-dev spec p9/02 C2: another trigger's write of `profile_id` is refused too (the flag,
+    /// not a trigger depth, opens the column).
+    #[sqlx::test(migrations = false)]
+    async fn another_trigger_cannot_write_profile_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let (tenant, profile, user) = bare_user(&mut admin, "other-trigger").await;
+        for statement in [
+            "CREATE TABLE kn_test.poke (tenant_id uuid, user_id uuid, profile_id uuid)",
+            "CREATE FUNCTION kn_test.poke() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+               UPDATE platform_user SET profile_id = NEW.profile_id WHERE tenant_id = NEW.tenant_id AND id = NEW.user_id; \
+               RETURN NULL; END $$",
+            "CREATE TRIGGER poke AFTER INSERT ON kn_test.poke FOR EACH ROW EXECUTE FUNCTION kn_test.poke()",
+        ] {
+            sqlx::query(statement).execute(&mut admin).await.unwrap();
+        }
+        let refused = sqlx::query("INSERT INTO kn_test.poke VALUES ($1, $2, $3)")
+            .bind(tenant)
+            .bind(user)
+            .bind(profile)
+            .execute(&mut admin)
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("root assignment's profile"), "{refused}");
+        let profile_id: Option<uuid::Uuid> =
+            sqlx::query_scalar("SELECT profile_id FROM platform_user WHERE tenant_id = $1 AND id = $2")
+                .bind(tenant)
+                .bind(user)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert_eq!(profile_id, None);
+    }
+
     /// Kn-dev spec p9/01 R3, R6, C2: the database refuses what the hooks refuse first: a node of
     /// an unknown type (the foreign key), a second root and a parentless node (the two `CHECK`s).
     #[sqlx::test(migrations = false)]
@@ -258,6 +360,7 @@ mod tests {
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
+            "org_assignment",
             "org_node",
             "org_node_closure",
             "org_node_type",
@@ -453,6 +556,7 @@ mod tests {
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
+            "org_assignment",
             "org_node",
             "org_node_closure",
             "org_node_type",

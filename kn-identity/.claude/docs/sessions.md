@@ -166,7 +166,20 @@ user is nakked: the redelivery runs the idempotent rule again.
 `AckKind::Progress` before the listing and before each user (`sweeps::Progress`), so a large
 tenant never outlives the 30 s `ack_wait`. The sweeps pass `&()` (no message).
 
-Metrics: `identity_sweep_runs_total{kind=user|tenant|gap, outcome}`: one per event handled, one
+**Assignments (kn-dev spec p9/02 R29, R30).** After the status part, the user rule runs
+`sweeps::assignment_rule` for an `ACTIVE` user: the assignments the user's live grants are bound
+to (read under the lock), each read from core with `orgAssignment` (no lock held), then under the
+lock every grant bound to a missing one ends (`assignment-removed`) and every grant bound at or
+before an assignment's effective cutoff ends (`node-suspended` when the node is suspended now,
+else `assignment-suspended`). It reads cutoffs, not statuses, so a resume before the rule runs
+still revokes. The node rule (`sweeps::node_rule`) runs on `kn.inval.org-node.<nodeId>` through
+its own durable consumer `kn-identity-org-nodes` (in `claim::run_revocations`): core's subtree
+(`GET /internal/org-nodes/{t}/{id}/subtree`, node ids and effective cutoffs), the users with a
+live grant at one of them, then user by user under the lock `Selector::Nodes` (`node-suspended`).
+The gap sweep runs the user rule, whose effective cutoffs include every node's, so it also ends
+what a missed node event would have.
+
+Metrics: `identity_sweep_runs_total{kind=user|tenant|gap|node, outcome}`: one per event handled, one
 `failed` per user or tenant that failed inside a sweep, one per gap sweep run (`failed` when
 anything in it failed), one `tenant`/`ok` per `reloaded` tenant part with no failure.
 

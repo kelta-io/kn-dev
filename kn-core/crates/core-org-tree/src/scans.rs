@@ -29,17 +29,23 @@ fn only_create_root_inserts_a_root() {
     // Built, so this file does not name it.
     let needle = ["INSERT INTO ", "org_node", " ("].concat();
     // `root.rs` is `create_root`; kn-core's `schema::tests::org_node_checks_hold` inserts as the
-    // database superuser to show the table's own checks refuse a second root (R6, C2).
-    let allowed: Vec<PathBuf> = [["core-org-tree", "src", "root.rs"], ["kn-core", "src", "schema.rs"]]
-        .iter()
-        .filter_map(|parts| {
-            parts
-                .iter()
-                .fold(crates.clone(), |path, part| path.join(part))
-                .canonicalize()
-                .ok()
-        })
-        .collect();
+    // database superuser to show the table's own checks refuse a second root (R6, C2); kn-core's
+    // quota fixture builds a tenant row by row as the superuser and gives it its root the same
+    // way (spec p9/02 R3: a user's profile is its root assignment's, which names the root).
+    let allowed: Vec<PathBuf> = [
+        ["core-org-tree", "src", "root.rs"],
+        ["kn-core", "src", "schema.rs"],
+        ["kn-core", "src", "quota/it.rs"],
+    ]
+    .iter()
+    .filter_map(|parts| {
+        parts
+            .iter()
+            .fold(crates.clone(), |path, part| path.join(part))
+            .canonicalize()
+            .ok()
+    })
+    .collect();
     let found: Vec<String> = files
         .iter()
         .filter(|path| {

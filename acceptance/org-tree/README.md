@@ -6,14 +6,19 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-12, slice p9/01 built): its 24 cases pass**, twice in a row, with `KN_PHASE=9
-KN_SLICES=p9/01` against a local all-in-one test stack (`compose.yaml`,
-`compose/overlays/test.yaml`) on tenants above FREE (the default tier, PROFESSIONAL). The first
-run found one fault in the suite, not the server: `moves.spec.ts` named its types with the tag
-`moveType`, which the type name's pattern (`^[a-z][a-z0-9-]{0,62}$`, spec R1) refuses; it is
-`move-type` now. Slice p9/02's cases are written with its spec
-([`specs/p9/02-assignments-and-tokens.md`](../../specs/p9/02-assignments-and-tokens.md) §6) and
-skip until it is built.
+**Status (2026-12-12, slices p9/01 and p9/02 built): 43 cases pass and 8 skip**, twice in a row,
+with `KN_PHASE=9 KN_SLICES=p9/01,p9/02` against a local all-in-one test stack (`compose.yaml`,
+`compose/overlays/test.yaml`) on tenants above FREE (the default tier, PROFESSIONAL): p9/02's 25
+of 27, p9/01's 18. The skips are the cases that need `MEMBER_TOKEN` or tenant B, which that run
+did not set (slice p9/01's run passed its 24 with them). The first p9/01 run found one fault in
+the suite: `moves.spec.ts` named its types with the tag `moveType`, which the type name's
+pattern (`^[a-z][a-z0-9-]{0,62}$`, spec R1) refuses; it is `move-type` now. The first p9/02 runs
+found five faults in the suite or its setup and three in the server, all fixed in its PR. In the suite: the
+form reader did not decode `&#x2f;`; the claim password began `Acc-`, which kn-identity refuses
+for an `acc-…` email; and the driver's form posts sent no `Origin`, which the picker requires.
+Outside it: `platform/identity-refresh-client.sh` copied `firstParty: true`, and `I/mfa-factors`
+needs `filter[user]`. In the server: R1's conflict had no `source.pointer`; R27's node
+`nodeType` was a relationship; and R13 failed the sign-in instead of answering `access_denied`.
 
 ## Environment
 
@@ -21,7 +26,7 @@ skip until it is built.
 `ADMIN_TOKEN` (tenant A's System Administrator) are required; `MEMBER_TOKEN` (a Standard User),
 `TENANT_B_BASE_URL` with `TENANT_B_TOKEN`, and `PLATFORM_TOKEN` with `ALLOW_MUTATION=1` each open
 more cases. `KN_PHASE` and `KN_SLICES` say what the stack has built (`KN_PHASE=9
-KN_SLICES=p9/01`).
+KN_SLICES=p9/01,p9/02`).
 
 Slice p9/02's sign-in and revocation cases also need tenant A's issuer and a public PKCE client
 ([`support/sign-in.ts`](support/sign-in.ts)): `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
@@ -30,7 +35,7 @@ refresh (spec R19), so the switch cases need a first-party public client that an
 tokens in the body: `OIDC_SWITCH_CLIENT_ID` and `OIDC_SWITCH_REDIRECT_URI`, the seeded CLI client
 (`kelta-cli`) and its loopback callback. `OIDC_REFRESH_CLIENT_ID` with `OIDC_REFRESH_REDIRECT_URI`,
 a client with refresh tokens that is not first-party (`acceptance/platform/identity-refresh-client.sh`
-adds one), opens the third-party switch case. For p9/02, `ADMIN_TOKEN` must be an OIDC access
+adds one, `firstParty: false`), opens the third-party switch case. For p9/02, `ADMIN_TOKEN` must be an OIDC access
 token, not a PAT: the cases mint claim links (`POST <issuer>/claim-links`), which admit `amr`
 `oidc` only. It must hold `MANAGE_USERS` (System Administrator does) and outlive the run (900 s by
 default). The cases create users, set their passwords through claim links, and leave them
@@ -38,7 +43,7 @@ default). The cases create users, set their passwords through claim links, and l
 another suite's Playwright runtime.
 
 ```bash
-cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01 npx playwright test
+cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01,p9/02 npx playwright test
 ```
 
 Tenant A must give the suite room, and every file checks this in `beforeAll`

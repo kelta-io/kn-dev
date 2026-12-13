@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if color_scheme %}<meta name="color-scheme" content="light dark">
+{% endif %}<title>{{ tenant_name|default(t["assignment-picker.title"]|default("Choose where to work", true), true) }}</title>
+<style>{{ style|safe }}</style>
+{% if theme_style %}<style id="kn-theme">{{ theme_style|safe }}</style>
+{% endif %}</head>
+<body>
+{{ brand|safe }}<main>
+<h1 id="assignment-picker-heading">{{ t["assignment-picker.heading"]|default("Choose where to work", true) }}</h1>
+<p id="assignment-picker-user">{{ t["consent.signed-in-as"]|default("Signed in as", true) }} <strong>{{ email }}</strong></p>
+<form id="assignment-picker" method="post" action="{{ action }}">
+<input type="hidden" name="assignment_request" value="{{ request }}">
+<ul id="assignment-picker-rows">
+{% for r in rows %}<li data-assignment="{{ r.id }}" data-allowed="{{ "true" if r.allowed else "false" }}"><label><input type="radio" name="org_assignment" value="{{ r.id }}"{% if not r.allowed %} disabled{% elif loop.first %} checked{% endif %}> <strong>{{ r.node }}</strong> <span class="node-type">{{ r.node_type }}</span> <span class="profile">{{ r.profile }}</span></label>{% if not r.allowed %} <span class="hint">{{ t["assignment-picker.other-method"]|default("Sign in another way to use this", true) }}</span>{% endif %}</li>
+{% endfor %}</ul>
+<button id="assignment-picker-continue" type="submit" class="btn-primary">{{ t["assignment-picker.continue"]|default("Continue", true) }}</button>
+</form>
+</main>
+</body>
+</html>

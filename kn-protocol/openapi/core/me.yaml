@@ -30,7 +30,10 @@ paths:
       description: |
         `id` the caller's user id; attributes `email`, `displayName`, `userType`, `status`,
         `platformAdmin`; relationships `user`, `profile` (`null` without one), `tenant` and
-        `permissions` (`links.related` `/{slug}/api/me/permissions`). `include=permissions` adds
+        `permissions` (`links.related` `/{slug}/api/me/permissions`), and (kn-dev spec p9/02 R27)
+        `orgAssignment` (`org-assignments`) and `orgNode` (`org-nodes`): the assignment the
+        caller's credential is bound to and its node. `profile` is that assignment's profile, and
+        `platformAdmin` holds only with the root binding. `include=permissions` adds
         the `principal-permissions` resource to `included`; any other include path answers `400`
         `INVALID_QUERY`, `source.parameter` `include`.
       parameters:
@@ -43,6 +46,36 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/core/principal.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/org-assignments:
+    get:
+      operationId: listMyOrgAssignments
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
+      x-kn-caller: member
+      summary: The caller's own live org assignments (kn-dev spec p9/02 R27).
+      description: |
+        Route `core.me.org-assignments`; needs `API_ACCESS` only, never the `org-assignments`
+        read permission, and passes the edge with a non-root binding (R28). Each live assignment
+        of the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`
+        resource, ordered by `lastUsedAt` (most recent first, never used last), then node name.
+        `include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only
+        `name` and `nodeType` (the type's name, as `org-nodes` serves it), each `profiles` resource only `name`. Any other
+        include path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a
+        user holds few assignments.
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/include'
+      responses:
+        '200':
+          description: The caller's live assignments.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }

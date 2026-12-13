@@ -242,8 +242,10 @@ async fn run(
     let data = crate::pages::read::sign_in_data(state, ctx, &[])
         .await
         .map_err(|_| Unavailable)?;
+    // The new user's one assignment is its root one, of the app's signup profile (kn-dev spec p9/02
+    // R33).
     if data
-        .magic_link_offered("PORTAL", Some(checked.app.signup_profile.as_str()))
+        .magic_link_allowing("PORTAL", [checked.app.signup_profile.as_str()])
         .is_none()
     {
         return refuse(

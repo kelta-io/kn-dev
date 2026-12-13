@@ -139,7 +139,7 @@ async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &
         let sets = [crate::schema::migrations()];
         let fingerprint = kn_db::testing::migrations_fingerprint(
             &sets,
-            &format!("{}\nauthz_it two tenants with kn-notify", env!("CARGO_PKG_VERSION")),
+            &crate::testing::template_extra("\nauthz_it two tenants with kn-notify"),
         );
         return TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
             crate::testing::migrate(tdb).await;
@@ -752,7 +752,7 @@ async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
     // C18: a profile change shows on the next call.
     let admin_profile = h.profile(&h.b, "System Administrator").await;
     let mut admin = h.tdb.admin().await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(admin_profile)
         .bind(member)
         .execute(&mut admin)
@@ -1591,7 +1591,8 @@ async fn internal_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let principal = format!("/internal/principals/{}/{}", h.a.uuid(), h.a.admin);
+    // Kn-dev spec p9/02 C14: the platform-admin flag holds only with the root binding.
+    let principal = format!("/internal/principals/{}/{}?orgAssignment=root", h.a.uuid(), h.a.admin);
     let (status, body) = h.internal(Method::GET, &principal, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["platformAdmin"], json!(true));
@@ -2891,7 +2892,7 @@ async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions
     // R7: a held profile is not deleted, and keeps its grants.
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(Uuid::parse_str(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
@@ -2910,7 +2911,7 @@ async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions
         )
     );
     let standard = h.profile(&h.b, "Standard User").await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(standard)
         .bind(member)
         .execute(&mut db)
@@ -2997,7 +2998,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
 
     let member = h.user(&h.b, "reader@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
-    sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+    sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
         .bind(Uuid::parse_str(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
@@ -3349,6 +3350,7 @@ mod native_jobs;
 mod notify_seed;
 mod oidc_discovery;
 mod oidc_providers;
+mod org_assignments;
 pub(crate) mod platform_modules;
 mod record_access;
 mod record_tools;

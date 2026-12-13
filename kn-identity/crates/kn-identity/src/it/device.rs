@@ -168,3 +168,71 @@ async fn an_unknown_token_cannot_approve(pool: PgPoolOptions, connect: PgConnect
         "authorization_pending"
     );
 }
+
+/// Starts a device authorization, approves it with `approver`'s `jti`, and polls once.
+async fn approve_and_poll(s: &Stack, user: Uuid, jti: Uuid, before_poll: impl FnOnce()) -> Answer {
+    let key = DeviceKey::new();
+    let issued = s.device_authorization(&key).await.json();
+    let device_code = issued["device_code"].as_str().unwrap().to_owned();
+    let user_code = issued["user_code"].as_str().unwrap().to_owned();
+    let approved = s.decide_device(user, jti, &user_code, "approve").await;
+    assert_eq!(approved.status, 201, "{}", approved.body);
+    before_poll();
+    s.poll_device(&device_code, &key).await
+}
+
+/// Kn-dev spec p9/02 R17: the device grant takes the approving grant's binding, re-read under the
+/// lock at redemption.
+#[sqlx::test(migrations = false)]
+async fn takes_the_approvers_binding(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = device_stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let browser = s.seed_grant(&ada, CLIENT, None).await;
+    let node = s.h.core.add_node("Sales", None);
+    let team = s.h.core.add_assignment(s.tenant, ada.user_id, node, "Sales", &[]);
+    let mut admin = s.tdb.admin().await;
+    sqlx::query("UPDATE identity.grant SET org_assignment_id = $2, org_node_id = $3 WHERE id = $1")
+        .bind(browser.grant)
+        .bind(team)
+        .bind(node)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let redeemed = approve_and_poll(&s, ada.user_id, browser.jti, || {}).await;
+    assert_eq!(redeemed.status, 200, "{}", redeemed.body);
+    let access = claims_of(redeemed.json()["access_token"].as_str().unwrap());
+    assert_eq!(access["org_assignment"], json!(team));
+    assert_eq!(access["org_node"], json!(node));
+    assert_eq!(access["profile_name"], "Sales");
+    let bound: Uuid =
+        sqlx::query_scalar("SELECT org_assignment_id FROM identity.grant WHERE user_id = $1 AND client_id = $2")
+            .bind(ada.user_id)
+            .bind(NATIVE)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(bound, team);
+}
+
+/// Kn-dev spec p9/02 R17, R34: the binding's assignment suspended after the approval: the
+/// redemption is `invalid_grant` and issues nothing, though it was resumed before the poll.
+#[sqlx::test(migrations = false)]
+async fn an_approval_before_the_cutoff_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = device_stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let browser = s.seed_grant(&ada, CLIENT, None).await;
+    let root = crate::testing::root_assignment(s.tenant, ada.user_id);
+    let refused = approve_and_poll(&s, ada.user_id, browser.jti, || {
+        s.h.core
+            .suspend_assignment(root, Timestamp::now() + jiff::SignedDuration::from_secs(1));
+        s.h.core.resume_assignment(root);
+    })
+    .await;
+    assert_eq!(error_of(&refused), "invalid_grant", "{}", refused.body);
+    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.grant WHERE client_id = $1")
+        .bind(NATIVE)
+        .fetch_one(&mut s.tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(grants, 0);
+}

@@ -562,8 +562,8 @@ async fn lock_user<'a>(p: &'a Proved<'_>) -> Result<Locked<'a>, Stop> {
 }
 
 /// C6's re-checks under the lock, before a completion or an enrolment: the user `ACTIVE` in an
-/// active tenant, the credential epoch unchanged, the method still enabled and offered. Answers
-/// the method.
+/// active tenant, the credential epoch unchanged, the method still enabled and offered (it allows
+/// one of the user's live assignments, kn-dev spec p9/02 R33). Answers the method.
 async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d SignInMethod, Stop> {
     let value = &p.read.value;
     if !(locked.current.row.tenant_active && locked.current.row.status == "ACTIVE") {
@@ -585,7 +585,7 @@ async fn recheck<'d>(p: &Proved<'_>, locked: &'d mut Locked<'_>) -> Result<&'d S
         .find(|m| {
             m.name == value.method
                 && m.kind == value.method_kind
-                && m.offers(&found.user_type, found.profile_name.as_deref())
+                && crate::assignments::allows_any(m, &found.user_type, &found.assignments)
         })
         .ok_or(Stop::Changed)
 }

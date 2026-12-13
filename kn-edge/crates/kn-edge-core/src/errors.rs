@@ -60,6 +60,10 @@ pub enum EdgeError {
     PolicyDenied(String),
     /// `403`: a disallowed CORS origin.
     InvalidCors,
+    /// `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/02 R28, C12): a credential bound to a non-root
+    /// org node, on an edge-verified route outside [`crate::tree_guard::NON_ROOT_ROUTES`]. Not a
+    /// route-check decision: never an `access.denied` event, never confirmed against core.
+    OrgNodeNotEnforced,
     /// `404 TENANT_NOT_FOUND` for this slug.
     TenantNotFound(String),
     /// `404 NOT_FOUND`: no route for this method and path.
@@ -131,7 +135,8 @@ impl EdgeError {
             EdgeError::InsufficientPermissions(_)
             | EdgeError::AccessDenied
             | EdgeError::PolicyDenied(_)
-            | EdgeError::InvalidCors => StatusCode::FORBIDDEN,
+            | EdgeError::InvalidCors
+            | EdgeError::OrgNodeNotEnforced => StatusCode::FORBIDDEN,
             EdgeError::TenantNotFound(_) | EdgeError::NotFound { .. } => StatusCode::NOT_FOUND,
             EdgeError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             EdgeError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
@@ -162,6 +167,7 @@ impl EdgeError {
             | EdgeError::AccessDenied
             | EdgeError::PolicyDenied(_)
             | EdgeError::InvalidCors => "FORBIDDEN",
+            EdgeError::OrgNodeNotEnforced => "ORG_NODE_NOT_ENFORCED",
             EdgeError::TenantNotFound(_) => "TENANT_NOT_FOUND",
             EdgeError::NotFound { .. } => "NOT_FOUND",
             EdgeError::MethodNotAllowed { .. } => "METHOD_NOT_ALLOWED",
@@ -196,6 +202,9 @@ impl EdgeError {
             }
             EdgeError::AccessDenied | EdgeError::PolicyDenied(_) => "Access denied".into(),
             EdgeError::InvalidCors => "Invalid CORS request".into(),
+            EdgeError::OrgNodeNotEnforced => {
+                "This route is not available at the org node your sign-in is bound to".into()
+            }
             EdgeError::TenantNotFound(slug) => format!("Tenant not found: {slug}"),
             EdgeError::NotFound { method, path } => format!("No route for {method} {path}"),
             EdgeError::MethodNotAllowed { method, .. } => format!("Method {method} is not allowed"),
@@ -525,6 +534,7 @@ mod tests {
             EdgeError::AccessDenied,
             EdgeError::PolicyDenied("platform:1".into()),
             EdgeError::InvalidCors,
+            EdgeError::OrgNodeNotEnforced,
             EdgeError::TenantNotFound("acme".into()),
             EdgeError::NotFound {
                 method: "GET".into(),

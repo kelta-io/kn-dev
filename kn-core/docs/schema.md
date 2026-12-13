@@ -437,6 +437,41 @@ lock (`TenantTx::lock_org_tree`, advisory class `0x6B6E_6F74`) before any row lo
 closure exact: a create inserts the node's rows, a move deletes the subtree's rows to its old
 ancestors and inserts them to its new ones, a delete (of a leaf) removes the leaf's rows.
 
+### Org assignments (migration 0130, kn-dev spec p9/02)
+
+| Table | Holds |
+|---|---|
+| `org_assignment` | the `org-assignments` data rows: a profile a user holds at a node. `user_id` (→ `platform_user`), `org_node_id` (→ `org_node`), `profile_id` (→ `profile`), each `(tenant_id, …)` and restrict; `status` (`ACTIVE`/`SUSPENDED`), `last_used_at`; `UNIQUE (tenant_id, user_id, org_node_id)`; `ix_org_assignment_node`. The row at the root (`org_node_id = tenant_id`) is the user's **root assignment**. |
+
+Columns added: `org_node.access_cutoff_at` (R34: the trigger `org_node_cutoff` stamps it at the
+write's clock when a node becomes `SUSPENDED`, and core's `org-nodes` effect when a node moves under a
+suspended ancestor; never cleared) and `personal_access_token.org_assignment_id`, `org_node_id`
+(R24: the token's binding; partial indexes on the live rows).
+
+**`platform_user.profile_id` is a projection** (C2). Its one writer is the trigger
+`org_assignment_project()` on `org_assignment`: on a root row it sets the column to the row's profile
+while the row is `ACTIVE`, and to null when the row is suspended or deleted, under the
+transaction-local flag `kn.profile_projection`; `platform_user_profile_projection` refuses any other
+write of a non-null value (`schema::tests::profile_id_has_one_writer`,
+`another_trigger_cannot_write_profile_id`). So every reader that means tenant-wide authority (the
+last-platform-admin counts, the lockout triggers of migrations 0091 and 0097) counts only a live root
+assignment. The same trigger bumps the user's `identity_user_security.user_epoch` on every
+assignment write, and a root row's status change or delete needs the users write's early admin
+guard. `org_assignment_before` refuses a change of `user_id` or `org_node_id`; the
+`org_assignment_delegation_profile` and `org_assignment_service_profile` triggers keep a delegation
+profile on no assignment and a service profile on its own `SERVICE` principal's root only.
+`kn_core::scans::profile_id_readers_are_classified` lists every Rust reader of the column.
+
+The post-migrate step `create-root-assignments` (after `create-org-tree-roots`) gives each tenant's
+users that have a profile and no root assignment theirs, then binds the tenant's unbound PATs to
+their owners' roots and revokes the rest (reason `assignment-removed`), one `TenantTx` per tenant; a
+tenant without a root fails the step.
+
+Test databases only: `migrate()` in `testing.rs` also runs `src/testing/assignments.sql` as the
+superuser, into the schema `kn_test`: a user's first root assignment written by
+`core_org_tree::assignments::write_root` takes the id kn-service's `TestSigner` signs by default,
+and `kn_test.root_profile`, `pre_slice` and `raw_profile` are the fixtures' profile writes.
+
 ## Export guards (spec p2/20)
 
 `public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are

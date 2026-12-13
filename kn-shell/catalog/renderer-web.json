@@ -176,6 +176,7 @@
     "shell.api-tokens",
     "shell.density",
     "shell.sign-out",
+    "shell.switch-assignment",
     "shell.switch-workspace",
     "shell.theme-mode"
   ],

@@ -745,11 +745,12 @@ async fn provisioned_user(
     answer: &Provisioned,
 ) -> Result<(LoginMatch, uuid::Uuid), Stop> {
     let link = provision::link(state, attempt, ctx, who, &answer.user).await?;
-    let principal = link::admit_user(state, ctx, method, answer.user.user_id).await?;
+    let (principal, assignments) = link::admit_user(state, ctx, method, answer.user.user_id).await?;
     let user = LoginMatch {
         profile_id: principal.profile_id,
         profile_name: principal.profile_name.clone(),
         user_type: principal.user_type.clone(),
+        assignments,
         ..answer.user.login_match()
     };
     Ok((user, link))
@@ -828,7 +829,16 @@ async fn complete(
         audit: staged,
         ..
     } = proven;
-    let decision = crate::mfa::decide(&mut tx, &lock, method, user.profile_name.as_deref(), who.idp_amr)
+    // Kn-dev spec p9/02 R33: the rule of the assignment the grant will be bound to.
+    let profile = crate::assignments::mfa_profile(
+        method,
+        &user.user_type,
+        &user.assignments,
+        pending.value.org_assignment,
+        true,
+        user.profile_name.as_deref(),
+    );
+    let decision = crate::mfa::decide(&mut tx, &lock, method, profile, who.idp_amr)
         .await
         .map_err(|_| Stop::Unavailable)?;
     let done = match decision {
@@ -959,10 +969,11 @@ async fn confirm_page(
 ) -> Response {
     let (state, ctx) = (taken.state, taken.ctx);
     let base = extra(&fed.provider, &fed.method);
-    // The password kind must be offered to the user (else `method-not-offered`).
+    // The password kind must be offered to the user (else `method-not-offered`): it allows one of
+    // the user's live assignments (kn-dev spec p9/02 R33).
     if !data
         .password_method()
-        .is_some_and(|m| m.offers(&user.user_type, user.profile_name.as_deref()))
+        .is_some_and(|m| crate::assignments::allows_any(m, &user.user_type, &user.assignments))
     {
         return taken
             .refuse(Stop::Refused(reasons::NOT_OFFERED, Some(user.user_id)), base)
@@ -1191,6 +1202,7 @@ async fn confirm_attempt(
         method: FEDERATION,
         password_method: data.password_method(),
         federation: Some(&federation),
+        assignment: None,
     };
     // Step 3: the password path of p5/02 and 09a, exactly.
     let checked = signin::check_password(&state, &attempt, &ctx, &tenant_values, &request.email, password, how).await;

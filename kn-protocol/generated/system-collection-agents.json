@@ -537,6 +537,22 @@
     },
     {
       "agent": {
+        "detail": "An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-assignments",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "source": "collections/org-assignments.json"
+    },
+    {
+      "agent": {
         "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
         "read": true,
         "write": "plan"

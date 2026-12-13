@@ -1,0 +1,459 @@
+//! The pick (kn-dev spec p9/02 R11 to R14, R33) and the picker (R12).
+//!
+//! - [`pick`]: run by [`crate::consent::step`] before consent, for every interactive path. It
+//!   reads the user's live assignments (core's lookup, `user-lookup.v1` `assignments`) and the
+//!   session's sign-in method, then binds (a) the picker's choice, (b) the last used, or (c) the
+//!   one the method allows; else the picker. No live assignment the method allows is R13's
+//!   `access_denied` "No active assignment"; `prompt=none` that needs the picker is R14's
+//!   `account_selection_required`. A pick whose profile needs a second factor the session lacks
+//!   (R33) signs in again for that assignment: a new pending request with `orgAssignment`, whose
+//!   MFA step is judged on its profile.
+//! - **The request** ([`AssignmentRequest`]): `a.<sha256(id)>` in `KN_IDENTITY_PENDING`, bound
+//!   to the session cookie as a consent request is (spec p5/09 C5), single use.
+//! - **The page** (`GET I/assignment-picker?request=<id>`) and **the post**
+//!   (`POST I/assignment-picker`, form `assignment_request`, `org_assignment`): the post
+//!   re-reads the live assignments; an id that is not one the method allows, another browser's
+//!   request or an expired one answers the page's `400` and spends nothing; a used one answers
+//!   `400`. Then the step again with the choice.
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{Chosen, allowed, default_pick, needs_step_up};
+use crate::clients::Client;
+use crate::consent::{BoundTo, Refused, StepError, StepInput, browser_session, from_the_page, refused};
+use crate::core_client::sign_in::SignInMethod;
+use crate::core_client::{CoreError, LiveAssignment, LoginMatch};
+use crate::oidc::authorize::redirect_with;
+use crate::oidc::claims::Subject;
+use crate::oidc::{Grant, PENDING_OVERHEAD_BYTES, Pending, pending_key};
+use crate::pages::read::tenant_pages;
+use crate::pages::{PickerForm, PickerRow};
+use crate::session::{self, Session};
+use crate::store::kv::{Bucket, Expires, KvError};
+use crate::util::{random_token, sha256_hex};
+use crate::web::{AppState, Identity, TenantCtx, pairs, redirect, resolve, single};
+
+/// The page's path under the issuer.
+pub const PAGE: &str = "/assignment-picker";
+/// R13's `error_description`.
+pub const NO_ACTIVE_ASSIGNMENT: &str = "No active assignment";
+
+/// Room for a picker request's fixed fields beyond the grant.
+const REQUEST_OVERHEAD_BYTES: usize = 2048;
+
+/// The KV key of a picker request id.
+pub fn request_key(id: &str) -> String {
+    format!("a.{}", sha256_hex(id.as_bytes()))
+}
+
+/// A picker request in `KN_IDENTITY_PENDING` (`a.<sha256(id)>`, R12): what the step needs to run
+/// again with the choice. It holds no token and no code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignmentRequest {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// The signed-in user.
+    pub user_id: Uuid,
+    /// The KV key of the session the request came from.
+    pub session_key: String,
+    /// That session's public id.
+    pub public_sid: Uuid,
+    /// The request's `max_age`.
+    pub max_age: Option<u64>,
+    /// The SHA-256 of the session cookie value `{user}.{id}`.
+    pub binding: String,
+    /// The checked grant.
+    pub grant: Grant,
+    /// `prompt=consent` was asked.
+    pub prompt_consent: bool,
+    /// The original authorization request.
+    pub authorize_url: String,
+    /// The end.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for AssignmentRequest {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// What the pick decided.
+#[derive(Debug)]
+pub enum Picked {
+    /// The subject bound to the chosen assignment, with its profile.
+    Bound(Box<(Subject, Chosen)>),
+    /// A location to answer instead: the picker, a step-up sign-in, or the client's redirect URI
+    /// with an error.
+    Answer(String),
+}
+
+/// The sign-in method that signed `session` in (R33): its `auth-methods` row, or the password
+/// method for a password session. `None` when it is no longer enabled.
+pub(crate) async fn method_of(
+    state: &Identity,
+    ctx: &TenantCtx,
+    method: Option<&str>,
+) -> Result<Option<SignInMethod>, StepError> {
+    let data = crate::pages::read::sign_in_data(state, ctx, &[])
+        .await
+        .map_err(|_| StepError::Unavailable)?;
+    Ok(match method {
+        Some(name) => data.methods.iter().find(|m| m.name == name).cloned(),
+        None => data.password_method().cloned(),
+    })
+}
+
+/// Core's lookup of `user` by `email`, with its live assignments. `None` when it names no active
+/// user, or another one.
+pub(crate) async fn live_of(
+    state: &Identity,
+    ctx: &TenantCtx,
+    user: Uuid,
+    email: Option<&str>,
+) -> Result<Option<LoginMatch>, StepError> {
+    let Some(email) = email else {
+        return Ok(None);
+    };
+    match state.core.lookup(ctx.id(), email).await {
+        Ok(found) if found.user_id == user => Ok(Some(found)),
+        Ok(_) | Err(CoreError::NotFound) => Ok(None),
+        Err(CoreError::Unavailable(_)) => Err(StepError::Unavailable),
+    }
+}
+
+/// The client's redirect URI with `error` (R13, R14); a URL client's is the error page (kn-dev
+/// spec p8/07 C11).
+fn error_location(
+    ctx: &TenantCtx,
+    client: &Client,
+    grant: &Grant,
+    error: &str,
+    description: &str,
+) -> Result<Picked, StepError> {
+    if client.url.is_some() {
+        return Err(StepError::UnknownClient);
+    }
+    let mut params = vec![("error", error), ("error_description", description)];
+    if let Some(s) = grant.state.as_deref() {
+        params.push(("state", s));
+    }
+    params.push(("iss", ctx.issuer.as_str()));
+    Ok(Picked::Answer(redirect_with(&grant.redirect_uri, &params)))
+}
+
+/// R11: the assignment of the code `step` is about to issue.
+///
+/// # Errors
+///
+/// [`StepError`].
+pub async fn pick(
+    state: &Identity,
+    ctx: &TenantCtx,
+    client: &Client,
+    grant: &Grant,
+    subject: Subject,
+    input: &StepInput<'_>,
+) -> Result<Picked, StepError> {
+    let at = state.clock.now();
+    let found = live_of(state, ctx, subject.user_id, subject.email.as_deref()).await?;
+    let method = method_of(state, ctx, input.session.auth_method.as_deref()).await?;
+    let (Some(found), Some(method)) = (found, method) else {
+        return error_location(ctx, client, grant, "access_denied", NO_ACTIVE_ASSIGNMENT);
+    };
+    let allows = |a: &LiveAssignment| allowed(&method, &found.user_type, a);
+    // R13: none the method allows.
+    if !found.assignments.iter().any(allows) {
+        return error_location(ctx, client, grant, "access_denied", NO_ACTIVE_ASSIGNMENT);
+    }
+    let chosen = match input.pick {
+        Some(id) => found.assignments.iter().find(|a| a.id == id && allows(a)),
+        None if input.select_account => None,
+        None => default_pick(&found.assignments, allows, true),
+    };
+    let Some(chosen) = chosen else {
+        // R14.
+        if input.prompt_none {
+            return error_location(
+                ctx,
+                client,
+                grant,
+                "account_selection_required",
+                "Choose where to work.",
+            );
+        }
+        return picker_request(state, ctx, grant, input).await.map(Picked::Answer);
+    };
+    // R33: a profile whose MFA rule the session has not met signs in again for it.
+    if needs_step_up(&method, &chosen.profile_name, &input.session.amr) {
+        if input.prompt_none {
+            return error_location(
+                ctx,
+                client,
+                grant,
+                "interaction_required",
+                "A second factor is required.",
+            );
+        }
+        return step_up(state, ctx, grant, &subject, input, chosen.id)
+            .await
+            .map(Picked::Answer);
+    }
+    let chosen = Chosen::of(chosen, at);
+    let subject = subject.bound(chosen.pick, Some(chosen.profile_id), Some(chosen.profile_name.clone()));
+    Ok(Picked::Bound(Box::new((subject, chosen))))
+}
+
+/// The picker: a request bound to this browser, and the page's location.
+async fn picker_request(
+    state: &Identity,
+    ctx: &TenantCtx,
+    grant: &Grant,
+    input: &StepInput<'_>,
+) -> Result<String, StepError> {
+    let values = state.settings.platform();
+    let ttl = values.pending_ttl();
+    let id = random_token();
+    let user = match session::parse(input.cookie_value) {
+        Some(session::CookieValue::Session { user, .. }) => user,
+        _ => return Err(StepError::Unavailable),
+    };
+    let request = AssignmentRequest {
+        tenant_id: ctx.id(),
+        user_id: user,
+        session_key: input.session_key.to_owned(),
+        public_sid: input.session.public_sid,
+        max_age: input.max_age,
+        binding: session::binding(input.cookie_value),
+        grant: grant.clone(),
+        prompt_consent: input.prompt_consent,
+        authorize_url: input.authorize_url.to_owned(),
+        expires_at: state.clock.now() + ttl,
+    };
+    let max_bytes = values.max_request_bytes() + REQUEST_OVERHEAD_BYTES;
+    state
+        .kv
+        .create(Bucket::Pending, &request_key(&id), &request, ttl, max_bytes)
+        .await
+        .map_err(|_| StepError::Unavailable)?;
+    Ok(redirect_with(&ctx.url(PAGE), &[("request", &id)]))
+}
+
+/// R33: the sign-in form again, for `assignment`: a pending request bound to this browser whose
+/// MFA step is judged on that assignment's profile, and whose step binds it.
+async fn step_up(
+    state: &Identity,
+    ctx: &TenantCtx,
+    grant: &Grant,
+    subject: &Subject,
+    input: &StepInput<'_>,
+    assignment: Uuid,
+) -> Result<String, StepError> {
+    let values = state.settings.platform();
+    let ttl = values.pending_ttl();
+    let id = random_token();
+    let pending = Pending {
+        tenant_id: ctx.id(),
+        grant: grant.clone(),
+        login_hint: subject.email.clone(),
+        binding: session::binding(input.cookie_value),
+        authorize_url: input.authorize_url.to_owned(),
+        expires_at: state.clock.now() + ttl,
+        prompt_login: true,
+        select_account: false,
+        org_assignment: Some(assignment),
+        max_age: input.max_age,
+        prompt_consent: input.prompt_consent,
+        password_reset: false,
+    };
+    let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES;
+    match state
+        .kv
+        .create(Bucket::Pending, &pending_key(&id), &pending, ttl, max_bytes)
+        .await
+    {
+        Ok(_) => Ok(format!("{}?auth_request={id}", ctx.url("/login"))),
+        Err(_) => Err(StepError::Unavailable),
+    }
+}
+
+/// A request that passed every browser check, and its session.
+struct Checked {
+    read: crate::store::kv::Read<AssignmentRequest>,
+    session: Session,
+}
+
+async fn check(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, id: &str) -> Result<Checked, Refused> {
+    let read = match state
+        .kv
+        .read::<AssignmentRequest>(Bucket::Pending, &request_key(id), state.clock.now())
+        .await
+    {
+        Ok(Some(read)) => read,
+        Ok(None) => return Err(Refused::Page),
+        Err(_) => return Err(Refused::Unavailable),
+    };
+    let request = &read.value;
+    if request.tenant_id != ctx.id() {
+        return Err(Refused::Page);
+    }
+    let session = browser_session(
+        state,
+        ctx,
+        headers,
+        &BoundTo {
+            user: request.user_id,
+            session_key: &request.session_key,
+            public_sid: request.public_sid,
+            binding: &request.binding,
+            max_age: request.max_age,
+        },
+    )
+    .await?;
+    Ok(Checked { read, session })
+}
+
+/// The user's live assignments and the session's method, read again.
+async fn current(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result<(LoginMatch, SignInMethod), Refused> {
+    let user = checked.read.value.user_id;
+    let principal = match state.core.principal(ctx.id(), user).await {
+        Ok(p) if p.status == "ACTIVE" => p,
+        Ok(_) | Err(CoreError::NotFound) => return Err(Refused::Page),
+        Err(CoreError::Unavailable(_)) => return Err(Refused::Unavailable),
+    };
+    let unavailable = |_| Refused::Unavailable;
+    let found = live_of(state, ctx, user, principal.email.as_deref())
+        .await
+        .map_err(unavailable)?
+        .ok_or(Refused::Page)?;
+    let method = method_of(state, ctx, checked.session.auth_method.as_deref())
+        .await
+        .map_err(unavailable)?
+        .ok_or(Refused::Page)?;
+    Ok((found, method))
+}
+
+/// `GET I/assignment-picker?request=<id>` (R12).
+pub async fn page(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let ctx = match resolve(&state, &headers, &method, &uri, &slug) {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let query = pairs(uri.query().unwrap_or_default());
+    let Ok(Some(id)) = single(&query, "request") else {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    };
+    let checked = match check(&state, &ctx, &headers, id).await {
+        Ok(checked) => checked,
+        Err(why) => return refused(&state, &ctx, &headers, why).await,
+    };
+    let (found, method) = match current(&state, &ctx, &checked).await {
+        Ok(current) => current,
+        Err(why) => return refused(&state, &ctx, &headers, why).await,
+    };
+    let rows: Vec<PickerRow> = found
+        .assignments
+        .iter()
+        .map(|a| PickerRow {
+            id: a.id.to_string(),
+            node: a.org_node_name.clone(),
+            node_type: a.org_node_type_display_name.clone(),
+            profile: a.profile_name.clone(),
+            allowed: allowed(&method, &found.user_type, a),
+        })
+        .collect();
+    let action = ctx.path(PAGE);
+    let pages = tenant_pages(&state, &ctx, &headers).await;
+    pages.assignment_picker(&PickerForm {
+        action: &action,
+        request: id,
+        email: &found.email,
+        rows: &rows,
+        redirect_target: &crate::consent::form_target(&checked.read.value.grant.redirect_uri),
+    })
+}
+
+/// `POST I/assignment-picker` (form body `assignment_request`, `org_assignment`; R12).
+pub async fn choose(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let ctx = match resolve(&state, &headers, &method, &uri, &slug) {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
+    if !from_the_page(&headers, &ctx.issuer) {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    }
+    let form = pairs(&body);
+    let (Ok(Some(id)), Ok(Some(choice))) = (single(&form, "assignment_request"), single(&form, "org_assignment"))
+    else {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    };
+    let Ok(choice) = Uuid::parse_str(choice) else {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    };
+    let checked = match check(&state, &ctx, &headers, id).await {
+        Ok(checked) => checked,
+        Err(why) => return refused(&state, &ctx, &headers, why).await,
+    };
+    // The live assignments again: a choice that is not one the method allows spends nothing.
+    let (found, method) = match current(&state, &ctx, &checked).await {
+        Ok(current) => current,
+        Err(why) => return refused(&state, &ctx, &headers, why).await,
+    };
+    if !found
+        .assignments
+        .iter()
+        .any(|a| a.id == choice && allowed(&method, &found.user_type, a))
+    {
+        return refused(&state, &ctx, &headers, Refused::Page).await;
+    }
+    // Taken at the revision read: two posts give one outcome.
+    match state
+        .kv
+        .take(Bucket::Pending, &request_key(id), checked.read.revision)
+        .await
+    {
+        Ok(()) => {}
+        Err(KvError::Conflict) => return refused(&state, &ctx, &headers, Refused::Page).await,
+        Err(_) => return refused(&state, &ctx, &headers, Refused::Unavailable).await,
+    }
+    let request = &checked.read.value;
+    let spec = crate::oidc::signin::cookie_spec(&state, &ctx, &state.settings.platform());
+    let cookie_value = session::read_cookie(&headers, &spec.name).unwrap_or_default();
+    let input = StepInput {
+        grant: &request.grant,
+        prompt_none: false,
+        prompt_consent: request.prompt_consent,
+        max_age: request.max_age,
+        session: &checked.session,
+        session_key: &request.session_key,
+        cookie_value: &cookie_value,
+        select_account: false,
+        pick: Some(choice),
+        authorize_url: &request.authorize_url,
+    };
+    let subject = crate::oidc::signin::subject_of_match(&found);
+    match crate::consent::step(&state, &ctx, subject, input).await {
+        Ok(location) => redirect(StatusCode::SEE_OTHER, &location),
+        Err(StepError::UnknownClient) => refused(&state, &ctx, &headers, Refused::Page).await,
+        Err(StepError::Unavailable) => refused(&state, &ctx, &headers, Refused::Unavailable).await,
+    }
+}

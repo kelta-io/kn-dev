@@ -21,7 +21,14 @@ async fn initialized(pool: PgPoolOptions, connect: PgConnectOptions) -> (TestDat
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,profile_id,updated_at) VALUES($1,$2,'first@example.test','INTERNAL','ACTIVE',$3,now())").bind(u).bind(t.as_uuid()).bind(p).execute(tx.conn()).await.unwrap();
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'first@example.test','INTERNAL','ACTIVE',now())").bind(u).bind(t.as_uuid()).execute(tx.conn()).await.unwrap();
+    sqlx::query("SELECT kn_test.root_profile($2, $1, $3)")
+        .bind(u)
+        .bind(t.as_uuid())
+        .bind(p)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     (tdb, db, TenantScope::new(t, SchemaName::parse(&schema).unwrap()), p, u)
 }
@@ -115,7 +122,15 @@ async fn profile_and_grant_epochs_are_transactional_and_unrelated_user_edits_do_
     let before = stamp(&db, &scope, u).await;
     let mut tx = db.begin_tenant(&scope).await.unwrap();
     tx.security_metadata_exclusive(scope.id()).await.unwrap();
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,profile_id,updated_at) VALUES($1,$2,'other@example.test','INTERNAL','ACTIVE',$3,now())").bind(Uuid::now_v7()).bind(scope.id().as_uuid()).bind(p).execute(tx.conn()).await.unwrap();
+    let other = Uuid::now_v7();
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'other@example.test','INTERNAL','ACTIVE',now())").bind(other).bind(scope.id().as_uuid()).execute(tx.conn()).await.unwrap();
+    sqlx::query("SELECT kn_test.root_profile($2, $1, $3)")
+        .bind(other)
+        .bind(scope.id().as_uuid())
+        .bind(p)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(before, stamp(&db, &scope, u).await);
     let mut tx = db.begin_tenant(&scope).await.unwrap();
@@ -702,14 +717,19 @@ async fn subjects_return_conservative_facts_for_ineligible_targets_and_missing_e
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query(
-        "UPDATE platform_user SET status='INACTIVE',user_type='PORTAL',profile_id=NULL WHERE tenant_id=$1 AND id=$2",
-    )
-    .bind(h.b.uuid())
-    .bind(h.b.admin)
-    .execute(tx.conn())
-    .await
-    .unwrap();
+    // No profile: the root assignment goes (kn-dev spec p9/02 C2, the column is its projection).
+    sqlx::query("DELETE FROM org_assignment WHERE tenant_id=$1 AND org_node_id=$1 AND user_id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE platform_user SET status='INACTIVE',user_type='PORTAL' WHERE tenant_id=$1 AND id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     sqlx::query("UPDATE tenant SET status='SUSPENDED' WHERE id=$1")
         .bind(h.b.uuid())
         .execute(tx.conn())
@@ -866,7 +886,7 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query("UPDATE platform_user SET profile_id=$3 WHERE tenant_id=$1 AND id=$2")
+    sqlx::query("SELECT kn_test.root_profile($1, $2, $3)")
         .bind(h.b.uuid())
         .bind(h.b.admin)
         .bind(standard)
@@ -891,7 +911,7 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
         .execute(tx.conn())
         .await
         .unwrap();
-    sqlx::query("UPDATE platform_user SET profile_id=$3 WHERE tenant_id=$1 AND id=$2")
+    sqlx::query("SELECT kn_test.root_profile($1, $2, $3)")
         .bind(h.b.uuid())
         .bind(h.b.admin)
         .bind(original)
@@ -1028,7 +1048,7 @@ async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_fir
                 )
             };
             let now = jiff::Timestamp::now().as_second();
-            let assertion=h.running.signer.sign_claims(&json!({"iss":kn_service::assertion::ISSUER,"aud":crate::AUDIENCE,"iat":now,"exp":now+30,"tid":tenant.uuid(),"sub":actor,"amr":amr,"htm":"POST","htu":path}));
+            let assertion=h.running.sign_bound(&json!({"iss":kn_service::assertion::ISSUER,"aud":crate::AUDIENCE,"iat":now,"exp":now+30,"tid":tenant.uuid(),"sub":actor,"amr":amr,"htm":"POST","htu":path}));
             let response = h
                 .http
                 .post(h.running.url(&path))

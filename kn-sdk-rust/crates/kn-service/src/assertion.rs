@@ -113,6 +113,10 @@ pub struct Assertion {
     pub subject: Option<Uuid>,
     /// `amr`: present exactly when `subject` is.
     pub amr: Option<Amr>,
+    /// `nid` and `aid` (kn-dev spec p9/02 R26, C13): the org node and the assignment the
+    /// credential is bound to, present exactly when `subject` is. A service that reads the tree
+    /// takes the caller's profile from this assignment, never from the token.
+    pub binding: Option<Binding>,
     /// `act`: the install's service principal a delegated token acts through (kn-dev spec p5/01
     /// C14); present exactly when `amr` is `delegated`, and never `subject`.
     pub actor: Option<Uuid>,
@@ -138,6 +142,24 @@ pub struct Assertion {
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
     /// signature.
     pub client_ip: Option<IpAddr>,
+}
+
+/// The org-tree binding of a signed-in request (kn-dev spec p9/02 R26, C13): the assertion's
+/// `nid` (the bound node) and `aid` (the bound assignment). A re-created assignment at the same
+/// node has another id, so `aid` never stands for a removed one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Binding {
+    /// `nid`: the org node of the credential's assignment. The tenant's root has the tenant's id.
+    pub node: Uuid,
+    /// `aid`: the assignment the credential is bound to.
+    pub assignment: Uuid,
+}
+
+impl Binding {
+    /// Whether the binding is at the tenant's root node (whose id is the tenant's, spec p9/01 C2).
+    pub fn is_root(&self, tenant: Uuid) -> bool {
+        self.node == tenant
+    }
 }
 
 /// The credential a request was authenticated with, as the edge saw it (spec p2/02 E10, kn-dev
@@ -459,6 +481,19 @@ impl Verifier {
             (Some(_), _) => return Err(AssertionError::Malformed("act needs amr delegated")),
         };
 
+        // And `nid` with `aid`, exactly with `sub` (kn-dev spec p9/02 C13): an assertion with a
+        // subject and no binding comes from an edge that predates the org tree and is refused.
+        let binding = match (claims.nid.as_deref(), claims.aid.as_deref(), subject) {
+            (None, None, None) => None,
+            (Some(nid), Some(aid), Some(_)) => {
+                let node = Uuid::try_parse(nid).map_err(|_| AssertionError::Malformed("nid is not a UUID"))?;
+                let assignment = Uuid::try_parse(aid).map_err(|_| AssertionError::Malformed("aid is not a UUID"))?;
+                Some(Binding { node, assignment })
+            }
+            (_, _, Some(_)) => return Err(AssertionError::Malformed("sub needs nid and aid")),
+            (_, _, None) => return Err(AssertionError::Malformed("nid and aid need sub")),
+        };
+
         // 12. Method. 13. Path and query, exactly.
         if claims.htm.as_deref() != Some(method.as_str()) {
             return Err(AssertionError::MethodMismatch);
@@ -543,6 +578,7 @@ impl Verifier {
             tenant,
             subject,
             amr,
+            binding,
             actor,
             issued_at: iat,
             expires_at: exp,
@@ -582,6 +618,8 @@ struct Claims {
     htm: Option<String>,
     htu: Option<String>,
     act: Option<String>,
+    nid: Option<String>,
+    aid: Option<String>,
     cexp: Option<i64>,
     cjti: Option<String>,
     cpid: Option<String>,
@@ -612,12 +650,25 @@ pub mod testing {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{Amr, AssertionKeys, ISSUER, thumbprint};
+    use super::{Amr, AssertionKeys, Binding, ISSUER, thumbprint};
+
+    /// The binding a [`TestSigner`] puts beside a subject unless it was [`TestSigner::bound`]
+    /// (kn-dev spec p9/02 C13): the tenant's root node (whose id is the tenant's) and a stand-in
+    /// assignment id derived from the subject, the same on every call. A service that reads the
+    /// tree (kn-core) binds the real assignment instead.
+    pub fn default_binding(tenant: Uuid, subject: Uuid) -> Binding {
+        Binding {
+            node: tenant,
+            assignment: Uuid::from_u128(subject.as_u128() ^ 0x0000_0000_0000_0000_0000_a55a_a55a_a55a),
+        }
+    }
 
     /// Signs assertions with a random P-256 key.
+    #[derive(Clone)]
     pub struct TestSigner {
         key: SigningKey,
         kid: String,
+        binding: Option<Binding>,
     }
 
     impl Default for TestSigner {
@@ -631,7 +682,41 @@ pub mod testing {
         pub fn new() -> Self {
             let key = SigningKey::generate();
             let kid = thumbprint(&p256::PublicKey::from(key.verifying_key()));
-            Self { key, kid }
+            Self {
+                key,
+                kid,
+                binding: None,
+            }
+        }
+
+        /// This signer (the same key), putting `binding` as `nid` and `aid` beside every subject
+        /// its `for_*` methods sign, in place of [`default_binding`].
+        pub fn bound(&self, binding: Binding) -> Self {
+            Self {
+                binding: Some(binding),
+                ..self.clone()
+            }
+        }
+
+        /// `claims` with `nid` and `aid` added when they carry `sub` and no `nid`, then signed:
+        /// every `for_*` method signs through it. [`TestSigner::sign_claims`] adds nothing.
+        fn sign_request(&self, mut claims: serde_json::Value) -> String {
+            if let Some(object) = claims.as_object_mut()
+                && !object.contains_key("nid")
+                && let Some(subject) = object
+                    .get("sub")
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::try_parse(v).ok())
+                && let Some(tenant) = object
+                    .get("tid")
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::try_parse(v).ok())
+            {
+                let binding = self.binding.unwrap_or_else(|| default_binding(tenant, subject));
+                object.insert("nid".to_owned(), json!(binding.node.to_string()));
+                object.insert("aid".to_owned(), json!(binding.assignment.to_string()));
+            }
+            self.sign_claims(&claims)
         }
 
         /// The public key as an SPKI `PUBLIC KEY` PEM block, for `KN_ASSERTION_PUBLIC_KEYS`.
@@ -697,7 +782,7 @@ pub mod testing {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
                 object.insert("amr".to_owned(), json!("oidc"));
             }
-            self.sign_claims(&claims)
+            self.sign_request(claims)
         }
 
         /// [`TestSigner::for_request`] for `subject` signed in by `amr` (`pat` or `service`
@@ -714,7 +799,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -741,7 +826,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -770,7 +855,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -799,7 +884,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -830,7 +915,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -874,7 +959,7 @@ pub mod testing {
                 object.insert("sub".to_owned(), json!(subject.to_string()));
                 object.insert("amr".to_owned(), json!("oidc"));
             }
-            self.sign_claims(&claims)
+            self.sign_request(claims)
         }
 
         /// A valid assertion for a `ws` handshake (spec p2/02 E10): [`TestSigner::for_request`]
@@ -891,7 +976,7 @@ pub mod testing {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            self.sign_claims(&json!({
+            self.sign_request(json!({
                 "iss": ISSUER,
                 "aud": aud,
                 "iat": now,
@@ -939,9 +1024,15 @@ mod tests {
             "tid": tenant().to_string(),
             "sub": user().to_string(),
             "amr": "pat",
+            "nid": tenant().to_string(),
+            "aid": assignment().to_string(),
             "htm": "GET",
             "htu": PATH,
         })
+    }
+
+    fn assignment() -> Uuid {
+        Uuid::parse_str("0190f0c4-0000-7000-8000-000000000003").unwrap()
     }
 
     fn with(mut claims: Value, key: &str, value: Value) -> Value {
@@ -949,8 +1040,15 @@ mod tests {
         claims
     }
 
+    /// `claims` without `key`; without `sub`, also without its binding (`nid`, `aid`), which
+    /// goes with it (kn-dev spec p9/02 C13).
     fn without(mut claims: Value, key: &str) -> Value {
-        claims.as_object_mut().unwrap().remove(key);
+        let object = claims.as_object_mut().unwrap();
+        object.remove(key);
+        if key == "sub" {
+            object.remove("nid");
+            object.remove("aid");
+        }
         claims
     }
 
@@ -1037,6 +1135,10 @@ mod tests {
                 tenant: tenant(),
                 subject: Some(user()),
                 amr: Some(Amr::Pat),
+                binding: Some(Binding {
+                    node: tenant(),
+                    assignment: assignment(),
+                }),
                 actor: None,
                 issued_at: NOW,
                 expires_at: NOW + 30,
@@ -1443,6 +1545,86 @@ mod tests {
                 Err(AssertionError::Malformed(_))
             ));
         }
+    }
+
+    /// kn-dev spec p9/02 C13, R26: `sub` needs both `nid` and `aid`, and neither comes without
+    /// `sub`; each is a UUID.
+    #[test]
+    fn sub_without_nid_or_aid_is_refused() {
+        let (signer, verifier) = setup();
+        let mut no_nid = claims();
+        no_nid.as_object_mut().unwrap().remove("nid");
+        let mut no_aid = claims();
+        no_aid.as_object_mut().unwrap().remove("aid");
+        let mut neither = claims();
+        neither.as_object_mut().unwrap().remove("nid");
+        neither.as_object_mut().unwrap().remove("aid");
+        let mut anonymous_bound = without(without(claims(), "sub"), "amr");
+        anonymous_bound
+            .as_object_mut()
+            .unwrap()
+            .insert("nid".into(), json!(tenant().to_string()));
+        anonymous_bound
+            .as_object_mut()
+            .unwrap()
+            .insert("aid".into(), json!(assignment().to_string()));
+        for (refused, reason) in [
+            (no_nid, "sub needs nid and aid"),
+            (no_aid, "sub needs nid and aid"),
+            (neither, "sub needs nid and aid"),
+            (anonymous_bound, "nid and aid need sub"),
+            (with(claims(), "nid", json!("root")), "nid is not a UUID"),
+            (with(claims(), "aid", json!("x")), "aid is not a UUID"),
+        ] {
+            match verify_at(&verifier, &signer.sign_claims(&refused), NOW) {
+                Err(AssertionError::Malformed(said)) => assert_eq!(said, reason, "{refused}"),
+                other => panic!("{refused}: {other:?}"),
+            }
+        }
+        let bound = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+        assert_eq!(
+            bound.binding,
+            Some(Binding {
+                node: tenant(),
+                assignment: assignment()
+            })
+        );
+        assert!(bound.binding.unwrap().is_root(tenant()));
+    }
+
+    /// The test signer binds every subject: the default binding, or the one it was bound to.
+    #[test]
+    fn the_test_signer_binds_every_subject() {
+        let (signer, verifier) = setup();
+        let path = "/acme/api/x";
+        let read = |token: String| {
+            verifier
+                .verify_at(&headers(&token), &Method::GET, &path.parse().unwrap(), now())
+                .unwrap()
+        };
+        let default = read(signer.for_request(AUD, tenant(), Some(user()), "GET", path));
+        assert_eq!(default.binding, Some(testing::default_binding(tenant(), user())));
+        let anonymous = read(signer.for_request(AUD, tenant(), None, "GET", path));
+        assert_eq!(anonymous.binding, None);
+        let at = Binding {
+            node: user(),
+            assignment: assignment(),
+        };
+        let bound = read(
+            signer
+                .bound(at)
+                .for_request_as(AUD, tenant(), user(), Amr::Pat, "GET", path),
+        );
+        assert_eq!(bound.binding, Some(at));
+    }
+
+    fn now() -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .try_into()
+            .unwrap()
     }
 
     #[test]

@@ -168,6 +168,13 @@ details! {
     /// `token.dpop-mismatch` (kn-dev spec p8/03 R8): a bound family's live token with another
     /// key's proof; its grant revoked.
     "token.dpop-mismatch" => TokenDpopMismatch { client_id: String, grants_revoked: u32 }
+    /// `session.assignment-switched` (kn-dev spec p9/02 R22): the client, and the old and new
+    /// assignment ids of the rebound grant.
+    "session.assignment-switched" => SessionAssignmentSwitched {
+        client_id: String,
+        from_assignment: Uuid,
+        to_assignment: Uuid,
+    }
     /// `device-session.revoked` (kn-dev spec p8/03 R22): `reason` `user` or `admin`.
     "device-session.revoked" => DeviceSessionRevoked { client_id: String, reason: String }
     /// `user.signed-out-everywhere` (kn-dev spec p8/03 R23).
@@ -342,6 +349,20 @@ details! {
     "org-node.updated" => OrgNodeUpdated { fields: Vec<String> }
     /// `org-node.deleted`: the deleted node's parent and type.
     "org-node.deleted" => OrgNodeDeleted { parent_id: Uuid, node_type: String }
+    /// `org-assignment.created` (kn-dev spec p9/02 R9): the user, node and profile ids, never a
+    /// name.
+    "org-assignment.created" => OrgAssignmentCreated { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-assignment.updated`: the ids (the new profile), which of `profile` and `status`
+    /// changed, and the status after a status change.
+    "org-assignment.updated" => OrgAssignmentUpdated {
+        user: Uuid,
+        org_node: Uuid,
+        profile: Uuid,
+        fields: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] status: Option<String>,
+    }
+    /// `org-assignment.deleted`: the removed assignment's ids.
+    "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
     /// `bulk-job.created` (kn-dev spec p6/09 C16): never the file name, a cell or a match value.
     "bulk-job.created" => BulkJobCreated {
         collection: String,

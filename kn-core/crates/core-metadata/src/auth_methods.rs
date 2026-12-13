@@ -79,6 +79,8 @@ pub const GUARDED: &[&str] = &[
     "profile-system-permissions",
     "permissions",
     "users",
+    // Kn-dev spec p9/02 R8: a root assignment is the user's tenant-wide profile.
+    "org-assignments",
 ];
 
 /// The user type every tenant keeps a method for.
