@@ -16,8 +16,8 @@
 //!   `grant_token` rows' `jti`): a sign-out, a refresh reuse or an RFC 7009 revocation ends the
 //!   delegated tokens minted from it. A delegated grant's user is its source's user, so the lock is
 //!   the right one;
-//! - `user-inactive` and `tenant-inactive` by [`Selector::User`] or [`Selector::UserCreatedBefore`]
-//!   also revoke the delegated grants in which the lock user is the acting principal
+//! - `user-inactive`, `user-anonymized` and `tenant-inactive` by [`Selector::User`] or
+//!   [`Selector::UserCreatedBefore`] also revoke the delegated grants in which the lock user is the acting principal
 //!   (`actor_user_id`). Their user is the caller, not the lock user: the mint holds both users'
 //!   locks, so this lock alone serializes the revoke with every mint the principal is in.
 //!
@@ -153,6 +153,8 @@ pub enum Reason {
     BindingMissing,
     /// A delegated grant sourced from an access token a switch revoked (R21, spec p5/01 C16).
     AssignmentSwitch,
+    /// Core anonymized the user (kn-dev spec p9/12 R50): the user rule erases its credentials.
+    UserAnonymized,
 }
 
 impl Reason {
@@ -187,11 +189,12 @@ impl Reason {
             Self::NodeSuspended => "node-suspended",
             Self::BindingMissing => "binding-missing",
             Self::AssignmentSwitch => "assignment-switch",
+            Self::UserAnonymized => "user-anonymized",
         }
     }
 
     /// Every reason.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::SignOut,
         Self::RefreshReuse,
         Self::CodeReuse,
@@ -220,6 +223,7 @@ impl Reason {
         Self::NodeSuspended,
         Self::BindingMissing,
         Self::AssignmentSwitch,
+        Self::UserAnonymized,
     ];
 }
 
@@ -389,10 +393,13 @@ impl Revocations {
             }
         }
         let acting = match (selector, reason) {
-            (Selector::User, Reason::UserInactive | Reason::TenantInactive) => Some(base(UPDATE_ACTING)),
-            (Selector::UserCreatedBefore(at), Reason::UserInactive | Reason::TenantInactive) => {
-                Some(base(UPDATE_ACTING_BEFORE).bind(crate::store::sql::micros_f64(at)))
+            (Selector::User, Reason::UserInactive | Reason::UserAnonymized | Reason::TenantInactive) => {
+                Some(base(UPDATE_ACTING))
             }
+            (
+                Selector::UserCreatedBefore(at),
+                Reason::UserInactive | Reason::UserAnonymized | Reason::TenantInactive,
+            ) => Some(base(UPDATE_ACTING_BEFORE).bind(crate::store::sql::micros_f64(at))),
             _ => None,
         };
         if let Some(acting) = acting {
@@ -593,22 +600,23 @@ mod tests {
     use super::{Reason, TokenReason};
 
     /// The newest `CHECK` of each `revoke_reason` lists exactly the stored values (kn-dev spec
-    /// p9/02 C8: migration `0019` redefines the grant's and adds the token's).
+    /// p9/02 C8: migration `0019` adds the token's; p9/12 R50: `0040` redefines the grant's).
     #[test]
     fn reasons_match_the_checks() {
-        let migration = include_str!("../../migrations/0019_org_assignments.sql");
-        let check = |name: &str| -> Vec<String> {
+        let tokens = include_str!("../../migrations/0019_org_assignments.sql");
+        let grants = include_str!("../../migrations/0040_user_anonymized.sql");
+        let check = |migration: &str, name: &str| -> Vec<String> {
             let start = migration.find(name).unwrap_or_else(|| panic!("{name}"));
             let rest = &migration[start..];
             let end = rest.find(')').unwrap_or(rest.len());
             rest[..end].split('\'').skip(1).step_by(2).map(str::to_owned).collect()
         };
-        let mut grant = check("CHECK (\n    revoke_reason IN (");
+        let mut grant = check(grants, "CHECK (\n    revoke_reason IN (");
         grant.sort();
         let mut stored: Vec<String> = Reason::ALL.iter().map(|r| r.as_str().to_owned()).collect();
         stored.sort();
         assert_eq!(grant, stored);
-        let mut token = check("revoke_reason text CHECK (revoke_reason IN (");
+        let mut token = check(tokens, "revoke_reason text CHECK (revoke_reason IN (");
         token.sort();
         let mut stored: Vec<String> = TokenReason::ALL.iter().map(|r| r.as_str().to_owned()).collect();
         stored.sort();

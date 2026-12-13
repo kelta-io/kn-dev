@@ -144,10 +144,29 @@ user in one `TenantTx` under the user lock:
 
 | Path | Trigger | What ends |
 |---|---|---|
-| User rule (`sweeps::user_rule`, `apply_user_rule`) | `kn.inval.principal.<userId>` on 09a's durable consumer `kn-identity-claim-links` (`claim::run_revocations`), and the gap sweep | `404` or not `ACTIVE`: everything (`user-inactive`). `ACTIVE`: what predates `statusChangedAt`; the session listing is skipped when the change is older than now − the **platform** `identity.session.max-age-seconds` (finding 21). Then 09a's claim-link rule (`claim::revoke_for_event`). |
+| User rule (`sweeps::user_rule`, `apply_user_rule`) | `kn.inval.principal.<userId>` on 09a's durable consumer `kn-identity-claim-links` (`claim::run_revocations`), and the gap sweep | `404` or not `ACTIVE`: everything (`user-inactive`). `ANONYMIZED` (kn-dev spec p9/12 R50): everything (`user-anonymized`), and in the same transaction `sql::erase::anonymized` deletes every credential and capability of the user (below). `ACTIVE`: what predates `statusChangedAt`; the session listing is skipped when the change is older than now − the **platform** `identity.session.max-age-seconds` (finding 21). Then 09a's claim-link rule (`claim::revoke_for_event`). |
 | Tenant rule (`sweeps::tenant_rule`) | `kn.config.tenants.>` on the durable work consumer `kn-identity-tenant-sweep` (`sweeps::run_tenant_sweep`, task `tenant sweep`); `/internal/tenants/{id}` read per event | `404` or not `ACTIVE`: everything of every user (`tenant-inactive`). `ACTIVE`: what predates `statusChangedAt`. Users: those with an unrevoked grant the cutoff names (`sql::grant_holders`), plus the users of `u.<tenantId>.>`. One `end_user` per user, under that user's lock. |
 | Tenant part (`sweeps::tenant_part`) | a `reloaded` delivery of `tenants`: `wiring::dispatcher` calls `Notify::notify_one` after the registry reloads, and the tenant-sweep task runs it | the tenant rule for every tenant of the registry, from the registry's values |
 | Gap sweep (`sweeps::gap_sweep`) | each start of the restartable `claim-link revocations` task (start, reconnect, consumer error); it runs **beside** the invalidation consumer, which is created first (review finding 1) | the tenant rule for every registry tenant; then, for each routable one, the user rule for every user with an unrevoked grant whose `expires_at` is ahead plus every user with a session key, at most 8 principal reads in flight (`PRINCIPAL_READS_IN_FLIGHT`); then 09a's claim-link sweep |
+
+### An anonymized user (kn-dev spec p9/12 R50)
+
+Core's purge anonymizes a user (`status` `ANONYMIZED`, personal attributes null) and enqueues
+`kn.inval.principal.<userId>`. The user rule, finding `ANONYMIZED`, ends every grant
+(`user-anonymized`, a marker per live access token) and session, and in the same `TenantTx` under
+the user lock `sql::erase::anonymized` deletes the user's `password_credential`,
+`password_history`, `credential_security`, `mfa_factor` (and so `mfa_recovery_code`),
+`federated_identity`, `app_consent`, every `claim_link` (all purposes and states, link-codes
+included), every `delivery_intent` and every `delivery_work` (the two name each other; migration
+`0040` makes those references deferrable and the erasure defers them to the commit). Kept, for
+kn-identity's own retention: the revoked `grant` and `grant_token` rows (`authorization.retention`),
+the outbox's markers and the audit queue. KV entries (pending requests, codes, tickets, device
+approvals) expire by their TTL, and every redemption re-reads the user from core. One `security`
+line `user.credentials_erased` (ids and counts only). Core's sign-in lookup answers only an
+`ACTIVE` user with that email, so a sign-in with the old login is an unknown login, with the same
+work. The gap sweep reaches an anonymized user whose event was lost only when it still holds a live
+grant or a session key (the users it reads). Tests: `it::sweeps::anonymized_user_loses_every_credential`,
+`it::sign_in::anonymized_user_is_an_unknown_login`.
 
 Consumers ack a handled event and nak a failed one (`AckKind::Nak(1 s)`, redelivered). A message
 that fails the tenant check (`kn_nats::check_tenant`: `X-Tenant-Id` must equal the envelope's

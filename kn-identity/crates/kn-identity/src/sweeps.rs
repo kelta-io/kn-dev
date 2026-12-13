@@ -181,7 +181,10 @@ enum Gone {
     No,
     /// Core answers `404`: the user's app consents (kn-dev spec p5/09 C12).
     NotFound,
-    /// Anonymized: the app consents and the federated identities (kn-dev spec p5/06).
+    /// Anonymized: every credential and capability of the user (kn-dev spec p9/12 R50,
+    /// [`sql::erase::anonymized`]: the password and its history, the MFA factor and its recovery
+    /// codes, the federated identities (spec p5/06), the app consents, every link and link-code,
+    /// the delivery work and intents).
     Anonymized,
 }
 
@@ -189,8 +192,8 @@ enum Gone {
 pub const ANONYMIZED: &str = "ANONYMIZED";
 
 /// [`end_user`], and for a user who is [`Gone`] the user's app consents (kn-dev spec p5/09 C12)
-/// and, when anonymized, federated identities (kn-dev spec p5/06 → Federated identities) deleted
-/// in the same transaction.
+/// deleted in the same transaction; when anonymized, every credential and capability of the user
+/// erased in it instead (kn-dev spec p9/12 R50, [`sql::erase::anonymized`]).
 async fn end_user_with(
     state: &Identity,
     tenant: TenantId,
@@ -237,22 +240,44 @@ async fn end_user_with(
             }
         }
     }
-    if gone != Gone::No {
-        // kn-dev spec p5/09 C12: a user who is gone loses their app consents.
-        crate::store::sql::consent::delete_of_user(&mut tx, user)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    let unlinked = if gone == Gone::Anonymized {
-        crate::store::sql::federation::delete_all(&mut tx, &lock)
-            .await
-            .map_err(|e| e.to_string())?
-    } else {
-        0
+    let erased = match gone {
+        Gone::No => None,
+        Gone::NotFound => {
+            // kn-dev spec p5/09 C12: a user who is gone loses their app consents.
+            sql::consent::delete_of_user(&mut tx, user)
+                .await
+                .map_err(|e| e.to_string())?;
+            None
+        }
+        // Kn-dev spec p9/12 R50: an anonymized user keeps no credential.
+        Gone::Anonymized => Some(
+            sql::erase::anonymized(&mut tx, &lock)
+                .await
+                .map_err(|e| e.to_string())?,
+        ),
     };
     revocations.commit(&state.outbox, tx).await.map_err(|e| e.to_string())?;
-    if unlinked > 0 {
-        crate::metrics::federated_identities_unlinked("anonymized", unlinked);
+    if let Some(erased) = erased {
+        if erased.federated > 0 {
+            crate::metrics::federated_identities_unlinked("anonymized", erased.federated);
+        }
+        if erased != sql::erase::Erased::default() {
+            tracing::info!(
+                target: "security",
+                action = "user.credentials_erased",
+                tenant_id = %tenant,
+                user_id = %user,
+                credentials = erased.credentials,
+                history = erased.history,
+                mfa_factors = erased.mfa_factors,
+                federated_identities = erased.federated,
+                consents = erased.consents,
+                links = erased.links,
+                intents = erased.intents,
+                works = erased.works,
+                "an anonymized user's credentials erased"
+            );
+        }
     }
     if sessions > 0 {
         tracing::info!(
@@ -269,9 +294,10 @@ async fn end_user_with(
     Ok(Ended { grants, sessions })
 }
 
-/// The user rule for a principal read (or its absence): `404` or not `ACTIVE` ends everything;
-/// `ACTIVE` ends what was created before `statusChangedAt`, listing sessions only when the change
-/// may predate one.
+/// The user rule for a principal read (or its absence): `404` or not `ACTIVE` ends everything
+/// (`user-inactive`); `ANONYMIZED` ends everything (`user-anonymized`) and erases the user's
+/// credentials in the same transaction (kn-dev spec p9/12 R50); `ACTIVE` ends what was created
+/// before `statusChangedAt`, listing sessions only when the change may predate one.
 ///
 /// # Errors
 ///
@@ -296,7 +322,12 @@ pub async fn apply_user_rule(
             may_predate_a_session(state, p.status_changed_at),
         ),
     };
-    let mut ended = end_user_with(state, tenant, user, cutoff, Reason::UserInactive, list, gone).await?;
+    let reason = if gone == Gone::Anonymized {
+        Reason::UserAnonymized
+    } else {
+        Reason::UserInactive
+    };
+    let mut ended = end_user_with(state, tenant, user, cutoff, reason, list, gone).await?;
     if let Cutoff::Before(_) = cutoff {
         ended.grants += assignment_rule(state, tenant, user).await?;
     }

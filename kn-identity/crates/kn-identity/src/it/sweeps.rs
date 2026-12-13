@@ -687,3 +687,176 @@ async fn a_resume_before_the_node_rule_still_revokes(pool: PgPoolOptions, connec
     assert_eq!(on_node(&s, node).await, Handled::Done);
     assert_eq!(s.revoke_reasons(ada.user_id).await, ["node-suspended"]);
 }
+
+/// The rows of `user` left in each table the anonymized erasure covers (kn-dev spec p9/12 R50).
+async fn credential_rows(s: &Stack, user: Uuid) -> BTreeMap<&'static str, i64> {
+    let mut admin = s.tdb.admin().await;
+    let mut rows = BTreeMap::new();
+    for table in [
+        "password_credential",
+        "password_history",
+        "credential_security",
+        "mfa_factor",
+        "federated_identity",
+        "app_consent",
+        "claim_link",
+        "delivery_intent",
+        "delivery_work",
+    ] {
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM identity.{table} WHERE tenant_id = $1 AND user_id = $2"
+        )))
+        .bind(s.tenant)
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+        rows.insert(table, count);
+    }
+    let codes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity.mfa_recovery_code c JOIN identity.mfa_factor f \
+         ON f.tenant_id = c.tenant_id AND f.id = c.factor_id WHERE f.tenant_id = $1 AND f.user_id = $2",
+    )
+    .bind(s.tenant)
+    .bind(user)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    rows.insert("mfa_recovery_code", codes);
+    rows
+}
+
+/// Kn-dev spec p9/12 R50: core anonymized a user. The user rule revokes every grant
+/// (`user-anonymized`, with a marker for each live access token), ends the sessions, and in the
+/// same transaction deletes the password and its history, the MFA factor and its recovery codes,
+/// the federated identity, the app consent, the open invitation (its link, intent and work) and
+/// the credential epoch. A second run changes nothing.
+#[sqlx::test(migrations = false)]
+async fn anonymized_user_loses_every_credential(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_events::invitations::{Initiator, Origin};
+    let s = stack(pool, connect).await;
+    let caller = crate::it::delivery::fixture_command_manager(&s).await;
+    s.h.core.automatic_policy_value(true);
+    let ada = s.user("ada@example.test").await;
+    let user = ada.user_id;
+    // An open invitation: the work, its committed intent and the first-password link.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let trigger = crate::it::delivery::core_creation_trigger_fixture(
+        &s,
+        user,
+        Origin::RuntimeUser,
+        Initiator::Oidc {
+            tenant_id: s.tenant,
+            user_id: caller.user_id,
+        },
+        deadline,
+    )
+    .await;
+    assert_eq!(
+        crate::delivery::automatic::decide(&s.h.state, &trigger, deadline, &kn_nats::EventContext::default())
+            .await
+            .unwrap(),
+        crate::delivery::store::Decision::IntentCommitted
+    );
+    assert_eq!(s.open_links(user).await, 1);
+    // A password, signed in on the web (a grant and a session) and on a device.
+    let values = s.h.state.settings.platform();
+    let hash =
+        s.h.state
+            .hasher
+            .hash(Secret::new(PASSWORD.to_owned()), values.argon2(), values.hash_queue())
+            .await
+            .unwrap()
+            .unwrap();
+    s.store_hash(user, &hash).await;
+    let mut jar = Jar::default();
+    let (tokens, _) = s.tokens(&mut jar, "ada@example.test").await;
+    let key = s.session_key_of(user, &jar);
+    s.seed_native(&ada, &crate::oidc::dpop::testing::DeviceKey::new(), Some("watch"))
+        .await;
+    // An earlier password, an MFA factor with recovery codes, a federated identity and a consent.
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO identity.password_history (id, tenant_id, user_id, password_hash, replaced_at) \
+         VALUES ($1, $2, $3, 'old-hash', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(s.tenant)
+    .bind(user)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let factor = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO identity.mfa_factor (id, tenant_id, user_id, kind, seed_sealed, key_id, last_step) \
+         VALUES ($1, $2, $3, 'totp', $4, '0000abcd', 0)",
+    )
+    .bind(factor)
+    .bind(s.tenant)
+    .bind(user)
+    .bind(vec![7_u8; 60])
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    for n in 0_u8..2 {
+        sqlx::query(
+            "INSERT INTO identity.mfa_recovery_code (id, tenant_id, factor_id, code_hash) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(s.tenant)
+        .bind(factor)
+        .bind(vec![n; 32])
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO identity.federated_identity \
+         (id, tenant_id, user_id, provider, issuer, subject, linked_via, email_at_link) \
+         VALUES ($1, $2, $3, 'idp', 'https://idp.example.test', 'subject-1', 'verified-email', 'ada@example.test')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(s.tenant)
+    .bind(user)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO identity.app_consent (id, tenant_id, user_id, client_id, scopes, updated_at) \
+         VALUES ($1, $2, $3, 'third-party', ARRAY['openid'], now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(s.tenant)
+    .bind(user)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    drop(admin);
+    let before = credential_rows(&s, user).await;
+    for (table, count) in &before {
+        assert!(*count > 0, "{table}: the fixture holds a row");
+    }
+    assert_eq!(s.live_grants(user).await, 2);
+    let markers = s.marker_subjects().await.len();
+
+    s.h.core.change_principal(s.tenant, user, |p| {
+        p.status = sweeps::ANONYMIZED.to_owned();
+        p.email = None;
+    });
+    assert_eq!(on_principal(&s, user).await, Handled::Done);
+    for (table, count) in credential_rows(&s, user).await {
+        assert_eq!(count, 0, "{table}");
+    }
+    assert_eq!(s.live_grants(user).await, 0);
+    assert_eq!(s.revoke_reasons(user).await, ["user-anonymized", "user-anonymized"]);
+    assert!(
+        s.marker_subjects().await.len() > markers,
+        "a revocation marker for the edge"
+    );
+    assert!(!s.has_session(&key).await);
+    assert_eq!(s.userinfo(tokens["access_token"].as_str().unwrap()).await.status, 401);
+
+    // The gap sweep and a redelivery find nothing left.
+    assert_eq!(on_principal(&s, user).await, Handled::Done);
+    assert_eq!(s.revoke_reasons(user).await, ["user-anonymized", "user-anonymized"]);
+}

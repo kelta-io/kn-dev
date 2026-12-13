@@ -14,6 +14,7 @@ use crate::util::sha256;
 pub mod apps;
 pub mod consent;
 pub mod device;
+pub mod erase;
 pub mod federation;
 pub mod history;
 

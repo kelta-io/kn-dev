@@ -179,15 +179,3 @@ pub async fn delete(tx: &mut TenantTx<'_>, lock: &UserLock, id: Uuid) -> Result<
         .await?;
     Ok(done.rows_affected() == 1)
 }
-
-/// Removes every link of the locked user (an anonymized user, spec p1/06). The count removed.
-pub async fn delete_all(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<u64, sqlx::Error> {
-    lock.check(tx)?;
-    let tenant = tx.tenant().as_uuid();
-    let done = sqlx::query("DELETE FROM identity.federated_identity WHERE tenant_id = $1 AND user_id = $2")
-        .bind(tenant)
-        .bind(lock.user())
-        .execute(tx.conn())
-        .await?;
-    Ok(done.rows_affected())
-}
