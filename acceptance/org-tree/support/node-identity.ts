@@ -19,7 +19,7 @@ import { randomBytes } from 'node:crypto';
 
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
-import { admin, call, expectStatus, isRecord, resourceOf, resourcesOf, RUN, type ApiResult, type Client, type Resource } from './org-tree';
+import { admin, adminSetting, call, expectStatus, isRecord, resourceOf, resourcesOf, RUN, type ApiResult, type Client, type Resource } from './org-tree';
 import { checkUntil as checkHostUntil, dnsStandIn, publishTxt, proofOf } from './domains';
 import { Browser, claim, formWith, issuer, issuerCall, profileIdOf, type Form, type Page, type Person } from './sign-in';
 
@@ -35,6 +35,27 @@ function optional(name: string): string | null {
 }
 
 const trim = (value: string): string => value.replace(/\/+$/, '');
+
+/** The email-domain adds one run of both files makes, with room to spare (spec R8). */
+export const EMAIL_DOMAIN_HEADROOM = 40;
+
+/**
+ * Tenant A must allow the run's email domains (spec R8, §5 Q5): FREE allows none, and the tier
+ * above 20 adds a day, fewer than one run makes. Fail once, up front, with the reason.
+ */
+export async function checkEmailDomainHeadroom(request: APIRequestContext): Promise<void> {
+  for (const key of ['quota.max-email-domains', 'quota.email-domain-adds-per-day']) {
+    const setting = await adminSetting(request, admin, key);
+    const limit = setting.resource.attributes.value;
+    const used = (setting.meta.usage as { used?: number } | undefined)?.used ?? 0;
+    if (typeof limit === 'number' && limit - used < EMAIL_DOMAIN_HEADROOM) {
+      throw new Error(
+        `tenant A has room for ${limit - used} more under ${key} (${limit}, ${used} used); the suite needs ${EMAIL_DOMAIN_HEADROOM}: ` +
+          'raise its tenant value (null is unlimited) for the run',
+      );
+    }
+  }
+}
 
 /** A mail domain unique to this run and case. */
 export function testDomain(tag: string): string {
@@ -384,6 +405,7 @@ export class Keycloak {
     const name = unique('acc-p909');
     expect(await this.call('POST', '/realms', { realm: name, enabled: true, sslRequired: 'external' }), `create realm ${name}`).toBe(201);
     const clientSecret = randomBytes(24).toString('base64url');
+    const realm = { name, issuer: `${keycloak.issuerOrigin}/realms/${name}`, clientId: 'kelta', clientSecret };
     const client = await this.call('POST', `/realms/${name}/clients`, {
       clientId: 'kelta',
       secret: clientSecret,
@@ -393,8 +415,11 @@ export class Keycloak {
       redirectUris: [redirectUri],
       attributes: { 'pkce.code.challenge.method': 'S256' },
     });
+    if (client !== 201) {
+      await this.dropRealm(realm);
+    }
     expect(client, 'create the client').toBe(201);
-    return { name, issuer: `${keycloak.issuerOrigin}/realms/${name}`, clientId: 'kelta', clientSecret };
+    return realm;
   }
 
   async dropRealm(realm: Realm): Promise<void> {
@@ -551,12 +576,10 @@ export function methodForm(page: Page, name: string): Form | null {
   return section === null ? null : formWith({ ...page, text: section[1] }, 'method');
 }
 
-/** The discovery form of spec R21 (`form#home-realm`), or null. */
+/** The discovery form of spec R21 (`form#home-realm` itself, not the magic-link form), or null. */
 export function homeRealmForm(page: Page): Form | null {
-  if (!/<form\b[^>]*\bid\s*=\s*["']home-realm["']/i.test(page.text)) {
-    return null;
-  }
-  return formWith(page, 'email');
+  const form = page.text.match(/<form\b[^>]*\bid\s*=\s*["']home-realm["'][^>]*>[\s\S]*?<\/form>/i);
+  return form === null ? null : formWith({ ...page, text: form[0] }, 'email');
 }
 
 /** Whether the page carries the element `id`. */
@@ -570,8 +593,16 @@ export function usernameValue(page: Page): string | null {
   return input === undefined ? null : (input.match(/\svalue\s*=\s*"([^"]*)"/)?.[1] ?? null);
 }
 
-/** The picker row of `assignmentId` is disabled (02 R33's "Sign in another way"). */
+/** Whether the picker row of `assignmentId` is disabled (02 R33's "Sign in another way"); the row must be there. */
 export function rowDisabled(page: Page, assignmentId: string): boolean {
   const row = page.text.match(new RegExp(`<li\\b[^>]*data-assignment="${assignmentId}"[^>]*>`))?.[0];
-  return row !== undefined && /data-allowed="false"/.test(row);
+  expect(row, `the picker lists ${assignmentId}`).toBeDefined();
+  return /data-allowed="false"/.test(row as string);
+}
+
+/** The href of R28's other-method link for `assignmentId` (`#assignment-other-<id>`), absolute, or null. */
+export function otherLink(page: Page, assignmentId: string): string | null {
+  const tag = page.text.match(new RegExp(`<a\\b[^>]*\\bid="assignment-other-${assignmentId}"[^>]*>`))?.[0];
+  const href = tag?.match(/\shref\s*=\s*"([^"]*)"/)?.[1];
+  return href === undefined ? null : new URL(href.replace(/&amp;/g, '&'), page.url).toString();
 }

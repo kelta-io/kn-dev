@@ -28,6 +28,7 @@ import {
 import { addDomain, checkDomainHeadroom, clearProofs, clearTxt, DNS_WAIT, dropDomains, publishTxt, proofOf } from '../support/domains';
 import {
   addEmailDomain,
+  checkEmailDomainHeadroom,
   checkEmailUntil,
   checkHostUntil,
   dnsStandIn,
@@ -49,6 +50,7 @@ import { forSlice } from '../support/slices';
 test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
   test.beforeAll(async ({ request }) => {
     await checkHeadroom(request);
+    await checkEmailDomainHeadroom(request);
   });
 
   test('an add is pending and names its proof', async ({ request }) => {

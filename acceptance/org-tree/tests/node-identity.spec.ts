@@ -49,10 +49,11 @@ import {
   issuerOrigin,
   Keycloak,
   keycloak,
-  methodForm,
   MIN_LENGTH,
   NODE_MFA,
   needsKeycloakAndDns,
+  checkEmailDomainHeadroom,
+  otherLink,
   KEYCLOAK_WAIT,
   nodeProvider,
   nodeRelationship,
@@ -94,6 +95,7 @@ import {
   switchClient,
   switchTo,
   SWITCH_WAIT,
+  type Flow,
   type Form,
   type OidcClient,
   type Page,
@@ -217,19 +219,27 @@ async function openPage(browser: Browser, node: string | null, extra: Record<str
 }
 
 /** Completes a start whose answer redirects to Keycloak: signs `user` in there and follows Kelta's callback. */
-async function atProvider(browser: Browser, world: World, started: Page, user: IdpUser): Promise<Stop> {
+async function atProvider(browser: Browser, world: World, started: Page, user: IdpUser, c: OidcClient = client()): Promise<Stop> {
   expect(started.location, `the start redirects to the provider: ${started.status} ${started.text.slice(0, 200)}`).not.toBeNull();
   expect((started.location as string).startsWith(world.realm.issuer), started.location as string).toBe(true);
   const callback = await world.kc.signIn(started.location as string, user);
-  return follow(browser, callback, client(), null);
+  return follow(browser, callback, c, null);
 }
 
-/** Starts the provider's method from `page` and completes it as `user`. */
-async function throughMethod(browser: Browser, world: World, page: Page, user: IdpUser): Promise<Stop> {
-  const form = methodForm(page, world.provider.method);
-  expect(form, `the page offers ${world.provider.method}`).not.toBeNull();
-  const started = await browser.postForm((form as Form).action, (form as Form).hidden);
-  return atProvider(browser, world, started, user);
+/**
+ * A federated sign-in through the world's method, started by `idp_hint` (p5/06 R6): the
+ * `kn_org_node` hint never puts a node-bound button on the page (spec R20).
+ */
+async function federate(
+  browser: Browser,
+  world: World,
+  user: IdpUser,
+  c: OidcClient = client(),
+  extra: Record<string, string> = {},
+): Promise<{ stop: Stop; flow: Flow }> {
+  const { url, flow } = await authorizeUrl(browser.request, c, { idp_hint: world.provider.method, ...extra });
+  const started = await settle(browser, await browser.get(url), issuerOrigin() as string);
+  return { stop: await atProvider(browser, world, started, user, c), flow };
 }
 
 async function assignmentAt(request: APIRequestContext, userId: string, nodeId: string): Promise<string> {
@@ -268,6 +278,7 @@ async function ceilingProfiles(request: APIRequestContext, tag: string): Promise
 test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
   test.beforeAll(async ({ request }) => {
     await checkHeadroom(request);
+    await checkEmailDomainHeadroom(request);
   });
 
   test('a provider and its method are bound to one node', async ({ playwright, request }) => {
@@ -309,6 +320,10 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         data: { type: 'oidc-providers', id: provider.id, relationships: nodeRelationship(nodes.sibling) },
       });
       expectError(moved, 400, 'immutable', '/data/relationships/orgNodeId');
+      const methodMoved = await call(request, admin, 'PATCH', `/api/auth-methods/${provider.methodId}`, {
+        data: { type: 'auth-methods', id: provider.methodId, relationships: nodeRelationship(nodes.sibling) },
+      });
+      expectError(methodMoved, 400, 'immutable', '/data/relationships/orgNodeId');
       expectStatus(await deleteNode(request, admin, nodes.department), 204);
       const kept = expectError(await deleteNode(request, admin, nodes.customer), 409, 'IN_USE');
       expect(JSON.stringify(kept.meta?.dependants)).toContain(provider.id);
@@ -321,7 +336,8 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
 
   test('provisioning on a node-bound provider needs a ceiling', async ({ request }) => {
     // R14: no ceiling → OIDC_PROVIDER_CEILING_REQUIRED; a profile above it → OIDC_PROVIDER_PROFILE_ABOVE_CEILING
-    // (meta.reason); a ceiling on a tenant-wide provider → notApplicable. Refused before discovery.
+    // (meta.reason); emailDomains on a node-bound provider and a ceiling on a tenant-wide one → notApplicable.
+    // Refused before discovery.
     const nodes = await buildNodes(request, 'n2');
     const profiles = await ceilingProfiles(request, 'n2');
     const undo = new Undo();
@@ -358,20 +374,32 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         return result;
       };
       expectError(
-        await post({ create: true, profile: { default: profiles.member } }, nodes.customer),
+        await post({ create: true, reapply: false, profile: { default: profiles.member } }, nodes.customer),
         400,
         'OIDC_PROVIDER_CEILING_REQUIRED',
         '/data/attributes/provisioning/ceiling',
       );
       const above = expectError(
-        await post({ create: true, ceiling: profiles.ceiling, profile: { default: profiles.over } }, nodes.customer),
+        await post({ create: true, reapply: false, ceiling: profiles.ceiling, profile: { default: profiles.over } }, nodes.customer),
         400,
         'OIDC_PROVIDER_PROFILE_ABOVE_CEILING',
         '/data/attributes/provisioning/profile/default',
       );
       expect(above.meta?.reason).toBe('not-listed');
       expectError(
-        await post({ create: true, ceiling: profiles.ceiling, profile: { default: profiles.member } }, null),
+        await post(
+          { create: true, reapply: false, ceiling: profiles.ceiling, emailDomains: [`n2-${RUN}.example.test`], profile: { default: profiles.member } },
+          nodes.customer,
+        ),
+        400,
+        'notApplicable',
+        '/data/attributes/provisioning/emailDomains',
+      );
+      expectError(
+        await post(
+          { create: true, reapply: false, ceiling: profiles.ceiling, emailDomains: [`n2-${RUN}.example.test`], profile: { default: profiles.member } },
+          null,
+        ),
         400,
         'notApplicable',
         '/data/attributes/provisioning/ceiling',
@@ -393,8 +421,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       world = await buildWorld(playwright, request, 'n3');
       const { person, idp } = await twin(playwright, request, world, emailAt(world.domain), null);
       const assignment = await assign(request, person.id, world.customer, await profileIdOf(request, MEMBER_PROFILE));
-      const { page, flow } = await openPage(browser, world.customer);
-      const stop = await throughMethod(browser, world, page, idp);
+      const { stop, flow } = await federate(browser, world, idp);
       const claims = claimsOf((await redeem(request, stop, flow)).accessToken);
       expect(claims.org_assignment).toBe(assignment);
       expect(claims.org_node).toBe(world.customer);
@@ -422,8 +449,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         await assign(request, person.id, node, member);
         const browser = await Browser.open(playwright);
         try {
-          const { page } = await openPage(browser, world.customer);
-          const stop = await throughMethod(browser, world, page, idp);
+          const { stop } = await federate(browser, world, idp);
           expect(stop.callback, `${domain}: no code`).toBeNull();
           expect(hasId(stop.page, 'federation-failed'), `${domain}: the generic failure page`).toBe(true);
         } finally {
@@ -442,22 +468,21 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
     needsSignIn();
     const profiles = await ceilingProfiles(request, 'n5');
     let world: World | null = null;
+    let email: string | null = null;
     const browser = await Browser.open(playwright);
     try {
       world = await buildWorld(
         playwright,
         request,
         'n5',
-        { provisioning: { create: true, ceiling: profiles.ceiling, profile: { default: profiles.member } } },
+        { provisioning: { create: true, reapply: false, ceiling: profiles.ceiling, profile: { default: profiles.member } } },
         (nodes) => nodes.reseller,
       );
-      const email = emailAt(world.domain);
+      email = emailAt(world.domain);
       const idp = await world.kc.user(world.realm, email);
-      const { page, flow } = await openPage(browser, world.customer);
-      const stop = await throughMethod(browser, world, page, idp);
+      const { stop, flow } = await federate(browser, world, idp);
       const users = await usersWithEmail(request, email);
       expect(users.length, 'one user was created').toBe(1);
-      world.users.push(users[0].id);
       expect(relatedId(users[0], 'profileId'), 'no root assignment').toBeNull();
       const rows = await assignmentsOf(request, users[0].id);
       expect(rows.map((row) => relatedId(row, 'orgNode'))).toEqual([world.customer]);
@@ -466,60 +491,122 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       expect(claimsOf((await redeem(request, stop, flow)).accessToken).org_node).toBe(world.customer);
     } finally {
       await browser.dispose();
+      if (world !== null && email !== null) {
+        world.users.push(...(await usersWithEmail(request, email)).map((user) => user.id));
+      }
       await dropWorld(request, world);
       await dropProfiles(request, profiles.ids);
     }
   });
 
   test('a node-bound method binds only within its node', async ({ playwright, request }) => {
-    // R18, R26 (b): the picker disables the root assignment for the customer's provider; the customer row binds
+    // R18, R26 (b): for the customer's provider the picker disables the root, reseller and sibling
+    // rows; posting a disabled id gives no code; the customer row binds. R28: the disabled root row
+    // links to another sign-in.
     needsKeycloakAndDns();
     needsSignIn();
     let world: World | null = null;
-    const browser = await Browser.open(playwright);
     try {
       world = await buildWorld(playwright, request, 'n6');
+      const member = await profileIdOf(request, MEMBER_PROFILE);
       const { person, idp } = await twin(playwright, request, world, emailAt(world.domain), MEMBER_PROFILE);
-      const atCustomer = await assign(request, person.id, world.customer, await profileIdOf(request, MEMBER_PROFILE));
+      const atCustomer = await assign(request, person.id, world.customer, member);
+      const atReseller = await assign(request, person.id, world.reseller, member);
+      const atSibling = await assign(request, person.id, world.sibling, member);
       const atRoot = await assignmentAt(request, person.id, world.root);
-      const { page, flow } = await openPage(browser, world.customer, { prompt: 'select_account' });
-      const stop = await throughMethod(browser, world, page, idp);
-      expect(pickerOf(stop.page), 'prompt=select_account shows the picker').not.toBeNull();
-      expect(rowDisabled(stop.page, atRoot), 'the root row is disabled').toBe(true);
-      expect(rowDisabled(stop.page, atCustomer), 'the customer row is not').toBe(false);
-      expect(hasId(stop.page, `assignment-other-${atRoot}`), 'the disabled row links to another sign-in (R28)').toBe(true);
-      const done = await choose(browser, stop.page, client(), atCustomer);
-      expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(atCustomer);
+      const outside = [atRoot, atReseller, atSibling];
+      const browser = await Browser.open(playwright);
+      try {
+        const { stop, flow } = await federate(browser, world, idp, client(), { prompt: 'select_account' });
+        expect(pickerOf(stop.page), 'prompt=select_account shows the picker').not.toBeNull();
+        for (const id of outside) {
+          expect(rowDisabled(stop.page, id), `${id} lies outside the customer's subtree`).toBe(true);
+        }
+        expect(rowDisabled(stop.page, atCustomer), 'the customer row is not').toBe(false);
+        expect(hasId(stop.page, `assignment-other-${atRoot}`), 'the disabled row links to another sign-in (R28)').toBe(true);
+        const picker = pickerOf(stop.page) as Form;
+        const refused = await browser.postForm(picker.action, { ...picker.hidden, org_assignment: atRoot });
+        const location = refused.location ?? '';
+        expect(location.includes('code='), `a disabled row's id gives no code: ${refused.status} ${location}`).toBe(false);
+        const done = await choose(browser, stop.page, client(), atCustomer);
+        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(atCustomer);
+      } finally {
+        await browser.dispose();
+      }
+    } finally {
+      await dropWorld(request, world);
+    }
+  });
+
+  test('a node-bound grant does not switch out of its subtree', async ({ playwright, request }) => {
+    // R18, R26 (b), R28: a grant the customer's provider authenticated, bound at the customer,
+    // switches to the root or a sibling with 400 insufficient_user_authentication and spends nothing
+    needsKeycloakAndDns();
+    test.skip(switchClient === null || issuer === null, SWITCH_WAIT);
+    let world: World | null = null;
+    const browser = await Browser.open(playwright);
+    try {
+      world = await buildWorld(playwright, request, 'n6s');
+      const member = await profileIdOf(request, MEMBER_PROFILE);
+      const { person, idp } = await twin(playwright, request, world, emailAt(world.domain), MEMBER_PROFILE);
+      const atCustomer = await assign(request, person.id, world.customer, member);
+      const atSibling = await assign(request, person.id, world.sibling, member);
+      const atRoot = await assignmentAt(request, person.id, world.root);
+      const switching = switchClient as OidcClient;
+      const { stop, flow } = await federate(browser, world, idp, switching, { prompt: 'select_account' });
+      const done = await choose(browser, stop.page, switching, atCustomer);
+      const tokens = await redeem(request, done, flow);
+      expect(tokens.refreshToken, 'the switch client gets a refresh token').not.toBeNull();
+      for (const target of [atRoot, atSibling]) {
+        const refused = await switchTo(request, switching, tokens.refreshToken as string, target);
+        expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+        expect(refused.json.error).toBe('insufficient_user_authentication');
+      }
+      const same = await switchTo(request, switching, tokens.refreshToken as string, atCustomer);
+      expect(same.status, `the refused switches spent nothing: ${JSON.stringify(same.json)}`).toBe(200);
     } finally {
       await browser.dispose();
       await dropWorld(request, world);
     }
   });
 
-  test('the page shows a node-bound method only at its node and below', async ({ playwright, request }) => {
-    // R20: the root and a sibling do not offer the customer's method; the customer and its department do
+  test('the page offers a node-bound method only at a trusted node', async ({ playwright, request }) => {
+    // R20, C6: the root page and a page with the kn_org_node hint at the customer do not offer the
+    // customer's method (the hint only brands, 08 R16); R28's other-method link for the customer
+    // assignment does
     needsKeycloakAndDns();
     needsSignIn();
     let world: World | null = null;
+    const values: string[] = [];
     try {
       world = await buildWorld(playwright, request, 'n7');
-      const expected: Array<[string | null, boolean]> = [
-        [null, false],
-        [world.customer, true],
-        [world.department, true],
-        [world.sibling, false],
-        [world.reseller, false],
-      ];
-      for (const [node, shown] of expected) {
+      for (const node of [null, world.customer, world.department]) {
         const browser = await Browser.open(playwright);
         try {
           const { page } = await openPage(browser, node);
-          expect(offers(page, world.provider.method), `at ${node ?? 'the root'}`).toBe(shown);
+          expect(offers(page, world.provider.method), `with the hint ${node ?? 'absent'}`).toBe(false);
         } finally {
           await browser.dispose();
         }
       }
+      await setNodePolicy(request, ALLOWED_METHODS, world.customer, [world.provider.method], values);
+      const person = await personWithEmail(playwright, request, emailAt(`other-${RUN}.example.test`), MEMBER_PROFILE);
+      world.users.push(person.id);
+      const atCustomer = await assign(request, person.id, world.customer, await profileIdOf(request, MEMBER_PROFILE));
+      const browser = await Browser.open(playwright);
+      try {
+        const { stop } = await signIn(browser, client(), person, { prompt: 'select_account' });
+        expect(rowDisabled(stop.page, atCustomer), 'the password cannot bind the customer row').toBe(true);
+        const link = otherLink(stop.page, atCustomer);
+        expect(link, '#assignment-other-<id>').not.toBeNull();
+        const page = await browser.get(link as string);
+        expect(page.status, page.text.slice(0, 200)).toBe(200);
+        expect(offers(page, world.provider.method), "the customer's node shows its method").toBe(true);
+      } finally {
+        await browser.dispose();
+      }
     } finally {
+      await dropNodePolicies(request, values);
       await dropWorld(request, world);
     }
   });
@@ -551,8 +638,8 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
   });
 
   test('an unknown domain shows the password form', async ({ playwright, request }) => {
-    // R21: an unknown domain and a PENDING domain with a method get the same answer: 200, the
-    // notice, #username filled
+    // R21: an unknown domain, a PENDING domain with a method and an email over 320 characters get the
+    // same answer: 200, the notice, #username filled
     needsKeycloakAndDns();
     needsSignIn();
     let world: World | null = null;
@@ -560,7 +647,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       world = await buildWorld(playwright, request, 'n9');
       const pending = testDomain('n9p');
       await addEmailDomain(request, pending, world.customer, world.emailDomains, world.provider.method);
-      for (const email of [`someone@unknown-${RUN}.example.test`, emailAt(pending)]) {
+      for (const email of [`someone@unknown-${RUN}.example.test`, emailAt(pending), `${'a'.repeat(310)}@${world.domain}`]) {
         const browser = await Browser.open(playwright);
         try {
           const { page } = await openPage(browser, null);
@@ -600,15 +687,18 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       } finally {
         await browser.dispose();
       }
-      const other = await Browser.open(playwright);
-      try {
-        const hint = `someone@unknown-${RUN}.example.test`;
-        const { url } = await authorizeUrl(request, client(), { login_hint: hint });
-        const page = await settle(other, await other.get(url), origin);
-        expect(page.location, 'the sign-in page').toBeNull();
-        expect(usernameValue(page)).toBe(hint);
-      } finally {
-        await other.dispose();
+      const pending = testDomain('n10p');
+      await addEmailDomain(request, pending, world.customer, world.emailDomains, world.provider.method);
+      for (const hint of [`someone@unknown-${RUN}.example.test`, emailAt(pending)]) {
+        const other = await Browser.open(playwright);
+        try {
+          const { url } = await authorizeUrl(request, client(), { login_hint: hint });
+          const page = await settle(other, await other.get(url), origin);
+          expect(page.location, `${hint}: the sign-in page`).toBeNull();
+          expect(usernameValue(page)).toBe(hint);
+        } finally {
+          await other.dispose();
+        }
       }
     } finally {
       await dropWorld(request, world);
@@ -616,8 +706,8 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
   });
 
   test('signInMethod may not name a method below the domain', async ({ playwright, request }) => {
-    // R23: the customer's method for a domain at the reseller is 400 signInMethodNotAbove; at the
-    // department (below the method's node) it is accepted
+    // R23, R5: the customer's method for a domain at the reseller is 400 signInMethodNotAbove, on an add
+    // and on a move; at the department it is accepted, and the method it names cannot be deleted
     test.skip(keycloak.admin === null || keycloak.adminPassword === null, KEYCLOAK_WAIT);
     needsSignIn();
     const nodes = await buildNodes(request, 'n11');
@@ -633,7 +723,13 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         owned.push(resourceOf(above).id);
       }
       expectError(above, 400, 'signInMethodNotAbove', '/data/attributes/signInMethod');
-      await addEmailDomain(request, testDomain('n11b'), nodes.department, owned, provider.method);
+      const below = await addEmailDomain(request, testDomain('n11b'), nodes.department, owned, provider.method);
+      const moved = await call(request, admin, 'PATCH', `/api/org-node-email-domains/${below.id}`, {
+        data: { type: 'org-node-email-domains', id: below.id, attributes: {}, relationships: { orgNode: { data: { type: 'org-nodes', id: nodes.reseller } } } },
+      });
+      expectError(moved, 400, 'signInMethodNotAbove', '/data/relationships/orgNode');
+      const inUse = expectError(await call(request, admin, 'DELETE', `/api/auth-methods/${provider.methodId}`), 409, 'IN_USE');
+      expect(JSON.stringify(inUse.meta?.dependants)).toContain(below.id);
     } finally {
       await dropEmailDomains(request, owned);
       await undo.run();
@@ -717,26 +813,32 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
   });
 
   test('a node that requires MFA steps up the pick', async ({ playwright, request }) => {
-    // R27: picking the customer assignment runs the MFA step before any code; the root pick does not
+    // R27, R24: picking the customer assignment runs the MFA step before any code, and so does its
+    // department, whose own `false` does not loosen it (C15); the root pick does not
     needsSignIn();
     const nodes = await buildNodes(request, 'n14');
     const values: string[] = [];
     const users: string[] = [];
     try {
       await setNodePolicy(request, NODE_MFA, nodes.customer, true, values);
+      await setNodePolicy(request, NODE_MFA, nodes.department, false, values);
       const person = await personWithEmail(playwright, request, emailAt(`mfa-${RUN}.example.test`), MEMBER_PROFILE);
       users.push(person.id);
-      const atCustomer = await assign(request, person.id, nodes.customer, await profileIdOf(request, MEMBER_PROFILE));
+      const member = await profileIdOf(request, MEMBER_PROFILE);
+      const atCustomer = await assign(request, person.id, nodes.customer, member);
+      const atDepartment = await assign(request, person.id, nodes.department, member);
       const atRoot = await assignmentAt(request, person.id, nodes.root);
-      const stepped = await Browser.open(playwright);
-      try {
-        const { stop } = await signIn(stepped, client(), person, { prompt: 'select_account' });
-        expect(rowDisabled(stop.page, atCustomer), 'a row that needs a second factor is not disabled').toBe(false);
-        const done = await choose(stepped, stop.page, client(), atCustomer);
-        expect(done.callback, 'no code before the second factor').toBeNull();
-        expect(formWith(done.page, 'code'), 'the MFA step (enrolment or challenge)').not.toBeNull();
-      } finally {
-        await stepped.dispose();
+      for (const target of [atCustomer, atDepartment]) {
+        const stepped = await Browser.open(playwright);
+        try {
+          const { stop } = await signIn(stepped, client(), person, { prompt: 'select_account' });
+          expect(rowDisabled(stop.page, target), 'a row that needs a second factor is not disabled').toBe(false);
+          const done = await choose(stepped, stop.page, client(), target);
+          expect(done.callback, `${target}: no code before the second factor`).toBeNull();
+          expect(formWith(done.page, 'code'), `${target}: the MFA step (enrolment or challenge)`).not.toBeNull();
+        } finally {
+          await stepped.dispose();
+        }
       }
       const plain = await Browser.open(playwright);
       try {

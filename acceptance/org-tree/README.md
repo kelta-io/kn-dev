@@ -118,8 +118,10 @@ proof, as p9/10's do, and the Phase 5 test overlay's Keycloak for the federation
 - The `OIDC_*` variables p9/02 uses; the switch case also `OIDC_SWITCH_*`.
 
 The email domains are `<tag>-<run>.mail.example.test` (RFC 2606, never mailed), proven through the
-DNS stand-in. Tenant A must allow them: `quota.max-email-domains` and
-`quota.email-domain-adds-per-day` are 0 on FREE. The custom-host case also needs p9/10's
+DNS stand-in. Tenant A must allow them: both files check in `beforeAll` that
+`quota.max-email-domains` and `quota.email-domain-adds-per-day` leave room for 40 more (FREE allows
+none, the tier above 20 adds a day, fewer than one run makes), and fail at once with the reason:
+raise both tenant values for the run, or set them to `null`. The custom-host case also needs p9/10's
 `quota.max-custom-domains` room. Every case deletes its email domains, node values, providers,
 methods, credentials, realms and people. Add `p9/09` to `KN_SLICES` once the slice is built.
 
@@ -177,7 +179,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/custom-hosts.spec.ts` | Playwright `request` spec, slice p9/10; needs `DNS_STAND_IN_URL`; the TLS cases `EDGE_TLS_URL`; the sign-in cases `OIDC_*` and `OIDC_SPA_CLIENT_ID` | p9/10 R6, R15, R19–R22, R24, R25, R27–R31, R35, C5–C10, C12, C14, C19 |
 | `support/node-identity.ts` | email domains, node sign-in policy, a small Keycloak client, node-bound providers, and the sign-in page's discovery form (slice p9/09) | — |
 | `tests/email-domains.spec.ts` | Playwright `request` spec, slice p9/09; the check cases need `DNS_STAND_IN_URL`; the member and tenant B cases need those tokens | p9/09 R1–R7, R9, R11, R23, R31, C1 |
-| `tests/node-identity.spec.ts` | Playwright `request` spec, slice p9/09; needs `OIDC_*`; the federation cases Keycloak and `DNS_STAND_IN_URL`; the switch case `OIDC_SWITCH_*` | p9/09 R12, R14–R16, R18, R20–R24, R26–R29, C3–C9, C12 |
+| `tests/node-identity.spec.ts` | Playwright `request` spec, slice p9/09; needs `OIDC_*`; the federation cases Keycloak and `DNS_STAND_IN_URL`; the switch case `OIDC_SWITCH_*` | p9/09 R12, R14–R16, R18, R20–R24, R26–R29, C3–C9, C12, C15 |
 | `support/async.ts` | flows, schedules, approvals, bulk jobs, kn-files, kn-mcp and the audit log, called at a binding (slice p9/06) | — |
 | `tests/flows.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R3, R4, R9–R11, R14, R16, R18, R19, R21–R25, R63 |
 | `tests/async-surfaces.spec.ts` | Playwright `request` spec, slice p9/06; needs `OIDC_*` | p9/06 R26, R27, R29–R31, R33, R34, R49, R66 |
