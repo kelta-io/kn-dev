@@ -422,9 +422,12 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test('a tenant setting is unwritable for the agent', async ({ request }) => {
     const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'setting-values', page: { size: 1 } }));
     const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
-    test.skip(rows.length === 0, 'the tenant has no setting value');
-    const item = attributesOf(rows[0]);
-    const entry: Entry = { configType: 'setting-values', content: item.content as Record<string, unknown> };
+    // A tenant with no value of its own (a fresh stack) still has the case: kn-mcp refuses the type
+    // before it reads the content, so a value it could hold serves as well as a stored one.
+    const content = rows.length > 0
+      ? attributesOf(rows[0]).content as Record<string, unknown>
+      : { key: 'config.apply.destructive-by-pat', scope: 'tenant', value: true };
+    const entry: Entry = { configType: 'setting-values', content };
     // The tool's own enum leaves setting-values out (spec C6), so the request goes to the platform.
     expectToolError(await callTool(request, admin, 'plan_config', { items: [entry] }), 400, 'INVALID_ARGUMENT');
   });
