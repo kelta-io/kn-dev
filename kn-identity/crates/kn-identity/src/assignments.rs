@@ -378,6 +378,70 @@ mod tests {
         }
     }
 
+    /// `live` at `node` with the path `path` (nearest first) and `allowed` methods there.
+    fn at(n: u128, node: Uuid, path: &[Uuid], allowed: Option<&[&str]>) -> LiveAssignment {
+        LiveAssignment {
+            org_node_id: node,
+            org_node_path: path.to_vec(),
+            sign_in_policy: Some(crate::core_client::SignInPolicy {
+                allowed_methods: allowed.map(|names| names.iter().map(|n| (*n).to_owned()).collect()),
+                ..crate::core_client::SignInPolicy::default()
+            }),
+            ..live(n, None, 1, "Standard User")
+        }
+    }
+
+    /// Kn-dev spec p9/09 R18, R26 (b): a method allows an assignment only when its node is the
+    /// assignment's node or an ancestor; a tenant-wide method allows every node. Refused by (b)
+    /// alone is `NotAllowed` (`method-not-allowed`), refused by (a) `NotOffered`.
+    #[test]
+    fn method_node_must_be_on_the_path() {
+        let (root, reseller, customer, sibling) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        );
+        let mut bound = SignInMethod::seeded_password();
+        bound.org_node_id = Some(reseller);
+        let below = at(1, customer, &[customer, reseller, root], None);
+        let beside = at(2, sibling, &[sibling, root], None);
+        let at_root = at(3, root, &[root], None);
+        let at_reseller = at(4, reseller, &[reseller, root], None);
+        assert!(allowed(&bound, "INTERNAL", &below));
+        assert!(allowed(&bound, "INTERNAL", &at_reseller));
+        assert!(!allowed(&bound, "INTERNAL", &beside));
+        assert!(!allowed(&bound, "INTERNAL", &at_root), "never the root");
+        let wide = SignInMethod::seeded_password();
+        for a in [&below, &beside, &at_root] {
+            assert!(allowed(&wide, "INTERNAL", a));
+        }
+        assert_eq!(
+            verdict(&bound, "INTERNAL", &[at_root.clone(), beside.clone()]),
+            Verdict::NotAllowed
+        );
+        assert_eq!(verdict(&bound, "INTERNAL", &[at_root.clone(), below]), Verdict::Allowed);
+        let mut portal_only = bound.clone();
+        portal_only.user_types = vec!["PORTAL".to_owned()];
+        assert_eq!(verdict(&portal_only, "INTERNAL", &[at_root]), Verdict::NotOffered);
+    }
+
+    /// Kn-dev spec p9/09 R26 (c): a node's `allowedMethods` (combined along its path by core)
+    /// allows only the methods it names; `null` allows every method.
+    #[test]
+    fn allowed_methods_filter() {
+        let (root, node) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let password = SignInMethod::seeded_password();
+        let only_sso = at(1, node, &[node, root], Some(&["corp-sso"]));
+        let both = at(2, node, &[node, root], Some(&["corp-sso", "password"]));
+        let open = at(3, node, &[node, root], None);
+        assert!(!allowed(&password, "INTERNAL", &only_sso));
+        assert!(allowed(&password, "INTERNAL", &both));
+        assert!(allowed(&password, "INTERNAL", &open));
+        assert_eq!(verdict(&password, "INTERNAL", &[only_sso.clone()]), Verdict::NotAllowed);
+        assert_eq!(verdict(&password, "INTERNAL", &[only_sso, open]), Verdict::Allowed);
+    }
+
     /// R13 with R33: no live assignment is judged by the user type, so authentication passes an
     /// unrestricted method and the pick answers `access_denied`; a method naming profiles refuses.
     #[test]

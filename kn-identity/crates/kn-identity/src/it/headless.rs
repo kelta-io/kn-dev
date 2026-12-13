@@ -392,6 +392,32 @@ async fn an_mfa_user_gets_no_link_code(pool: PgPoolOptions, connect: PgConnectOp
     assert!(s.link_codes(user.user_id).await.is_empty());
 }
 
+/// Kn-dev spec p9/09 R27: headless sign-in has no MFA step, so a node that requires a factor
+/// refuses it as the method's rule does: a person bound there gets no link-code, and a code minted
+/// before the node required one is refused at the token endpoint and left open.
+#[sqlx::test(migrations = false)]
+async fn node_mfa_refuses_a_link_code(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = headless_stack(pool, connect, false, Vec::new()).await;
+    let node = s.h.core.add_node("Partners", None);
+    let user = s.user_with_kind(PORTAL_EMAIL, "PORTAL").await;
+    s.h.core
+        .remove_assignment(crate::testing::root_assignment(s.tenant, user.user_id));
+    s.h.core
+        .add_assignment(s.tenant, user.user_id, node, "Portal Team", &[]);
+    accepted(&s.ask_link(PORTAL_EMAIL).await);
+    let (_, code) = s.mailed_code(user.user_id).await;
+    s.h.core.set_node_policy(node, crate::it::assignments::mfa_required());
+    let refused = s.token_with(&code, CLIENT_ID, REDIRECT).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.json()["error"], "invalid_grant");
+    let codes = s.link_codes(user.user_id).await;
+    assert!(codes.iter().all(|(_, _, open, _)| *open), "left open: {codes:?}");
+    // Asked while the node requires a factor: no new link-code.
+    let before = codes.len();
+    accepted(&s.ask_link(PORTAL_EMAIL).await);
+    assert_eq!(s.link_codes(user.user_id).await.len(), before);
+}
+
 /// C1, C10: an app that stops being a portal app has its open link-codes revoked `ineligible`.
 #[sqlx::test(migrations = false)]
 async fn turning_sign_in_links_off_revokes_open_link_codes(pool: PgPoolOptions, connect: PgConnectOptions) {

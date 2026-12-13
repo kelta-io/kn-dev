@@ -1365,6 +1365,9 @@ async fn the_step_is_judged_on_the_bound_assignment(pool: PgPoolOptions, connect
 // The MFA step (kn-dev spec p5/05 C1, C3, C6)
 // -----------------------------------------------------------------------------------------------
 
+mod discover;
+mod node;
+
 mod mfa {
     use super::*;
     use crate::it::password::hidden;

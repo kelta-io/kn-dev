@@ -1727,6 +1727,7 @@ mod tests {
     use serde_json::json;
     use tracing_subscriber::Layer as _;
     use tracing_subscriber::layer::SubscriberExt as _;
+    use uuid::Uuid;
 
     use crate::core_client::sign_in::{Theme, ThemeLogo, ThemeTokens};
     use crate::pages::copy::locales;
@@ -2415,5 +2416,89 @@ mod tests {
             signed_out.contains(r#"<span id="brand-name">&lt;b&gt;Acme&lt;&#x2f;b&gt;</span>"#),
             "{signed_out}"
         );
+    }
+
+    /// Kn-dev spec p9/09 R20: the sign-in data of a tenant with a tenant-wide password method and
+    /// four `oidc` methods bound to the host node `h`, its ancestor `a`, its child `c` and its
+    /// sibling `s`; core's `discoveryPath` is `path`.
+    fn node_data(path: &[Uuid], nodes: [(&str, Uuid); 4]) -> crate::core_client::sign_in::SignInData {
+        let mut data = crate::testing::seeded_sign_in();
+        data["methods"][0]["id"] = serde_json::json!(Uuid::from_u128(899));
+        for (i, (name, node)) in nodes.into_iter().enumerate() {
+            data["methods"].as_array_mut().unwrap().push(serde_json::json!({
+                "id": Uuid::from_u128(900 + i as u128), "name": name, "kind": "oidc", "label": name,
+                "position": 10 + i, "userTypes": ["INTERNAL"], "provider": format!("{name}-idp"),
+                "mfa": {"required": "never"}, "orgNodeId": node,
+                "oidc": {"displayName": name, "issuer": format!("https://{name}.test"), "clientId": "c",
+                         "authorizationEndpoint": format!("https://{name}.test/a"),
+                         "tokenEndpoint": format!("https://{name}.test/t"),
+                         "jwksUri": format!("https://{name}.test/j"),
+                         "tokenEndpointAuthMethod": "client_secret_basic",
+                         "scopes": ["openid", "email"], "idTokenSigningAlgs": ["RS256"],
+                         "linkRule": "confirm-password", "emailTrust": "claim",
+                         "issParameterSupported": false, "emailDomains": []}
+            }));
+        }
+        data["discoveryPath"] = serde_json::json!(path);
+        serde_json::from_value(data).unwrap()
+    }
+
+    /// R20 (C6): the page offers the tenant-wide methods and a node-bound one only at the
+    /// discovery node or an ancestor: the host node's and its ancestor's, never its child's or
+    /// its sibling's; at the root only the tenant-wide ones. The host node is the discovery node.
+    #[tokio::test]
+    async fn node_methods_follow_the_discovery_node() {
+        let (tenant, a, h, c, s) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+            Uuid::from_u128(5),
+        );
+        let nodes = [("ancestor", a), ("host", h), ("child", c), ("sibling", s)];
+        assert_eq!(discovery_node(tenant, Branding::host(h)), Some(h));
+        assert_eq!(
+            discovery_node(tenant, Branding::default().discovering(Some(c))),
+            Some(c)
+        );
+        assert_eq!(discovery_node(tenant, Branding::default()), None, "the root");
+        let names = |data: &crate::core_client::sign_in::SignInData| -> Vec<String> {
+            data.page_methods().into_iter().map(|m| m.name).collect()
+        };
+        let at_host = node_data(&[h, a, tenant], nodes);
+        assert_eq!(names(&at_host), ["password", "ancestor", "host"]);
+        let at_root = node_data(&[tenant], nodes);
+        assert_eq!(names(&at_root), ["password"]);
+        // The page renders exactly those, and starting any enabled method stays possible (R20).
+        let form = SignInForm {
+            action: "/acme/login",
+            start_action: "/acme/federation/start",
+            ..SignInForm::default()
+        };
+        let html = body(Pages::new().sign_in_data(&at_host, &form, "https://app.test")).await;
+        for (name, shown) in [("ancestor", true), ("host", true), ("child", false), ("sibling", false)] {
+            assert_eq!(html.contains(&format!("id=\"method-{name}\"")), shown, "{name}: {html}");
+        }
+        assert!(at_root.oidc_method("child").is_some());
+    }
+
+    /// R20: the `kn_org_node` hint brands the page and never chooses its methods: an
+    /// authorization naming a node as its hint, with no host, discovers at the root.
+    #[test]
+    fn the_hint_never_chooses_methods() {
+        let (tenant, node) = (Uuid::from_u128(1), Uuid::from_u128(3));
+        let url = format!("/acme/oauth2/authorize?client_id=x&kn_org_node={node}");
+        let request = Branding::request(&url, None);
+        assert_eq!(branding_node(tenant, request), Some(node), "the hint brands");
+        assert_eq!(discovery_node(tenant, request), None, "and never discovers");
+        // On a host, the hint at or below it brands; the host node discovers.
+        let host = Uuid::from_u128(2);
+        let hinted = Branding {
+            host_node: Some(host),
+            host_hint: Some(node),
+            ..Branding::request(&url, None)
+        };
+        assert_eq!(branding_node(tenant, hinted), Some(node));
+        assert_eq!(discovery_node(tenant, hinted), Some(host));
     }
 }
