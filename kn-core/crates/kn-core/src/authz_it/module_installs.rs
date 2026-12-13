@@ -1293,6 +1293,55 @@ mod subscriptions;
 /// Kn-dev spec p6/06 C15: a view's `module` invoke of a direct action.
 mod view_actions;
 
+/// Kn-dev spec p6/02 C4 (Craig, 2026-12-13): a permission a module's package owns is the tenant's
+/// to grant, on a built-in profile too, so the System Administrator can hold it and give it to a
+/// connected app; a core permission on a built-in profile stays fixed.
+#[sqlx::test(migrations = false)]
+async fn a_module_permission_is_granted_on_a_built_in_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let version = f
+        .stored(&Version {
+            id: "acc-held",
+            version: "1.0.0",
+            files: vec![records("permissions", json!([permission_row("ACC_HELD__INGEST")]))],
+            permissions: json!({ "system": [] }),
+        })
+        .await;
+    let applied = f.applied(&install_of(&version), false).await;
+    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(f.settled(install).await.status, "active");
+
+    let builtin = f.h.profile(&f.h.b, "System Administrator").await.to_string();
+    let grant = |name: &str| json!({"profileId": builtin, "permissionName": name});
+    let (status, body) =
+        f.h.post(
+            &f.h.b,
+            f.h.b.admin,
+            "profile-system-permissions",
+            grant("ACC_HELD__INGEST"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let granted = resource_id(&body);
+    let (status, body) =
+        f.h.post(
+            &f.h.b,
+            f.h.b.admin,
+            "profile-system-permissions",
+            grant("VIEW_ALL_DATA"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) =
+        f.h.delete(&f.h.b, f.h.b.admin, "profile-system-permissions", &granted)
+            .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
 /// Kn-dev spec p4/12 C32: a module's package marks a collection `writableBy: module`. The tenant
 /// admin reads it and cannot write its records or clear the mark; the loader's writer set is the
 /// install's own principal profile.

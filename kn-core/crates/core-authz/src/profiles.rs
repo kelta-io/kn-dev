@@ -3,7 +3,10 @@
 //! - **Built-in profiles are the core package's** (C5, R13): an API write that changes a built-in
 //!   profile's `name` or `description`, its delete, and any API write of its system grants answer
 //!   `403 FORBIDDEN`. Its object and field grants are tenant rows like any other (R14). Trusted
-//!   writes (package installs) pass.
+//!   writes (package installs) pass. A system grant of a permission a module's package owns is
+//!   the tenant's, on a built-in profile too (kn-dev spec p6/02 C4: a module's permission is held
+//!   by no profile until an admin grants it, and an admin gives a connected app only what they
+//!   hold, so the System Administrator must be able to take it).
 //! - **A system grant names a grantable catalog entry** (C14): an unknown name, or a
 //!   `platformOnly` one, answers `400 VALIDATION_FAILED` on `permissionName`.
 //! - **One grant per profile and target** (R3–R5): [`NaturalKeyUnique`] on each grant collection.
@@ -164,6 +167,26 @@ macro_rules! on_conn {
     };
 }
 
+/// Whether a module's package owns the permission `name` in the transaction's tenant: a provenance
+/// row whose package key is `module:<id>` (an installed module) or a bare id (a distribution
+/// module's seed), and none of core's. A bundle's key (`<kind>:<name>`) is not a module's.
+const MODULE_OWNED_PERMISSION: &str = "SELECT EXISTS (SELECT 1 FROM package_resource \
+     WHERE tenant_id = $1 AND resource_type = 'permissions' AND natural_key = $2 \
+     AND (package_key LIKE 'module:%' OR (package_key <> 'core' AND strpos(package_key, ':') = 0))) \
+     AND NOT EXISTS (SELECT 1 FROM package_resource \
+     WHERE tenant_id = $1 AND resource_type = 'permissions' AND natural_key = $2 AND package_key = 'core')";
+
+async fn module_owned(tx: &mut Tx<'_, '_>, name: &str) -> Result<bool, WriteError> {
+    if name.is_empty() {
+        return Ok(false);
+    }
+    let tenant = tenant_of(tx)?;
+    let query = sqlx::query_scalar::<_, bool>(MODULE_OWNED_PERMISSION)
+        .bind(tenant)
+        .bind(name);
+    on_conn!(tx, |conn| query.fetch_one(conn).await).map_err(WriteError::Database)
+}
+
 /// The profile `id`, as stored.
 async fn profile(context: &HookContext<'_>, tx: &mut Tx<'_, '_>, id: Uuid) -> Result<Option<Record>, WriteError> {
     let profiles = context
@@ -212,9 +235,18 @@ impl BuiltInProfiles {
                 if let Some(profile) = profile(&context, tx, id).await?
                     && is_built_in(&profile)
                 {
-                    return Err(WriteError::Forbidden(built_in_detail(
-                        text(&profile, "name").unwrap_or_default(),
-                    )));
+                    // A module's permission is the tenant's to grant, before and after the write.
+                    let names = [before, Some(record)]
+                        .into_iter()
+                        .flatten()
+                        .map(|r| text(r, "permissionName"));
+                    for name in names {
+                        if !module_owned(tx, name.unwrap_or_default()).await? {
+                            return Err(WriteError::Forbidden(built_in_detail(
+                                text(&profile, "name").unwrap_or_default(),
+                            )));
+                        }
+                    }
                 }
                 Ok(())
             }
