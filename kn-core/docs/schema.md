@@ -457,7 +457,9 @@ suspended ancestor; never cleared) and `personal_access_token.org_assignment_id`
 
 Kn-dev spec p9/07 (migration `0132_delegated_node_admin.sql`): `org_assignment` is tree-scoped
 (`treeScope: node`, `treeReads: down`) with kn-db's `bound_user_tree_policies`: a binding reads the
-rows of its subtree and, through `app.current_user_id`, its own user's rows at every node; writes
+rows of its subtree, through `app.current_user_id` its own user's rows at every node, and every
+service principal's root assignment (`service_principal`, set from the profile by the trigger
+`org_assignment_service_flag`: a capability's principal is read in a node-bound write); writes
 keep the reach (`schema::tests::org_assignment_policies_are_rendered`). `platform_user.assignment_count`
 is kept by the trigger `org_assignment_count` on every insert and delete (R18: ownership compares it
 with the assignments below a node). `org_node.suspended_by_node`, `org_assignment.suspended_by_node`

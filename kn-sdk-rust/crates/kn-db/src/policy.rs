@@ -305,6 +305,12 @@ pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
 /// The column of a table's bound-user branch (kn-dev spec p9/07 R14): `org_assignment.user_id`.
 pub const BOUND_USER_COLUMN: &str = "user_id";
 
+/// The column of a table's shared branch (kn-dev spec p9/07 R14): `org_assignment.service_principal`,
+/// true on a service principal's root assignment (kn-core keeps it by trigger from the profile).
+/// A module's or a connected app's principal runs in the write's own transaction at the caller's
+/// binding (spec p9/03 R33), so its one assignment is read at every node; it is never written there.
+pub const SHARED_ROW_COLUMN: &str = "service_principal";
+
 /// `<user>`: the binding's user ([`USER_SETTING`]), read once per statement; unset matches no row.
 pub fn user_setting() -> String {
     format!("(SELECT NULLIF(current_setting('{USER_SETTING}', true), '')::uuid)")
@@ -312,7 +318,8 @@ pub fn user_setting() -> String {
 
 /// The bound-user tree set (kn-dev spec p9/07 R14): `org_assignment`'s, a [`TreeScope::Node`]
 /// `down` set whose `org_node_reach` also reads the bound user's own rows at every node
-/// (`<reach> OR user_id = <user>`), while every write keeps the reach: an update and a delete need
+/// (`<reach> OR user_id = <user>`) and the shared rows ([`SHARED_ROW_COLUMN`]), while every write
+/// keeps the reach: an update and a delete need
 /// the row in reach (`org_node_reach_update`, `org_node_reach_delete`), an insert and an update's
 /// new row the point probe. A root binding takes [`ROOT_ROLE`] and the two root write checks.
 pub fn bound_user_tree_policies() -> Vec<PolicyDef> {
@@ -324,7 +331,10 @@ pub fn bound_user_tree_policies() -> Vec<PolicyDef> {
             name: "org_node_reach",
             command: PolicyCommand::All,
             to: PolicyRole::App,
-            using: Some(format!("({e2} OR {BOUND_USER_COLUMN} = {})", user_setting())),
+            using: Some(format!(
+                "({e2} OR {BOUND_USER_COLUMN} = {} OR {SHARED_ROW_COLUMN})",
+                user_setting()
+            )),
             check: Some(e1.clone()),
         },
         PolicyDef {
@@ -373,8 +383,8 @@ pub struct PolicyForm {
 /// `org_node_id` with the relation's name; it is dropped, so two tables' sets compare equal.
 pub(crate) const TREE_POLICY_QUERY: &str = "SELECT p.polname::text, p.polcmd::text, NOT p.polpermissive, \
      ARRAY(SELECT CASE WHEN r = 0 THEN 'public' ELSE pg_get_userbyid(r)::text END FROM unnest(p.polroles) r ORDER BY 1), \
-     replace(replace(pg_get_expr(p.polqual, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), \
-     replace(replace(pg_get_expr(p.polwithcheck, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id') \
+     replace(replace(replace(pg_get_expr(p.polqual, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), quote_ident(c.relname) || '.service_principal', 'service_principal'), \
+     replace(replace(replace(pg_get_expr(p.polwithcheck, p.polrelid), quote_ident(c.relname) || '.org_node_id', 'org_node_id'), quote_ident(c.relname) || '.user_id', 'user_id'), quote_ident(c.relname) || '.service_principal', 'service_principal') \
      FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid \
      WHERE p.polrelid = $1::oid AND p.polname = ANY($2) ORDER BY p.polname";
 
@@ -422,7 +432,7 @@ pub(crate) async fn tree_policy_forms(
     for (i, (scope, set)) in sets.enumerate() {
         let table = format!("pg_temp.kn_tree_probe_{i}");
         let mut sql = format!(
-            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid) ON COMMIT DROP"
+            "CREATE TEMP TABLE kn_tree_probe_{i} (tenant_id uuid, org_node_id uuid, {BOUND_USER_COLUMN} uuid, {SHARED_ROW_COLUMN} boolean) ON COMMIT DROP"
         );
         for policy in set {
             sql.push_str("; ");

@@ -7,6 +7,9 @@
 -- `app.current_user_id`; every write keeps the reach), 03 R8's root write checks, and the
 -- node-order index `no_org_assignment` (03 R12). kn-core's
 -- `schema::tests::org_assignment_policies_are_rendered` compares this text with kn-db's.
+-- The read branch also takes a service principal's root assignment (`service_principal`, kept
+-- from the profile by a trigger): a module's or connected app's principal runs in the write's own
+-- transaction at the caller's binding (03 R33), so it is read at every node, never written there.
 --
 -- R18: `platform_user.assignment_count`, kept by a trigger on every assignment insert and delete
 -- (so every writer, `write_root` included, keeps it). A node admin owns a user when the count
@@ -25,7 +28,21 @@
 -- R35: `ui_route.node_admin`, the setup routes a binding below the root sees.
 
 CREATE INDEX no_org_assignment ON org_assignment (tenant_id, org_node_id, created_at, id);
-CREATE POLICY org_node_reach ON public.org_assignment AS RESTRICTIVE FOR ALL TO SESSION_USER USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+
+ALTER TABLE org_assignment ADD COLUMN service_principal boolean NOT NULL DEFAULT false;
+UPDATE org_assignment a SET service_principal = true
+  FROM profile p WHERE p.tenant_id = a.tenant_id AND p.id = a.profile_id AND p.service_principal;
+-- Every insert and update takes the flag from the row's profile: no writer sets it.
+CREATE FUNCTION kn_org_assignment_service_flag() RETURNS trigger LANGUAGE plpgsql
+    SET search_path = pg_catalog, public AS $$
+BEGIN
+ NEW.service_principal := coalesce((SELECT p.service_principal FROM profile p
+   WHERE p.tenant_id = NEW.tenant_id AND p.id = NEW.profile_id), false);
+ RETURN NEW;
+END $$;
+CREATE TRIGGER org_assignment_service_flag BEFORE INSERT OR UPDATE ON org_assignment
+    FOR EACH ROW EXECUTE FUNCTION kn_org_assignment_service_flag();
+CREATE POLICY org_node_reach ON public.org_assignment AS RESTRICTIVE FOR ALL TO SESSION_USER USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid) OR service_principal)) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 CREATE POLICY org_node_reach_update ON public.org_assignment AS RESTRICTIVE FOR UPDATE TO SESSION_USER USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)));
 CREATE POLICY org_node_reach_delete ON public.org_assignment AS RESTRICTIVE FOR DELETE TO SESSION_USER USING (org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)));
 CREATE POLICY org_node_root_insert ON public.org_assignment AS RESTRICTIVE FOR INSERT TO kn_org_root WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
