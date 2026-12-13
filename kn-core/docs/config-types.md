@@ -603,6 +603,35 @@ kn-identity reads the client secret through the capability `identity.oidc-client
 (`docs/vault.md`) and a provider's sign-in data through the `oidc` member of each `oidc` method in
 `GET /internal/identity/sign-in/{tenantId}` (`docs/ui-routes.md` → Sign-in data).
 
+### Providers and methods at a node (p9/09)
+
+`oidc-providers.orgNodeId` and `auth-methods.orgNodeId` (R12) bind a provider and its methods to
+one org node: never the root (`400 orgNodeIsRoot`), immutable, a method's node equal to its
+provider's (`400 methodNodeMismatch`), and a name unique in the tenant across nodes (`409
+CONFLICT` with `meta.id`). A node-bound row is its node's data (`nodeField`): never in a config
+tree, an export, a plan or a sandbox copy, and a node that one names is not deleted (`409 IN_USE`,
+`meta.dependants` at `/orgNodeId`). The lockout guard counts only tenant-wide methods (R13).
+
+A node-bound provider's `provisioning` takes no `emailDomains` (`notApplicable`): it speaks for
+the `ACTIVE` `org-node-email-domains` of its node's subtree (R15). It needs `ceiling`, a profile
+name (`400 OIDC_PROVIDER_CEILING_REQUIRED`), and every profile a rule or the default maps must pass
+spec p9/07 R6 against it (`400 OIDC_PROVIDER_PROFILE_ABOVE_CEILING`, `meta.reason`); a tenant-wide
+provider's `ceiling` is `notApplicable`. JIT provisioning (`federation::provision::node`) needs
+the email's domain `ACTIVE` at the provider's node or below (`409
+PROVISIONING_DOMAIN_NOT_VERIFIED`), creates the user with no root assignment and one `ACTIVE`
+`org-assignments` row at the email domain's node, reapplies only that assignment's profile and
+the attributes only when every live assignment lies in the provider's subtree, and judges the
+profile against the ceiling at every write (`409 PROVISIONING_CEILING`, `meta.reason`). The
+answer and the audit entry name `orgNode` and `assignment`.
+
+The node-scoped identity keys (`identity.sign-in.allowed-methods`, `identity.mfa.required` and the
+six password keys that take `org-node`) combine along a node's path by their definition's
+`combine` (R24): a child only tightens. A method a node value of `allowed-methods` names is a
+restricting reference (`409 IN_USE`). Core answers kn-identity each live assignment's
+`orgNodePath` and combined `signInPolicy` in the user lookup, and sign-in data v1.6 carries each
+method's `id` and `orgNodeId`, a node-bound method's `oidc.emailDomains`, `discoveryPath`,
+`homeRealmForm` and `homeRealm` (R20–R25).
+
 ## Connected apps (p5/08)
 
 `connected-apps` is a config type keyed by `name` (`clientType` immutable; `type` is a JSON:API

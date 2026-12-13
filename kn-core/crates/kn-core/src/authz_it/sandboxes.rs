@@ -909,3 +909,116 @@ pub(crate) async fn decommission_releases_and_deletes_before_nodes(pool: PgPoolO
         "the node stays for the tenant's later removal, no longer restricted"
     );
 }
+
+/// Kn-dev spec p9/09 R12, R33: at `node` of `t`, an email domain, a node setting value, a
+/// node-bound provider (not discovered) and its disabled method.
+pub(super) async fn node_identity(h: &Harness, t: &T, node: Uuid) {
+    let (status, body) = super::email_domains::add(h, t, "node.example.com", node).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let value = json!({"data": {"type": "setting-values",
+        "attributes": {"scope": "org-node", "key": "ui.brand.name", "value": "North"},
+        "relationships": {"orgNodeId": {"data": {"type": "org-nodes", "id": node}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &admin_path(t, "setting-values"),
+            t,
+            Some(t.admin),
+            Some(value),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    bound_provider(h, t, node, "node-idp").await;
+}
+
+/// Kn-dev spec p9/09 R12: at `node` of `t`, the provider `name` (not discovered) and its
+/// disabled method `<name>-sign-in`.
+pub(super) async fn bound_provider(h: &Harness, t: &T, node: Uuid, name: &str) {
+    let issuer = format!("https://{name}.node.example.com/realm");
+    let credential = format!("{name}-client");
+    super::oidc_providers::oidc_credential(h, t, &credential, &issuer, "kn", "nodeSecret1").await;
+    let mut provider = super::oidc_providers::provider_attributes(name, &issuer, "kn", &credential);
+    provider["orgNodeId"] = json!(node);
+    let (status, body) = h.post(t, t.admin, "oidc-providers", provider).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let method = json!({"name": format!("{name}-sign-in"), "kind": "oidc", "provider": name,
+        "userTypes": ["INTERNAL"], "enabled": false, "orgNodeId": node});
+    let (status, body) = h.post(t, t.admin, "auth-methods", method).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// The rows of `t` [`node_identity`] writes: email domains, node values, node-bound methods and
+/// node-bound providers.
+pub(super) async fn node_identity_rows(h: &Harness, t: &T) -> [i64; 4] {
+    [
+        h.count("SELECT count(*) FROM org_node_email_domain WHERE tenant_id = $1", t)
+            .await,
+        h.count(
+            "SELECT count(*) FROM setting_value WHERE tenant_id = $1 AND org_node_id IS NOT NULL",
+            t,
+        )
+        .await,
+        h.count(
+            "SELECT count(*) FROM auth_method WHERE tenant_id = $1 AND org_node_id IS NOT NULL",
+            t,
+        )
+        .await,
+        h.count(
+            "SELECT count(*) FROM oidc_provider WHERE tenant_id = $1 AND org_node_id IS NOT NULL",
+            t,
+        )
+        .await,
+    ]
+}
+
+/// Kn-dev spec p9/09 R12, R33 (the test map's `sandboxes_it::a_copy_carries_no_node_bound_row`):
+/// a sandbox's copy of its parent's configuration carries no email domain and no node-bound
+/// provider or method; they are the parent's nodes' data, never config.
+pub(crate) async fn a_copy_carries_no_node_bound_row(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let north = h.region_node(&h.a, "North").await;
+    node_identity(&h, &h.a, north).await;
+    assert_eq!(node_identity_rows(&h, &h.a).await, [1, 1, 1, 1]);
+    let (_, dev) = active(&h, &h.a, "dev", true).await;
+    assert_eq!(node_identity_rows(&h, &dev).await, [0, 0, 0, 0]);
+    let (status, body) = h
+        .get(
+            &api_path(&dev, "oidc-providers?filter[name]=node-idp"),
+            &dev,
+            dev.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], json!([]), "{body}");
+}
+
+/// Kn-dev spec p9/09 R33 (the test map's `email_domains_it::decommission_deletes_before_nodes`):
+/// archiving a sandbox decommissions it, which deletes its email domains, its node setting
+/// values, its node-bound methods and then its node-bound providers, so none keeps a node.
+pub(crate) async fn decommission_deletes_node_identity(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (id, dev) = active(&h, &h.a, "dev", false).await;
+    let north = h.region_node(&dev, "North").await;
+    node_identity(&h, &dev, north).await;
+    assert_eq!(node_identity_rows(&h, &dev).await, [1, 1, 1, 1]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &sandbox(&h.a, &id, "archives"),
+            &h.a,
+            Some(h.a.admin),
+            Some(action("sandbox-archives")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let archived = settled(&h, &h.a, &id).await;
+    assert_eq!(archived["status"], json!("ARCHIVED"), "{archived}");
+    assert_eq!(node_identity_rows(&h, &dev).await, [0, 0, 0, 0]);
+    let mut admin = h.tdb.admin().await;
+    let nodes: i64 = sqlx::query_scalar("SELECT count(*) FROM org_node WHERE id = $1")
+        .bind(north)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(nodes, 1, "the node stays for the tenant's later removal, no longer restricted");
+}

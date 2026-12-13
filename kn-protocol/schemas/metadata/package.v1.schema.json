@@ -36074,6 +36074,57 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Mail domains an org node proves it owns, for sign-in through a customer's identity provider",
+          "enabled": true,
+          "icon": "mail",
+          "name": "core.email-domains",
+          "path": "/email-domains",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 36,
+          "target": {
+            "kind": "view",
+            "ref": "core.email-domains"
+          },
+          "title": "Email domains"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.email-domains.new",
+          "path": "/email-domains/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.email-domains.new"
+          },
+          "title": "New email domain"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.email-domains.detail",
+          "path": "/email-domains/:id",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.email-domains.detail"
+          },
+          "title": "Email domain"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "OAuth clients that call the API: machine apps with their own grants, and apps that act for a signed-in user",
           "enabled": true,
           "icon": "link",
@@ -51222,6 +51273,131 @@
           "description": "One OIDC provider: its form, its redirect URI, its discovery status and its history.",
           "displayName": "OIDC provider",
           "name": "core.oidc-providers.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "org-node-email-domains",
+                  "columnLayout": [
+                    {
+                      "field": "domain"
+                    },
+                    {
+                      "field": "orgNode"
+                    },
+                    {
+                      "field": "signInMethod"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "lastCheckResult"
+                    },
+                    {
+                      "field": "lastCheckedAt"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "domain",
+                      "label": "Domain",
+                      "op": "icontains"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.email-domains.detail",
+                    "list": "core.email-domains",
+                    "new": "core.email-domains.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The workspace's email domains, the org node each belongs to, its sign-in method and its proof status.",
+          "displayName": "Email domains",
+          "name": "core.email-domains",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "org-node-email-domains",
+                  "routes": {
+                    "detail": "core.email-domains.detail",
+                    "list": "core.email-domains"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The email domain form: the domain, its org node and an optional sign-in method.",
+          "displayName": "New email domain",
+          "name": "core.email-domains.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "org-node-email-domains",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.email-domains.detail",
+                    "list": "core.email-domains"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One email domain: its DNS proof record, its status and its checks.",
+          "displayName": "Email domain",
+          "name": "core.email-domains.detail",
           "published": true
         },
         {

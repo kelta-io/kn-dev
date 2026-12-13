@@ -1,9 +1,10 @@
 # P9.09 — Customer-brought identity
 
-> **Status:** 🟡 Spec reviewed (2026-12-13). Craig decided §5 Q1–Q5 as recommended under his
+> **Status:** 🟠 Building (2026-12-13). Craig decided §5 Q1–Q5 as recommended under his
 > standing approval of 2026-12-13 ("approve all recommendations and PR's"). The reviewer bot
-> reviewed this spec on kn-dev#1047, and §9 answers each finding. No code or contract exists; the
-> black-box cases in `acceptance/org-tree/` are written and wait for the build.
+> reviewed this spec on kn-dev#1047, and §9 answers each finding. kn-core's half (R1–R17, R23–R25,
+> R31–R33) and the contracts are built on `feature/p9-09-customer-identity`; kn-identity's half
+> and the black-box cases in `acceptance/org-tree/` are in progress.
 > **Security slice:** it changes who may sign in to a tenant, through which identity provider,
 > at which node, and with which profile. It touches kn-identity (all of it is a security path),
 > core's federation paths, its sign-in data and user lookup, and core's settings definitions for

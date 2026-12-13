@@ -58,6 +58,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
 | `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
 | `core.oidc-providers` (hub: `administration`), `.new`, `.edit` | `/oidc-providers[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/06) |
+| `core.email-domains` (hub: `administration`), `.new`, `.detail` | `/email-domains[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` over `org-node-email-domains`, a data collection, not a config type (`MANAGE_USERS`; kn-dev spec p9/09) |
 | `core.org.people` (hub: `organization`), `.detail` | `/org/people[/:id]` | views `core.org.people` (`kn.record-list` of `users`: the directory's members) and `core.org.people.detail` (`kn.record-detail` with the account actions) (`MANAGE_USERS`, `nodeAdmin`; kn-dev spec p9/07 R34) |
 | `core.org.nodes` (hub: `organization`), `.detail` | `/org/nodes[/:id]` | views `core.org.nodes` (`kn.record-list` of `org-nodes`) and `core.org.nodes.detail` (`kn.record-detail`) (`MANAGE_ORG_TREE`, `nodeAdmin`; kn-dev spec p9/07 R34) |
 

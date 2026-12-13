@@ -542,6 +542,19 @@ replaces another tenant's holder enqueues `core.custom-host-released` in that te
 transaction, and the job `core.domain-checks` reconciles any row whose `status` differs from
 `custom_host`.
 
+### Email domains and node-bound sign-in (migration 0142, kn-dev spec p9/09)
+
+| Table | Holds |
+|---|---|
+| `org_node_email_domain` | the `org-node-email-domains` data rows: `domain` (unique **per tenant only**, `org_node_email_domain_tenant_id_domain_key`: another tenant may hold the same domain, both `ACTIVE`, R10, C1), `org_node_id` (→ `org_node`, restrict: R7), `sign_in_method` (an `auth-methods` name, R23), `status` (`PENDING`/`ACTIVE`/`LAPSED`), the proof (`token`, `record_name`, server-only), the check clock (`last_checked_at`, `last_check_result`, `proof_missing_since`, `last_api_check_at`), `lapsed_reason` (`proof-missing`, `reserved`), `status_changed_at`. Forced `tenant_isolation`; a root collection. |
+| `org_node_email_domain_check` | the `org-node-email-domain-checks` log rows (→ `org_node_email_domain`, cascade), as `org_node_domain_check`. Forced `tenant_isolation`. |
+| `oidc_provider.org_node_id`, `auth_method.org_node_id` | the node a provider or method is bound to (R12): never the root (`*_not_root`), → `org_node` restrict, so a node with one is not deleted. `kn_auth_methods_usable` counts only tenant-wide methods (R13). |
+| `setting_definition.combine` | **platform**: how a definition's `org-node` values combine along a node's path (`intersect`, `union`, `any`, `max`, `min-nonzero`; null takes the nearest value), R24. |
+
+No platform table holds an email domain and no `PlatformTx` writes one: a check activates or
+lapses the row in its tenant's `TenantTx`. A decommission deletes, before the nodes, the email
+domains, the node setting values, the node-bound methods and then the node-bound providers (R33).
+
 ## Export guards (spec p2/20)
 
 `public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are

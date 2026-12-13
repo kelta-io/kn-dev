@@ -26,7 +26,7 @@ impl World {
         Self::with(pool, connect, &[]).await
     }
 
-    async fn with(pool: PgPoolOptions, connect: PgConnectOptions, more: &[(&str, &str)]) -> Self {
+    pub(crate) async fn with(pool: PgPoolOptions, connect: PgConnectOptions, more: &[(&str, &str)]) -> Self {
         let dns = FakeDns::start().await;
         let resolvers = json!([dns.addr().to_string()]).to_string();
         let mut settings = vec![("domains.dns.resolvers", resolvers.as_str())];

@@ -57,11 +57,19 @@ pub mod webhooks;
 pub mod wiring;
 
 #[cfg(test)]
+mod auth_methods_it;
+#[cfg(test)]
 mod authz_it;
+#[cfg(test)]
+mod config_it;
 #[cfg(test)]
 mod domains_it;
 #[cfg(test)]
 mod email_domains_it;
+#[cfg(test)]
+mod federation_it;
+#[cfg(test)]
+mod identity_it;
 #[cfg(test)]
 mod internal_it;
 #[cfg(test)]
@@ -72,6 +80,8 @@ mod org_tree_it;
 mod plans_it;
 #[cfg(test)]
 mod records_it;
+#[cfg(test)]
+mod sandboxes_it;
 #[cfg(test)]
 mod scans;
 #[cfg(test)]

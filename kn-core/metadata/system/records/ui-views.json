@@ -2289,6 +2289,131 @@
       }
     },
     {
+      "name": "core.email-domains",
+      "displayName": "Email domains",
+      "description": "The workspace's email domains, the org node each belongs to, its sign-in method and its proof status.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "org-node-email-domains",
+              "routes": {
+                "list": "core.email-domains",
+                "detail": "core.email-domains.detail",
+                "new": "core.email-domains.new"
+              },
+              "columnLayout": [
+                {
+                  "field": "domain"
+                },
+                {
+                  "field": "orgNode"
+                },
+                {
+                  "field": "signInMethod"
+                },
+                {
+                  "field": "status"
+                },
+                {
+                  "field": "lastCheckResult"
+                },
+                {
+                  "field": "lastCheckedAt"
+                }
+              ],
+              "filters": [
+                {
+                  "field": "domain",
+                  "control": "text",
+                  "op": "icontains",
+                  "label": "Domain"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.email-domains.new",
+      "displayName": "New email domain",
+      "description": "The email domain form: the domain, its org node and an optional sign-in method.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "org-node-email-domains",
+              "routes": {
+                "list": "core.email-domains",
+                "detail": "core.email-domains.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.email-domains.detail",
+      "displayName": "Email domain",
+      "description": "One email domain: its DNS proof record, its status and its checks.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "org-node-email-domains",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.email-domains",
+                "detail": "core.email-domains.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.connected-apps",
       "displayName": "Connected apps",
       "description": "The OAuth clients of this workspace: their type, client id and whether they are active.",

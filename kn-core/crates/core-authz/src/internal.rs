@@ -28,6 +28,7 @@ use crate::error::{ApiError, json};
 use crate::principal;
 
 pub mod sign_in;
+pub mod sign_in_policy;
 pub mod template_variants;
 
 /// The internal routes' state.
@@ -369,28 +370,40 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
     let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
+    // Kn-dev spec p9/09 R25: each assignment's policy is the tenant's settings view at its path.
+    let Some(settings) = state.settings.as_ref() else {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SERVICE_UNAVAILABLE",
+            "The sign-in lookup is unavailable",
+        ));
+    };
+    let view = settings
+        .tenant(found.id)
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
     let mut tx = state
         .db
         .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
         .await?;
-    if request.any_status {
-        let matched = signin::by_email(&mut tx, &request.login).await?;
+    let (doc, status) = if request.any_status {
+        match signin::by_email(&mut tx, &request.login).await? {
+            Some((user, status)) => (Some(user.doc()), Some(status)),
+            None => (None, None),
+        }
+    } else {
+        (signin::lookup(&mut tx, &request.login).await?.map(|user| user.doc()), None)
+    };
+    let Some(mut doc) = doc else {
         tx.commit().await?;
-        return match matched {
-            Some((user, status)) => {
-                let mut doc = user.doc();
-                doc["status"] = json!(status);
-                Ok(json(StatusCode::OK, doc))
-            }
-            None => Err(not_found()),
-        };
-    }
-    let matched = signin::lookup(&mut tx, &request.login).await?;
+        return Err(not_found());
+    };
+    sign_in_policy::annotate(&mut tx, &view, &mut doc).await?;
     tx.commit().await?;
-    match matched {
-        Some(user) => Ok(json(StatusCode::OK, user.doc())),
-        None => Err(not_found()),
+    if let Some(status) = status {
+        doc["status"] = json!(status);
     }
+    Ok(json(StatusCode::OK, doc))
 }
 
 async fn record_login(
