@@ -270,10 +270,16 @@ async fn prepare(state: &Documents, call: &ToolCall<'_>) -> Result<Ready, FlowEr
             Some((actor, identity))
         })
         .ok_or_else(|| FlowError::new(super::ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
-    super::spend(records, call.tenant, actor_id).await.map_err(|mut busy| {
-        BUSY.clone_into(&mut busy.name);
-        busy
-    })?;
+    let node = call
+        .context
+        .filter(|context| !context.is_system())
+        .map(|context| context.node());
+    super::spend(records, call.tenant, actor_id, node)
+        .await
+        .map_err(|mut busy| {
+            BUSY.clone_into(&mut busy.name);
+            busy
+        })?;
     let (limits, view) = DocumentSettings::of(records.settings(), call.tenant.id()).await;
     let deadline = call.deadline.min(Instant::now() + limits.deadline);
     tokio::time::timeout_at(

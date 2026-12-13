@@ -51,21 +51,23 @@ test.describe('P9.11 node rate shares', forSlice('p9/11'), () => {
   }
 
   test('the node share is an org-node setting, not protected', async ({ request }) => {
-    // R17: owner kn-edge, category rate-limit, admin exposure, not protected, scopes platform and
-    // org-node, default null
+    // R17: owner kn-edge, category edge (as every kn-edge setting), admin exposure, not protected,
+    // default null. Its one scope is org-node: the default is the definition's, so R18's platform
+    // refusal is the generic SCOPE_NOT_ALLOWED
     const { resource } = await adminSetting(request, admin, NODE_SHARE);
     const definition = resource.attributes.definition as Record<string, unknown>;
-    expect(definition).toMatchObject({ category: 'rate-limit', exposure: 'admin', protected: false, owner: 'kn-edge' });
-    expect([...(definition.allowedScopes as string[])].sort()).toEqual(['org-node', 'platform']);
+    expect(definition).toMatchObject({ category: 'edge', exposure: 'admin', protected: false, owner: 'kn-edge' });
+    expect(definition.allowedScopes).toEqual(['org-node']);
     expect(definition.nodeAdminEditable ?? false).toBe(false);
   });
 
   test('a platform value of the node share is refused', async ({ request }) => {
-    // R18: the platform scope holds only the default
+    // R18: the platform holds only the definition's default; a tenant value is refused the same way
     test.skip(platform === null, 'PLATFORM_TOKEN is not set');
     if (platform === null) return;
     const result = await postNodeValue(request, platform, NODE_SHARE, null, 0.5, 'platform');
-    expectError(result, 400, 'scopeNotAllowed');
+    expectError(result, 400, 'SCOPE_NOT_ALLOWED');
+    expectError(await postNodeValue(request, admin, NODE_SHARE, null, 0.5, 'tenant'), 400, 'SCOPE_NOT_ALLOWED');
   });
 
   test('a node share out of range is refused', async ({ request }) => {

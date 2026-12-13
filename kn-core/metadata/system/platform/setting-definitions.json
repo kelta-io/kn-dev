@@ -3101,6 +3101,25 @@
       "exposure": "platform"
     },
     {
+      "key": "rate.node-share",
+      "label": "Org node share of the tenant budget",
+      "description": "The share of a tenant's API rate and burst one org node's subtree may use together (kn-dev spec p9/11 R17-R22). Set on an org node; the nearest node at or above a request's node that holds a value decides, and null there means no node cap for that subtree. Core reads it in the admission transaction. It does nothing until quota.api-calls-per-day is finite.",
+      "category": "rate",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.001,
+        "exclusiveMaximum": 1
+      },
+      "default": null,
+      "allowedScopes": [
+        "org-node"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "quotas.member.max-per-collection",
       "label": "Member quotas per collection",
       "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",

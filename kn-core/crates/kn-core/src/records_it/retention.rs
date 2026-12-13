@@ -239,6 +239,7 @@ fn index_of(table: &str) -> &'static str {
         "audit_event" => "audit_event_tenant_occurred",
         "personal_access_token" => "personal_access_token_ended",
         "quota_usage" => "quota_usage_period",
+        "org_node_period_usage" => "org_node_period_usage_period",
         "org_node_invitation" => "org_node_invitation_created",
         other => panic!("no index named for {other}"),
     }

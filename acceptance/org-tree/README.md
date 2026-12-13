@@ -210,7 +210,7 @@ platform credential `kn-files-store` and the `files.store.*` settings; `compose/
 
 Slice p9/11's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) with
 the same `OIDC_*` client. `ADMIN_TOKEN` writes `node-quotas` rows (`CUSTOMIZE_APPLICATION`), node
-`entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `edge.rate-limit.node-share`, and
+`entitlementOverrides` (`MANAGE_ORG_TREE`) and node values of `rate.node-share`, and
 deletes them. `node-usage.spec.ts` waits up to `USAGE_WAIT_MS` (60000) for the edge's usage report;
 its permission case needs `MEMBER_TOKEN`. `node-rate-shares.spec.ts`'s admission case needs
 `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (it gives tenant A a finite `quota.api-calls-per-day` and
