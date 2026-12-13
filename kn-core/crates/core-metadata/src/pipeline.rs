@@ -2363,6 +2363,23 @@ impl Pipeline {
             Change::Updated { written_protected, .. } => written_protected,
             _ => &[],
         };
+        // Kn-dev spec p9/06 R36: the record's node after the write (a delete: the one it had),
+        // and the one before an update that moved it.
+        let (org_node, previous_org_node) = if crate::placement::places(collection) {
+            let node_of = |record: &Record| {
+                record
+                    .get(core_model::tree::ORG_NODE_FIELD)
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok())
+            };
+            match change {
+                Change::Created { record, .. } => (node_of(record), None),
+                Change::Updated { before, after, .. } => (node_of(after), node_of(before)),
+                Change::Deleted { before } => (node_of(before), None),
+            }
+        } else {
+            (None, None)
+        };
         let write = RecordWrite {
             collection: collection.name(),
             record_id: id,
@@ -2381,6 +2398,8 @@ impl Pipeline {
             approval_request: request.approval_request(),
             bulk_job: request.bulk_job(),
             via: tx.tenant().and_then(|tenant| request.stamp_via(tenant)),
+            org_node,
+            previous_org_node,
         };
         Ok(match tx {
             Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,
@@ -2391,6 +2410,7 @@ impl Pipeline {
                         .map_err(|e| WriteError::Internal(e.to_string()))?,
                     key: record_key(*tenant, collection.name(), id),
                     event_type: payload.change_type.event_type(),
+                    org_node: write.org_node,
                     payload,
                 };
                 self.emitter

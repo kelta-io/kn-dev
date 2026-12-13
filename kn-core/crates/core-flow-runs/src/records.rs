@@ -233,8 +233,11 @@ impl RecordRuns {
         // `runAt: root` flow, which always acts as its runAs.
         let at_root = flow.run_at == "root";
         let node = if at_root { root } else { change.org_node.unwrap_or(root) };
-        let writer = match change.writer {
-            Some(writer) if !change.approval && !at_root => store::active_user_id(tx, writer).await?,
+        // R11: the writer acts only through the assignment its write was bound by; an event with
+        // `actorOrgAssignment: null` (a system writer, or none live at the write's node) acts as
+        // `runAs`.
+        let writer = match (change.writer, change.writer_assignment) {
+            (Some(writer), Some(_)) if !change.approval && !at_root => store::active_user_id(tx, writer).await?,
             _ => None,
         };
         let source = if writer.is_some() { WRITER } else { RUN_AS };
@@ -249,17 +252,9 @@ impl RecordRuns {
                 details: None,
             });
         }
-        if let Some(user) = writer {
+        if let Some((user, assignment)) = writer.zip(change.writer_assignment) {
             // R11: the writer's bound assignment and the instant its write saw it alive; a write
-            // could only reach the record's node from that assignment. Without them (an event
-            // written before the payload carried them), the writer's nearest covering assignment.
-            let assignment = match change.writer_assignment {
-                Some(assignment) => Some(assignment),
-                None => core_org_tree::hop::covering(tx, user, node).await?.map(|(a, _)| a),
-            };
-            let Some(assignment) = assignment else {
-                return Ok(out_of_reach(node, source));
-            };
+            // could only reach the record's node from that assignment.
             return Ok(Acting::As {
                 user,
                 source,

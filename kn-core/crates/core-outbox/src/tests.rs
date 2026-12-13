@@ -47,6 +47,8 @@ fn write<'a>(change: RecordChange<'a>, withheld: &'a [String]) -> RecordWrite<'a
         flow_run: None,
         approval_request: None,
         bulk_job: None,
+        org_node: None,
+        previous_org_node: None,
     }
 }
 
@@ -59,7 +61,12 @@ fn json_of<T: Serialize>(value: &T) -> Value {
 #[test]
 fn envelope_golden() {
     let created = record(json!({"id": RECORD, "status": "open"}));
-    let mut event = write(RecordChange::Created { record: &created }, &[]).event(tenant(), &context());
+    // Kn-dev spec p9/06 R11: the writer's binding, as the golden names it.
+    let writer = WriterBinding {
+        assignment: uuid("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0d00"),
+        bound_at: "2026-11-01T12:00:01.4Z".parse().unwrap(),
+    };
+    let mut event = write(RecordChange::Created { record: &created }, &[]).event(tenant(), &context(), Some(writer));
     event.event_id = uuid("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c1001");
     event.timestamp = "2026-11-01T12:00:00.123456Z".parse().unwrap();
     insta::assert_snapshot!(String::from_utf8(event.to_bytes().unwrap()).unwrap());
@@ -83,7 +90,7 @@ fn payload_omitted_only_when_true() {
     let keys = |v: Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
     assert_eq!(
         serde_json::to_string(&full).unwrap(),
-        r#"{"collectionName":"orders","recordId":"019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101","changeType":"UPDATED","data":{"a":2},"previousData":{"a":1},"changedFields":["a"],"containsMaskedFields":false,"ownerScoped":false}"#
+        r#"{"collectionName":"orders","recordId":"019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101","changeType":"UPDATED","data":{"a":2},"previousData":{"a":1},"changedFields":["a"],"containsMaskedFields":false,"ownerScoped":false,"actorOrgAssignment":null,"actorBoundAt":null}"#
     );
     let slim = json_of(&full.slim());
     assert_eq!(slim["payloadOmitted"], json!(true));
@@ -92,6 +99,8 @@ fn payload_omitted_only_when_true() {
     assert_eq!(
         slim_keys,
         [
+            "actorBoundAt",
+            "actorOrgAssignment",
             "changeType",
             "changedFields",
             "collectionName",
@@ -222,7 +231,7 @@ fn record_event_names_the_flow_run_and_root_correlation() {
         user_id: Some(actor),
         org_node: None,
     };
-    let event = json_of(&written.event(tenant(), &context));
+    let event = json_of(&written.event(tenant(), &context, None));
     assert_eq!(event["payload"]["flowRun"], json!(run.to_string()));
     assert_eq!(event["correlationId"], json!(root.to_string()));
     assert_eq!(event["userId"], json!(actor.to_string()));
@@ -249,7 +258,7 @@ fn record_event_carries_via() {
         via: Some(principal),
         ..write(RecordChange::Created { record: &row }, &[])
     };
-    let event = json_of(&written.event(tenant(), &context()));
+    let event = json_of(&written.event(tenant(), &context(), None));
     assert_eq!(event["payload"]["via"], json!(principal.to_string()));
     assert_eq!(event["userId"], json!(USER));
     let text = serde_json::to_string(&written.payload()).unwrap();
@@ -273,7 +282,7 @@ fn user_id_is_actor() {
         user_id: Some(actor),
         ..context()
     };
-    let event = write(RecordChange::Deleted { before: &row }, &[]).event(tenant(), &context);
+    let event = write(RecordChange::Deleted { before: &row }, &[]).event(tenant(), &context, None);
     assert_eq!(json_of(&event)["userId"], json!(actor.to_string()));
 }
 
@@ -281,7 +290,7 @@ fn user_id_is_actor() {
 #[test]
 fn user_id_null_without_principal() {
     let row = record(json!({"id": RECORD}));
-    let event = write(RecordChange::Created { record: &row }, &[]).event(tenant(), &EventContext::default());
+    let event = write(RecordChange::Created { record: &row }, &[]).event(tenant(), &EventContext::default(), None);
     let body = json_of(&event);
     assert_eq!(body["userId"], Value::Null);
     assert!(body.as_object().unwrap().contains_key("userId"));
@@ -296,7 +305,7 @@ fn correlation_id_is_request_id() {
         user_id: None,
         org_node: None,
     };
-    let event = write(RecordChange::Created { record: &row }, &[]).event(tenant(), &context);
+    let event = write(RecordChange::Created { record: &row }, &[]).event(tenant(), &context, None);
     assert_eq!(json_of(&event)["correlationId"], json!("req-0001"));
 }
 
@@ -439,6 +448,7 @@ async fn non_record_event_over_limit_fails_write(pool: PgPoolOptions, connect: P
         subject: Subject::new(format!("kn.inval.test.{}", scope.id())).unwrap(),
         key: PartitionKey::new(["test"]),
         event_type: event_types::CACHE_INVALIDATED,
+        org_node: None,
         payload: json!({"cache": "test", "key": text}),
     };
     let fits = emitter.emit(&mut tx, &context(), event("k".into())).await.unwrap();
@@ -470,7 +480,7 @@ fn record_event_names_the_approval_request() {
         user_id: Some(approver),
         org_node: None,
     };
-    let event = json_of(&written.event(tenant(), &context));
+    let event = json_of(&written.event(tenant(), &context, None));
     assert_eq!(event["payload"]["approvalRequest"], json!(request.to_string()));
     assert_eq!(event["userId"], json!(approver.to_string()));
     let text = serde_json::to_string(&written.payload()).unwrap();
@@ -482,4 +492,39 @@ fn record_event_names_the_approval_request() {
     assert_eq!(slim["approvalRequest"], json!(request.to_string()));
     let api = json_of(&write(RecordChange::Created { record: &row }, &[]).payload());
     assert!(api.get("approvalRequest").is_none());
+}
+
+/// Kn-dev spec p9/06 R36: a record event names the record's node; a move adds the node it had,
+/// an update that did not move it adds nothing, and a record the tree does not place names the
+/// root.
+#[test]
+fn record_event_names_its_node_and_a_move_the_previous() {
+    let node = uuid("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01");
+    let (before, after) = (record(json!({"a": 1})), record(json!({"a": 2})));
+    let written = ["a".to_owned()];
+    let change = RecordChange::Updated {
+        before: &before,
+        after: &after,
+        written: &written,
+    };
+    let moved = RecordWrite {
+        org_node: Some(node),
+        previous_org_node: Some(uuid(TENANT)),
+        ..write(change, &[])
+    };
+    let event = json_of(&moved.event(tenant(), &context(), None));
+    assert_eq!(event["orgNodeId"], json!(node));
+    assert_eq!(event["payload"]["previousOrgNodeId"], json!(TENANT));
+
+    let stayed = RecordWrite {
+        org_node: Some(node),
+        previous_org_node: Some(node),
+        ..write(change, &[])
+    };
+    let event = json_of(&stayed.event(tenant(), &context(), None));
+    assert_eq!(event["orgNodeId"], json!(node));
+    assert!(event["payload"].get("previousOrgNodeId").is_none());
+
+    let unplaced = json_of(&write(change, &[]).event(tenant(), &context(), None));
+    assert_eq!(unplaced["orgNodeId"], json!(TENANT));
 }

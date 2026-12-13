@@ -129,3 +129,45 @@ pub async fn caller_context(tx: &mut TenantTx<'_>, user: Option<Uuid>) -> Result
     };
     NodeContext::bound(tx, assignment, user, &HopCheck).await
 }
+
+/// The record event's writer binding (kn-dev spec p9/06 R11): the user's live assignment nearest
+/// above the write transaction's node (a request's bound assignment sits at its node; a run's or
+/// a job's may sit above it), checked alive with R3's check in that transaction and stamped with
+/// the database clock. `None` when no live assignment covers the node: the event then names no
+/// assignment, and a record-triggered run acts as the flow's `runAs`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Writers;
+
+impl core_outbox::WriterBindings for Writers {
+    fn binding<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        user: Uuid,
+    ) -> BoxFuture<'a, Result<Option<core_outbox::WriterBinding>, sqlx::Error>> {
+        async move {
+            let node = tx.node();
+            let Some((assignment, _)) = covering(tx, user, node).await? else {
+                return Ok(None);
+            };
+            match NodeContext::bound(tx, Some(assignment), Some(user), &HopCheck).await {
+                Ok(context) => Ok(Some(core_outbox::WriterBinding {
+                    assignment,
+                    bound_at: context.bound_at(),
+                })),
+                Err(kn_jobs::ContextError::Db(error)) => Err(error),
+                Err(_) => Ok(None),
+            }
+        }
+        .boxed()
+    }
+}
+
+/// Whether `node` is a node of `tx`'s tenant (kn-dev spec p9/06 R39): an event naming one that no
+/// longer exists starts no work.
+pub async fn node_exists(tx: &mut TenantTx<'_>, node: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_node WHERE tenant_id = $1 AND id = $2)")
+        .bind(tx.tenant().as_uuid())
+        .bind(node)
+        .fetch_one(tx.conn())
+        .await
+}

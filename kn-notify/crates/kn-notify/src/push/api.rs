@@ -528,7 +528,7 @@ pub async fn send(
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
                 user_id: Some(caller.user),
-                org_node: None,
+                org_node: Some(caller.node),
             },
         )
         .await

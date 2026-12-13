@@ -630,6 +630,7 @@ pub fn principal_inval(user: Uuid) -> Result<Event<CacheInvalidated>, WriteError
             .map_err(|e| WriteError::Internal(e.to_string()))?,
         key: PartitionKey::new([PRINCIPAL_CACHE, key.as_str()]),
         event_type: event_types::CACHE_INVALIDATED,
+        org_node: None,
         payload: CacheInvalidated {
             cache: PRINCIPAL_CACHE.to_owned(),
             key,

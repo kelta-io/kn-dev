@@ -27,7 +27,7 @@ pub const PAT_REVOKE_KIND: &str = "org-node-pat-revoke";
 /// The PATs one job attempt revokes per transaction (C7).
 pub const BATCH: i64 = 500;
 
-/// The `kn.inval.org-node.<nodeId>` event of `node`.
+/// The `kn.inval.org-node.<nodeId>` event of `node`, at `node` (kn-dev spec p9/06 R36).
 pub fn node_inval(node: Uuid) -> Result<Event<CacheInvalidated>, WriteError> {
     let key = node.to_string();
     Ok(Event {
@@ -35,6 +35,8 @@ pub fn node_inval(node: Uuid) -> Result<Event<CacheInvalidated>, WriteError> {
             .map_err(|e| WriteError::Internal(e.to_string()))?,
         key: PartitionKey::new([ORG_NODE_CACHE, key.as_str()]),
         event_type: event_types::CACHE_INVALIDATED,
+        // Kn-dev spec p9/06 R36: an org node's event names that node.
+        org_node: Some(node),
         payload: CacheInvalidated {
             cache: ORG_NODE_CACHE.to_owned(),
             key,

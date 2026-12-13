@@ -122,6 +122,8 @@ pub struct Source {
     pub occurred_at: Timestamp,
     /// `userId`.
     pub user_id: Option<Uuid>,
+    /// `orgNodeId` (kn-dev spec p9/06 R36); `None` from an envelope written before it.
+    pub org_node: Option<Uuid>,
     /// `payload`.
     pub payload: Value,
 }
@@ -134,6 +136,8 @@ struct Envelope {
     tenant_id: Option<Uuid>,
     timestamp: Timestamp,
     user_id: Option<String>,
+    #[serde(default)]
+    org_node_id: Option<Uuid>,
     #[serde(default)]
     payload: Value,
 }
@@ -162,6 +166,7 @@ pub fn delivery(message: &WorkMessage) -> Option<Delivery> {
             event_type: envelope.event_type,
             occurred_at: envelope.timestamp,
             user_id: envelope.user_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
+            org_node: envelope.org_node_id,
             payload: envelope.payload,
         },
     })
@@ -406,6 +411,8 @@ impl DeliveryHandler {
             event_type: delivery.event.event_type.clone(),
             occurred_at: delivery.event.occurred_at,
             user_id: delivery.event.user_id,
+            // Kn-dev spec p9/06 R40: the node the event is about, the root for none.
+            org_node_id: delivery.event.org_node.unwrap_or_else(|| scope.id().as_uuid()),
             rest,
         };
         let attempt = Attempt {

@@ -29,7 +29,7 @@ use core_query::{EngineError, Fresh};
 use core_tenancy::TenantRegistry;
 use futures::future::BoxFuture;
 use kn_db::{Db, TenantId, TenantTx};
-use kn_nats::headers::TENANT_ID;
+use kn_nats::headers::{ORG_NODE_ID, TENANT_ID};
 use kn_nats::streams::KELTA_RECORDS;
 use kn_nats::work::{DeadLetter, Start, WorkFailure, WorkHandler, WorkMessage, WorkSubscription};
 use kn_settings::Settings;
@@ -69,6 +69,8 @@ pub enum Outcome {
     NoMatch,
     /// It started this many runs, refused ones included.
     Started(usize),
+    /// Its `orgNodeId` names a node that no longer exists: no run (kn-dev spec p9/06 R39).
+    NodeDeleted,
 }
 
 impl Outcome {
@@ -78,6 +80,7 @@ impl Outcome {
             Self::NoFlow => "no_flow",
             Self::NoMatch => "no_match",
             Self::Started(_) => "started",
+            Self::NodeDeleted => "node-deleted",
         }
     }
 }
@@ -146,6 +149,12 @@ fn received(message: &WorkMessage) -> Option<(TenantId, Received)> {
     let header = message.header(TENANT_ID).and_then(|value| Uuid::parse_str(value).ok());
     let payload = envelope.payload;
     if header != Some(subject) || envelope.tenant_id != Some(subject) || payload.collection_name != collection {
+        return None;
+    }
+    // Kn-dev spec p9/06 R37: the relay's `X-Org-Node-Id`, when present, names the envelope's node.
+    if let Some(node) = message.header(ORG_NODE_ID)
+        && Uuid::parse_str(node).ok() != envelope.org_node_id
+    {
         return None;
     }
     if !matches!(payload.change_type.as_str(), "CREATED" | "UPDATED" | "DELETED") {
@@ -312,6 +321,12 @@ impl FlowRecords {
         let flows = self.runs.flows(tx, &event.change.collection).await.map_err(transient)?;
         if flows.is_empty() {
             return Ok(Outcome::NoFlow);
+        }
+        // Kn-dev spec p9/06 R39: a node deleted since the write starts no run.
+        if let Some(node) = event.change.org_node
+            && !core_org_tree::hop::node_exists(tx, node).await.map_err(transient)?
+        {
+            return Ok(Outcome::NodeDeleted);
         }
         let collection = match self
             .records

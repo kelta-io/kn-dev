@@ -260,10 +260,8 @@ impl Api {
         let user = assertion.subject.ok_or_else(ApiError::unauthorized)?;
         // Kn-dev spec p9/02 C14: permissions are the bound assignment's; the verifier gives a
         // subject its binding always.
-        let assignment = assertion
-            .binding
-            .ok_or_else(ApiError::unauthorized)?
-            .assignment;
+        let binding = assertion.binding.ok_or_else(ApiError::unauthorized)?;
+        let assignment = binding.assignment;
         let tenant = self
             .core
             .tenant(assertion.tenant, self.settings.platform().core_timeout())
@@ -317,6 +315,7 @@ impl Api {
             tenant_id,
             tenant,
             user,
+            node: binding.node,
             values,
         })
     }
@@ -472,6 +471,9 @@ pub(crate) struct Caller {
     pub(crate) tenant_id: TenantId,
     pub(crate) tenant: core_client::Tenant,
     pub(crate) user: Uuid,
+    /// The node the caller's assertion is bound to (`nid`): the node its events name (kn-dev
+    /// spec p9/06 R36).
+    pub(crate) node: Uuid,
     pub(crate) values: Values,
 }
 pub(crate) fn unavailable() -> ApiError {
@@ -796,7 +798,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
                 user_id: Some(caller.user),
-                org_node: None,
+                org_node: Some(caller.node),
             },
         )
         .await

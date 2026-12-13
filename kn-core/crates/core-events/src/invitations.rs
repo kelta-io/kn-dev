@@ -72,6 +72,7 @@ fn event<'a>(
         subject: Subject::new(format!("kn.identity.invitation-requested.{tenant}"))?,
         key: PartitionKey::new([tenant.to_string(), user.to_string()]),
         event_type: "identity.invitation-requested",
+        org_node: None,
         payload: Requested {
             schema_version: 1,
             operation_id: work.id,
