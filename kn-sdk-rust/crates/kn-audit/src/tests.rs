@@ -425,6 +425,7 @@ async fn actor_carries_the_node(pool: PgPoolOptions, connect: PgConnectOptions) 
     // The writer's check: an assignment only beside a user at a node.
     let mut envelope: crate::AuditEnvelope = serde_json::from_value(serde_json::json!({
         "eventId": Uuid::now_v7(), "eventType": "user.profile-changed", "tenantId": tenant,
+        "orgNodeId": tenant,
         "correlationId": null, "userId": null, "timestamp": "2026-12-13T12:00:00.000000Z",
         "payload": {"actor": {"type": "system", "userId": null, "tenantId": null, "login": null,
             "orgNode": tenant, "orgAssignment": assignment},
