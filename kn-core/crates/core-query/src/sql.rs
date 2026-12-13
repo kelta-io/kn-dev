@@ -52,8 +52,8 @@ impl Source {
     }
 
     /// A source for tests: `table` in `public`, scoped to `tenant`.
-    #[cfg(test)]
-    pub(crate) fn for_test(table: &str, tenant: Uuid) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn for_test(table: &str, tenant: Uuid) -> Self {
         Self {
             table: TableRef::Table(
                 TableName(None, Alias::new(table).into_iden()),

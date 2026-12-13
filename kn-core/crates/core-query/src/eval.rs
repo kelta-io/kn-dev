@@ -25,11 +25,22 @@ use crate::operator::Operator;
 pub type Image = Map<String, Value>;
 
 /// Whether `image` matches every condition (ANDed, as SQL's `WHERE`): `Some(false)` as soon as
-/// one condition is false, else `None` when one is undecidable, else `Some(true)`.
+/// one condition is false, else `None` when one is undecidable, else `Some(true)`. A
+/// [`Condition::Reach`] has no answer here, so it is undecidable (kn-dev spec p9/05 R19): use
+/// [`matches_in_reach`] with the answer a statement or the realtime probe gave.
 pub fn matches(conditions: &[Condition], image: &Image) -> Option<bool> {
+    matches_in_reach(conditions, image, None)
+}
+
+/// [`matches`] with `reach` the answer for the image's reach (kn-dev spec p9/05 R19): every
+/// [`Condition::Reach`] takes it, and `None` (no `orgNode` on the image, a failed probe, no
+/// answer at all) is undecidable, never satisfied. The realtime check keeps no `Reach` in a
+/// subscription's scope and passes the probe's answer for each image with the scope's other
+/// conditions; a locked row read by a statement that carried the reach passes `Some(true)`.
+pub fn matches_in_reach(conditions: &[Condition], image: &Image, reach: Option<bool>) -> Option<bool> {
     let mut decided = true;
     for c in conditions {
-        match condition(c, image) {
+        match condition_in_reach(c, image, reach) {
             Some(false) => return Some(false),
             Some(true) => {}
             None => decided = false,
@@ -38,22 +49,38 @@ pub fn matches(conditions: &[Condition], image: &Image) -> Option<bool> {
     decided.then_some(true)
 }
 
+/// Whether an image is admitted by a scope whose reach was answered apart (kn-dev spec p9/05
+/// R19): `reach` the probe's answer, `rest` the scope's other conditions on the image. In reach
+/// **and** the rest: false as soon as either is false, undecidable while either has no answer.
+pub fn in_reach_and(reach: Option<bool>, rest: Option<bool>) -> Option<bool> {
+    match (reach, rest) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
 /// One condition on `image`; `None` when the image cannot decide it.
 pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
+    condition_in_reach(condition, image, None)
+}
+
+fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>) -> Option<bool> {
     match condition {
         Condition::Nothing => Some(false),
-        // Kn-dev spec p9/03 R21, C12 (reviewer B3): reach is decided in SQL only. Every image
-        // judged here came from a statement that carried the reach (a list, a get) or the point
-        // probe (a write's lock), so it is in reach; a move is placement's to judge (R26).
-        // Kn-dev spec p9/07 R10, R14, R16: a node admin's reach over the org tree's system
-        // collections, decided in SQL only for the same reason.
+        // Kn-dev spec p9/03 R21, C12; p9/05 R19: reach is decided in SQL or by the realtime probe,
+        // never from the image, which holds no closure. Without an answer it is undecidable.
+        // Kn-dev spec p9/07 R10, R14, R16: a node admin's conditions over the org tree's system
+        // collections are decided in SQL only too: true where the image came from a statement
+        // that carried them (`reach` answered true), undecidable without an answer, so realtime
+        // never delivers on them from the image.
         Condition::Reach(_) | Condition::Subtree { .. } | Condition::Directory { .. } | Condition::Column { .. } => {
-            Some(true)
+            reach
         }
         Condition::Any(conditions) => {
             let mut decided = true;
             for c in conditions {
-                match self::condition(c, image) {
+                match condition_in_reach(c, image, reach) {
                     Some(true) => return Some(true),
                     Some(false) => {}
                     None => decided = false,

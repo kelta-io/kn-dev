@@ -297,8 +297,9 @@ fn array_null_empty_operands_and_ordered_equality() {
     assert_eq!(test(Operator::ContainsAll, &["a", "a"], json!(["a"])), Some(true));
 }
 
-/// Kn-dev spec p9/03 R21, C12 (reviewer B3): an image a reach-scoped statement returned is in
-/// reach, in either form and whatever node it names: reach is decided in SQL only.
+/// Kn-dev spec p9/03 R21, C12 (reviewer B3); p9/05 R19: a reach is decided in SQL or by the
+/// realtime probe, never from the image. Answered `true` (a reach-scoped statement read the row,
+/// `scope::in_scope`'s lock), an image is in reach in either form, whatever node it names.
 #[test]
 fn reach_is_satisfied_by_a_scoped_image() {
     let image = gadget_image();
@@ -317,11 +318,43 @@ fn reach_is_satisfied_by_a_scoped_image() {
         },
     ];
     for reach in reaches {
+        let scoped = [Condition::Reach(reach.clone())];
         assert_eq!(
-            condition(&Condition::Reach(reach.clone()), &image),
+            crate::eval::matches_in_reach(&scoped, &image, Some(true)),
             Some(true),
             "{reach:?}"
         );
-        assert_eq!(matches(&[Condition::Reach(reach)], &image), Some(true));
+        assert!(crate::scope::in_scope(&image, &scoped), "{reach:?}");
     }
+}
+
+/// Kn-dev spec p9/05 R19 (reviewer bot B1): a reach with no answer is undecidable, never
+/// satisfied: an image holds no closure, so without the probe's answer the check re-reads or
+/// delivers nothing. A false answer admits nothing, whatever the other conditions say.
+#[test]
+fn reach_without_an_answer_is_undecidable() {
+    let image = gadget_image();
+    let reach = Condition::Reach(crate::grammar::Reach::Nodes(vec![Uuid::now_v7()].into()));
+    assert_eq!(condition(&reach, &image), None);
+    assert_eq!(matches(std::slice::from_ref(&reach), &image), None);
+    assert_eq!(
+        crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, None),
+        None
+    );
+    assert_eq!(
+        crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, Some(false)),
+        Some(false)
+    );
+    assert_eq!(
+        crate::eval::matches_in_reach(std::slice::from_ref(&reach), &image, Some(true)),
+        Some(true)
+    );
+    // In reach and the rest, three-valued.
+    use crate::eval::in_reach_and;
+    assert_eq!(in_reach_and(None, Some(true)), None);
+    assert_eq!(in_reach_and(None, Some(false)), Some(false));
+    assert_eq!(in_reach_and(Some(false), None), Some(false));
+    assert_eq!(in_reach_and(Some(true), None), None);
+    assert_eq!(in_reach_and(Some(true), Some(true)), Some(true));
+    assert_eq!(in_reach_and(Some(false), Some(true)), Some(false));
 }

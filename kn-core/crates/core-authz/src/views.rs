@@ -301,6 +301,13 @@ fn not_found() -> ApiError {
 
 /// The stored area, failing closed (spec p2/41): any value but exactly `app` or `portal` (kn-dev
 /// spec p5/10) reads as setup.
+/// Whether a visible view is admitted at `subject`'s binding (kn-dev spec p9/05 R24): below the
+/// root a `setup` view is not (setup is the root's); `app` and `portal` views are, as at the root.
+/// A refused one is the same `404 VIEW_NOT_FOUND` as an invisible one.
+fn admitted_at(subject: &Subject, header: &Header) -> bool {
+    subject.at_root || area_of(&header.area) != Area::Setup
+}
+
 fn area_of(stored: &str) -> Area {
     match stored {
         "app" => Area::App,
@@ -773,6 +780,9 @@ pub struct Subject {
     /// The user's bound assignment (kn-dev spec p9/02 R26): its profile decides; `None` reads the
     /// root projection (a write's or a run's subject, bound at the root).
     pub assignment: Option<Uuid>,
+    /// Whether the user is bound at the tenant's root (kn-dev spec p9/05 R24): below it, a view
+    /// of area `setup` is not admitted.
+    pub at_root: bool,
 }
 
 /// A served definition.
@@ -877,7 +887,10 @@ impl Views {
         )
         .await?;
         let ticket = self.check(subject, &proof)?;
-        let Some(header) = proof.visible(observation.granted) else {
+        let Some(header) = proof
+            .visible(observation.granted)
+            .filter(|header| admitted_at(subject, header))
+        else {
             return Err(not_found());
         };
         let bounds = effective(&observation.ceilings, &proof.requests).map_err(|e| broken(&e))?;
@@ -923,7 +936,10 @@ impl Views {
         )
         .await?;
         let ticket = self.check(subject, &proof)?;
-        let Some(header) = proof.visible(observation.granted) else {
+        let Some(header) = proof
+            .visible(observation.granted)
+            .filter(|header| admitted_at(subject, header))
+        else {
             return Err(not_found());
         };
         let admission = WatchAdmission {
@@ -2218,6 +2234,7 @@ pub(crate) fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
         slug,
         user: caller.principal.user_id,
         assignment: Some(caller.binding.assignment),
+        at_root: caller.binding.is_root(caller.tenant.id.as_uuid()),
     }
 }
 
@@ -2428,6 +2445,41 @@ mod tests {
         rows.as_array_mut().unwrap().truncate(11);
         assert!(ceilings(&definitions(500, Value::Null)).is_ok());
         assert!(ceilings(&rows).is_err(), "a missing key cannot turn a bound off");
+    }
+
+    /// Kn-dev spec p9/05 R24, R17: below the root a visible view of area `setup` (any stored
+    /// area but `app` or `portal`) is not admitted, to a render or a watch; `app` and `portal`
+    /// views are, as at the root, which admits every visible view (R28).
+    #[test]
+    fn setup_views_are_the_roots() {
+        let header = |area: &str| Header {
+            id: Uuid::now_v7(),
+            active: true,
+            published: true,
+            area: area.to_owned(),
+            required_permission: None,
+            version: 1,
+            permission_held: true,
+            offered: false,
+            form_factor: "standard".to_owned(),
+        };
+        let tenant = TenantId::from_uuid(Uuid::now_v7()).unwrap();
+        let subject = |at_root: bool| Subject {
+            tenant,
+            scope: TenantScope::new(tenant, kn_db::SchemaName::parse("t_test").unwrap()),
+            slug: "acme".to_owned(),
+            user: Uuid::now_v7(),
+            assignment: Some(Uuid::now_v7()),
+            at_root,
+        };
+        for area in ["setup", "other", ""] {
+            assert!(!admitted_at(&subject(false), &header(area)), "{area} below the root");
+            assert!(admitted_at(&subject(true), &header(area)), "{area} at the root");
+        }
+        for area in ["app", "portal"] {
+            assert!(admitted_at(&subject(false), &header(area)), "{area} below the root");
+            assert!(admitted_at(&subject(true), &header(area)));
+        }
     }
 
     #[test]

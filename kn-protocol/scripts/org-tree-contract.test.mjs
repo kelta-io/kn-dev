@@ -160,7 +160,9 @@ test('a collection has tree settings, a unique key a scope (p9/03 R13, R14, R31)
   assert.ok(!unique([{ fields: ['a'], scope: 'perNode' }]))
   assert.equal(read('schemas/metadata/unique-constraints.v1.schema.json').items.properties.scope.default, 'node')
   const served = read('schemas/metadata/collection-schema.v1.schema.json').properties
-  assert.deepEqual(served.treeScope.enum, ['node', 'tenant', 'root'])
+  // Kn-dev spec p9/05 R26: `root-write` is served (list-views), never accepted in a definition.
+  assert.deepEqual(served.treeScope.enum, ['node', 'tenant', 'root', 'root-write'])
+  assert.deepEqual(definition.treeScope.enum, ['node', 'tenant'])
   assert.deepEqual(served.treeReads.enum, ['down', 'down-and-up', null])
 })
 

@@ -826,8 +826,10 @@ impl Engine {
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
         for (walk, bound) in walks {
             let (text, values) = crate::hierarchy::build(&crate::hierarchy::truncated(&source, walk, bound));
+            // Kn-dev spec p9/05 R3: the walk's probe is sent unnamed, as the list is.
             let beyond: bool = QueryBuilder::<Postgres>::with_arguments(text, values)
                 .build_query_scalar()
+                .persistent(!unnamed(collection))
                 .fetch_one(tx.conn())
                 .await
                 .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -982,8 +984,10 @@ impl Engine {
             ..ListQuery::default()
         };
         let (text, values) = sql::build(&sql::count(&source, &query));
+        // Kn-dev spec p9/05 R3: unnamed, so no cached plan carries one binding's reach.
         let count: i64 = QueryBuilder::<Postgres>::with_arguments(text, values)
             .build_query_scalar()
+            .persistent(!unnamed(collection))
             .fetch_one(tx.conn())
             .await
             .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -1019,8 +1023,10 @@ impl Engine {
         }
         select.and_where(t("id").is_in(ids.iter().copied()));
         let (text, values) = sql::build(&select);
+        // Kn-dev spec p9/05 R3: search's and the metrics' label re-read, unnamed.
         let rows = QueryBuilder::<Postgres>::with_arguments(text, values)
             .build()
+            .persistent(!unnamed(collection))
             .fetch_all(tx.conn())
             .await
             .map_err(|e| read_error(collection, DbError::from(e)))?;

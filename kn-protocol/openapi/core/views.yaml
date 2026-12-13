@@ -22,7 +22,7 @@ paths:
       operationId: renderUiView
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p5/01 C11: the view admission proves on the caller's own profile, so a delegated request is refused. An agent shows a saved view or a record page through getAgentView and getAgentRecordPage (kn-dev spec p8/10)."}
       x-kn-caller: member
-      x-kn-tree: {scope: root-only, until: p9/05}
+      x-kn-tree: {scope: self}
       summary: One admitted view definition.
       description: |
         Requires a signed-in tenant member with `API_ACCESS`, the view published and active, its
@@ -32,6 +32,8 @@ paths:
         follower, a limit the stored definition now exceeds) is `503`, never a disguised `404`
         and never a stale tree. Every answer, errors included, is `Cache-Control: private,
         no-store`. Admits no query parameter: any one answers `400`. There is no `304`.
+
+        At an org node (kn-dev spec p9/05 R24) a view of area `setup` answers `404 VIEW_NOT_FOUND`; its sources are scoped by the record, `_aggregate` and metric routes at the binding.
       parameters:
         - name: name
           in: path

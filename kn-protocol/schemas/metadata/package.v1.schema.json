@@ -385,7 +385,7 @@
           "description": "`tenant`, or `self` for the kernel `tenants` only."
         },
         "treeReads": {
-          "description": "With `treeScope: node`, its `treeReads` (`down` or `down-and-up`); absent is `down`.",
+          "description": "With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.",
           "pattern": "^(down|down-and-up)$",
           "type": [
             "string",
@@ -393,12 +393,15 @@
           ]
         },
         "treeScope": {
-          "description": "A package collection's `treeScope` (kn-dev spec p9/07 R14): absent is `root`, the place of\nevery system collection; `node` only on a collection whose table carries `org_node_id` and\nthe tree policies (`org-assignments`). A user collection's comes from its row.",
-          "pattern": "^node$",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemTreeScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:\n`root`, reached only by a root binding. `root-write`: every binding reads it under the\nprofile's grants and only a root binding writes its shared rows. Core's own package only;\na user collection's comes from its `collections` row. `node` (kn-dev spec p9/07 R14): only\non a collection whose table carries `org_node_id` and the tree policies\n(`org-assignments`), read with its `treeReads`."
         },
         "writableBy": {
           "anyOf": [
@@ -1174,6 +1177,26 @@
         "extension"
       ],
       "type": "object"
+    },
+    "SystemTreeScope": {
+      "description": "A system collection's `treeScope` in its package (kn-dev spec p9/05 R26).",
+      "oneOf": [
+        {
+          "const": "root",
+          "description": "Only a root binding reaches it through the API (the default).",
+          "type": "string"
+        },
+        {
+          "const": "root-write",
+          "description": "Every binding reads it; only a root binding writes its shared rows.",
+          "type": "string"
+        },
+        {
+          "const": "node",
+          "description": "Placed in the tree (kn-dev spec p9/07 R14): only a collection whose table carries\n`org_node_id` and the tree policies (`org-assignments`), read with its `treeReads`.",
+          "type": "string"
+        }
+      ]
     },
     "Tenancy": {
       "description": "How a collection's rows belong to tenants. There is no shared tenancy (C26) and no child\ntenancy: a child carries `tenant_id` and references its parent by composite key (spec p1/02\nC11).",
@@ -36844,6 +36867,7 @@
       "personalField": "ownerId",
       "readThrough": "collectionId",
       "table": "list_view",
+      "treeScope": "root-write",
       "writePermission": [
         "MANAGE_LISTVIEWS",
         "CUSTOMIZE_APPLICATION"

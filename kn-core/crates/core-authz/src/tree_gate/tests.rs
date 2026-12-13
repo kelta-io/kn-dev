@@ -159,7 +159,8 @@ async fn root_only_refused_before_the_handler() {
     let below = f.below();
     for (method, path) in [
         ("GET", "/api/credentials"),
-        ("GET", "/api/accounts/_aggregate"),
+        // Kn-dev spec p9/05 R13: the collection's history stays root-only.
+        ("GET", "/api/accounts/_history"),
         ("POST", "/api/collection-definitions"),
         ("PUT", "/api/accounts/x01"),
         ("DELETE", "/api/me"),
@@ -345,7 +346,8 @@ async fn delegated_token_takes_its_binding() {
 /// parameter.
 #[tokio::test]
 async fn an_encoded_underscore_stays_a_sub_resource() {
-    assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/%5Faggregate").is_none());
+    // `_history` is root-only (kn-dev spec p9/05 R13); `_aggregate` opened in p9/05.
+    assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/%5Fhistory").is_none());
     assert!(admits(&axum::http::Method::GET, "/acme/api/accounts/x01").is_some());
     assert!(admits(&axum::http::Method::OPTIONS, "/acme/api/me").is_none());
     assert_eq!(question("/"), None);
@@ -379,10 +381,12 @@ fn literal_operations_are_subtree_admin() {
         (M::POST, "/acme/api/org-node-types"),
         (M::PATCH, "/acme/api/org-node-types/x01"),
         (M::POST, "/acme/api/admin/users/x01/tokens"),
-        (M::GET, "/acme/api/users/x01/_history"),
     ] {
         assert_eq!(admits(&method, path), None, "{method} {path}");
     }
+    // The generic history route is `reach` since p9/05 (R15); core refuses a system collection's
+    // history below the root (p9/05 R16), a node admin's included: it is not a literal operation.
+    assert_eq!(admits(&M::GET, "/acme/api/users/x01/_history"), Some(Scope::Reach));
     use kn_service::assertion::Amr;
     assert!(delegated_refused(Scope::SubtreeAdmin, Some(Amr::Delegated)));
     assert!(!delegated_refused(Scope::SubtreeAdmin, Some(Amr::Oidc)));

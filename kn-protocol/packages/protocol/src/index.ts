@@ -949,9 +949,9 @@ export type CollectionSchema = {
   kind: "config" | "data" | "log";
   /** How the collection's rows belong to tenants (kn-dev spec p2/08 C12): `tenant`, or `self` for the kernel `tenants` (a tenant reads its own row). */
   tenancy: "tenant" | "self";
-  /** Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node` (each record at an org node, its `orgNode` relationship), `tenant` (shared reference data at the root, read by every binding, written by a root binding only) or `root` (a system collection: only a root binding reaches it through the API). */
-  treeScope?: "node" | "tenant" | "root";
-  /** What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant` or `root` collection. */
+  /** Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node` (each record at an org node, its `orgNode` relationship), `tenant` (shared reference data at the root, read by every binding, written by a root binding only) `root` (a system collection: only a root binding reaches it through the API) or `root-write` (a system collection every binding reads and only a root binding writes, but for its personal rows; kn-dev spec p9/05 R26). */
+  treeScope?: "node" | "tenant" | "root" | "root-write";
+  /** What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant`, `root` or `root-write` collection. */
   treeReads?: "down" | "down-and-up" | null;
   fields: CollectionSchemaField[];
   /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. */

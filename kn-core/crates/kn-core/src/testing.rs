@@ -624,7 +624,13 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
     let mut exceptions: Vec<Exception> = registry
         .collections()
         .iter()
-        .filter(|c| c.tree.scope != core_model::TreeScope::Node && c.tenancy() == core_model::Tenancy::Tenant)
+        // A `root-write` table passes convention 8 with its own policy set (kn-dev spec p9/05 R26).
+        .filter(|c| {
+            !matches!(
+                c.tree.scope,
+                core_model::TreeScope::Node | core_model::TreeScope::RootWrite
+            ) && c.tenancy() == core_model::Tenancy::Tenant
+        })
         // A view over `event_dead_letter` (migration 0077), not a table.
         .filter(|c| c.table() != "tenant_module_dead_letter")
         .map(|c| {

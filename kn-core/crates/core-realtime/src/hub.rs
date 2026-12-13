@@ -40,6 +40,10 @@ use crate::watches::{Admitted, Refused, Watches};
 /// One access token's sockets: its tenant, user and `jti` (kn-dev spec p9/02 R32).
 type TokenKey = (TenantId, Uuid, String);
 
+/// The span of one closure probe (kn-dev spec p9/05 R19): one per event of a `node` collection
+/// with targets below the root, one read statement, bound `NodeBinding::root("realtime-reach")`.
+pub const PROBE_SPAN: &str = "realtime.reach.probe";
+
 /// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
 pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
 
@@ -650,9 +654,11 @@ where
                     Err(_) => keys::max_subscriptions(&inner.settings.platform()),
                 };
                 let before = inner.registry.collections(id).len();
-                let subscription = Subscription {
-                    collection: Arc::new(decision.collection),
-                    scope: decision.scope,
+                // Kn-dev spec p9/05 R19: the subscription holds no reach.
+                let Some(subscription) = Subscription::of(decision.collection, decision.scope) else {
+                    tracing::warn!(socket = id, collection = %name, "realtime subscribe: a reach nested in the scope");
+                    queue.close(close::INTERNAL, "internal error");
+                    return true;
                 };
                 match inner.registry.subscribe_at(id, epoch, name, subscription, max) {
                     Some(Ok(())) => {
@@ -722,14 +728,34 @@ where
             data: event.data.as_ref(),
             previous: event.previous.as_ref(),
         };
-        // One decision per (event, user): the sockets of one user share it.
-        let mut by_user: BTreeMap<Uuid, Vec<_>> = BTreeMap::new();
+        // Kn-dev spec p9/05 R18: one decision per (event, user, binding): the sockets of one
+        // user's one binding share it; one user's two bindings are decided apart.
+        let mut by_binding: BTreeMap<(Uuid, Option<Uuid>), Vec<_>> = BTreeMap::new();
         for target in targets {
-            by_user.entry(target.user).or_default().push(target);
+            let assignment = inner.gate.bound(&target.identity).map(|(_, assignment)| assignment);
+            by_binding.entry((target.user, assignment)).or_default().push(target);
         }
+        // R19: one probe of the closure for every binding whose subscription holds a reach.
+        let probed: Vec<Uuid> = by_binding
+            .values()
+            .filter(|targets| targets[0].subscription.reach)
+            .filter_map(|targets| inner.gate.bound(&targets[0].identity).map(|(node, _)| node))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let pairs = if probed.is_empty() {
+            None
+        } else {
+            // Any target's identity names the tenant the probe reads in.
+            let identity = by_binding.values().flatten().next().map(|target| &target.identity);
+            match identity {
+                Some(identity) => Some(self.probe(identity, &probed, images, &event.collection).await),
+                None => None,
+            }
+        };
         let mut deliver = Vec::new();
         let mut reread = Vec::new();
-        for (_, targets) in by_user {
+        for (_, targets) in by_binding {
             let first = &targets[0];
             let subscription = &first.subscription;
             if !check::field_admits(
@@ -743,7 +769,27 @@ where
                 }
                 continue;
             }
-            match check::check(&first.subscription.scope, event.change, images) {
+            let reach = if subscription.reach {
+                let node = inner.gate.bound(&first.identity).map(|(node, _)| node);
+                match (pairs.as_ref(), node) {
+                    (Some(Some(pairs)), Some(node)) => Some(check::InReach::of(
+                        pairs,
+                        node,
+                        subscription.collection.tree.up(),
+                        images,
+                    )),
+                    // A failed or timed-out probe delivers nothing for the event (R19).
+                    _ => {
+                        for _ in &targets {
+                            inner.metrics.filtered(Filtered::Error);
+                        }
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            match check::check(&subscription.scope, reach, event.change, images) {
                 Verdict::Deliver => deliver.extend(targets),
                 Verdict::NoAccess => {
                     for _ in &targets {
@@ -808,8 +854,56 @@ where
         }
     }
 
-    /// The re-read of an event the images cannot decide: the record by id as the subscriber,
-    /// in one read `TenantTx`, with the subscription's scope. `None` when it failed.
+    /// Kn-dev spec p9/05 R19's probe: the closure rows between the event's nodes and `targets`
+    /// (the distinct nodes of the bindings whose subscription holds a reach), in one statement,
+    /// in a read `TenantTx` bound at the root (the closure is the tree's, read for many bindings
+    /// at once), under the delivery reads' permit and the transaction's statement timeout. `None`
+    /// when it failed or timed out: nothing is delivered to those bindings. An event whose images
+    /// name no node reads nothing, and its reach has no answer (re-read, R20).
+    async fn probe(
+        &self,
+        identity: &G::Identity,
+        targets: &[Uuid],
+        images: Images<'_>,
+        collection: &str,
+    ) -> Option<core_org_tree::ReachPairs> {
+        let inner = &self.inner;
+        let events = check::event_nodes(images);
+        if events.is_empty() {
+            return Some(core_org_tree::ReachPairs::default());
+        }
+        let _permit = inner
+            .reads
+            .acquire(keys::max_concurrent_reads(&inner.settings.platform()))
+            .await;
+        let scope = inner.gate.scope(identity);
+        let read = async {
+            let mut tx = inner
+                .db
+                .begin_tenant_read(&scope, kn_db::NodeBinding::root("realtime-reach"))
+                .await
+                .ok()?;
+            let pairs = core_org_tree::reach_pairs(&mut tx, targets, &events).await.ok()?;
+            tx.commit().await.ok()?;
+            Some(pairs)
+        };
+        let span = tracing::info_span!(
+            PROBE_SPAN,
+            kn.realtime.targets = targets.len(),
+            kn.realtime.event_nodes = events.len()
+        );
+        let pairs = tracing::Instrument::instrument(read, span).await;
+        if pairs.is_none() {
+            tracing::warn!(collection = %collection, "realtime reach probe failed; the event is not delivered below the root");
+        }
+        pairs
+    }
+
+    /// The re-read of an event the images cannot decide: the record by id as the subscriber, in
+    /// one read `TenantTx` bound to the subscriber's binding (kn-dev spec p9/05 R20). A
+    /// subscription that holds a reach reads with a scope the access stage answers in that
+    /// transaction, so its reach is the closure as it is then; any other with its own scope.
+    /// `None` when it failed.
     async fn reread(&self, identity: &G::Identity, subscription: &Subscription, event: &RecordEvent) -> Option<bool> {
         let inner = &self.inner;
         let id = Uuid::try_parse(&event.record_id).ok()?;
@@ -821,12 +915,29 @@ where
         let read = async {
             let mut tx = inner
                 .db
-                .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-realtime:hub"))
+                .begin_tenant_read(&scope, inner.gate.binding(identity))
                 .await
                 .ok()?;
+            let fresh;
+            let read_scope = if subscription.reach {
+                let caller = inner.gate.caller(identity, &mut tx).await.ok()?;
+                fresh = match inner
+                    .gate
+                    .access(&caller, &mut tx, &subscription.collection, core_api::Operation::Read)
+                    .await
+                {
+                    Ok(scope) => scope,
+                    // Refused at the binding now: not readable.
+                    Err(error) if error.is_denial() => return Some(false),
+                    Err(_) => return None,
+                };
+                &fresh
+            } else {
+                &subscription.scope
+            };
             let readable = inner
                 .engine
-                .readable(&mut tx, &subscription.collection, &subscription.scope, id)
+                .readable(&mut tx, &subscription.collection, read_scope, id)
                 .await
                 .ok()?;
             tx.commit().await.ok()?;
@@ -1097,15 +1208,15 @@ where
             for name in &socket.collections {
                 match by_name.get(name.as_str()) {
                     Some(Ok(decision)) => {
-                        inner.registry.rescope_at(
-                            socket.socket,
-                            socket.scope_epoch,
-                            name,
-                            Subscription {
-                                collection: Arc::new(decision.collection.clone()),
-                                scope: decision.scope.clone(),
-                            },
-                        );
+                        // Kn-dev spec p9/05 R19: re-scoped without the reach, as at subscribe.
+                        match Subscription::of(decision.collection.clone(), decision.scope.clone()) {
+                            Some(subscription) => {
+                                inner
+                                    .registry
+                                    .rescope_at(socket.socket, socket.scope_epoch, name, subscription);
+                            }
+                            None => complete = false,
+                        }
                     }
                     Some(Err(error)) => {
                         // The refusal ends a subscription the socket still holds, once: a
@@ -1333,8 +1444,9 @@ where
 }
 
 /// The handshake's checks on a verified identity, before anything is read: the access token's
-/// claims, which only the edge's `ws` route sets, its user, and a binding at the root. Answers the
-/// token's claims and `jti`, and the user.
+/// claims, which only the edge's `ws` route sets, and its user. Answers the token's claims and
+/// `jti`, and the user. A binding below the root opens a socket (kn-dev spec p9/05 R17): each
+/// event is decided at its binding (R18–R20).
 fn socket_holder<G: Gate>(
     gate: &G,
     identity: &G::Identity,
@@ -1343,10 +1455,6 @@ fn socket_holder<G: Gate>(
     // Only an access token opens the socket (a PAT's `cpid` is an acting route's).
     let jti = credential.jti().map(str::to_owned).ok_or_else(ApiError::unauthorized)?;
     let user = gate.subject(identity).ok_or_else(ApiError::unauthorized)?;
-    // Kn-dev spec p9/03 C12: the socket's per-event check reads no reach yet (slice 05).
-    if !gate.at_root(identity) {
-        return Err(ApiError::org_node_not_enforced());
-    }
     if credential.expires_at() * 1000 <= now_ms() {
         return Err(ApiError::unauthorized());
     }
@@ -1492,17 +1600,15 @@ mod tests {
         }
     }
 
-    /// Kn-dev spec p9/03 C12: a socket's per-event check evaluates events it did not read, with no
-    /// reach image, so a binding below the root is refused at the handshake
-    /// (`403 ORG_NODE_NOT_ENFORCED`) until slice 05; a root binding passes the same checks.
+    /// Kn-dev spec p9/05 R17: a binding below the root opens a socket as a root binding does;
+    /// each event is decided at the binding (R18–R20), so the handshake checks only the token.
     #[test]
-    fn non_root_socket_is_refused() {
-        let refused = socket_holder(&AnyBinding, &Bound { at_root: false }).unwrap_err();
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-        assert_eq!(refused.code(), "ORG_NODE_NOT_ENFORCED");
-        let (credential, jti, user) = socket_holder(&AnyBinding, &Bound { at_root: true }).unwrap();
-        assert_eq!(jti, "jti-1");
-        assert_eq!(user, Uuid::nil());
-        assert!(credential.expires_at() * 1000 > now_ms());
+    fn non_root_socket_is_admitted() {
+        for at_root in [false, true] {
+            let (credential, jti, user) = socket_holder(&AnyBinding, &Bound { at_root }).unwrap();
+            assert_eq!(jti, "jti-1");
+            assert_eq!(user, Uuid::nil());
+            assert!(credential.expires_at() * 1000 > now_ms());
+        }
     }
 }

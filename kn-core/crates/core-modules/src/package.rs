@@ -303,6 +303,17 @@ pub fn check(
             ),
         });
     }
+    // Kn-dev spec p9/05 R26: a system collection's `treeScope` is core's own package's; a
+    // module's collections take theirs from the `collections` row, as every user collection.
+    if let Some(spec) = package.collections.iter().find(|spec| spec.tree_scope.is_some()) {
+        return Err(Problem::Structure {
+            entry: Some(format!("collections/{}.json", spec.name)),
+            detail: format!(
+                "collections/{}.json: treeScope is declared by core's own package only",
+                spec.name
+            ),
+        });
+    }
     Ok(Checked { files, package, routes })
 }
 

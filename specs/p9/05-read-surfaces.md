@@ -1,7 +1,9 @@
 # P9.05 — Read surfaces
 
-> **Status:** 🟡 Spec reviewed. §5 Q1–Q2 decided by Craig on 2026-12-13, as recommended; the
-> reviewer bot's 22 findings are answered in §9. No code, no contract and no passing test exists.
+> **Status:** ✅ Built (implementation PR stacked on #1050 and #1048). §5 Q1–Q2 decided by Craig
+> on 2026-12-13, as recommended; the reviewer bot's 22 findings are answered in §9. The tags,
+> `root-write`, the probe and the surfaces are in kn-core and kn-protocol; §6's DB tests that are
+> not yet written are named in the PR body.
 > **Security slice:** it opens search, realtime, `_aggregate`, metrics, record history, collection
 > definitions, view renders and shared list views to a caller bound below the root. Each decides
 > what a provider's customer sees of another customer's data (CLAUDE.md rule 10; §8 lists the new
@@ -283,9 +285,9 @@ history on (`support/surfaces.ts`). DB tests are `#[sqlx::test]` in the crate th
 | R12 | cases "record history at a node: in reach readable, sibling and ancestor 404", "history follows a moved record" (§5 Q1, decided) | black-box |
 | R13 | case "collection history and revert are root-only" (`403 ORG_NODE_NOT_ENFORCED` at A; the root unchanged) | black-box |
 | R14 | as R13 | black-box |
-| R15 | kn-core DB `records_it::history::versions_read_in_the_checks_transaction` (the version query runs in the check's transaction, after it, naming the admitted id; a move committed between the check and the read is not seen) | DB |
+| R15 | kn-core DB `records_it::history_it::versions_read_in_the_checks_transaction` (the version query runs in the check's transaction, after it, naming the admitted id; a move committed between the check and the read is not seen) | DB |
 | R16 | case "system history is refused at a node" (`/api/list-views/{id}/_history` at A); kn-core `core_api::records::tests::system_history_refused_off_root` | black-box; kn-core unit |
-| R17 | case `realtime.spec.ts` "a socket at a node opens and subscribes"; kn-core `core_realtime::hub::tests::view_watch_follows_render_admission` (a setup view's watch at a node gets the not-found frame) | black-box; kn-core unit |
+| R17 | case `realtime.spec.ts` "a socket at a node opens and subscribes"; kn-core DB `realtime::it::view_watch_follows_render_admission` (a setup view's watch at a node gets the not-found frame; the same user's root socket watches it) | black-box; DB |
 | R18 | kn-core DB `realtime::it::one_user_two_bindings_decided_apart` | DB |
 | R19 | cases `realtime.spec.ts` "a socket at A1 hears A1, not A2, B or A", "a socket at A hears its subtree", "down-and-up hears the ancestor", "a tenant collection is heard everywhere"; cases "out-of-reach updates and deletes are not heard", "a record moved in from B is heard"; kn-core `core_realtime::check::tests::reach_from_the_probe`, `update_admits_per_image` (reach in one image, owner scope in the other: nothing), `core_query::eval::tests::reach_without_an_answer_is_undecidable`, `core_authz::read_scope::tests::reach_is_a_top_level_conjunct`, `subscription_scope_holds_no_reach`; DB `realtime::it::probe_is_one_statement_per_event`, `no_probe_for_root_tenant_or_root_write`, `node_move_before_the_recompute_is_not_delivered` (A2 moved under B, the `kn.inval.org-node` recompute held back: an A2 event is not delivered to A) | black-box; kn-core unit; DB |
 | R20 | kn-core DB `realtime::it::slim_event_rereads_at_the_subscribers_node`, `reread_reads_reach_afresh` (a node move between the subscribe and the re-read decides on the moved closure), `probe_failure_delivers_nothing`, `probe_timeout_delivers_nothing` | DB |
@@ -293,7 +295,7 @@ history on (`support/surfaces.ts`). DB tests are `#[sqlx::test]` in the crate th
 | R22 | kn-core `core_realtime::protocol::tests::record_changed_carries_no_node` | kn-core unit |
 | R23 | case "collection definitions at a node leave root collections out"; kn-core `core_authz::collections::tests::definitions_drop_root_collections_off_root` | black-box; kn-core unit |
 | R24 | case "a view render at a node answers the definition" (an `app` view renders at A; a `setup` view and an unknown one are `404 VIEW_NOT_FOUND`, not `403`) | black-box |
-| R25 | cases "shared list views are read at a node, read-only" (§5 Q2, decided), "a shared view of a root collection is not served at a node", "a personal list view at a node stays the caller's"; kn-core `core_authz::read_scope::tests::read_through_drops_root_collections_off_root` | black-box; kn-core unit |
+| R25 | cases "shared list views are read at a node, read-only" (§5 Q2, decided), "a shared view of a root collection is not served at a node" (no such view can be made through the API, since list views take user collections only, p2/28, and a user collection is never `root`: the case asserts that refusal, and the unit test covers the `readThrough` drop), "a personal list view at a node stays the caller's"; kn-core `core_authz::read_scope::tests::read_through_drops_root_collections_off_root` | black-box; kn-core unit |
 | R26 | kn-core `core_metadata::tree_scope::tests::root_write_is_system_only`; `schema::tests::catalog` (`list_view` excepted with R26's reason); DB `records_it::reach::root_write_refuses_a_node_write` (a non-root shared-row insert, update and delete fail on the policies with the app check bypassed), `root_write_admits_personal_rows` (the personal routes write at a node); kn-db `testing::tests::check_catalog_names_every_violation` (a `root-write` table without its three policies) | kn-core unit; DB; kn-db |
 | R27 | review: §0's table (no export route in `route_table`'s snapshot) | — |
 | R28 | case "the root binding is unchanged on every surface"; kn-core's existing suites | black-box |

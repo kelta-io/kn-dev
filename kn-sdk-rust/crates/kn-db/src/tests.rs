@@ -475,7 +475,15 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
     }
     let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
-    for table in ["plain", "plain_excepted"] {
+    for table in [
+        "plain",
+        "plain_excepted",
+        "root_write_personal",
+        "root_write_shared",
+        "root_write_partial",
+        "root_write_mixed",
+        "root_write_with_node",
+    ] {
         for op in [
             DdlOp::CreateTable { table: table.into() },
             DdlOp::EnableRls { table: table.into() },
@@ -496,6 +504,44 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
              CREATE POLICY sneaky ON {schema}.tree_extra_policy USING (true)"
         ))
         .await;
+    // Kn-dev spec p9/05 R26: a `root-write` table carries no node and the three
+    // `org_root_write_*` policies on its personal column, or `false` with none.
+    let root_write = |table: &str, personal: Option<&str>, keep: &[&str]| {
+        let qualified = format!("{schema}.{table}");
+        let mut sql = format!("ALTER TABLE {qualified} ADD COLUMN owner_id uuid");
+        for policy in crate::policy::root_write_policies(personal)
+            .iter()
+            .filter(|p| keep.is_empty() || keep.contains(&p.name))
+        {
+            sql.push_str("; ");
+            sql.push_str(&policy.create(&qualified));
+        }
+        sql
+    };
+    for sql in [
+        root_write("root_write_personal", Some("owner_id"), &[]),
+        root_write("root_write_shared", None, &[]),
+        root_write(
+            "root_write_partial",
+            Some("owner_id"),
+            &["org_root_write_insert", "org_root_write_update"],
+        ),
+        format!(
+            "{}; {}",
+            root_write(
+                "root_write_mixed",
+                Some("owner_id"),
+                &["org_root_write_insert", "org_root_write_update"]
+            ),
+            crate::policy::root_write_policies(None)[2].create(&format!("{schema}.root_write_mixed"))
+        ),
+        format!(
+            "{}; ALTER TABLE {schema}.root_write_with_node ADD COLUMN org_node_id uuid NOT NULL",
+            root_write("root_write_with_node", Some("owner_id"), &[])
+        ),
+    ] {
+        f.tdb.run_as_platform(&sql).await;
+    }
     let exceptions = [Exception::new(
         format!("{schema}.plain_excepted"),
         Convention::TreeScoped,
@@ -516,6 +562,9 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         ("tree_no_root_check", 8),
         ("tree_extra_policy", 4),
         ("plain", 8),
+        ("root_write_partial", 8),
+        ("root_write_mixed", 8),
+        ("root_write_with_node", 8),
     ]
     .into_iter()
     .map(|(t, n)| (format!("{schema}.{t}"), n))
@@ -535,6 +584,13 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         format!("{schema}.plain: has no org_node_id uuid NOT NULL"),
         format!("{schema}.plain: has no node-order index no_plain"),
         format!("{schema}.plain: has no tree policies"),
+        format!(
+            "{schema}.root_write_partial: its root-write policies (org_root_write_insert, org_root_write_update) are not the root-write set"
+        ),
+        format!(
+            "{schema}.root_write_mixed: its root-write policies (org_root_write_delete, org_root_write_insert, org_root_write_update) are not the root-write set"
+        ),
+        format!("{schema}.root_write_with_node: a root-write table has org_node_id"),
     ] {
         assert!(text.contains(&line), "missing {line:?} in:\n{text}");
     }

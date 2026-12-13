@@ -36,13 +36,47 @@ the messages. This page is how kn-core builds it.
    message rate, `1009` over the size, `1003` on a binary frame; `1012` at shutdown; a socket
    silent for two ping intervals is dropped.
 
+## A binding below the root (kn-dev spec p9/05 R17–R22)
+
+- The handshake is tagged `reach`: a socket bound below the root opens as a root one does (the
+  hub no longer refuses it). A subscribe is the list path's decision at that binding, so a `root`
+  system collection gets the `FORBIDDEN` frame; a view watch is admitted as the render is at that
+  binding (a `setup` view is not found below the root).
+- A subscription stores its scope **without** the reach (`Subscription::of`, which refuses a
+  reach nested below the top level) and a `reach` flag. The reach is never held by the hub: it is
+  read from the tree per event.
+- Delivery groups the targets by `(user, assignment)` (`Gate::bound`): one user's root and node
+  sockets are decided apart.
+- **The probe** (R19): one statement per event for every reach-holding binding of the event,
+  `core_org_tree::reach_pairs` over the event images' `orgNode`s (data and previous) and the
+  bound nodes, in a read `TenantTx` bound `NodeBinding::root("realtime-reach")` (listed in
+  `scans::root_bindings`) under the delivery reads' permit, its timeouts the transaction's
+  (acquire and `statement_timeout`), traced as the span `PROBE_SPAN`. A failed or timed-out
+  probe delivers nothing to those bindings (`Filtered::Error`). No probe runs when no target holds a reach (root, `tenant`, `root-write`).
+- **The check** (`check::check` with `InReach`): per image a three-valued AND of the reach
+  (`Some(true|false)`) and the rest of the scope (`eval::matches_in_reach`). Its table (R21):
+
+  | Change | before in reach | after in reach | delivered |
+  |---|---|---|---|
+  | `CREATED` | – | yes | `CREATED` |
+  | `UPDATED` | yes | yes | `UPDATED` |
+  | `UPDATED` | yes | no | `UPDATED` (the leave, as a scope change) |
+  | `UPDATED` | no | yes | `UPDATED` |
+  | `UPDATED` | no | no | nothing |
+  | `DELETED` | yes | – | `DELETED` |
+
+- An undecidable event (slim, an image with no `orgNode`, a field the images lack) is re-read by
+  id at the subscriber's own binding (`gate.binding`); a reach subscription reads with a scope the
+  access stage answers afresh in that transaction (R20), so the reach is the closure as it is then.
+- `record.changed` carries no node (R22).
+
 ## Delivery
 
 - One ordered broadcast consumer per replica on `KELTA_RECORDS` (`kelta.record.changed.>`) and
   one on `KN_INVAL` (`kn.inval.principal.>`), subscribed by the startup task `realtime
   consumers`, run by the background task `realtime events`.
 - An event nobody on the replica subscribes to is dropped before its payload is decoded.
-- The check runs once per (event, user). `Deliver` queues the five-member `record.changed`;
+- The check runs once per (event, user, binding). `Deliver` queues the five-member `record.changed`;
   `NoAccess` drops it; `Undecidable` (a slim event, a field the images lack, a `JSON` condition)
   re-reads the record by id as the subscriber with the subscription's scope (`Engine::readable`,
   at most `realtime.delivery.max-concurrent-reads` at once) — except a `DELETED`, which is not

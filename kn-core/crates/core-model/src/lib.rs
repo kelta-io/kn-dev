@@ -47,7 +47,7 @@ pub use spec::{
     Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberSpec, Classification, CollectionSpec,
     DeriveLookup, DeriveSpec, FieldSpec, FlowAccess, FormulaReturnType, FormulaSpec, Kind, ModuleWrite, NativeWrite,
     OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition, RollupFunction, RollupSpec, SchemaFromSpec,
-    SidecarSpec, Tenancy, Within, WritableBy,
+    SidecarSpec, SystemTreeScope, Tenancy, Within, WritableBy,
 };
 
 /// Picklist configuration and validation (p2/15).

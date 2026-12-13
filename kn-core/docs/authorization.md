@@ -640,7 +640,7 @@ records the matched scope (`tree_gate::admitted_scope`); a `delegated` caller is
   (`403 ORG_NODE_NOT_BELOW`; a parent out of reach is `400 orgNodeNotInReach`). `users` are read as a
   directory: users with a live assignment in the subtree, with `DIRECTORY_FIELDS` only.
   `org-assignments` are `treeScope: node`, `treeReads: down` (migration
-  `0132_delegated_node_admin.sql`): a binding reads the subtree's rows and, through
+  `0133_delegated_node_admin.sql`): a binding reads the subtree's rows and, through
   `app.current_user_id` (`kn_db::NodeBinding::node_of_user`), the caller's own rows at every node.
 - **The ceiling** (R5, R6): a node admin grants only a profile its own profile lists in
   `profiles.assignableProfiles`, whose permissions its own hold, and whose own ceiling is within its

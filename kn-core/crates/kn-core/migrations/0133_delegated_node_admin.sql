@@ -1,4 +1,4 @@
--- Kelta Next core schema 0132 (kn-dev spec p9/07, delegated node administration, §7).
+-- Kelta Next core schema 0133 (kn-dev spec p9/07, delegated node administration, §7).
 --
 -- R14: `org_assignment` is tree-scoped (`org-assignments` `treeScope: node`, `treeReads: down`).
 -- It is one `public` table, so its policies are rendered here, not by `ReplaceTreePolicies`: the

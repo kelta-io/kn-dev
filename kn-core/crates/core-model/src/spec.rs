@@ -106,6 +106,30 @@ pub enum WritableBy {
     Modules,
 }
 
+/// A system collection's `treeScope` in its package (kn-dev spec p9/05 R26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SystemTreeScope {
+    /// Only a root binding reaches it through the API (the default).
+    Root,
+    /// Every binding reads it; only a root binding writes its shared rows.
+    RootWrite,
+    /// Placed in the tree (kn-dev spec p9/07 R14): only a collection whose table carries
+    /// `org_node_id` and the tree policies (`org-assignments`), read with its `treeReads`.
+    Node,
+}
+
+impl SystemTreeScope {
+    /// The tree settings it names.
+    pub fn tree(self) -> crate::Tree {
+        match self {
+            SystemTreeScope::Root => crate::Tree::ROOT,
+            SystemTreeScope::RootWrite => crate::Tree::ROOT_WRITE,
+            SystemTreeScope::Node => crate::Tree::stored(Some("node"), None),
+        }
+    }
+}
+
 /// A native distribution module's write access to a core-package collection (kn-dev spec p5/13
 /// C24): the module that writes through core's internal module-record routes and the fields it may
 /// write. Declared by core's own package only; any other package that holds it is refused.
@@ -856,6 +880,14 @@ pub struct CollectionSpec {
     /// cascades are not callers' writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writable_by: Option<WritableBy>,
+    /// A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:
+    /// `root`, reached only by a root binding. `root-write`: every binding reads it under the
+    /// profile's grants and only a root binding writes its shared rows. Core's own package only;
+    /// a user collection's comes from its `collections` row. `node` (kn-dev spec p9/07 R14): only
+    /// on a collection whose table carries `org_node_id` and the tree policies
+    /// (`org-assignments`), read with its `treeReads`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_scope: Option<SystemTreeScope>,
     /// The native distribution module that writes the records through core's internal
     /// module-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own
     /// package only. Absent: the routes refuse the collection.
@@ -928,13 +960,7 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
-    /// A package collection's `treeScope` (kn-dev spec p9/07 R14): absent is `root`, the place of
-    /// every system collection; `node` only on a collection whose table carries `org_node_id` and
-    /// the tree policies (`org-assignments`). A user collection's comes from its row.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(regex(pattern = "^node$"))]
-    pub tree_scope: Option<String>,
-    /// With `treeScope: node`, its `treeReads` (`down` or `down-and-up`); absent is `down`.
+    /// With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^(down|down-and-up)$"))]
     pub tree_reads: Option<String>,

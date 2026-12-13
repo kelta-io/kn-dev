@@ -419,6 +419,13 @@ impl Gate for RecordGate {
             .is_none_or(|binding| binding.is_root(identity.tenant.id.as_uuid()))
     }
 
+    fn bound(&self, identity: &Identity) -> Option<(Uuid, Uuid)> {
+        identity
+            .user
+            .and_then(|user| user.binding)
+            .map(|binding| (binding.node, binding.assignment))
+    }
+
     fn begin_write<'a>(
         &'a self,
         db: &'a Db,
@@ -462,6 +469,7 @@ impl Gate for RecordGate {
                     slug: identity.tenant.slug.clone(),
                     user: user.id,
                     assignment: user.binding.map(|b| b.assignment),
+                    at_root: user.binding.is_none_or(|b| b.is_root(scope.id().as_uuid())),
                 };
                 let crate::views::WriteSession {
                     tx,
@@ -644,6 +652,8 @@ impl Gate for RecordGate {
                 slug: identity.tenant.slug.clone(),
                 user: user.id,
                 assignment: user.binding.map(|b| b.assignment),
+                // Kn-dev spec p9/05 R17: a watch is admitted as the render is at the binding.
+                at_root: user.binding.is_none_or(|b| b.is_root(identity.tenant.id.as_uuid())),
             };
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             match views.admit(&subject, view, deadline).await {
@@ -764,8 +774,20 @@ impl Gate for RecordGate {
         // 7.1 and 7.2, and the narrowing hooks of a read: the read scope (spec p2/03 → Access
         // contract).
         Box::pin(async move {
+            // Kn-dev spec p9/05 A1, R26: the binding's admission first, so every surface that asks
+            // the access stage sees a `root` collection refused below the root.
+            let at_root = tx.is_root();
+            // Kn-dev spec p9/07 R33: a node admin's literal operation reaches the org tree's
+            // collections below the root; every other surface is refused them.
+            crate::read_scope::tree_admission(
+                at_root || crate::node_admin::admits(collection.name()),
+                collection,
+                operation,
+            )?;
             let scope = match &self.authorization {
-                Some(authorization) => crate::read_scope::cedar_access(authorization, caller, collection, operation)?,
+                Some(authorization) => {
+                    crate::read_scope::cedar_access(authorization, caller, collection, operation, at_root)?
+                }
                 None => crate::read_scope::access(caller, collection, operation)?,
             };
             // Kn-dev spec p9/03 R20: intersected with every other row condition.

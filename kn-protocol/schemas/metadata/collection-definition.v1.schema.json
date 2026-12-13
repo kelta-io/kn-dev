@@ -106,7 +106,7 @@
             "tenant"
           ],
           "default": "node",
-          "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root`, which only system collections have (`400 enum` at `/data/attributes/treeScope`). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+          "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root` or `root-write`, which only system collections have (`400 enum` at `/data/attributes/treeScope`; kn-dev spec p9/05 R26). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
         },
         "treeReads": {
           "type": [

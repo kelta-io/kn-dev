@@ -57,11 +57,11 @@ pub fn normalize(user: bool, before: Option<&Record>, body: &mut Record, errors:
     let sent_scope = body.get(SCOPE).filter(|v| !v.is_null()).cloned();
     let scope = match &sent_scope {
         Some(value) => match value.as_str().and_then(TreeScope::parse) {
-            Some(TreeScope::Root) | None => {
+            Some(TreeScope::Root | TreeScope::RootWrite) | None => {
                 errors.push(FieldError::new(
                     SCOPE,
                     "enum",
-                    "treeScope is node or tenant; root is for system collections",
+                    "treeScope is node or tenant; root and root-write are for system collections",
                 ));
                 return;
             }
@@ -86,7 +86,7 @@ pub fn normalize(user: bool, before: Option<&Record>, body: &mut Record, errors:
                 _ => TreeReads::Down,
             }),
         },
-        TreeScope::Tenant | TreeScope::Root => {
+        TreeScope::Tenant | TreeScope::Root | TreeScope::RootWrite => {
             // R14: a change to `tenant` sets it null. The stored value sent back unchanged (a
             // config tree keeps it, spec p2/31 R12) is no new value.
             let kept = sent_reads.as_ref() == before.and_then(|b| b.get(READS)).filter(|v| !v.is_null());
@@ -205,6 +205,38 @@ mod tests {
         assert_eq!(error[0].code.as_deref(), Some("enum"));
         let tenant = normalized(None, &[(SCOPE, json!("tenant"))]).unwrap();
         assert_eq!(tenant[READS], Value::Null);
+    }
+
+    /// Kn-dev spec p9/05 R26: `root-write` is a system collection's only; a user collection's
+    /// create or update naming it is `400 enum`, as `root` is, and the registry gives it only to
+    /// the packaged collection that declares it (`list-views`).
+    #[test]
+    fn root_write_is_system_only() {
+        let error = normalized(None, &[(SCOPE, json!("root-write"))]).unwrap_err();
+        assert_eq!(error[0].code.as_deref(), Some("enum"));
+        assert_eq!(error[0].field.as_deref(), Some(SCOPE));
+        let before = record(&[(SCOPE, json!("node")), (READS, json!("down"))]);
+        let error = normalized(Some(&before), &[(SCOPE, json!("root-write"))]).unwrap_err();
+        assert_eq!(error[0].code.as_deref(), Some("enum"));
+        let registry = crate::testing::test_registry();
+        let written: Vec<&str> = registry
+            .collections()
+            .iter()
+            .filter(|c| c.tree.scope == TreeScope::RootWrite)
+            .map(|c| c.name())
+            .collect();
+        assert_eq!(written, ["list-views"], "only list-views is root-write in this slice");
+        assert!(
+            registry
+                .collections()
+                .iter()
+                .filter(|c| !["list-views", "org-assignments"].contains(&c.name()))
+                .all(|c| c.tree.scope == TreeScope::Root),
+            "every other packaged system collection stays root"
+        );
+        // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree.
+        let assignments = registry.get("org-assignments").map(|c| c.tree.scope);
+        assert_eq!(assignments, Some(TreeScope::Node));
     }
 
     /// R14: a change to `tenant` clears the stored `treeReads` sent back unchanged; a new value

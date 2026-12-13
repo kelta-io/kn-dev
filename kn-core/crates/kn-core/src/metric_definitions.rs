@@ -195,11 +195,9 @@ async fn open<'s, G: Gate>(state: &'s RecordsState<G>, head: &RequestHead) -> Op
         Ok(view) => view,
         Err(error) => return Opened::Refused(ApiError::busy(&error.to_string())),
     };
-    let mut tx = match state
-        .db()
-        .begin_tenant_read(&scope, kn_db::NodeBinding::root("kn-core:metric_definitions"))
-        .await
-    {
+    // Kn-dev spec p9/05 R1, R10, R11: the caller's binding; each collection's decision carries
+    // its reach, and a target the binding does not read keeps no label.
+    let mut tx = match state.db().begin_tenant_read(&scope, gate.binding(&identity)).await {
         Ok(tx) => tx,
         Err(error) => return Opened::Refused(db_error(error)),
     };

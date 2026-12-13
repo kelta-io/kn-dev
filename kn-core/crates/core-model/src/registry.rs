@@ -739,6 +739,7 @@ impl SystemCollectionRegistry {
                 read_only: true,
                 module_write: None,
                 writable_by: None,
+                tree_scope: None,
                 native_write: None,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
@@ -770,7 +771,6 @@ impl SystemCollectionRegistry {
                 flow_access: crate::FlowAccess::None,
                 agent: None,
                 icon: None,
-                tree_scope: None,
                 tree_reads: None,
                 fields: resource.fields.clone(),
             };
@@ -1409,9 +1409,11 @@ fn resolve(
         tree: if origin == Origin::User {
             crate::Tree::default()
         } else {
-            // Kn-dev spec p9/07 R14: a package collection is `root` unless it says `node`.
-            match spec.tree_scope.as_deref() {
-                Some(scope) => crate::Tree::stored(Some(scope), spec.tree_reads.as_deref()),
+            // Kn-dev spec p9/05 R26, p9/07 R14: the package's `treeScope`, `root` when absent;
+            // `node` with its `treeReads`.
+            match spec.tree_scope {
+                Some(crate::SystemTreeScope::Node) => crate::Tree::stored(Some("node"), spec.tree_reads.as_deref()),
+                Some(scope) => scope.tree(),
                 None => crate::Tree::ROOT,
             }
         },
@@ -1448,8 +1450,8 @@ fn resolve(
     }
     // Kn-dev spec p9/07 R14: a package collection placed in the tree carries the `orgNode`
     // LOOKUP on `org_node_id`, which its table's tree policies read; `treeReads` needs it.
-    if spec.tree_scope.is_some() || spec.tree_reads.is_some() {
-        let placed = spec.tree_scope.as_deref() == Some("node")
+    if spec.tree_scope == Some(crate::SystemTreeScope::Node) || spec.tree_reads.is_some() {
+        let placed = spec.tree_scope == Some(crate::SystemTreeScope::Node)
             && origin != Origin::User
             && spec.fields.iter().any(|f| {
                 f.name == crate::tree::ORG_NODE_FIELD

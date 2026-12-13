@@ -684,6 +684,33 @@ paths:
   - path: /kn-sdk-web/packages/ui-core/src/host/
     spec: p2/46
     reason: "the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)"
+  - path: /kn-core/crates/core-search/src/api.rs
+    spec: p9/05
+    reason: "search binds the caller's node and runs each branch with the reach in its scope (kn-dev spec p9/05 R5, R6)."
+  - path: /kn-core/crates/core-search/src/backend.rs
+    spec: p9/05
+    reason: "the branch statement holds the reach inside it, before ranking and the limit (kn-dev spec p9/05 R6)."
+  - path: /kn-core/crates/kn-core/src/metric_definitions.rs
+    spec: p9/05
+    reason: "the metric routes bind the caller's node: their decision and every number are the binding's (kn-dev spec p9/05 R10, R11)."
+  - path: /kn-core/crates/core-query/src/metrics.rs
+    spec: p9/05
+    reason: "a metric's results, drivers and dimension labels read through the caller's scope (kn-dev spec p9/05 R10)."
+  - path: /kn-core/crates/core-query/src/aggregate.rs
+    spec: p9/05
+    reason: "the _aggregate statement and its time buckets read through the scope that holds the reach (kn-dev spec p9/05 R9)."
+  - path: /kn-core/crates/core-query/src/hierarchy.rs
+    spec: p9/05
+    reason: "the hierarchy walk an aggregate or list runs is bound to the caller's scope (kn-dev spec p9/05 R9)."
+  - path: /kn-core/crates/core-metadata/src/history.rs
+    spec: p9/05
+    reason: "the system collections' history path a node binding is refused, and the version reads (kn-dev spec p9/05 R15, R16)."
+  - path: /kn-core/crates/core-metadata/src/history/
+    spec: p9/05
+    reason: "a user record's version reads, after the check in the same transaction (kn-dev spec p9/05 R15)."
+  - path: /kn-core/metadata/system/collections/list-views.json
+    spec: p9/05
+    reason: "its treeScope root-write decides who reads and writes shared list views (kn-dev spec p9/05 R25, R26)."
   - path: /kn-protocol/openapi/core/org-admin.yaml
     spec: p9/07
     reason: "the literal operations that open user, node and assignment administration below the root to a node admin (kn-dev spec p9/07 R31)."
@@ -696,6 +723,6 @@ paths:
   - path: /kn-protocol/schemas/internal/identity-security.v1.schema.json
     spec: p9/07
     reason: "the admission contract carries the binding that decides kn-identity's authority over other users (kn-dev spec p9/07 R24)."
-  - path: /kn-core/crates/kn-core/migrations/0132_delegated_node_admin.sql
+  - path: /kn-core/crates/kn-core/migrations/0133_delegated_node_admin.sql
     spec: p9/07
     reason: "org_assignment's reach policies and the assignment_count trigger: node-admin ownership and the directory rest on them (kn-dev spec p9/07 R14, R18)."

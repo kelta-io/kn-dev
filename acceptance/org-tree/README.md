@@ -6,8 +6,21 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-13, slices p9/01 to p9/04 built): with `KN_PHASE=9
-KN_SLICES=p9/01,p9/02,p9/03,p9/04`, 74 cases pass and none fail** on a local all-in-one test stack
+**Status (2026-12-13, slices p9/01 to p9/05 built): with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`, 105 cases pass and none fail, twice in a row**, on a
+local all-in-one test stack with `ADMIN_TOKEN` and the sign-in variables (`OIDC_*`,
+`OIDC_SWITCH_*` the seeded `kelta-cli`) only: p9/01 16, p9/02 24, p9/03 26, p9/04 8 and all 31
+of p9/05's (214 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B,
+`PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). p9/05's first run found four faults in the suite,
+none in the server: `aggregateCount` read `total.count` (an `_aggregate`'s `total` is the
+count); the list views' names had `_`, which `^[a-z][a-z0-9-]*$` refuses; the fixture's
+collections had no display field, so a search hit's label was its id (it sets `displayFieldId`
+now); and `/api/me/list-views` takes no `page[size]`. "A shared view of a root collection is not
+served at a node" now asserts that such a view cannot be made (list views take user collections
+only, p2/28), since no API path creates one; the `readThrough` drop is the unit test.
+
+p9/04's run: with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04`, 74 cases passed and none failed on a local all-in-one test stack
 with `ADMIN_TOKEN` and the sign-in variables only (148 skip: unbuilt slices and the cases that need
 `MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 8 of p9/04's cases
 pass. The first of two runs failed one p9/02 case, `revocation.spec.ts` "a profile change applies
@@ -71,12 +84,12 @@ sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so r
 kn-dev checkout at the commit under test, with `KN_SLICES=p9/01,p9/02,p9/03,p9/04`;
 `switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
 
-Slice p9/05's cases (specified, not built yet) build their own fixture (`support/surfaces.ts`) on
+Slice p9/05's cases (built) build their own fixture (`support/surfaces.ts`) on
 p9/03's: the same `OIDC_*` client, and `ADMIN_TOKEN` creates three collections with a searchable,
 tracked `name`, a record of each at every node, metrics and shared list views, and removes them.
 The search cases wait for the indexer once in `beforeAll` (up to 60 s). `realtime.spec.ts` opens
-sockets with Node's global `WebSocket`; its switch case needs `OIDC_SWITCH_*`, as p9/02's. Add
-`p9/05` to `KN_SLICES` once the slice is built; `surface.spec.ts`'s `_aggregate` case and
+sockets with Node's global `WebSocket`; its switch case needs `OIDC_SWITCH_*`, as p9/02's. Run
+them with `KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`; `surface.spec.ts`'s `_aggregate` case and
 `tagging.spec.ts`'s open-set case then expect 05's operations open (p9/05 C7).
 
 Slice p9/08's cases (specified, not built yet) need nothing new: `node-settings.spec.ts` runs on

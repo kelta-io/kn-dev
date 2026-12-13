@@ -426,6 +426,13 @@ and owner (`409 DEFAULT_VIEW_EXISTS`, `meta.existing`), and `ui.list-views.max-p
 (`400` at `/data/attributes/_record`). `readThrough: "collectionId"` narrows every read to views of
 collections the caller may read (C13).
 
+**Tree** (kn-dev spec p9/05 R25, R26, §5 Q2): `list-views` is `treeScope: root-write`. Every
+binding reads the shared views of the collections it may read (a view of a `root` collection is
+not readable below the root, through `readThrough`); only a root binding writes a shared view
+(`403 ORG_NODE_READ_ONLY` below it, and the table's `org_root_write_*` policies), while a node
+user writes personal views through `/api/me/list-views`. A shared view's filter constants are the
+same at every node: a view that names one customer's data is the provider's to avoid.
+
 ## Flows (p3/02)
 
 `flows`, `flow-tools` and `trigger-types` are config types keyed by `name`, `key` and `key`

@@ -38,8 +38,11 @@ pub struct ReadScope {
 
 /// Whether locked row `stored` is inside a write's `conditions` (spec p2/25 → Writes). Undecidable
 /// is outside: a caller never writes a row the scope cannot place.
+///
+/// The locked row was read by a statement that carried the reach (the point probe, kn-dev spec
+/// p9/03 C5), so a [`Condition::Reach`] is answered `true` here.
 pub fn in_scope(stored: &crate::eval::Image, conditions: &[Condition]) -> bool {
-    conditions.is_empty() || crate::eval::matches(conditions, stored) == Some(true)
+    conditions.is_empty() || crate::eval::matches_in_reach(conditions, stored, Some(true)) == Some(true)
 }
 
 impl ReadScope {
@@ -91,6 +94,43 @@ impl ReadScope {
             None => allowed,
         });
         self
+    }
+
+    /// The same scope without its reach (kn-dev spec p9/05 R19): what a realtime subscription
+    /// keeps, so no event is ever decided against the node-id array the subscribe read (p9/03
+    /// C19). `None` when the scope held no reach. The access stage puts a reach only as a
+    /// top-level conjunct ([`Self::with_reach`]), so taking it out leaves the other conditions'
+    /// meaning unchanged; [`Self::reach_is_top_level`] checks it.
+    #[must_use]
+    pub fn without_reach(&self) -> Option<Self> {
+        let rows = self.rows.as_ref()?;
+        if !rows.iter().any(|c| matches!(c, Condition::Reach(_))) {
+            return None;
+        }
+        let mut scope = self.clone();
+        scope.rows = Some(
+            rows.iter()
+                .filter(|c| !matches!(c, Condition::Reach(_)))
+                .cloned()
+                .collect(),
+        );
+        Some(scope)
+    }
+
+    /// Whether every [`Condition::Reach`] of the scope is a top-level conjunct, never inside an
+    /// `Any` (kn-dev spec p9/05 R19).
+    pub fn reach_is_top_level(&self) -> bool {
+        fn nested(condition: &Condition) -> bool {
+            match condition {
+                Condition::Reach(_) => true,
+                Condition::Any(inner) => inner.iter().any(nested),
+                _ => false,
+            }
+        }
+        self.conditions().iter().all(|c| match c {
+            Condition::Any(inner) => !inner.iter().any(nested),
+            _ => true,
+        })
     }
 
     /// The same scope with the access stage's readable identities and governance answer.

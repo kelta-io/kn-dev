@@ -25,5 +25,5 @@ mod consumer;
 mod hub;
 mod metrics;
 
-pub use hub::{Parts, ROUTE_PATH, Realtime, manifest_input};
+pub use hub::{PROBE_SPAN, Parts, ROUTE_PATH, Realtime, manifest_input};
 pub use registry::{Limits, Refused};

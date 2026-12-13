@@ -503,7 +503,8 @@ assignment; the edge checks the binding on every route it verifies and signs it.
   `/api/notify/x` never takes core's `/api/{collection}/{id}`. The most specific entry wins (a
   literal beats a parameter at the first differing segment); `HEAD` takes its `GET`'s entry
   unless the table has its own; `OPTIONS` has none; a `{name}` segment never matches one that
-  starts with `_`, so `_aggregate`, `_search` and the other sub-resources stay refused. A module
+  starts with `_`, so a sub-resource is admitted only by its own entry (`_aggregate` and `_search`
+  are `reach` since kn-dev spec p9/05; a collection's `_history` stays `root-only`). A module
   with no operations in kn-protocol has no entry, so its routes are refused below the root (R12).
   Anything else is `403 ORG_NODE_NOT_ENFORCED` (`EdgeError::OrgNodeNotEnforced`, reason
   `org-node-not-enforced`; not a route-check decision, so no `access.denied` and no

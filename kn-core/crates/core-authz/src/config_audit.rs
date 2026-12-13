@@ -210,7 +210,8 @@ fn readable(state: &AuthzState, caller: &Caller) -> Result<BTreeMap<String, BTre
             (Some(authorization), Some(stamp)) => {
                 let mut stamped = collection.clone();
                 stamped.authorization_version = Some(stamp);
-                crate::read_scope::cedar_access(authorization, &record_caller, &stamped, Operation::Read)
+                // The setup audit is `root-only` (kn-dev spec p9/04): the caller is at the root.
+                crate::read_scope::cedar_access(authorization, &record_caller, &stamped, Operation::Read, true)
             }
             _ => crate::read_scope::access(&record_caller, collection, Operation::Read),
         };

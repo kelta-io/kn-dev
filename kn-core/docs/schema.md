@@ -455,7 +455,7 @@ write's clock when a node becomes `SUSPENDED`, and core's `org-nodes` effect whe
 suspended ancestor; never cleared) and `personal_access_token.org_assignment_id`, `org_node_id`
 (R24: the token's binding; partial indexes on the live rows).
 
-Kn-dev spec p9/07 (migration `0132_delegated_node_admin.sql`): `org_assignment` is tree-scoped
+Kn-dev spec p9/07 (migration `0133_delegated_node_admin.sql`): `org_assignment` is tree-scoped
 (`treeScope: node`, `treeReads: down`) with kn-db's `bound_user_tree_policies`: a binding reads the
 rows of its subtree, through `app.current_user_id` its own user's rows at every node, and every
 service principal's root assignment (`service_principal`, set from the profile by the trigger
@@ -497,7 +497,7 @@ Every `TenantTx` binds a node: its `BEGIN` sets `app.current_org_node` beside
 `app.current_tenant_id`, and a root binding (the node is the tenant) adds `SET LOCAL ROLE
 kn_org_root` (`kn_db::NodeBinding`; a path with no caller binds the root with a labelled
 `NodeBinding::root`, listed in its service's `scans::root_bindings`). Columns added:
-`collection.tree_scope` (`node`, `tenant`, `root`; every system collection `root`) and
+`collection.tree_scope` (`node`, `tenant`, `root`, and since 0132 `root-write`; every system collection `root` but `list-views`) and
 `collection.tree_reads` (`down`, `down-and-up` on a `node` collection, else null).
 
 A **tree-scoped table** (every user collection's, in its tenant's data schema) has `org_node_id uuid
@@ -512,7 +512,20 @@ lock (`TenantTx::ddl`'s `ReplaceTreePolicies`); `node` → `tenant` with records
 TREE_SCOPE_IN_USE`. A unique key is per node by default (`(tenant_id, org_node_id, …)`), tenant-wide
 when the key says `scope: tenant`. `check_catalog`'s convention 8 refuses a data table without the
 column, its index or exactly one set (`kn_core::testing::tree_scope_exceptions` lists the system
-tables that are not tree-scoped, each with its reason).
+tables that are not tree-scoped, each with its reason). The search tables (`search_document` and
+its jobs) stay exceptions with no node column (kn-dev spec p9/05 R7, C1): search reads reach from
+the live record inside its statement, so a move needs no reindex.
+
+**`root-write`** (migration 0132, kn-dev spec p9/05 R26): a fourth `tree_scope`, for a system
+collection only (`list-views`, `list_view`). Every binding reads it under the profile's grants;
+the record routes refuse a non-root write `403 ORG_NODE_READ_ONLY`, and the personal routes
+(`/api/me/list-views`) write the caller's own rows at every binding. The table has no
+`org_node_id` and no reach policy; instead three restrictive policies `org_root_write_insert`,
+`_update`, `_delete` `TO` the app role (a root binding runs as `kn_org_root`, so they never bind
+it) admit only rows whose personal column is set (`owner_id IS NOT NULL`; `false` for a
+collection with no personal field; `kn_db::policy::root_write_policies`). Convention 8 accepts a
+table as `root-write` only with exactly those three, restrictive, on the app role, and no tree
+policy or `org_node_id`.
 
 ## Export guards (spec p2/20)
 

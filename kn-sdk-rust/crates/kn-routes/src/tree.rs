@@ -327,8 +327,10 @@ mod tests {
         assert_eq!(at(Method::Get, "/api/accounts/1"), Some(Scope::Reach));
         assert_eq!(at(Method::Get, "/api/me"), Some(Scope::Own));
         assert_eq!(at(Method::Get, "/api/credentials"), Some(Scope::RootOnly));
-        assert_eq!(at(Method::Get, "/ws/realtime"), Some(Scope::RootOnly));
-        assert_eq!(at(Method::Get, "/api/_search"), Some(Scope::RootOnly));
+        // Kn-dev spec p9/05: search and the socket answer within reach; history stays root-only.
+        assert_eq!(at(Method::Get, "/ws/realtime"), Some(Scope::Reach));
+        assert_eq!(at(Method::Get, "/api/_search"), Some(Scope::Reach));
+        assert_eq!(at(Method::Get, "/api/accounts/_history"), Some(Scope::RootOnly));
         let rest = ["modules", "kn-files", "attachments", "a1"];
         assert_eq!(
             t.scope_of("module:kn-files", Base::Root, Method::Get, &rest),

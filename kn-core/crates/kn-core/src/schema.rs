@@ -108,19 +108,19 @@ mod tests {
         assert_eq!(comment, "kept as written: ${tenant} ${flyway:user}");
     }
 
-    /// Kn-dev spec p9/07 R14: migration 0132 renders `org_assignment`'s policies exactly as kn-db's
+    /// Kn-dev spec p9/07 R14: migration 0133 renders `org_assignment`'s policies exactly as kn-db's
     /// `bound_user_tree_policies` does, and `org_node_invitation`'s as `tree_policies` does.
     #[test]
     fn org_assignment_policies_are_rendered() {
         use kn_db::policy::{TreeScope, bound_user_tree_policies, tree_policies};
-        let migration = include_str!("../migrations/0132_delegated_node_admin.sql");
+        let migration = include_str!("../migrations/0133_delegated_node_admin.sql");
         for policy in bound_user_tree_policies() {
             let text = policy.create("public.org_assignment");
-            assert!(migration.contains(&text), "0132 lacks {text}");
+            assert!(migration.contains(&text), "0133 lacks {text}");
         }
         for policy in tree_policies(TreeScope::Node { up: false }) {
             let text = policy.create("public.org_node_invitation");
-            assert!(migration.contains(&text), "0132 lacks {text}");
+            assert!(migration.contains(&text), "0133 lacks {text}");
         }
     }
 
@@ -308,7 +308,7 @@ mod tests {
         .await
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
-        let expected: Vec<(String, String)> = [
+        let mut expected: Vec<(String, String)> = [
             "activity_source",
             "api",
             "api_call_budget",
@@ -448,12 +448,17 @@ mod tests {
                 .into_iter()
                 .map(|p| ("org_node_invitation".to_owned(), p.name.to_owned())),
         )
+        // Kn-dev spec p9/05 R26: the `root-write` table's three restrictive write policies.
+        .chain(
+            kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                .iter()
+                .map(|name| ("list_view".to_owned(), (*name).to_owned())),
+        )
         .collect();
-        let mut expected = expected;
         expected.sort();
         assert_eq!(
             policies, expected,
-            "tenant_isolation, and the reach set of a tree-scoped table"
+            "tenant_isolation, the reach set of a tree-scoped table, and the root-write set"
         );
     }
 

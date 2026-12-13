@@ -49,8 +49,32 @@ pub struct SubscriptionLimit;
 pub struct Subscription {
     /// The collection.
     pub collection: Arc<Collection>,
-    /// What the subscriber may read of it.
+    /// What the subscriber may read of it, without the reach (kn-dev spec p9/05 R19).
     pub scope: ReadScope,
+    /// Whether a reach applies (a `node` collection below the root): each event's is probed
+    /// from the closure at delivery, never from a held set (R19).
+    pub reach: bool,
+}
+
+impl Subscription {
+    /// The subscription a read decision makes (kn-dev spec p9/05 R19): the scope's reach is
+    /// taken out and only its presence kept, so the node ids the subscribe read are dropped.
+    /// `None` when the reach is not a top-level conjunct: taking it out would change the other
+    /// conditions' meaning, so the subscription is refused (fail closed).
+    pub fn of(collection: Collection, scope: ReadScope) -> Option<Self> {
+        if !scope.reach_is_top_level() {
+            return None;
+        }
+        let (scope, reach) = match scope.without_reach() {
+            Some(held) => (held, true),
+            None => (scope, false),
+        };
+        Some(Self {
+            collection: Arc::new(collection),
+            scope,
+            reach,
+        })
+    }
 }
 
 /// One socket as the registry holds it. `I` is the gate's verified identity.
@@ -496,6 +520,7 @@ mod tests {
         Subscription {
             collection: Arc::new(registry.get(core_model::kernel::USERS).unwrap().clone()),
             scope: ReadScope::testing_all(),
+            reach: false,
         }
     }
 
