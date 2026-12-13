@@ -642,18 +642,31 @@ impl DeleteGuard for NodeInUse {
                 return Ok(());
             };
             let (ids, count) = holders(tx, node).await?;
-            if count == 0 {
-                return Ok(());
-            }
-            let dependants: Vec<Value> = ids
+            let mut dependants: Vec<Value> = ids
                 .iter()
                 .map(|id| json!({"type": ASSIGNMENTS, "key": id.to_string(), "path": "/orgNode"}))
                 .collect();
+            // Kn-dev spec p9/03 R30 (reviewer N4): the node's records, after its assignments, in
+            // the same answer.
+            let left = usize::try_from(DEPENDANTS)
+                .unwrap_or(0)
+                .saturating_sub(dependants.len());
+            let (records, collections) = crate::records::dependants(tx, node, left).await?;
+            dependants.extend(records);
+            let detail = match (count, collections) {
+                (0, 0) => return Ok(()),
+                (_, 0) => format!("The node holds {count} assignments"),
+                (0, _) => format!("The node holds records of {collections} collections"),
+                _ => format!("The node holds {count} assignments and records of {collections} collections"),
+            };
             Err(WriteError::Conflict {
                 code: IN_USE,
-                detail: format!("The node holds {count} assignments"),
+                detail,
                 meta: Map::from_iter([
-                    ("dependantCount".to_owned(), json!(count)),
+                    (
+                        "dependantCount".to_owned(),
+                        json!(count + i64::try_from(collections).unwrap_or(i64::MAX)),
+                    ),
                     ("dependants".to_owned(), Value::Array(dependants)),
                 ]),
             })

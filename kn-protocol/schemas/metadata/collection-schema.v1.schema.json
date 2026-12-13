@@ -66,6 +66,23 @@
         "self"
       ]
     },
+    "treeScope": {
+      "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node` (each record at an org node, its `orgNode` relationship), `tenant` (shared reference data at the root, read by every binding, written by a root binding only) `root` (a system collection: only a root binding reaches it through the API) or `root-write` (a system collection every binding reads and only a root binding writes, but for its personal rows; kn-dev spec p9/05 R26).",
+      "enum": [
+        "node",
+        "tenant",
+        "root",
+        "root-write"
+      ]
+    },
+    "treeReads": {
+      "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant`, `root` or `root-write` collection.",
+      "enum": [
+        "down",
+        "down-and-up",
+        null
+      ]
+    },
     "fields": {
       "type": "array",
       "items": {

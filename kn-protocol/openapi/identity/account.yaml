@@ -24,6 +24,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       x-kn-no-location: A `password-changes` resource records one change and has no read URL (spec p2/40 A22, A23).
       description: |
         Authentication: a bearer access token of this issuer (header `typ` `at+jwt`, RS256 with a

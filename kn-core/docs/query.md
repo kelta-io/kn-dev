@@ -296,6 +296,11 @@ time, which only the `ConfigChanged` handler replaces (rule 3). Core's package s
 `GET /{slug}/api/{collection}/_aggregate` answers a `record-aggregates` resource
 (`core_query::aggregate`, `core_api::jsonapi::aggregate`):
 
+**At an org node** (kn-dev spec p9/05 R9): the list's access stage adds the binding's reach to the
+scope, so the one `GROUP BY` statement, a hierarchy walk and time buckets count only the records
+in reach. A `root` system collection is refused in the access stage (`403
+ORG_NODE_NOT_ENFORCED`).
+
 | Parameter | Form | Notes |
 |---|---|---|
 | `filter[…]` | as the list | the list's grammar and the read scope's conditions |
@@ -336,6 +341,11 @@ user collection, a measure (`count`, `sum`/`avg`/`min`/`max` of a field, or one 
 those), a base filter of literals, an optional `timeField`, declared `dimensions`, a `format` and a
 `goodDirection`. Only setup readers read the rows (`VIEW_SETUP`); everyone else reads the projection
 below.
+
+**At an org node** (kn-dev spec p9/05 R10, R11): the routes bind the caller's node, so the
+catalog and a metric are decided at that binding (`self`), and every result and driver is an
+`_aggregate` read through the scope with the reach (`reach`): a record out of reach counts
+nowhere, and a dimension label it would read is the referenced id.
 
 - **The write check** is `core_authz::metrics` (a stage hook bound in `wiring::bind`, and run again by
   `config_plan::compute_plan` for changed `metrics` items, so a plan shows it before any apply):
@@ -419,6 +429,13 @@ server-only, system-maintained and immutable fields, and fields the collection n
 and answers the record with its new `ETag`; a revert to the current state writes nothing; a
 deleted record is `404`. A platform-set attribute (`collections.path`, `currentVersion`) is
 system-maintained, so a revert never resends it.
+
+**At an org node** (kn-dev spec p9/05 R12–R16): a record's `_history`, `_history/{version}` and
+`_diff` answer only a record in the binding's reach, checked in the same transaction as the
+versions are read (a record out of reach is `404`, as a missing one); history follows the
+record when it or its node moves (§5 Q1). A system collection's history, the collection's
+`_history` (an all-row read) and `_revert` are refused below the root (`403
+ORG_NODE_NOT_ENFORCED`).
 
 ### Data history (spec p2/30)
 
@@ -523,6 +540,11 @@ empty operands and null, as well as ordered equality and exact invalid-operand p
 | `GET` | `/{slug}/api/admin/search-indexes` | coverage, failed counts and active jobs per collection (`CUSTOMIZE_APPLICATION`) |
 | `POST` | `/{slug}/api/admin/search-reindexes` | enqueue a job for one collection, or all (`202`, `Content-Location`) |
 | `GET` | `/{slug}/api/admin/search-reindexes/{id}` | one job |
+
+**At an org node** (kn-dev spec p9/05 R5–R7, C1): each branch statement carries the binding's
+reach inside it (beside every other condition of the scope), before ranking and the limit, so a
+hit out of reach never takes a readable one's place. `search_document` has no node column: reach
+is read from the live record, so a move needs no reindex. The admin routes stay `root-only`.
 
 `_search` takes `filter[text]` once and `page[size]`; any other parameter is `400
 INVALID_QUERY`, and the response is `Cache-Control: no-store`. A query longer than

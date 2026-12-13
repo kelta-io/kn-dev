@@ -29,6 +29,7 @@ paths:
       operationId: getProtectedResourceMetadata
       summary: The RFC 9728 metadata of one resource route.
       x-kn-caller: anonymous
+      x-kn-tree: {scope: public}
       x-kn-agent: {expose: never, reason: public, detail: "RFC 9728 discovery an MCP client reads before it signs in; no agent needs it."}
       parameters:
         - { name: tenantSlug, in: path, required: true, schema: { type: string } }

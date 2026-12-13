@@ -6,8 +6,36 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-12, slices p9/01 and p9/02 built; p9/03's 26 cases written, not yet run: its slice is not built; p9/06's 30 written, not built): 43 cases pass and 8 skip**, twice in a row,
-with `KN_PHASE=9 KN_SLICES=p9/01,p9/02` against a local all-in-one test stack (`compose.yaml`,
+**Status (2026-12-13, slices p9/01 to p9/05 built): with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`, 105 cases pass and none fail, twice in a row**, on a
+local all-in-one test stack with `ADMIN_TOKEN` and the sign-in variables (`OIDC_*`,
+`OIDC_SWITCH_*` the seeded `kelta-cli`) only: p9/01 16, p9/02 24, p9/03 26, p9/04 8 and all 31
+of p9/05's (214 skip: unbuilt slices and the cases that need `MEMBER_TOKEN`, tenant B,
+`PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). p9/05's first run found four faults in the suite,
+none in the server: `aggregateCount` read `total.count` (an `_aggregate`'s `total` is the
+count); the list views' names had `_`, which `^[a-z][a-z0-9-]*$` refuses; the fixture's
+collections had no display field, so a search hit's label was its id (it sets `displayFieldId`
+now); and `/api/me/list-views` takes no `page[size]`. "A shared view of a root collection is not
+served at a node" now asserts that such a view cannot be made (list views take user collections
+only, p2/28), since no API path creates one; the `readThrough` drop is the unit test.
+
+p9/04's run: with `KN_PHASE=9
+KN_SLICES=p9/01,p9/02,p9/03,p9/04`, 74 cases passed and none failed on a local all-in-one test stack
+with `ADMIN_TOKEN` and the sign-in variables only (148 skip: unbuilt slices and the cases that need
+`MEMBER_TOKEN`, tenant B, `PLATFORM_TOKEN` or `OIDC_REFRESH_CLIENT_ID`). All 8 of p9/04's cases
+pass. The first of two runs failed one p9/02 case, `revocation.spec.ts` "a profile change applies
+to the next request" (the picker did not show for `prompt=select_account`); the second run passed
+it.
+
+p9/03's run (p9/06's 30 cases written, not built then): with
+`KN_PHASE=9 KN_SLICES=p9/01,p9/02,p9/03`, 73 cases passed and none failed, twice in a row, against a local
+all-in-one test stack with tenant B and `PLATFORM_TOKEN`/`ALLOW_MUTATION=1` set: all 26 of p9/03's,
+and p9/01's and p9/02's but the cases that need `MEMBER_TOKEN` and the third-party switch case
+(`OIDC_REFRESH_CLIENT_ID`), which that run did not set. p9/03's first run found one fault in the
+suite: `placement.spec.ts` "unique per node" set a field's `unique`, which `fields` does not have;
+it sets `uniqueConstraint` now.
+
+The earlier p9/02 run (2026-12-12): 43 cases passed and 8 skipped with `KN_PHASE=9 KN_SLICES=p9/01,p9/02` against a local all-in-one test stack (`compose.yaml`,
 `compose/overlays/test.yaml`) on tenants above FREE (the default tier, PROFESSIONAL): p9/02's 25
 of 27, p9/01's 18. The skips are the cases that need `MEMBER_TOKEN` or tenant B, which that run
 did not set (slice p9/01's run passed its 24 with them). The first p9/01 run found one fault in
@@ -51,17 +79,17 @@ own fixture in `beforeAll` and removes it in `afterAll`. Run them with `KN_SLICE
 cd acceptance/org-tree && npm ci && KN_PHASE=9 KN_SLICES=p9/01,p9/02 npx playwright test
 ```
 
-Slice p9/04's cases (specified, not built yet) run on p9/03's fixture (`support/reach.ts`) and need
-nothing new. The sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so run
-the suite from a kn-dev checkout at the commit under test. Add `p9/04` to `KN_SLICES` once the slice
-is built; `switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
+Slice p9/04's cases (built) run on p9/03's fixture (`support/reach.ts`) and need nothing new. The
+sweep reads `kn-protocol/generated/tree-operations.json` from the checkout, so run the suite from a
+kn-dev checkout at the commit under test, with `KN_SLICES=p9/01,p9/02,p9/03,p9/04`;
+`switch.spec.ts`'s allow-list case then expects `/api/me/permissions` to pass (p9/04 §5 Q1).
 
-Slice p9/05's cases (specified, not built yet) build their own fixture (`support/surfaces.ts`) on
+Slice p9/05's cases (built) build their own fixture (`support/surfaces.ts`) on
 p9/03's: the same `OIDC_*` client, and `ADMIN_TOKEN` creates three collections with a searchable,
 tracked `name`, a record of each at every node, metrics and shared list views, and removes them.
 The search cases wait for the indexer once in `beforeAll` (up to 60 s). `realtime.spec.ts` opens
-sockets with Node's global `WebSocket`; its switch case needs `OIDC_SWITCH_*`, as p9/02's. Add
-`p9/05` to `KN_SLICES` once the slice is built; `surface.spec.ts`'s `_aggregate` case and
+sockets with Node's global `WebSocket`; its switch case needs `OIDC_SWITCH_*`, as p9/02's. Run
+them with `KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`; `surface.spec.ts`'s `_aggregate` case and
 `tagging.spec.ts`'s open-set case then expect 05's operations open (p9/05 C7).
 
 Slice p9/08's cases (built) need nothing new: `node-settings.spec.ts` runs on
@@ -159,6 +187,15 @@ Its cases run in order (`test.describe.serial`). `OFFBOARDING_WAIT_MS` (120000) 
 for an export or a purge. The attachment case skips on a stack without kn-files; the member and
 tenant B cases need those tokens. Add `p9/12` to `KN_SLICES` once the slice is built.
 
+Slice p9/13's cases (specified, not built yet) need nothing new: `console.spec.ts` builds p9/07's
+node-admin fixture (`support/node-admin.ts`) and signs in one more person, a member at A1, with the
+`OIDC_*` variables p9/02 uses. `ADMIN_TOKEN` writes `ui-hierarchies` rows and one `ui-routes` row
+of the run (it needs `CUSTOMIZE_APPLICATION`) and deletes them; the route case waits up to 30 s for
+the change to reach every pod. The suite grants the fixture's node-admin profile `VIEW_NODE_USAGE`
+and revokes it in `afterAll`. The console's client rules (the tree's binding, usage and health,
+the switcher) are kn-ui-core fixtures and the clients' unit tests, not cases here. Add `p9/13` to
+`KN_SLICES` once the slice is built.
+
 Tenant A must give the suite room, and every file checks this in `beforeAll`
 (`checkHeadroom`, spec §9 S9), failing at once with the reason:
 
@@ -219,6 +256,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `support/lifecycle.ts` | templates, provisions, offboardings, their export files (raw bytes, gzip JSON Lines) and tombstones (slice p9/12) | — |
 | `tests/provisioning.spec.ts` | Playwright `request` spec, slice p9/12; needs `OIDC_*`; the member case `MEMBER_TOKEN` | p9/12 R1–R4, R6–R14, R16–R18, R20–R22, R56 |
 | `tests/offboarding.spec.ts` | Playwright `request` spec, slice p9/12; `ADMIN_TOKEN` a signed-in session; the second-admin cases `OIDC_*`; the member and tenant B cases those tokens; the attachment case kn-files | p9/12 R22–R26, R28, R29, R31–R33, R35–R37, R39, R40, R43, R44, R48, R49, R51–R53, R56, R57 |
+| `tests/console.spec.ts` | Playwright `request` spec, slice p9/13; needs `OIDC_*` | p9/13 R1–R7, R9, R10, R13–R15, R25, R26 |
 
 ## Inventory rows
 
@@ -256,3 +294,4 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/node-billing.spec.ts` | `billing.org-node-plans` | `@p9-11` |
 | `tests/provisioning.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
 | `tests/offboarding.spec.ts` | `core.tenancy.org-node-lifecycle` | `@p9-12` |
+| `tests/console.spec.ts` | `shell.org-console` | `@p9-13` |

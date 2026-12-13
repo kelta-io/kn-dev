@@ -268,7 +268,7 @@ pub async fn authenticated_client(
             let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
             let mut tx = state
                 .db
-                .begin_tenant(&scope)
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/token"))
                 .await
                 .map_err(|_| TokenError::Unavailable)?;
             let presented = Secret::new(secret.clone());
@@ -573,7 +573,7 @@ async fn redeem(
     let now = state.clock.now();
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/token"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     // 1. The user lock.

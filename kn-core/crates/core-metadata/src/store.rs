@@ -271,6 +271,30 @@ pub(crate) fn push_where(
         qb.push(format!(" AND t.{} = ", quote(column)));
         qb.push_bind(tenant.as_uuid());
     }
+    // Kn-dev spec p9/03 R21: below the root, a node collection's statement carries the point
+    // probe of the bound node (with `down-and-up`, its reverse too), so the predicate alone
+    // isolates as the policy does.
+    if let Tx::Tenant(t) = tx
+        && !t.is_root()
+        && crate::placement::places(collection)
+    {
+        let (tenant, node) = (t.tenant().as_uuid(), t.node());
+        let column = format!("t.{}", quote(core_model::tree::ORG_NODE_COLUMN));
+        let closure = " FROM public.org_node_closure c WHERE c.tenant_id = ";
+        qb.push(format!(" AND (EXISTS (SELECT 1{closure}"));
+        qb.push_bind(tenant);
+        qb.push(" AND c.ancestor_id = ");
+        qb.push_bind(node);
+        qb.push(format!(" AND c.descendant_id = {column})"));
+        if collection.tree.up() {
+            qb.push(format!(" OR EXISTS (SELECT 1{closure}"));
+            qb.push_bind(tenant);
+            qb.push(format!(" AND c.ancestor_id = {column} AND c.descendant_id = "));
+            qb.push_bind(node);
+            qb.push(")");
+        }
+        qb.push(")");
+    }
     Ok(())
 }
 
@@ -925,12 +949,18 @@ pub async fn unique_taken(
     field: &Field,
     value: &Value,
     except: Option<Uuid>,
+    node: Option<Uuid>,
 ) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
+    // Kn-dev spec p9/03 R31: a field's unique key holds per node; `node` is the record's.
+    if let Some(node) = node.filter(|_| crate::placement::places(collection)) {
+        qb.push(format!(" AND t.{} = ", quote(core_model::tree::ORG_NODE_COLUMN)));
+        qb.push_bind(node);
+    }
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
     push_value(&mut qb, field, value)?;
     if let Some(except) = except {

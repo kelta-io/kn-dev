@@ -502,6 +502,7 @@ mod tests {
         ("bulk.batch-retry.backoff-seconds", r#"5"#, "P", "platform", false),
         ("bulk.cancel-lock-timeout-ms", r#"15000"#, "P", "platform", false),
         ("org-tree.lock-timeout-ms", r#"2000"#, "P", "platform", false),
+        ("org-tree.reach-array-max", r#"2048"#, "P", "platform", false),
         ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
         (
             "bulk.xlsx.max-uncompressed-bytes",

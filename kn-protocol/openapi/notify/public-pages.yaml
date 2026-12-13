@@ -41,6 +41,7 @@ paths:
       - { name: t, in: query, required: false, schema: { type: string, maxLength: 512 }, description: 'The unsubscribe token. Missing, tampered, of another tenant, or sealed with a key no longer in the field-key ring: `400`.' }
     get:
       operationId: unsubscribePage
+      x-kn-tree: {scope: public}
       summary: The confirmation page; writes nothing.
       parameters:
         - { name: Accept-Language, in: header, required: false, schema: { type: string } }
@@ -50,6 +51,7 @@ paths:
         '503': { description: 'Core did not answer. `Retry-After: 60`.', content: { text/html: { schema: { type: string } } } }
     head:
       operationId: unsubscribePageHead
+      x-kn-tree: {scope: public}
       summary: The `GET` answer's status and headers, without a body.
       responses:
         '200': { description: As `GET`. }
@@ -57,6 +59,7 @@ paths:
         '503': { description: As `GET`. }
     post:
       operationId: unsubscribe
+      x-kn-tree: {scope: public}
       summary: Unsubscribes the token's address (RFC 8058 one-click, or the page's form).
       requestBody:
         required: false
@@ -72,6 +75,7 @@ paths:
       - { name: slug, in: path, required: true, schema: { type: string } }
     post:
       operationId: sesFeedback
+      x-kn-tree: {scope: public}
       summary: An SNS message of a listed topic.
       requestBody:
         required: true

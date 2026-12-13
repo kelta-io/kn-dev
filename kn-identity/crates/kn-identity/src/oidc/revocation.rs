@@ -154,7 +154,7 @@ async fn grant_of(state: &Identity, ctx: &TenantCtx, presented: Presented) -> Re
     let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/revocation"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     let grant = match presented {

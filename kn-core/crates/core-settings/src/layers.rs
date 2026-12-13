@@ -121,7 +121,11 @@ impl DbLayers {
         let Some(scope) = self.scopes.scope(tenant).await? else {
             return Ok(None);
         };
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(SettingsError::source)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-settings:layers"))
+            .await
+            .map_err(SettingsError::source)?;
         let path = match node.filter(|n| *n != tenant.as_uuid()) {
             Some(node) => crate::nodes::path_in(&mut tx, node)
                 .await
@@ -203,7 +207,10 @@ pub async fn read_platform(tx: &mut PlatformTx<'_>) -> Result<Layers, SettingsEr
 /// One tenant's layer in its own `TenantTx`: its `edition` and its `setting_value` rows. A
 /// tenant with no row answers no edition and no values (R5).
 pub async fn load_tenant(db: &Db, scope: &TenantScope) -> Result<TenantLayer, SettingsError> {
-    let tx = db.begin_tenant(scope).await.map_err(SettingsError::source)?;
+    let tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("core-settings:layers"))
+        .await
+        .map_err(SettingsError::source)?;
     read_tenant(tx).await
 }
 

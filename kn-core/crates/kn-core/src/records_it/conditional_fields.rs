@@ -14,7 +14,10 @@ fn fields() -> Value {
 
 /// The id of `field`'s row of `collection`, read from the database.
 async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h
         .engine
         .resolve(&mut tx, collection, Fresh::Database { lock: false })
@@ -26,7 +29,10 @@ async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
 
 /// `field`'s condition as `fresh` reads it.
 async fn condition(h: &Harness, collection: &str, field: &str, fresh: Fresh) -> Option<String> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h.engine.resolve(&mut tx, collection, fresh).await.unwrap();
     tx.rollback().await.unwrap();
     resolved.collection.field(field).unwrap().applicable_when.clone()
@@ -107,7 +113,10 @@ async fn flow_write_is_checked(pool: PgPoolOptions, connect: PgConnectOptions) {
     let run = Uuid::now_v7();
     let write = async |body: Value| {
         let request = Request::workflow(&actor, &open, Some("run-1"), run, "gadgets", &literal);
-        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let resolved = h
             .engine
             .resolve(&mut tx, "gadgets", Fresh::Database { lock: true })

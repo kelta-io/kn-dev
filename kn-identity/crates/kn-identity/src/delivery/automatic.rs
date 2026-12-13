@@ -62,7 +62,11 @@ async fn run(
             Err(security::Error::NotFound) => None,
             Err(_) => return Err(Unavailable),
         };
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/automatic"))
+            .await
+            .map_err(|_| Unavailable)?;
         let lock = fence::lock(&mut tx, trigger.user(), deadline)
             .await
             .map_err(|_| Unavailable)?;

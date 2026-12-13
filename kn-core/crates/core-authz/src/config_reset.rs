@@ -237,6 +237,7 @@ pub(crate) async fn reset_tenant(
                 slug: caller.tenant.slug.clone(),
                 user: caller.principal.user_id,
                 assignment: Some(caller.binding.assignment),
+                at_root: caller.binding.is_root(caller.tenant.id.as_uuid()),
             };
             let session = views.begin_write(&subject).await?;
             let evidence = crate::records::reset_evidence(
@@ -259,7 +260,13 @@ pub(crate) async fn reset_tenant(
         }
         _ => {
             // No Cedar bundle wired (unit wiring): the access stage's open default.
-            let tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+            let tx = state
+                .db
+                .begin_tenant(
+                    &caller.tenant.scope(),
+                    kn_db::NodeBinding::root("core-authz:config_reset"),
+                )
+                .await?;
             let admissions = collections.iter().fold(
                 core_metadata::Admissions::from_access_stage(None, None),
                 |admissions, collection| {

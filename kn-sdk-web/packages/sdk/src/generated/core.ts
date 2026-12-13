@@ -4,7 +4,7 @@
  * apis: 6b8971356bec7b08894595bccfcfa7b7cad0fe12f57435f8d88ea9c5a06b8398
  * approval-processes: e35a9787b7a87b7b2f11ccffc05af5632a6177b320ba865f621527f0bc7c55db
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
- * collections: 77de818c381f2593035b7572b5c5160512bbf7ab3e59bbf4218df729b0aa14d8
+ * collections: 8a84cd6fce8e0d370dce2bcb9371d1cc194933215acac3819f27548d7af018f7
  * components: 11812219eb0086d2e8a3647642eeed3d5d68509f5edf5fe5e16671aedbd1e442
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
@@ -739,6 +739,19 @@ export interface CollectionsAttributes {
    */
   readonly icon: string | null;
   /**
+   * treeScope
+   * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
+   * @default "node"
+   * @maxLength 10
+   */
+  readonly treeScope: "node" | "tenant" | "root" | null;
+  /**
+   * treeReads
+   * On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.
+   * @maxLength 20
+   */
+  readonly treeReads: "down" | "down-and-up" | null;
+  /**
    * path
    * API path the collection's records are served at.
    * @readOnly true
@@ -865,6 +878,19 @@ export interface CollectionsCreate {
    */
     readonly icon?: string | null;
   /**
+   * treeScope
+   * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
+   * @default "node"
+   * @maxLength 10
+   */
+    readonly treeScope?: "node" | "tenant" | "root" | null;
+  /**
+   * treeReads
+   * On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.
+   * @maxLength 20
+   */
+    readonly treeReads?: "down" | "down-and-up" | null;
+  /**
    * active
    * Whether the record is active; inactive rows are ignored by the runtime.
    * @default true
@@ -961,6 +987,19 @@ export interface CollectionsUpdate {
    * @maxLength 50
    */
     readonly icon?: string | null;
+  /**
+   * treeScope
+   * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
+   * @default "node"
+   * @maxLength 10
+   */
+    readonly treeScope?: "node" | "tenant" | "root" | null;
+  /**
+   * treeReads
+   * On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.
+   * @maxLength 20
+   */
+    readonly treeReads?: "down" | "down-and-up" | null;
   /**
    * active
    * Whether the record is active; inactive rows are ignored by the runtime.

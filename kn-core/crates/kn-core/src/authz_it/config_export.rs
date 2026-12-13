@@ -360,7 +360,10 @@ async fn an_export_waits_for_a_protected_writer_and_sees_its_commit(pool: PgPool
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let id = Uuid::parse_str(created["data"]["id"].as_str().unwrap()).unwrap();
     let scope = h.scope(&h.a).await;
-    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer.export_write_guard(ExportGuardMode::RowExclusive).await.unwrap();
     sqlx::query("UPDATE profile SET description = 'new' WHERE id = $1")
         .bind(id)

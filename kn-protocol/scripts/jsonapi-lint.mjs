@@ -33,10 +33,23 @@
 //                   `id`/`…Id` uuid attribute of its request (outside a resource linkage) has
 //                   `x-kn-ref`, so `kelta approve` can show the person what it targets.
 //
+//   tree            `x-kn-tree` states how the org tree applies to the operation (kn-dev spec p9/04
+//                   R1–R5): every operation of openapi/core/, identity/ (but identity/internal.yaml),
+//                   notify/ and modules/, JSON:API or not, and the channel `realtime` of
+//                   asyncapi/realtime.v1.yaml carries it; it validates against
+//                   schemas/tree/tree-tag.v1.schema.json; `x-kn-caller` `public` or `anonymous` is
+//                   scope `public` and `public` takes no other caller (an operation without
+//                   `x-kn-caller` is `public` or `self`); a `platform` caller and an `x-kn-agent`
+//                   reason `module-principal` are `root-only`; `until` is only on `root-only` and
+//                   names one of schemas/tree/tree-state.json's `pendingSlices`; `reach` and
+//                   `subtree-admin` are only on an owner of its `enforcingOwners`.
+//
 // Then it writes generated/jsonapi-operations.json, the conformance suite's list of operations
 // (kn-dev `acceptance/api/conformance/operations.json` vendors it), and
 // generated/agent-operations.json, every tagged operation with its `agent` (the module-route
-// files' too), which scripts/agent-surface.mjs reads:
+// files' too), which scripts/agent-surface.mjs reads, and generated/tree-operations.json, every
+// operation of the rule `tree` with its owner, base, tenant, pattern and tag (spec p9/04 R6),
+// which kn-edge and kn-core embed and scripts/tree-parity.mjs reads:
 //
 //   node scripts/jsonapi-lint.mjs           # lints and writes the files
 //   node scripts/jsonapi-lint.mjs --check   # lints and fails when a committed file is stale
@@ -56,6 +69,10 @@ export const AGENT_SCHEMA = 'schemas/agent/agent-exposure.v1.schema.json'
 export const SECURITY_AREAS = 'schemas/agent/security-areas.json'
 export const TOOLSETS = 'schemas/agent/toolsets.json'
 export const SECRET_MEMBERS = 'schemas/agent/secret-members.json'
+export const TREE_OUT = join(root, 'generated/tree-operations.json')
+export const TREE_SCHEMA = 'schemas/tree/tree-tag.v1.schema.json'
+export const TREE_STATE = 'schemas/tree/tree-state.json'
+export const REALTIME = 'asyncapi/realtime.v1.yaml'
 const CORE_PACKAGE = 'schemas/metadata/package.v1.schema.json'
 
 const MEDIA_TYPE = 'application/vnd.api+json'
@@ -239,6 +256,106 @@ export function planSecretProblems({ file, op, deref, members = secretMembers() 
   return [...new Set(problems)]
 }
 
+const validateTreeTag = new Ajv2020({ allErrors: true, strict: false }).compile(
+  JSON.parse(readFileSync(join(root, TREE_SCHEMA), 'utf8')),
+)
+
+/** schemas/tree/tree-state.json (spec p9/04 R5). */
+export const treeState = () => JSON.parse(readFileSync(join(root, TREE_STATE), 'utf8'))
+
+/** Whether the rule `tree` covers the operations of `file` (spec p9/04 R1). */
+export const treeInScope = (file) =>
+  /^openapi\/(core|identity|notify|modules)\//.test(file) && file !== 'openapi/identity/internal.yaml'
+
+/**
+ * The owner of a file's operations, as the edge's route registry names it (spec p9/04 R6):
+ * `core`, `kn-identity`, `kn-notify`, `kn-edge` (the protected-resource metadata, the edge's own
+ * handler) or `module:<id>`.
+ */
+export function treeOwner(file) {
+  if (file === REALTIME || file.startsWith('openapi/core/')) return 'core'
+  if (file.startsWith('openapi/identity/')) return 'kn-identity'
+  if (file.startsWith('openapi/notify/')) return 'kn-notify'
+  if (file === 'openapi/modules/oauth-protected-resource.yaml') return 'kn-edge'
+  const module = /^openapi\/modules\/([a-z0-9-]+)\.yaml$/.exec(file)
+  if (module) return `module:${module[1]}`
+  throw new Error(`${file}: no owner for the rule tree`)
+}
+
+/**
+ * Where an operation's path starts (spec p9/04 R6): `base` is `issuer` for the server `{issuer}`,
+ * else `root`; `tenant` is whether the path starts at a tenant slug; `pattern` is the rest, the
+ * server's path after the slug joined with the operation's, each `{name}` kept, no trailing `/`.
+ */
+export function treePlace(server, path) {
+  const base = server === '{issuer}' ? 'issuer' : 'root'
+  let full = base === 'issuer' ? path : `${server.replace(/\/$/, '')}${path}`
+  const slug = /^\/\{(tenantSlug|slug)\}(?=\/|$)/.exec(full)
+  if (slug) full = full.slice(slug[0].length)
+  const pattern = full.length > 1 ? full.replace(/\/$/, '') : full || '/'
+  return { base, tenant: slug !== null, pattern }
+}
+
+/**
+ * The rule `tree` (spec p9/04 R1–R3, R5) for one operation: its failure messages.
+ */
+export function treeProblems({ owner, op, state = treeState() }) {
+  const tag = op['x-kn-tree']
+  if (tag === undefined) return ['x-kn-tree is required: reach, self, subtree-admin, root-only or public (kn-dev spec p9/04)']
+  if (!validateTreeTag(tag)) {
+    return validateTreeTag.errors.map(
+      (e) =>
+        `x-kn-tree ${e.instancePath || '/'} ${e.message}${e.params?.allowedValues ? ` (${e.params.allowedValues.join(', ')})` : ''}${e.params?.additionalProperty ? `: ${e.params.additionalProperty}` : ''}`,
+    )
+  }
+  const problems = []
+  const caller = op['x-kn-caller']
+  const anonymous = caller === 'public' || caller === 'anonymous'
+  if (anonymous && tag.scope !== 'public') problems.push(`x-kn-tree of an x-kn-caller ${caller} operation must be public, got ${tag.scope}`)
+  if (tag.scope === 'public' && caller !== undefined && !anonymous) problems.push(`x-kn-tree public needs no caller credential, but x-kn-caller is ${caller}`)
+  if (caller === undefined && tag.scope !== 'public' && tag.scope !== 'self') problems.push(`x-kn-tree of an operation without x-kn-caller is public or self, got ${tag.scope}`)
+  if (caller === 'platform' && tag.scope !== 'root-only') problems.push(`x-kn-tree of a platform operation must be root-only (a platform admin acts with a root binding), got ${tag.scope}`)
+  if (op['x-kn-agent']?.reason === 'module-principal' && tag.scope !== 'root-only') {
+    problems.push(`x-kn-tree of a module-principal operation must be root-only (a module's principal holds a root assignment), got ${tag.scope}`)
+  }
+  if (tag.until !== undefined) {
+    if (tag.scope !== 'root-only') problems.push(`x-kn-tree until is only on root-only, got ${tag.scope}`)
+    else if (!state.pendingSlices.includes(tag.until)) problems.push(`x-kn-tree until ${tag.until} is not a pending slice of ${TREE_STATE} (${state.pendingSlices.join(', ')}): open the operation or retag it`)
+  }
+  if ((tag.scope === 'reach' || tag.scope === 'subtree-admin') && !state.enforcingOwners.includes(owner)) {
+    problems.push(`x-kn-tree ${tag.scope} on ${owner}, which does not enforce the reach (${TREE_STATE} enforcingOwners: ${state.enforcingOwners.join(', ')})`)
+  }
+  return problems
+}
+
+/** The tree-operations.json entry of one operation (spec p9/04 R6). */
+const treeEntry = ({ owner, server, path, method, operationId, file, tree }) => ({
+  owner,
+  ...treePlace(server, path),
+  method,
+  operationId,
+  file,
+  tree,
+})
+
+/**
+ * The rule `tree` over the channel `realtime` (spec p9/04 R1, R6): the socket's one operation is
+ * its `GET` handshake, so the entry is built from the channel.
+ */
+export function lintRealtime({ doc, state = treeState() }) {
+  const channel = doc.channels?.realtime
+  if (!channel) return { failures: [`${REALTIME}: no channel realtime`], treeOperations: [] }
+  // The handshake takes a signed-in caller (route `realtime.socket`, auth `required`; spec p2/02),
+  // which AsyncAPI has no `x-kn-caller` to say: it is checked as a member operation.
+  const op = { ...channel, 'x-kn-caller': 'member' }
+  const failures = treeProblems({ owner: 'core', op, state }).map((m) => `${REALTIME} channel realtime: [tree] ${m}`)
+  const { tenant, pattern } = treePlace('{issuer}', channel.address)
+  return {
+    failures,
+    treeOperations: [{ owner: 'core', base: 'root', tenant, pattern, method: 'GET', operationId: 'realtimeSocket', file: REALTIME, tree: channel['x-kn-tree'] }],
+  }
+}
+
 /** The agent-operations.json entry of one operation. */
 const agentEntry = ({ server, method, path, operationId, caller, file, agent }) => ({ server, method, path, operationId, caller, file, agent })
 
@@ -293,7 +410,11 @@ export function lintDocument({ file, doc }) {
   const failures = []
   const operations = []
   const agentOperations = []
+  const treeOperations = []
   const server = doc.servers?.[0]?.url ?? '{issuer}'
+  const tree = treeInScope(file)
+  const owner = tree ? treeOwner(file) : null
+  const state = tree ? treeState() : null
   const moduleRoutes = file.startsWith('openapi/modules/')
   const areas = securityAreas()
   const sets = toolsets()
@@ -306,6 +427,13 @@ export function lintDocument({ file, doc }) {
       if (!op) continue
       const where = `${file} ${method.toUpperCase()} ${path}`
       const fail = (rule, message) => failures.push(`${where}: [${rule}] ${message}`)
+      if (tree) {
+        // Every in-scope operation states how the org tree applies (spec p9/04 R1).
+        for (const problem of treeProblems({ owner, op, state })) fail('tree', problem)
+        treeOperations.push(
+          treeEntry({ owner, server, path, method: method.toUpperCase(), operationId: op.operationId, file, tree: op['x-kn-tree'] }),
+        )
+      }
       if (moduleRoutes && !path.startsWith('/api/')) {
         // A module's own routes (kn-dev spec p4/06): not JSON:API-linted, but every one states its
         // agent path (spec p8/04 R1).
@@ -406,7 +534,7 @@ export function lintDocument({ file, doc }) {
       agentOperations.push(agentEntry(entry))
     }
   }
-  return { failures, operations, agentOperations }
+  return { failures, operations, agentOperations, treeOperations }
 }
 
 function walk(dir, out = []) {
@@ -421,6 +549,12 @@ function walk(dir, out = []) {
 
 const METHOD_ORDER = ['GET', 'POST', 'PATCH', 'DELETE', 'PUT', 'HEAD', 'OPTIONS', 'TRACE']
 
+const byTreeOperation = (a, b) =>
+  (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0) ||
+  (a.base < b.base ? -1 : a.base > b.base ? 1 : 0) ||
+  (a.pattern < b.pattern ? -1 : a.pattern > b.pattern ? 1 : 0) ||
+  METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method)
+
 const byOperation = (a, b) =>
   (a.server < b.server ? -1 : a.server > b.server ? 1 : 0) ||
   (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
@@ -431,6 +565,7 @@ export function lintRepo() {
   const failures = []
   const operations = []
   const agentOperations = []
+  const treeOperations = []
   for (const path of walk(join(root, 'openapi'))) {
     const file = relative(root, path)
     try {
@@ -438,17 +573,22 @@ export function lintRepo() {
       failures.push(...result.failures)
       operations.push(...result.operations)
       agentOperations.push(...result.agentOperations)
+      treeOperations.push(...result.treeOperations)
     } catch (e) {
       failures.push(`${file}: ${e.message}`)
     }
   }
+  const realtime = lintRealtime({ doc: readData(join(root, REALTIME)) })
+  failures.push(...realtime.failures)
+  treeOperations.push(...realtime.treeOperations)
   operations.sort(byOperation)
   agentOperations.sort(byOperation)
-  return { failures, operations, agentOperations }
+  treeOperations.sort(byTreeOperation)
+  return { failures, operations, agentOperations, treeOperations }
 }
 
-/** The text of the two generated files, by path. */
-export function outputs({ operations, agentOperations }) {
+/** The text of the three generated files, by path. */
+export function outputs({ operations, agentOperations, treeOperations = [] }) {
   const text = (value) => `${JSON.stringify(value, null, 2)}\n`
   return new Map([
     [
@@ -467,6 +607,14 @@ export function outputs({ operations, agentOperations }) {
         operations: agentOperations,
       }),
     ],
+    [
+      TREE_OUT,
+      text({
+        description:
+          "Every operation's org-tree scope (kn-dev spec p9/04 R6): each operation of openapi/core/, identity/ (but internal.yaml), notify/ and modules/, and the realtime channel's handshake, with its registry owner, base, tenant, pattern and x-kn-tree. kn-edge and kn-core embed it (kn_routes::tree::TreeTable). Generated by scripts/jsonapi-lint.mjs; do not edit.",
+        operations: treeOperations,
+      }),
+    ],
   ])
 }
 
@@ -477,7 +625,7 @@ export function staleOutputs(result, read = (p) => (existsSync(p) ? readFileSync
 
 function main() {
   const result = lintRepo()
-  const { failures, operations, agentOperations } = result
+  const { failures, operations, agentOperations, treeOperations } = result
   if (failures.length > 0) {
     for (const f of failures) console.error(`FAIL ${f}`)
     process.exit(1)
@@ -488,7 +636,7 @@ function main() {
       for (const path of stale) console.error(`FAIL ${path} is stale: run npm run generate`)
       process.exit(1)
     }
-    console.log(`ok: ${operations.length} JSON:API operations pass the lint; ${agentOperations.length} operations state their agent path; the generated files are current`)
+    console.log(`ok: ${operations.length} JSON:API operations pass the lint; ${agentOperations.length} operations state their agent path; ${treeOperations.length} operations state their org-tree scope; the generated files are current`)
   } else {
     for (const [path, text] of outputs(result)) {
       mkdirSync(dirname(path), { recursive: true })

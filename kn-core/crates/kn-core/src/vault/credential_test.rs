@@ -313,7 +313,10 @@ pub(crate) async fn tenant(
     let credential = parse(bytes, CREDENTIAL_TESTS, CREDENTIALS)?;
     let scope = gate.scope(&identity);
     let db = records_state.db();
-    let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
+    let mut tx = db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/credential_test"))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     gate.lock_caller(&identity, &mut tx).await?;
     let caller = gate.caller(&identity, &mut tx).await?;
     let actor = gate.actor(&caller).ok_or_else(ApiError::unauthorized)?;
@@ -407,7 +410,10 @@ pub(crate) async fn tenant(
     .await
     .map_err(|_| ApiError::from(unavailable()))?;
     // tx2.
-    let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
+    let mut tx = db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/credential_test"))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     let row = TestRow {
         id: Uuid::now_v7(),
         credential,

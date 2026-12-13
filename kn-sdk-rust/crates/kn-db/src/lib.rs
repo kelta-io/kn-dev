@@ -38,17 +38,17 @@ mod tests;
 
 pub use ddl::{
     ColumnType, DataCatalog, DdlOp, DdlSession, OnDelete, PUBLIC_DDL_LOCK_CLASS, PUBLIC_DDL_LOCK_KEY, ReferenceTarget,
-    SystemColumn, TableKey,
+    SystemColumn, TableKey, UniqueScope,
 };
 pub use error::{DbError, Result};
 pub use options::{ACQUIRE_TIMEOUT_CAP, DbOptions, Timeouts, TxTimeouts};
 pub use org_tree::{ORG_TREE_LOCK_CLASS, org_tree_lock_key};
-pub use policy::policy_expression;
-pub use predicate::{Predicate, TableTenancy, UserTable};
+pub use policy::{ORG_NODE_COLUMN, ORG_NODE_SETTING, ROOT_ROLE, TreeScope, policy_expression};
+pub use predicate::{NodePredicate, Predicate, TableTenancy, UserTable};
 pub use tenant::{SchemaName, TenantId, TenantScope};
 pub use tx::{
-    CreateScope, Db, ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget, PLATFORM_ROLE,
-    PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS, Savepoint, SecurityPreparationAuthority,
+    CreateScope, Db, ExportGuardMode, ExportPreparingRead, ExportSnapshotAuthority, ExportWriteTarget, NodeBinding,
+    PLATFORM_ROLE, PlatformConn, PlatformTx, SECURITY_METADATA_LOCK_CLASS, Savepoint, SecurityPreparationAuthority,
     SecurityPreparingConn, SecurityPreparingTx, TenantConn, TenantTx, TxId, UI_INPUT_LOCK_CLASS, UI_INPUT_LOCK_KEY,
-    ViewReadAuthority, ViewReadPreparation, ViewWriteAuthority, ViewWritePreparation,
+    ViewReadAuthority, ViewReadPreparation, ViewWriteAuthority, ViewWritePreparation, binding_role,
 };

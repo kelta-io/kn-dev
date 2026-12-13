@@ -664,6 +664,8 @@ fn bearer(value: &HeaderValue) -> Option<&str> {
 impl Edge {
     /// An edge over `options`, before any startup task ran.
     pub fn new(options: EdgeOptions) -> Result<Self, String> {
+        // The tree table is embedded: an edge that cannot read it never starts (kn-dev spec p9/04 R9).
+        crate::tree_guard::table()?;
         let signer = Signer::from_pem(&options.signing_key)?;
         let settings = EdgeSettings::new(options.settings, &options.issuer);
         let admission = RateAdmission::new(options.core.clone(), settings.clone());
@@ -2604,7 +2606,6 @@ impl Edge {
     }
 }
 
-/// Why step 7 found no derived module route.
 /// The reason an org-tree guard refusal is logged and counted with (kn-dev spec p9/02 R28).
 const TREE_GUARD_REASON: &str = "org-node-not-enforced";
 
@@ -2613,14 +2614,15 @@ const TREE_GUARD_REASON: &str = "org-node-not-enforced";
 enum Bound {
     /// `401` (`revoked`): the binding is no longer live (kn-dev spec p9/02 R25, R34).
     Revoked,
-    /// `403 ORG_NODE_NOT_ENFORCED`: a non-root binding off the interim list (R28).
+    /// `403 ORG_NODE_NOT_ENFORCED`: a non-root binding on an operation its tag keeps at the root
+    /// (kn-dev spec p9/04 R11).
     NotEnforced,
 }
 
 /// The binding checks of a verified credential, inside the principal's decision epoch and before
 /// the route check: the principal (read with the credential's assignment) holds a live
 /// assignment at `binding`'s node and the credential was issued after its cutoff, then the
-/// interim org-tree guard admits the request.
+/// org-tree guard admits the request by the operation's `x-kn-tree` tag (kn-dev spec p9/04 R11).
 fn bound(
     principal: &Principal,
     binding: Binding,
@@ -2635,7 +2637,7 @@ fn bound(
             tracing::debug!(?why, "the credential's binding is not live");
             Bound::Revoked
         })?;
-    if crate::tree_guard::admits(binding, tenant, route.base, caller.verb, caller.rest) {
+    if crate::tree_guard::admits(binding, tenant, &route.owner, route.base, caller.verb, caller.rest) {
         Ok(())
     } else {
         Err(Bound::NotEnforced)
@@ -3881,7 +3883,7 @@ mod tests {
         let builder = EdgeBuilder::new();
         let mut feed = testing::route_feed(1);
         feed["routes"].as_array_mut().unwrap().push(json!({
-            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "id": "core.api.admin.session", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "API_ACCESS", "tags": ["admin", "session-only"]
         }));
@@ -3948,7 +3950,7 @@ mod tests {
         let builder = EdgeBuilder::new();
         let mut feed = testing::route_feed(1);
         feed["routes"].as_array_mut().unwrap().push(json!({
-            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "id": "core.api.admin.session", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "API_ACCESS", "tags": ["admin", "session-only"]
         }));

@@ -366,7 +366,11 @@ pub async fn user_check(
 /// opens a transaction; the session read and touch take no lock.
 async fn purge_dead_session(state: &Identity, ctx: &TenantCtx, user: Uuid, key: &str) -> Result<(), ()> {
     let scope = ctx.scope().ok_or(())?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(drop)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/authorize"))
+        .await
+        .map_err(drop)?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(drop)?;
     session::purge(&state.kv, &tx, &lock, key).await.map_err(drop)?;
     tx.commit().await.map_err(drop)

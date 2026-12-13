@@ -1244,7 +1244,11 @@ async fn a_held_tenant_guard_bounds_the_apply_and_the_toggle(pool: PgPoolOptions
 
     // A guard that conflicts with every writer's: an apply's and a toggle's `ROW EXCLUSIVE`.
     let scope = f.h.scope(&f.h.b).await;
-    let mut holder = f.h.db.begin_tenant(&scope).await.unwrap();
+    let mut holder =
+        f.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     holder
         .export_write_guard(kn_db::ExportGuardMode::AccessExclusive)
         .await

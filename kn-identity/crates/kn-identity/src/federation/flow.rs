@@ -772,7 +772,11 @@ async fn sign_in(
     pages: &Pages,
 ) -> Result<Response, Stop> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Stop::Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:federation/flow"))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
     let lock = sql::lock_user(&mut tx, user.user_id)
         .await
         .map_err(|_| Stop::Unavailable)?;
@@ -1222,7 +1226,14 @@ async fn confirm_attempt(
         Checked::Failed => {
             crate::metrics::federated_sign_in("link-confirm-failed");
             // Step 4: a new request until the account locks.
-            let locked = match state.db.begin_tenant(&crate::store::scope(tenant_id)).await {
+            let locked = match state
+                .db
+                .begin_tenant(
+                    &crate::store::scope(tenant_id),
+                    kn_db::NodeBinding::root("kn-identity:federation/flow"),
+                )
+                .await
+            {
                 Ok(mut tx) => {
                     let credential = sql::credential(&mut tx, request.user_id).await.ok().flatten();
                     let _ = tx.commit().await;

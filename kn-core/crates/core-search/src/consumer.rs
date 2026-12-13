@@ -163,7 +163,11 @@ impl SearchIndexer {
         let view = self.settings.tenant(named.tenant).await.map_err(transient)?;
         let config = text_config(&view);
         let limits = IndexSettings::of(&self.settings.platform());
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-search:consumer"))
+            .await
+            .map_err(transient)?;
         self.indexer
             .index(
                 &mut tx,
@@ -193,7 +197,11 @@ impl SearchIndexer {
             );
             return Ok(());
         };
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-search:consumer"))
+            .await
+            .map_err(|e| e.to_string())?;
         sqlx::query(RETRY)
             .bind(scope.id().as_uuid())
             .bind(Uuid::now_v7())

@@ -1,0 +1,333 @@
+---
+source: kn-core/crates/core-authz/src/compiler.rs
+expression: text
+---
+{
+  "": {
+    "entityTypes": {
+      "Tenant": {
+        "shape": {
+          "type": "Record",
+          "attributes": {}
+        }
+      },
+      "Group": {
+        "shape": {
+          "type": "Record",
+          "attributes": {}
+        }
+      },
+      "Share": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "target": {
+              "type": "Entity",
+              "name": "Group"
+            }
+          }
+        }
+      },
+      "Profile": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant": {
+              "type": "Entity",
+              "name": "Tenant"
+            },
+            "createCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "adminCreateCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "absentCreate": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "ownerExemptCreate": {
+              "type": "Boolean"
+            },
+            "readCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "adminReadCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "absentRead": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "ownerExemptRead": {
+              "type": "Boolean"
+            },
+            "editCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "adminEditCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "absentEdit": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "ownerExemptEdit": {
+              "type": "Boolean"
+            },
+            "deleteCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "adminDeleteCollections": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "absentDelete": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "ownerExemptDelete": {
+              "type": "Boolean"
+            },
+            "hiddenFields": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "readOnlyFields": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            }
+          }
+        }
+      },
+      "Field": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant": {
+              "type": "Entity",
+              "name": "Tenant"
+            },
+            "id": {
+              "type": "String"
+            }
+          }
+        }
+      },
+      "User": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant": {
+              "type": "Entity",
+              "name": "Tenant"
+            },
+            "profile": {
+              "type": "Entity",
+              "name": "Profile"
+            },
+            "platformAdmin": {
+              "type": "Boolean"
+            },
+            "callerType": {
+              "type": "String"
+            }
+          }
+        },
+        "memberOfTypes": [
+          "Group"
+        ]
+      },
+      "Guest": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant": {
+              "type": "Entity",
+              "name": "Tenant"
+            },
+            "profile": {
+              "type": "Entity",
+              "name": "Profile"
+            }
+          }
+        }
+      },
+      "accounts": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant": {
+              "type": "Entity",
+              "name": "Tenant"
+            },
+            "id": {
+              "type": "String"
+            },
+            "owner": {
+              "type": "Entity",
+              "name": "User",
+              "required": false
+            },
+            "config": {
+              "type": "Boolean"
+            }
+          }
+        }
+      },
+      "notes": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant": {
+              "type": "Entity",
+              "name": "Tenant"
+            },
+            "id": {
+              "type": "String"
+            },
+            "owner": {
+              "type": "Entity",
+              "name": "User",
+              "required": false
+            },
+            "config": {
+              "type": "Boolean"
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "create": {
+        "appliesTo": {
+          "principalTypes": [
+            "User",
+            "Guest"
+          ],
+          "resourceTypes": [
+            "accounts",
+            "notes"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "read": {
+        "appliesTo": {
+          "principalTypes": [
+            "User",
+            "Guest"
+          ],
+          "resourceTypes": [
+            "accounts",
+            "notes"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "edit": {
+        "appliesTo": {
+          "principalTypes": [
+            "User",
+            "Guest"
+          ],
+          "resourceTypes": [
+            "accounts",
+            "notes"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "delete": {
+        "appliesTo": {
+          "principalTypes": [
+            "User",
+            "Guest"
+          ],
+          "resourceTypes": [
+            "accounts",
+            "notes"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "field.read": {
+        "appliesTo": {
+          "principalTypes": [
+            "User",
+            "Guest"
+          ],
+          "resourceTypes": [
+            "Field"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "field.write": {
+        "appliesTo": {
+          "principalTypes": [
+            "User",
+            "Guest"
+          ],
+          "resourceTypes": [
+            "Field"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      }
+    }
+  }
+}

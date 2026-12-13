@@ -28,6 +28,7 @@ paths:
       operationId: search
       x-kn-agent: {expose: tool, tier: read, gate: none}
       x-kn-caller: member
+      x-kn-tree: {scope: reach}
       summary: Search every user collection the caller may read.
       description: |
         `filter[text]` is required (missing: `400` `INVALID_QUERY`), once; any other filter,
@@ -39,6 +40,8 @@ paths:
         term is a prefix when it has at least `search.query.min-prefix-length` characters (C9).
         Hits come in rank order with a stable tie-break (R2). `503` `DATABASE_BUSY` when the
         index or the caller's authorization snapshot is unavailable.
+
+        At an org node (kn-dev spec p9/05 R5–R7) each branch keeps only the records in the binding's reach, inside the statement before ranking and the limit, so a record out of reach never takes a hit's place.
       parameters:
         - name: 'filter[text]'
           in: query
@@ -67,6 +70,7 @@ paths:
       operationId: listSearchIndexes
       x-kn-agent: {expose: tool, tier: read, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The index status of every active user collection.
       description: |
         One `search-indexes` resource per active user collection (`id` the collection's id),
@@ -88,6 +92,7 @@ paths:
       operationId: startSearchReindex
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Start a reindex of one user collection, or of all.
       description: |
         Answers `202` at once with the job (R12). A second start while a job for the same scope
@@ -128,6 +133,7 @@ paths:
       operationId: getSearchReindex
       x-kn-agent: {expose: tool, tier: read, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One reindex job; the setup page polls it.
       responses:
         '200':

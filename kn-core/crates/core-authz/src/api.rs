@@ -657,7 +657,7 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
         let registry = state.pipeline.registry();
         let mut tx = state
             .db
-            .begin_tenant(&caller.tenant.scope())
+            .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
@@ -694,7 +694,7 @@ async fn zone_and_locale(state: &AuthzState, caller: &Caller) -> Result<(Option<
     let locale_default: Option<String> = settings.get::<String>(core_settings::hooks::LOCALE_DEFAULT_KEY).ok();
     let mut tx = state
         .db
-        .begin_tenant(&caller.tenant.scope())
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
         .await
         .map_err(|e| ApiError::busy(&e.to_string()))?;
     let own: Option<(Option<String>, Option<String>)> =
@@ -809,7 +809,10 @@ async fn me_org_assignments(
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .await?;
     let live = core_identity_data::assignments::live_of(&mut tx, caller.principal.user_id)
         .await
         .map_err(|e| ApiError::internal(&e))?;
@@ -935,7 +938,10 @@ async fn manifest(
         .map_err(|e| ApiError::internal(&e))?;
     // Spec p2/37 R18: the pages show the mode; the hook, not the UI, is the control.
     let managed_by_git: String = tenant_view.get_or(crate::hooks::MANAGED_BY_GIT, "off".to_owned());
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .await?;
     let read = async {
         let row_reads_start = Instant::now();
         // Kn-dev spec p9/08 R10–R12: the theme, the home and the copy at the caller's profile and
@@ -1717,7 +1723,7 @@ async fn update_tenant(
         // everywhere, through one derived `ConfigChanged` per sandbox; nothing of theirs is written.
         audit_pending.extend(sandboxes_changed(&state, prepared.platform(), uuid, caller.principal.user_id).await?);
     }
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared.narrow(kn_db::NodeBinding::root("core-authz:api")).await?;
     let request = Request::platform_admin(&actor, None, caller.client.as_ref());
     let mut written = match state
         .pipeline

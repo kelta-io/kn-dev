@@ -61,7 +61,10 @@ async fn cross_tenant_loop_stamps_each_unit(pool: PgPoolOptions, connect: PgConn
     let t = TestOutbox::provision(pool, connect).await;
     let (a, b) = (t.tenant("telemetry-a").await, t.tenant("telemetry-b").await);
     for scope in [&a, &b] {
-        let mut tx = t.db.begin_tenant(scope).await.unwrap();
+        let mut tx =
+            t.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         // One partition key: both rows in one batch of one partition.
         let pending = t.outbox.enqueue(&mut tx, message("one")).await.unwrap();
         t.outbox.commit(tx, vec![pending]).await.unwrap();

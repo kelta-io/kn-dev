@@ -55,7 +55,9 @@ async fn list(db: &Db, limit: i64, out: &mut dyn Write) -> Result<bool, BoxError
     tx.commit().await?;
     rows.extend(platform.into_iter().map(|row| ("-".to_owned(), row)));
     for scope in scopes(db).await? {
-        let mut tx = db.begin_tenant(&scope).await?;
+        let mut tx = db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
+            .await?;
         let found: Vec<Row> = sqlx::query_as(LIST).bind(limit).fetch_all(tx.conn()).await?;
         tx.commit().await?;
         rows.extend(found.into_iter().map(|row| (scope.id().to_string(), row)));
@@ -87,7 +89,9 @@ async fn locate(db: &Db, id: Uuid) -> Result<Option<(Home, Found)>, BoxError> {
         return Ok(Some((Home::Platform, found)));
     }
     for scope in scopes(db).await? {
-        let mut tx = db.begin_tenant(&scope).await?;
+        let mut tx = db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
+            .await?;
         let found: Option<Found> = sqlx::query_as(FIND).bind(id).fetch_optional(tx.conn()).await?;
         tx.commit().await?;
         if let Some(found) = found {
@@ -105,7 +109,9 @@ async fn delete(db: &Db, home: &Home, id: Uuid) -> Result<(), BoxError> {
             tx.commit().await?;
         }
         Home::Tenant(scope) => {
-            let mut tx = db.begin_tenant(scope).await?;
+            let mut tx = db
+                .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
+                .await?;
             sqlx::query(DELETE).bind(id).execute(tx.conn()).await?;
             tx.commit().await?;
         }
@@ -141,7 +147,9 @@ async fn publish(nats: &kn_config::Nats, binary: &'static str, found: Found) -> 
 
 /// Whether row `id` of `scope` is a module delivery's (kn-dev spec p4/05 C16).
 async fn is_module(db: &Db, scope: &TenantScope, id: Uuid) -> Result<bool, BoxError> {
-    let mut tx = db.begin_tenant(scope).await?;
+    let mut tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
+        .await?;
     let found: Option<bool> = sqlx::query_scalar(IS_MODULE).bind(id).fetch_optional(tx.conn()).await?;
     tx.commit().await?;
     Ok(found.unwrap_or(false))
@@ -151,7 +159,9 @@ async fn is_module(db: &Db, scope: &TenantScope, id: Uuid) -> Result<bool, BoxEr
 async fn replay_module(db: &Db, scope: &TenantScope, id: Uuid) -> Result<(), BoxError> {
     let outbox = kn_outbox::Outbox::new();
     outbox.load(db).await?;
-    let mut tx = db.begin_tenant(scope).await?;
+    let mut tx = db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
+        .await?;
     let pending = core_modules::dead::replay(&mut tx, &outbox, id).await?;
     let receipt = pending.receipt;
     outbox.commit(tx, vec![receipt]).await?;
@@ -192,7 +202,9 @@ pub async fn run(
             };
             match &home {
                 Home::Tenant(scope) if is_module(db, scope, id).await? => {
-                    let mut tx = db.begin_tenant(scope).await?;
+                    let mut tx = db
+                        .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
+                        .await?;
                     core_modules::dead::discard(&mut tx, id).await?;
                     tx.commit().await?;
                 }

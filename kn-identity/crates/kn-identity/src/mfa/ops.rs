@@ -43,14 +43,20 @@ impl RewrapCounts {
 pub async fn rewrap_tenant(db: &Db, keys: &SeedKeys, tenant: TenantId) -> Result<RewrapCounts, sqlx::Error> {
     let scope = crate::store::scope(tenant);
     let owners = {
-        let mut tx = db.begin_tenant(&scope).await.map_err(db_error)?;
+        let mut tx = db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/ops"))
+            .await
+            .map_err(db_error)?;
         let owners = store::factor_owners(&mut tx).await?;
         tx.commit().await.map_err(db_error)?;
         owners
     };
     let mut counts = RewrapCounts::default();
     for (id, user) in owners {
-        let mut tx = db.begin_tenant(&scope).await.map_err(db_error)?;
+        let mut tx = db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/ops"))
+            .await
+            .map_err(db_error)?;
         let lock = sql::lock_user(&mut tx, user).await?;
         let Some(factor) = store::factor_for_update(&mut tx, &lock).await?.filter(|f| f.id == id) else {
             continue;
@@ -115,7 +121,11 @@ pub async fn operator_reset(state: &Identity, tenant: Uuid, user: Uuid) -> Resul
         Err(crate::core_client::security::Error::NotFound) => None,
         Err(_) => return Err(failed("core")),
     };
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| failed("database"))?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/ops"))
+        .await
+        .map_err(|_| failed("database"))?;
     let lock = fence::lock(&mut tx, user, deadline)
         .await
         .map_err(|_| failed("user lock"))?;

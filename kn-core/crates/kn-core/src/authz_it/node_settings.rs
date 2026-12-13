@@ -505,7 +505,7 @@ async fn the_path_is_nearest_first_without_the_root(pool: PgPoolOptions, connect
     );
 
     let scope = h.scope(t).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     for (node, expected) in [
         (north_east, Some(vec![north_east, north])),
         (north, Some(vec![north])),

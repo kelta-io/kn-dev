@@ -490,7 +490,11 @@ async fn redeem_attempt(
         };
     };
     let link = tokio::time::timeout_at(deadline, async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
+            .await
+            .ok()?;
         tx.bound_security_deadline(deadline).ok()?;
         let link = sql::open_link(&mut tx, &hash, false).await.ok()?;
         tx.commit().await.ok()?;
@@ -629,7 +633,10 @@ pub async fn revoke_for_event(
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|e| e.to_string())?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:claim"),
+        )
         .await
         .map_err(|e| e.to_string())?;
     let revoked = sql::revoke_open_links(&mut tx, user, "user-changed", Some(before))
@@ -656,7 +663,11 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
         let tenant_id = kn_db::TenantId::from_uuid(tenant.id).map_err(|e| e.to_string())?;
         let scope = crate::store::scope(tenant_id);
         let open = {
-            let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+            let mut tx = state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
+                .await
+                .map_err(|e| e.to_string())?;
             let open = sql::users_with_open_links(&mut tx).await.map_err(|e| e.to_string())?;
             tx.commit().await.map_err(|e| e.to_string())?;
             open
@@ -670,7 +681,11 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
                 Err(CoreError::Unavailable(e)) => return Err(e),
             };
             if stale {
-                let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+                let mut tx = state
+                    .db
+                    .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:claim"))
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let swept = sql::revoke_open_links(&mut tx, user, "user-changed", None)
                     .await
                     .map_err(|e| e.to_string())?;

@@ -541,7 +541,10 @@ async fn first_access(
     let queue = store::audit_queue(audit::capacity_view());
     queue.outbox().load(db).await.map_err(failed("audit queue"))?;
     let mut staged = Staged::new();
-    let mut tx = db.begin_tenant(&scope).await.map_err(failed("database"))?;
+    let mut tx = db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity-admin:bootstrap"))
+        .await
+        .map_err(failed("database"))?;
     tx.security_metadata_shared(tenant)
         .await
         .map_err(failed("security metadata guard"))?;

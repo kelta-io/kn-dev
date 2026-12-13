@@ -207,7 +207,11 @@ async fn abandoned_live_lease_defers_work_then_recovers_after_expiry(
     // Persist the original owner's claim, then abandon it without an outcome, as a crashed
     // process would. A subsequent broker delivery must not ACK this still-live lease.
     let scope = store::scope(stack.a.id());
-    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let first = store::claim(&mut tx, id, Duration::from_secs(10), 5)
         .await
         .unwrap();

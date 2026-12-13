@@ -92,7 +92,12 @@ servers:
 channels:
   realtime:
     address: /{slug}/ws/realtime
-    description: The socket of the tenant `slug`, speaking the subprotocol `kn.realtime.v1`.
+    x-kn-tree: {scope: reach}
+    description: >-
+      The socket of the tenant `slug`, speaking the subprotocol `kn.realtime.v1`. A binding below
+      the tenant's root opens it too (kn-dev spec p9/05 R17): each event is decided per subscriber
+      and binding (R18), with the binding's reach read from the org tree at delivery (R19), so a
+      record outside the reach, or moved out of it, is never delivered.
     parameters:
       slug:
         description: The tenant's slug, as in every tenant route (`/{slug}/api/…`).

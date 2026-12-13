@@ -315,7 +315,11 @@ async fn run(
     let now = state.clock.now();
 
     // 4. Find it, without a lock.
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let found = sql::refresh_token(&mut tx, &hash).await.map_err(|_| unavailable())?;
     tx.commit().await.map_err(|_| unavailable())?;
     let Some(row) = found else {
@@ -433,7 +437,11 @@ async fn run(
         .tenant(ctx.tenant_id().ok_or_else(unavailable)?)
         .await
         .map_err(|_| unavailable())?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let lock = sql::lock_user(&mut tx, grant.user_id)
         .await
         .map_err(|_| unavailable())?;
@@ -810,7 +818,11 @@ const TOKEN_REUSE: &str = "token.reuse-detected";
 
 async fn reuse(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result<(), Refused> {
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let lock = sql::lock_user(&mut tx, row.grant.user_id)
         .await
         .map_err(|_| unavailable())?;
@@ -890,7 +902,11 @@ const DPOP_MISMATCH: &str = "token.dpop-mismatch";
 async fn mismatch(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result<(), Refused> {
     let grant = &row.grant;
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await
+        .map_err(|_| unavailable())?;
     let lock = sql::lock_user(&mut tx, grant.user_id)
         .await
         .map_err(|_| unavailable())?;
@@ -967,7 +983,10 @@ pub async fn revoke_in_own_tx(
     reason: Reason,
 ) -> Result<(), RevokeError> {
     let scope = ctx.scope().ok_or(RevokeError::NoTenant)?;
-    let mut tx = state.db.begin_tenant(&scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:oidc/refresh"))
+        .await?;
     let lock = sql::lock_user(&mut tx, user).await?;
     let mut revocations = Revocations::new();
     revocations

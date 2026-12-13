@@ -24,7 +24,7 @@ auto-merges.
 | `cors`, `limits` | steps 8–9 (`cors: public` for the protected-resource metadata, kn-dev spec p8/07 C3); the upstream timeouts and the retry rule | CORS; Limits |
 | `resource` | OAuth protected resources (kn-dev spec p8/07 C2–C5): a resource route's URI, its RFC 9728 metadata URL, what a metadata path names (below) | kn-dev p8/07 |
 | `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal`, `service`, `delegated` or `app`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal`, `delegated` or `app` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23; `app`, a connected app's user token, is refused `403` on a `ws` or `sse` route and on an acting module route, kn-dev spec p5/08 C17, except a resource token on its own resource route, kn-dev spec p8/07 C5; check 12, a delegated token's `act` and `source` and the source's `j.`/`pid.` marker, kn-dev spec p5/01 C14, below), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`; `Revocations::is_revoked(key)`) | Credentials |
-| `tree_guard` | the interim org-tree guard (kn-dev spec p9/02 R28, C12): `NON_ROOT_ROUTES`, the one list a non-root binding passes; `403 ORG_NODE_NOT_ENFORCED` elsewhere (below) | kn-dev p9/02 |
+| `tree_guard` | the org-tree guard (kn-dev spec p9/04 R11–R13): kn-protocol's `generated/tree-operations.json`, embedded through the crate's link `tree-operations.json` (`kn_routes::tree::TreeTable`); a non-root binding passes only an operation tagged `reach`, `self` or `subtree-admin` of the matched route's owner; `403 ORG_NODE_NOT_ENFORCED` elsewhere (below) | kn-dev p9/02, p9/04 |
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
 | `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
@@ -492,26 +492,34 @@ assignment; the edge checks the binding on every route it verifies and signs it.
   or a credential issued at or before `accessCutoffAt` (whole seconds, equal refused: a token's
   `iat`, a PAT's `createdAt`). A token answers `401 Invalid or expired JWT token` (reason
   `revoked`), a PAT `401 Token has been revoked`.
-- **The guard.** Then `tree_guard::admits`: a binding whose `nid` is not the tenant's id passes
-  only `NON_ROOT_ROUTES`, matched by base, method and path (not route id, so a route split such as
-  `core.me.org-assignments` keeps matching): `GET` `/api/me`, `/api/me/settings`,
-  `/api/me/settings/*` (kn-dev spec p9/08 R10: one of the caller's own settings by key),
-  `/api/ui/manifest`, `/api/ui/messages`, `/api/ui/safe/manifest`, `/api/ui/safe/messages`,
-  `/api/me/org-assignments`; on the issuer base every method of `/user-sign-outs`,
-  `/device-sessions[/*]`, `/mfa-factors[/*]`, `/federated-identities[/*]`, `/app-consents[/*]`
-  and `POST /device-approvals`. Anything else (the realtime socket, module routes, kn-identity's
-  admin routes) is `403 ORG_NODE_NOT_ENFORCED` (`EdgeError::OrgNodeNotEnforced`, reason
+- **The guard** (kn-dev spec p9/04 R11–R13; it replaced p9/02 R28's and p9/03 R34's list). Then
+  `tree_guard::admits(binding, tenant, &route.owner, route.base, verb, rest)`: a binding whose
+  `nid` is the tenant's id passes; any other passes only where `TreeTable::scope_of` answers
+  `reach`, `self` or `subtree-admin` (`Scope::admits_non_root`). The table is kn-protocol's
+  `generated/tree-operations.json` (every operation's `x-kn-tree` tag), embedded through
+  `crates/kn-edge-core/tree-operations.json`, a link (monorepo/symlinks.txt), so the edge and
+  core read one file at one commit. The entry must be of the matched route's owner (the
+  registry's `owner` field: `core`, `kn-identity`, `kn-notify`, `module:<id>`), so kn-notify's
+  `/api/notify/x` never takes core's `/api/{collection}/{id}`. The most specific entry wins (a
+  literal beats a parameter at the first differing segment); `HEAD` takes its `GET`'s entry
+  unless the table has its own; `OPTIONS` has none; a `{name}` segment never matches one that
+  starts with `_`, so a sub-resource is admitted only by its own entry (`_aggregate` and `_search`
+  are `reach` since kn-dev spec p9/05; a collection's `_history` stays `root-only`). A module
+  with no operations in kn-protocol has no entry, so its routes are refused below the root (R12).
+  Anything else is `403 ORG_NODE_NOT_ENFORCED` (`EdgeError::OrgNodeNotEnforced`, reason
   `org-node-not-enforced`; not a route-check decision, so no `access.denied` and no
-  confirm-before-deny). A slice that scopes a surface adds its entries, naming itself; slice 04
-  replaces the list with `x-kn-tree`.
+  confirm-before-deny). `Edge::new` asks `tree_guard::table()`, so an edge whose table does not
+  load refuses to start. A slice opens a surface by changing its operations' tags in kn-protocol.
 - **The assertion.** `Claims.binding` signs `nid`/`aid` beside `sub`; `Signer::sign` refuses a
   subject without a binding (and the reverse), which the pipeline answers `503`.
 - Tests: `pipeline::tests::{a_token_without_binding_is_refused, a_suspended_assignment_is_revoked,
   another_users_assignment_is_revoked, a_token_on_another_node_is_revoked,
   cache_is_keyed_by_assignment, a_credential_at_the_cutoff_is_refused}`,
-  `pat::tests::lookup_carries_the_binding`, `tree_guard::tests::{every_entry_names_its_slice,
-  refuses_realtime_and_module_routes, the_pipeline_refuses_a_non_root_binding_off_the_list,
-  me_settings_key_is_on_the_allow_list, setting_values_are_not_on_the_allow_list}` (p9/08),
+  `pat::tests::lookup_carries_the_binding`, `tree_guard::tests::{admits_by_the_contract_tag,
+  unmatched_is_refused, owner_limits_a_match, realtime_and_module_routes_follow_their_entries,
+  core_routes_use_the_owner_core, a_module_without_entries_is_refused,
+  every_former_entry_is_admitted, every_root_only_entry_is_refused,
+  the_pipeline_refuses_a_non_root_binding_by_tag}`,
   `jwt::tests::a_token_without_both_binding_claims_is_refused`. Fixtures: every
   `FakeCore::add_principal` user holds a root assignment (`root_assignment`); `add_assignment`,
   `change_assignment`, `principal_assignments`, `add_pat_doc`; `EdgeBuilder::token_at(binding)`;

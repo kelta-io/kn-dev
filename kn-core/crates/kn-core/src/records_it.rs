@@ -54,6 +54,18 @@ mod protection;
 mod retention;
 mod rich_text_migration;
 
+// Kn-dev spec p9/03.
+mod cascade;
+mod hooks;
+mod org_node;
+mod placement;
+mod reach;
+// Kn-dev spec p9/05.
+mod aggregate;
+mod tree;
+mod tree_scope;
+mod unique;
+
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
 const ADMIN_EMAIL: &str = "admin@tenant-a.example.com";
@@ -157,6 +169,10 @@ struct Rules {
     converging: bool,
     /// `caller` and `access <collection> <action>`, in call order.
     steps: Vec<String>,
+    /// The node the requests bind (kn-dev spec p9/03 R2); the root when `None`.
+    node: Option<Uuid>,
+    /// The reach's array bound K (kn-dev spec p9/03 C6); the setting's default when `None`.
+    reach_max: Option<u64>,
 }
 
 /// A gate that resolves the slug from a fixed list, admits one user, and refuses what
@@ -201,6 +217,21 @@ impl Gate for TestGate {
         identity.clone()
     }
 
+    fn binding(&self, _identity: &TenantScope) -> kn_db::NodeBinding {
+        match self.rules.lock().unwrap().node {
+            Some(node) => kn_db::NodeBinding::node(node),
+            None => kn_db::NodeBinding::root("test"),
+        }
+    }
+
+    fn at_root(&self, identity: &TenantScope) -> bool {
+        self.rules
+            .lock()
+            .unwrap()
+            .node
+            .is_none_or(|node| node == identity.id().as_uuid())
+    }
+
     fn caller<'a>(
         &'a self,
         identity: &'a TenantScope,
@@ -215,7 +246,7 @@ impl Gate for TestGate {
     fn access<'a>(
         &'a self,
         _caller: &'a (TenantId, Uuid),
-        _tx: &'a mut TenantTx<'_>,
+        tx: &'a mut TenantTx<'_>,
         collection: &'a Collection,
         operation: Operation,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
@@ -249,7 +280,14 @@ impl Gate for TestGate {
             if let Some(fields) = self.rules.lock().unwrap().fields.get(collection.name()) {
                 scope = scope.testing_fields(&fields.iter().map(String::as_str).collect::<Vec<_>>());
             }
-            Ok(scope)
+            // Kn-dev spec p9/03 R20: the reach, as core-authz's gate adds it.
+            let max = self
+                .rules
+                .lock()
+                .unwrap()
+                .reach_max
+                .unwrap_or(core_org_tree::REACH_ARRAY_MAX_DEFAULT);
+            core_authz::read_scope::with_reach(tx, collection, scope, max).await
         })
     }
 
@@ -516,7 +554,11 @@ impl Harness {
             attributes["displayField"] = json!(field);
         }
         let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": attributes}});
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let mut defined = define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body)
             .await
             .unwrap();
@@ -530,7 +572,11 @@ impl Harness {
         let actor = self.actor();
         let request = Request::testing(&actor, None, None);
         let collection = self.pipeline.registry().get(kind).unwrap();
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let written = match id {
             None => self
                 .pipeline
@@ -552,7 +598,11 @@ impl Harness {
         let actor = self.actor();
         let request = Request::testing(&actor, None, None);
         let collection = self.pipeline.registry().get(kind).unwrap();
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let written = self
             .pipeline
             .update(&mut Tx::Tenant(&mut tx), &request, collection, id, record(body))
@@ -1167,7 +1217,10 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
     h.define("gadgets", Some("name"), gadget_fields(), true).await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut first = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut first =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = h
         .engine
         .resolve(&mut first, "gadgets", Fresh::Registry)
@@ -1188,7 +1241,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
             via: None,
         };
         let request = Request::testing(&actor, None, None);
-        let mut tx = db.begin_tenant(&scope).await.unwrap();
+        let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
         let result = engine
             .create(&mut tx, &request, &collection, record(json!({"name": "twin"})))
             .await;
@@ -1755,7 +1808,10 @@ async fn define_keyed(h: &Harness, name: &str, fields: Value, keys: Value) {
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
         "name": name, "displayName": name, "fields": fields, "uniqueConstraints": keys
     }}});
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let mut defined = define::define(&h.pipeline, &mut Tx::Tenant(&mut tx), &request, &body)
         .await
         .unwrap();

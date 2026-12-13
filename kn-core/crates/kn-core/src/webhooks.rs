@@ -258,7 +258,10 @@ impl WebhookRegistry {
     }
 
     async fn read(&self, scope: &TenantScope) -> Result<Arc<TenantHooks>, kn_service::BoxError> {
-        let mut tx = self.db.begin_tenant(scope).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:webhooks"))
+            .await?;
         let hooks = read_hooks(&mut tx).await?;
         tx.commit().await?;
         Ok(Arc::new(hooks))

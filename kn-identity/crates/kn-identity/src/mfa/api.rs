@@ -161,7 +161,11 @@ pub async fn list(
             }
         }
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/api"))
+            .await
+            .map_err(storage)?;
         let factor = store::factor_of(&mut tx, user).await.map_err(storage)?;
         let left = match &factor {
             Some(f) => store::codes_left(&mut tx, f.id).await.map_err(storage)?,
@@ -230,7 +234,11 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
     let max_age = tenant_values.mfa().reset_max_auth_age_seconds;
     // The factor's owner (no lock): the admission's target.
     let (owner, auth_time) = {
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/api"))
+            .await
+            .map_err(storage)?;
         let factor = store::factor_by_id(&mut tx, id).await.map_err(storage)?;
         let auth_time = store::grant_auth_time(&mut tx, caller, jti).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
@@ -269,7 +277,11 @@ async fn reset(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorO
         Err(crate::core_client::security::Error::NotFound) => None,
         Err(_) => return Err(unavailable()),
     };
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/api"))
+        .await
+        .map_err(storage)?;
     let lock = fence::lock(&mut tx, owner, deadline).await.map_err(storage)?;
     let current = match &observed {
         Some(observed) => match fence::target(&mut tx, &lock, observed, deadline).await {

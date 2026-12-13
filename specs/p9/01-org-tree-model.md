@@ -15,7 +15,7 @@
 > slice reads today's Kelta only for the jobs next to it: the quotas as settings (spec p2/06),
 > hierarchical self lookups (spec p2/42), the tenant's provisioning (spec p1/06). The SQL and the
 > numbers come from slice 00's result,
-> [`spikes/p9-00-closure-rls/RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md) ("the
+> [`spikes/p9-00-closure-rls/RESULT.md`](https://github.com/kelta-io/kn-dev/blob/f59a0b2768d4be8c6c5d99651c9547eb2da51600/spikes/p9-00-closure-rls/RESULT.md) ("the
 > result" below), and the spike's spec, [`00-closure-rls-spike.md`](00-closure-rls-spike.md)
 > ("spec 00").
 

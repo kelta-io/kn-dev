@@ -391,6 +391,17 @@
           "$ref": "#/$defs/Tenancy",
           "description": "`tenant`, or `self` for the kernel `tenants` only."
         },
+        "treeScope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemTreeScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A system collection's place in the org tree (kn-dev spec p9/03 R13, p9/05 R26). Absent:\n`root`, reached only by a root binding. `root-write`: every binding reads it under the\nprofile's grants and only a root binding writes its shared rows. Core's own package only;\na user collection's comes from its `collections` row."
+        },
         "writableBy": {
           "anyOf": [
             {
@@ -1165,6 +1176,21 @@
         "extension"
       ],
       "type": "object"
+    },
+    "SystemTreeScope": {
+      "description": "A system collection's `treeScope` in its package (kn-dev spec p9/05 R26).",
+      "oneOf": [
+        {
+          "const": "root",
+          "description": "Only a root binding reaches it through the API (the default).",
+          "type": "string"
+        },
+        {
+          "const": "root-write",
+          "description": "Every binding reads it; only a root binding writes its shared rows.",
+          "type": "string"
+        }
+      ]
     },
     "Tenancy": {
       "description": "How a collection's rows belong to tenants. There is no shared tenancy (C26) and no child\ntenancy: a child carries `tenant_id` and references its parent by composite key (spec p1/02\nC11).",
@@ -36693,6 +36719,7 @@
       "personalField": "ownerId",
       "readThrough": "collectionId",
       "table": "list_view",
+      "treeScope": "root-write",
       "writePermission": [
         "MANAGE_LISTVIEWS",
         "CUSTOMIZE_APPLICATION"
@@ -68012,6 +68039,22 @@
           "schema": {
             "maximum": 30000,
             "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "org-tree",
+          "default": 2048,
+          "description": "The most org nodes a read below the root sends as an array of ids; a larger reach is read through the closure subquery instead (kn-dev spec p9/03 R20).",
+          "exposure": "platform",
+          "key": "org-tree.reach-array-max",
+          "label": "Reach array size",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 64,
             "type": "integer"
           }
         },

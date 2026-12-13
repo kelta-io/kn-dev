@@ -126,6 +126,16 @@
     {
       "area": "core/bulk-jobs",
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/bulk-jobs",
+      "operationId": "listBulkJobs",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
+    },
+    {
+      "area": "core/bulk-jobs",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/bulk-jobs",
       "operationId": "createBulkJob",
@@ -1962,6 +1972,16 @@
       "toolset": "admin"
     },
     {
+      "area": "core/tenant-modules",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenant-modules/{id}",
+      "operationId": "deleteTenantModule",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "tenant-modules is read-only to the records API: an install is removed by an uninstall apply."
+    },
+    {
       "area": "core/tenant-settings",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -2023,6 +2043,56 @@
       "operationId": "getTenantSetting",
       "expose": "never",
       "reason": "platform"
+    },
+    {
+      "area": "core/tenants",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenants",
+      "operationId": "listTenantView",
+      "expose": "never",
+      "reason": "transport",
+      "detail": "The client's read of its tenant's name and slug, before sign-in."
+    },
+    {
+      "area": "core/tenants",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenants",
+      "operationId": "createTenantView",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+    },
+    {
+      "area": "core/tenants",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenants/{id}",
+      "operationId": "getTenantView",
+      "expose": "never",
+      "reason": "transport",
+      "detail": "The client's read of its tenant's name and slug, before sign-in."
+    },
+    {
+      "area": "core/tenants",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/tenants/{id}",
+      "operationId": "updateTenantView",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
+    },
+    {
+      "area": "core/tenants",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenants/{id}",
+      "operationId": "deleteTenantView",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "The tenant view is read-only: every write is 403 READ_ONLY_COLLECTION."
     },
     {
       "area": "core/tiers",

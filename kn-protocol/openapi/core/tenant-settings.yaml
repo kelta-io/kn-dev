@@ -39,6 +39,7 @@ paths:
       operationId: listTenantSettings
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: As `GET /api/admin/settings`, resolved for the target tenant.
       parameters:
         - name: filter[key][in]
@@ -71,6 +72,7 @@ paths:
       operationId: getTenantSetting
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: One setting of the target tenant, with `definition`, `chain` and, on a quota, `meta.usage`.
       responses:
         '200':
@@ -89,6 +91,7 @@ paths:
       operationId: listTenantSettingValues
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: The target tenant's tenant-scope values. Paged as kn-dev spec p2/40's lists.
       parameters:
         - name: filter[key]
@@ -110,6 +113,7 @@ paths:
       operationId: createTenantSettingValue
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Stores a tenant value for the target tenant.
       description: A value already stored for the key answers `409` `CONFLICT` with `meta.id`, the stored value's id.
       requestBody:
@@ -144,6 +148,7 @@ paths:
       operationId: getTenantSettingValue
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       responses:
         '200':
           description: The value.
@@ -158,6 +163,7 @@ paths:
       operationId: updateTenantSettingValue
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Changes the value; `key` and `scope` are immutable.
       requestBody:
         required: true
@@ -180,6 +186,7 @@ paths:
       operationId: deleteTenantSettingValue
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
       summary: Removes the value; the tenant inherits again.
       responses:
         '204': { description: Removed. }

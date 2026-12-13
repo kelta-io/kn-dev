@@ -295,7 +295,11 @@ async fn a_companion_follows_its_parent(pool: PgPoolOptions, connect: PgConnectO
 async fn a_stale_stamp_is_refused_at_the_fence(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect, all()).await;
     let scope = w.h.scope(&w.h.b).await;
-    let mut tx = w.h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        w.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
         .bind(w.h.b.uuid())
         .fetch_one(tx.conn())
@@ -373,7 +377,11 @@ async fn hiding_a_copied_field_strips_the_permission_at_once(pool: PgPoolOptions
         .unwrap();
     let held = || async {
         let scope = w.h.scope(&w.h.b).await;
-        let mut tx = w.h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            w.h.db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let principal = core_authz::principal::read(&mut tx, w.user, false)
             .await
             .unwrap()
@@ -481,7 +489,12 @@ impl World {
     /// `field`'s grant, written and bumped but not committed: the writer holds the revision row.
     async fn staged(&self, field: &str, visibility: &str) -> (kn_db::TenantTx<'_>, kn_outbox::PendingReceipt) {
         let scope = self.h.scope(&self.h.b).await;
-        let mut writer = self.h.db.begin_tenant(&scope).await.unwrap();
+        let mut writer = self
+            .h
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         writer.security_metadata_exclusive(self.h.b.id).await.unwrap();
         sqlx::query(
             "INSERT INTO profile_field_permission \
@@ -687,7 +700,11 @@ async fn a_definition_admitted_before_a_revoke_is_refused(pool: PgPoolOptions, c
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
     let scope = w.h.scope(&w.h.b).await;
-    let mut writer = w.h.db.begin_tenant(&scope).await.unwrap();
+    let mut writer =
+        w.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     writer
         .export_write_guard(kn_db::ExportGuardMode::RowExclusive)
         .await

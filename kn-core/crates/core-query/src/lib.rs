@@ -30,7 +30,7 @@ pub use engine::{
     MetadataSnapshot, Resolved, VersionPage, etag, served,
 };
 pub use error::{EngineError, QueryError};
-pub use grammar::{Condition, ListQuery, QueryField, SortKey, Typed};
+pub use grammar::{Condition, ListQuery, QueryField, Reach, SortKey, Typed};
 pub use operator::Operator;
 pub use pagination::{Page, PageLimits};
 pub use scope::ReadScope;

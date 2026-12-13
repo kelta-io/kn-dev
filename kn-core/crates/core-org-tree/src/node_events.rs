@@ -152,7 +152,10 @@ impl PatRevoke {
             client: None,
         };
         loop {
-            let mut tx = self.db.begin_tenant(&job.tenant).await?;
+            let mut tx = self
+                .db
+                .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-org-tree:node_events"))
+                .await?;
             let Some(node) = node else {
                 job.complete(&mut tx).await?;
                 tx.commit().await?;

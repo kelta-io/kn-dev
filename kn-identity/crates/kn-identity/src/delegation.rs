@@ -308,7 +308,10 @@ async fn mint(state: &Identity, request: &Request<'_>) -> Result<ServiceIssued, 
     let tenant_id = TenantId::from_uuid(tenant.id).map_err(|_| Refusal::InvalidGrant("tenant_id"))?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:delegation"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let (first, second) = if request.caller < request.actor {

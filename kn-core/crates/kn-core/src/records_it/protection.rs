@@ -77,7 +77,10 @@ fn altered_kid(mut envelope: Vec<u8>) -> Vec<u8> {
 
 /// `value` sealed for `vault.note` of record `id` under a key outside the ring.
 async fn sealed_by_a_stranger(h: &Harness, id: &str, value: &str) -> Vec<u8> {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h.engine.resolve(&mut tx, "vault", Fresh::Registry).await.unwrap();
     drop(tx);
     let field = resolved.collection.field("note").unwrap();
@@ -349,7 +352,10 @@ async fn a_failed_seal_commits_nothing(pool: PgPoolOptions, connect: PgConnectOp
     .await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h.engine.resolve(&mut tx, "blobs", Fresh::Registry).await.unwrap();
     let huge = "x".repeat(17 * 1024 * 1024);
     let refused = h
@@ -398,7 +404,10 @@ async fn a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open(
 
     // Another tenant's slot differs in its tenant id and derives another key.
     let (other, _) = h.other_tenant("tenant-b").await;
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let resolved = h.engine.resolve(&mut tx, "vault", Fresh::Registry).await.unwrap();
     drop(tx);
     let field = resolved.collection.field("note").unwrap();
@@ -611,7 +620,10 @@ async fn a_body_naming_a_protected_field_is_internal(pool: PgPoolOptions, connec
     let id = entry(&h, "one").await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let vault = h
         .engine
         .resolve(&mut tx, "vault", Fresh::Registry)
@@ -702,7 +714,10 @@ async fn sent_and_hooks_never_see_a_protected_value(pool: PgPoolOptions, connect
     vault(&h).await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let vault = h
         .engine
         .resolve(&mut tx, "vault", Fresh::Registry)
@@ -762,7 +777,10 @@ async fn the_wizard_refuses_a_protected_display_field(pool: PgPoolOptions, conne
         "name": "logs", "displayName": "Logs", "displayField": "pin",
         "fields": [{"name": "pin", "type": "STRING", "encrypted": true}],
     }}});
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = define::define(&h.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await;
     assert!(refused.is_err(), "an encrypted field became the display field");
 }

@@ -396,7 +396,9 @@ impl include::Fetch for IncludeFetch<'_, '_> {
             let source = Source::of(self.tx, collection).map_err(|e| read_error(collection, e))?;
             let view = scope.view(collection);
             let select = sql::related(&source, &view, query.column, &query.ids, scope, query.limit);
-            let found = rows(self.tx, &select).await.map_err(|e| read_error(collection, e))?;
+            let found = rows(self.tx, collection, &select)
+                .await
+                .map_err(|e| read_error(collection, e))?;
             let (records, sealed) = decode_sealed(&view, &found)?;
             for (record, sealed) in records.iter().zip(sealed).filter(|(_, sealed)| !sealed.is_empty()) {
                 if let Some(id) = record.get("id").and_then(Value::as_str) {
@@ -410,13 +412,24 @@ impl include::Fetch for IncludeFetch<'_, '_> {
 }
 
 /// Runs a select that answers one JSON text per row.
-pub(crate) async fn rows(tx: &mut TenantTx<'_>, select: &sea_query::SelectStatement) -> Result<Vec<String>, DbError> {
+pub(crate) async fn rows(
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    select: &sea_query::SelectStatement,
+) -> Result<Vec<String>, DbError> {
     let (text, values) = sql::build(select);
     QueryBuilder::<Postgres>::with_arguments(text, values)
         .build_query_scalar::<String>()
+        .persistent(!unnamed(collection))
         .fetch_all(tx.conn())
         .await
         .map_err(DbError::from)
+}
+
+/// Kn-dev spec p9/03 R22: a `node` collection's list, count and include statements are sent
+/// unnamed, for every binding, so no cached generic plan freezes one reach's estimate for another.
+pub(crate) fn unnamed(collection: &Collection) -> bool {
+    collection.origin == core_model::Origin::User && collection.tree.scope == core_model::TreeScope::Node
 }
 
 fn decode(collection: &Collection, rows: &[String]) -> Result<Vec<Record>, EngineError> {
@@ -712,7 +725,9 @@ impl Engine {
         }
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
         let select = aggregate::select(&source, collection, query, scope, max_groups);
-        let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
+        let found = rows(tx, collection, &select)
+            .await
+            .map_err(|e| read_error(collection, e))?;
         aggregate::groups(collection, query, &found, max_groups, avg_scale)
             .map_err(EngineError::internal)?
             .ok_or(EngineError::AggregateTooLarge {
@@ -777,6 +792,7 @@ impl Engine {
         let (text, values) = sql::build(&sql::count(&source, query));
         let total: i64 = QueryBuilder::<Postgres>::with_arguments(text, values)
             .build_query_scalar()
+            .persistent(!unnamed(collection))
             .fetch_one(tx.conn())
             .await
             .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -788,7 +804,7 @@ impl Engine {
                 total,
             });
         }
-        let found = rows(tx, &sql::page(&source, collection, query, page))
+        let found = rows(tx, collection, &sql::page(&source, collection, query, page))
             .await
             .map_err(|e| read_error(collection, e))?;
         let (records, sealed) = decode_sealed(collection, &found)?;
@@ -810,8 +826,10 @@ impl Engine {
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
         for (walk, bound) in walks {
             let (text, values) = crate::hierarchy::build(&crate::hierarchy::truncated(&source, walk, bound));
+            // Kn-dev spec p9/05 R3: the walk's probe is sent unnamed, as the list is.
             let beyond: bool = QueryBuilder::<Postgres>::with_arguments(text, values)
                 .build_query_scalar()
+                .persistent(!unnamed(collection))
                 .fetch_one(tx.conn())
                 .await
                 .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -832,7 +850,7 @@ impl Engine {
         page: &Page,
     ) -> Result<Ahead, EngineError> {
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
-        let found = rows(tx, &sql::page_ahead(&source, collection, query, page))
+        let found = rows(tx, collection, &sql::page_ahead(&source, collection, query, page))
             .await
             .map_err(|e| read_error(collection, e))?;
         let (mut records, mut sealed) = decode_sealed(collection, &found)?;
@@ -860,6 +878,7 @@ impl Engine {
         let (text, values) = sql::build(&select);
         let found = QueryBuilder::<Postgres>::with_arguments(text, values)
             .build()
+            .persistent(!unnamed(collection))
             .fetch_all(tx.conn())
             .await
             .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -929,7 +948,9 @@ impl Engine {
             Lookup::Nothing => return Err(not_found(collection, raw)),
         };
         sql::narrow(&mut select, scope);
-        let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
+        let found = rows(tx, collection, &select)
+            .await
+            .map_err(|e| read_error(collection, e))?;
         let (records, sealed) = decode_sealed(&view, &found)?;
         records
             .into_iter()
@@ -963,8 +984,10 @@ impl Engine {
             ..ListQuery::default()
         };
         let (text, values) = sql::build(&sql::count(&source, &query));
+        // Kn-dev spec p9/05 R3: unnamed, so no cached plan carries one binding's reach.
         let count: i64 = QueryBuilder::<Postgres>::with_arguments(text, values)
             .build_query_scalar()
+            .persistent(!unnamed(collection))
             .fetch_one(tx.conn())
             .await
             .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -1000,8 +1023,10 @@ impl Engine {
         }
         select.and_where(t("id").is_in(ids.iter().copied()));
         let (text, values) = sql::build(&select);
+        // Kn-dev spec p9/05 R3: search's and the metrics' label re-read, unnamed.
         let rows = QueryBuilder::<Postgres>::with_arguments(text, values)
             .build()
+            .persistent(!unnamed(collection))
             .fetch_all(tx.conn())
             .await
             .map_err(|e| read_error(collection, DbError::from(e)))?;
@@ -1342,6 +1367,10 @@ impl Engine {
         } = options;
         let id = record_id(collection, raw)?;
         let none = Record::new();
+        // Kn-dev spec p9/03 R27: an ancestor's record is read-only, answered before the lock.
+        core_metadata::placement::writable(&mut Tx::Tenant(tx), collection, id)
+            .await
+            .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
         let stored = store::find(&mut Tx::Tenant(tx), collection, id, true)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?

@@ -463,7 +463,10 @@ impl Fed {
             .h
             .state
             .db
-            .begin_tenant(&crate::store::scope(self.s.tenant_id()))
+            .begin_tenant(
+                &crate::store::scope(self.s.tenant_id()),
+                kn_db::NodeBinding::root("test"),
+            )
             .await
             .unwrap();
         let found = links::of_user(&mut tx, user).await.unwrap();
@@ -1256,7 +1259,7 @@ async fn an_unlink_racing_a_callback_wins(pool: PgPoolOptions, connect: PgConnec
         f.s.h
             .state
             .db
-            .begin_tenant(&crate::store::scope(f.s.tenant_id()))
+            .begin_tenant(&crate::store::scope(f.s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let lock = crate::store::sql::lock_user(&mut tx, ada.user_id).await.unwrap();

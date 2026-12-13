@@ -148,7 +148,11 @@ impl FlowEvents {
         // Checked: the subject, the header and the envelope name one existing tenant.
         kn_telemetry::tenant::record(&tracing::Span::current(), scope.id().as_uuid());
         let limits = RunLimits::of(&self.settings, tenant).await;
-        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:flow_events"))
+            .await
+            .map_err(transient)?;
         let started = self.runs.start(&mut tx, &limits, &event).await.map_err(transient)?;
         match started {
             Started::Ignored(_) | Started::Runs(0) => tx.rollback().await.map_err(transient)?,

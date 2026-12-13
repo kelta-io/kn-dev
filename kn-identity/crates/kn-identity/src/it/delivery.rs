@@ -12,19 +12,34 @@ async fn credential_epoch_is_once_per_committed_transaction_and_rolls_back(
     let s = stack(pool, connect).await;
     let user = s.user("epoch@example.test").await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 1);
     assert_eq!(delivery::advance_credential(&mut tx, &lock).await.unwrap(), 2);
     assert_eq!(delivery::advance_credential(&mut tx, &lock).await.unwrap(), 2);
     tx.commit().await.unwrap();
 
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(delivery::advance_credential(&mut tx, &lock).await.unwrap(), 3);
     tx.rollback().await.unwrap();
 
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 2);
     assert_eq!(delivery::advance_credential(&mut tx, &lock).await.unwrap(), 3);
@@ -49,14 +64,24 @@ async fn credential_epoch_rejects_cross_transaction_lock_and_missing_existing_hi
         .unwrap();
     drop(admin);
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(
         delivery::credential_epoch(&mut tx, &lock).await.unwrap_err(),
         delivery::Error::Invalid
     );
     tx.rollback().await.unwrap();
-    let mut other = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut other =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(
         delivery::credential_epoch(&mut other, &lock).await.unwrap_err(),
         delivery::Error::Database
@@ -72,7 +97,12 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
     let first = Secret::new("synthetic-first-phc".to_owned());
     let next = Secret::new("synthetic-next-phc".to_owned());
     let wrong = Secret::new("synthetic-stale-phc".to_owned());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(
         sql::insert_credential(&mut tx, user.user_id, &first, false)
             .await
@@ -82,7 +112,12 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 2);
     tx.commit().await.unwrap();
 
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let row = sql::credential_for_update(&mut tx, &lock).await.unwrap().unwrap();
     assert!(
@@ -99,7 +134,12 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 3);
     tx.commit().await.unwrap();
 
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(sql::delete_credential(&mut tx, user.user_id).await.unwrap());
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 4);
@@ -148,7 +188,12 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
         )
         .unwrap();
         let envelope = key.seal(identity, &frozen).unwrap();
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         let epoch = delivery::credential_epoch(&mut tx, &lock).await.unwrap();
         let now = sql::fresh_now(&mut tx).await.unwrap();
@@ -197,11 +242,21 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 .unwrap()
         );
         tx.commit().await.unwrap();
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         delivery::cancel(&mut tx, &lock, id, expired).await.unwrap();
         tx.commit().await.unwrap();
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         let message = Uuid::now_v7();
         delivery::accepted(&mut tx, &lock, id, message).await.unwrap();
@@ -213,7 +268,12 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
             delivery::Error::Integrity
         );
         tx.commit().await.unwrap();
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         let row = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
         assert_eq!(
@@ -249,7 +309,7 @@ async fn final_fence_deadline_poison_rolls_back_and_pool_one_next_borrower_is_cl
         },
     )
     .unwrap();
-    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     let lock = crate::delivery::fence::lock(&mut tx, user.user_id, deadline)
         .await
@@ -258,7 +318,7 @@ async fn final_fence_deadline_poison_rolls_back_and_pool_one_next_borrower_is_cl
     tokio::time::sleep_until(deadline + Duration::from_millis(1)).await;
     assert!(delivery::advance_credential(&mut tx, &lock).await.is_err());
     assert!(tx.commit().await.is_err());
-    let mut next = db.begin_tenant(&scope).await.unwrap();
+    let mut next = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM identity.credential_security WHERE tenant_id=$1 AND user_id=$2")
             .bind(s.tenant)
@@ -338,7 +398,12 @@ async fn invitation_command_commits_sealed_intent_and_resend_cancels_previous_ca
     let second: Uuid = second.json()["data"]["id"].as_str().unwrap().parse().unwrap();
     assert_ne!(first, second);
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let old = delivery::intent(&mut tx, &lock, first, 65536).await.unwrap().unwrap();
     assert_eq!(old.state, delivery::State::Canceled);
@@ -379,7 +444,12 @@ async fn reset_command_atomically_forces_change_ends_oidc_access_and_queues_purp
     let user = s.user_with_password("command-reset@example.test", PASSWORD).await;
     s.seed_grant(&user, CLIENT, None).await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let before = delivery::credential_epoch(&mut tx, &lock).await.unwrap();
     let now = sql::fresh_now(&mut tx).await.unwrap();
@@ -399,7 +469,12 @@ async fn reset_command_atomically_forces_change_ends_oidc_access_and_queues_purp
         Check::MustChange
     ));
     let id: Uuid = accepted.json()["data"]["id"].as_str().unwrap().parse().unwrap();
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), before + 1);
     let current = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
@@ -426,7 +501,12 @@ async fn reset_short_core_lease_cancels_aggregate_kv_purges_audits_and_rolls_bac
     let user = s.user_with_password("reset-timeout@example.test", PASSWORD).await;
     s.seed_grant(&user, CLIENT, None).await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let before = delivery::credential_epoch(&mut tx, &lock).await.unwrap();
     let now = sql::fresh_now(&mut tx).await.unwrap();
@@ -468,10 +548,13 @@ async fn reset_short_core_lease_cancels_aggregate_kv_purges_audits_and_rolls_bac
         2,
         "canceled aggregate continued no later purges"
     );
-    let mut tx = tokio::time::timeout(Duration::from_secs(2), s.h.state.db.begin_tenant(&scope))
-        .await
-        .unwrap()
-        .unwrap();
+    let mut tx = tokio::time::timeout(
+        Duration::from_secs(2),
+        s.h.state.db.begin_tenant(&scope, kn_db::NodeBinding::root("test")),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), before);
     assert!(
@@ -532,7 +615,12 @@ async fn authorized_command_tenant_registry_lag_is_unavailable_never_false_not_f
     assert_eq!(answer.status, 503);
     assert_eq!(answer.json()["errors"][0]["code"], "SERVICE_UNAVAILABLE");
     let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).unwrap());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1")
         .bind(tenant)
         .fetch_one(tx.conn())
@@ -666,7 +754,12 @@ async fn work_get_is_secret_free_historical_read_and_retention_keeps_dedup_row(
     let caller = fixture_command_manager(&s).await;
     let user = s.user("work-progress@example.test").await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let _lock = crate::delivery::fence::lock(&mut tx, user.user_id, deadline)
         .await
@@ -733,7 +826,12 @@ async fn work_get_is_secret_free_historical_read_and_retention_keeps_dedup_row(
     drop(admin);
     let expired = s.send("GET", &path, Some(caller.user_id), &[], None).await;
     assert_eq!(expired.status, 404);
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(
         delivery::work(&mut tx, id).await.unwrap().is_some(),
         "public retention did not delete canonical dedup evidence"
@@ -755,7 +853,12 @@ async fn retained_core_creation_receipt_materializes_missing_target_supersession
     let queue = kn_outbox::Outbox::new();
     queue.load(&s.h.state.db).await.unwrap();
     let emitter = core_outbox::Emitter::new(queue.clone(), || Some(1_048_576));
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     let _lock = crate::delivery::fence::lock(&mut tx, user.user_id, deadline)
         .await
@@ -794,7 +897,12 @@ async fn retained_core_creation_receipt_materializes_missing_target_supersession
         .await
         .unwrap();
     drop(admin);
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let evidence:String=sqlx::query_scalar("SELECT jsonb_build_object('subjectGeneration',subject_generation,'origin',origin,'initiator',initiator)::text FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2 AND id=$3")
         .bind(s.tenant).bind(user.user_id).bind(work.id).fetch_one(tx.conn()).await.unwrap();
     let event: Vec<u8> = sqlx::query_scalar(
@@ -837,7 +945,12 @@ async fn retained_core_creation_receipt_materializes_missing_target_supersession
             .unwrap(),
         delivery::Decision::Superseded
     );
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let row = delivery::work(&mut tx, work.id).await.unwrap().unwrap();
     assert_eq!(row.decision, delivery::Decision::Superseded);
     assert!(row.decided.is_none());
@@ -850,7 +963,12 @@ async fn retained_core_creation_receipt_materializes_missing_target_supersession
             .unwrap(),
         delivery::Decision::Superseded
     );
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(
         delivery::work(&mut tx, work.id).await.unwrap().unwrap().revision,
         revision
@@ -874,7 +992,12 @@ async fn retained_core_creation_receipt_materializes_missing_target_supersession
     drop(admin);
     for (tenant, missing) in [(s.tenant, Uuid::now_v7()), (other, user.user_id)] {
         let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).unwrap());
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let error=sqlx::query("INSERT INTO identity.delivery_work (id,tenant_id,user_id,expected_generation,origin,credential_kind,actor_tenant_id,actor_user_id,protected_at_creation,updated_at) VALUES ($1,$2,$3,$4,'RUNTIME_USER','OIDC',$2,$5,true,clock_timestamp())")
             .bind(Uuid::now_v7()).bind(tenant).bind(missing).bind(&work.subject_generation).bind(caller.user_id).execute(tx.conn()).await.unwrap_err();
         assert_eq!(
@@ -896,7 +1019,12 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
     let s = stack(pool, connect).await;
     let user = s.user("unclaimed-missing-epoch@example.test").await;
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = crate::delivery::fence::lock(
         &mut tx,
         user.user_id,
@@ -977,7 +1105,12 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
         .await
         .unwrap();
     drop(admin);
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert!(!sql::has_credential(&mut tx, user.user_id).await.unwrap());
     assert_eq!(
@@ -1009,7 +1142,12 @@ async fn delivery_attempt_retains_ambiguous_bytes_then_cancels_stale_credential_
     assert_eq!(response.status, 202);
     let id: Uuid = response.json()["data"]["id"].as_str().unwrap().parse().unwrap();
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let original = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let envelope = original.envelope.unwrap();
@@ -1026,7 +1164,12 @@ async fn delivery_attempt_retains_ambiguous_bytes_then_cancels_stale_credential_
         .await
         .is_err()
     );
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let retry = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     assert_eq!(retry.state, delivery::State::Retrying);
@@ -1048,7 +1191,12 @@ async fn delivery_attempt_retains_ambiguous_bytes_then_cancels_stale_credential_
     )
     .await
     .unwrap();
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let canceled = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     assert_eq!(canceled.state, delivery::State::Canceled);
@@ -1152,7 +1300,12 @@ async fn blocked_recovery_tenant_does_not_block_new_broker_work_for_other_tenant
     let id: Uuid = answer.json()["data"]["id"].as_str().unwrap().parse().unwrap();
     let other = kn_db::TenantId::from_uuid(other).unwrap();
     let scope = crate::store::scope(other);
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, ready).await.unwrap();
     delivery::advance_credential(&mut tx, &lock).await.unwrap();
     // Keep B out of recovery eligibility: only its NEW broker wake may cancel it below.
@@ -1203,7 +1356,12 @@ async fn blocked_recovery_tenant_does_not_block_new_broker_work_for_other_tenant
     .unwrap();
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+            let mut tx =
+                s.h.state
+                    .db
+                    .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             let lock = sql::lock_user(&mut tx, ready).await.unwrap();
             let value = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
             tx.rollback().await.unwrap();
@@ -1247,7 +1405,12 @@ async fn emailed_first_and_reset_purposes_redeem_once_with_current_policy_genera
         assert_eq!(response.status, 202);
         let id: Uuid = response.json()["data"]["id"].as_str().unwrap().parse().unwrap();
         let scope = crate::store::scope(s.tenant_id());
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
         let request =
@@ -1270,7 +1433,12 @@ async fn emailed_first_and_reset_purposes_redeem_once_with_current_policy_genera
         let replay = s.claim(&token, NEW_PASSWORD).await;
         assert_eq!(replay.status, 400);
         assert!(replay.body.contains(LINK_EXPIRED_TEXT.en()));
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         assert!(delivery::credential_epoch(&mut tx, &lock).await.unwrap() > epoch);
         let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
@@ -1292,7 +1460,12 @@ async fn emailed_reset_rejects_actual_email_aba_without_replacing_existing_passw
     assert_eq!(response.status, 202);
     let id: Uuid = response.json()["data"]["id"].as_str().unwrap().parse().unwrap();
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     let request =
@@ -1394,7 +1567,12 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
                 .security_subject(s.tenant, user.user_id, deadline)
                 .await
                 .unwrap();
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = crate::delivery::fence::lock(&mut tx, user.user_id, deadline)
             .await
             .unwrap();
@@ -1443,7 +1621,12 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
             .await
             .is_err()
         );
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
         assert!(intent.expires_at.is_none());
@@ -1465,7 +1648,12 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
         )
         .await
         .unwrap();
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
         assert_eq!(intent.state, delivery::State::Accepted);
@@ -1484,7 +1672,12 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
     }
 
     let id = ids[2];
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     assert!(sql::force_password_change(&mut tx, &lock).await.unwrap());
     let intent = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
@@ -1519,7 +1712,12 @@ pub(crate) async fn core_creation_trigger_fixture(
     let queue = kn_outbox::Outbox::new();
     queue.load(&s.h.state.db).await.unwrap();
     let emitter = core_outbox::Emitter::new(queue.clone(), || Some(1_048_576));
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let _lock = crate::delivery::fence::lock(&mut tx, user, deadline).await.unwrap();
     let row = core_identity_data::security::target(&mut tx, user)
         .await
@@ -1541,7 +1739,12 @@ pub(crate) async fn core_creation_trigger_fixture(
     .await
     .unwrap();
     queue.commit(tx, vec![pending]).await.unwrap();
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let evidence:String=sqlx::query_scalar("SELECT jsonb_build_object('subjectGeneration',subject_generation,'origin',origin,'initiator',initiator)::text FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2 AND id=$3")
         .bind(s.tenant).bind(user).bind(work.id).fetch_one(tx.conn()).await.unwrap();
     let event: Vec<u8> = sqlx::query_scalar(
@@ -1608,7 +1811,12 @@ async fn automatic_source_decisions_cover_pending_policy_recovery_false_first_ad
             .is_err()
     );
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(
         delivery::work(&mut tx, trigger.operation())
             .await
@@ -1625,14 +1833,24 @@ async fn automatic_source_decisions_cover_pending_policy_recovery_false_first_ad
             .unwrap(),
         delivery::Decision::IntentCommitted
     );
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let committed = delivery::work(&mut tx, trigger.operation()).await.unwrap().unwrap();
     let revision = committed.revision;
     let canonical = committed.intent.unwrap();
     tx.rollback().await.unwrap();
     let resent = command(&s, caller.user_id, user.user_id, "user-invitations").await;
     assert_eq!(resent.status, 202);
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let after_resend = delivery::work(&mut tx, trigger.operation())
         .await
         .unwrap()
@@ -1655,7 +1873,12 @@ async fn automatic_source_decisions_cover_pending_policy_recovery_false_first_ad
         calls,
         "terminal replay never re-resolves P or supersedes newer explicit link"
     );
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let replay = delivery::work(&mut tx, trigger.operation()).await.unwrap().unwrap();
     assert_eq!(replay.revision, after_resend);
     assert_eq!(replay.intent, Some(canonical));
@@ -1700,7 +1923,12 @@ async fn automatic_source_decisions_cover_pending_policy_recovery_false_first_ad
                 "PAT suppression occurs before P"
             );
         }
-        let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let work = delivery::work(&mut tx, trigger.operation()).await.unwrap().unwrap();
         assert_eq!(work.intent.is_some(), first_admin);
         if pat {
@@ -1754,7 +1982,12 @@ async fn actual_lock_transition_enqueues_one_linkless_notice_and_locked_retries_
         ));
     }
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let credential = sql::credential_for_update(&mut tx, &lock).await.unwrap().unwrap();
     assert_eq!(credential.failed_attempts, 3);
@@ -1824,7 +2057,12 @@ async fn failed_lock_notice_storage_rolls_back_actual_lock_transition_and_releas
     );
     assert!(credential.locked_until.is_none());
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2")
             .bind(s.tenant)
@@ -1903,7 +2141,10 @@ async fn lost_local_acceptance_record_replays_original_notify_key_and_bytes_afte
     // A separate app-role connection holds the user lock only for deterministic fault timing.
     let blocker = s.tdb.db();
     let scope = crate::store::scope(s.tenant_id());
-    let mut blocked = blocker.begin_tenant(&scope).await.unwrap();
+    let mut blocked = blocker
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let _lock = crate::delivery::fence::lock(
         &mut blocked,
         user.user_id,
@@ -1924,10 +2165,13 @@ async fn lost_local_acceptance_record_replays_original_notify_key_and_bytes_afte
     attempt.abort();
     assert!(attempt.await.unwrap_err().is_cancelled());
     blocked.rollback().await.unwrap();
-    let mut tx = tokio::time::timeout(Duration::from_secs(3), s.h.state.db.begin_tenant(&scope))
-        .await
-        .unwrap()
-        .unwrap();
+    let mut tx = tokio::time::timeout(
+        Duration::from_secs(3),
+        s.h.state.db.begin_tenant(&scope, kn_db::NodeBinding::root("test")),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let unknown = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     assert!(unknown.acceptance_unknown && unknown.message.is_none() && unknown.envelope.is_some());
@@ -1945,7 +2189,12 @@ async fn lost_local_acceptance_record_replays_original_notify_key_and_bytes_afte
     )
     .await
     .unwrap();
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let accepted = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     assert_eq!(accepted.state, delivery::State::Accepted);
@@ -1969,7 +2218,12 @@ async fn lost_local_acceptance_record_replays_original_notify_key_and_bytes_afte
         2,
         "one logical remote message, original key and bytes on recovery"
     );
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let erased = delivery::intent(&mut tx, &lock, id, 65536).await.unwrap().unwrap();
     assert!(erased.envelope.is_none());
@@ -1997,7 +2251,12 @@ async fn an_unlock_stages_the_account_unlocked_notice_once(pool: PgPoolOptions, 
         assert_eq!(answer.json()["data"]["attributes"]["wasLocked"], was_locked);
     }
     let scope = crate::store::scope(s.tenant_id());
-    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, user).await.unwrap();
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2 AND purpose='ACCOUNT_UNLOCKED'",

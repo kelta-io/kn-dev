@@ -14,7 +14,7 @@
         "gate": "none"
       },
       "summary": "Search every user collection the caller may read.",
-      "description": "`filter[text]` is required (missing: `400` `INVALID_QUERY`), once; any other filter,\n`page[number]` (search gives the top page only, C3), `q` and `limit` (C1) answer `400`\n`INVALID_QUERY`. The text is trimmed: shorter than `search.query.min-length` (default 3)\nanswers `200` with an empty `data` and runs no search (R3); longer than\n`search.query.max-length` (default 256) is `400` `INVALID_QUERY`, `source.parameter`\n`filter[text]`. Terms are split on every non-alphanumeric character and ORed; the last\nterm is a prefix when it has at least `search.query.min-prefix-length` characters (C9).\nHits come in rank order with a stable tie-break (R2). `503` `DATABASE_BUSY` when the\nindex or the caller's authorization snapshot is unavailable.",
+      "description": "`filter[text]` is required (missing: `400` `INVALID_QUERY`), once; any other filter,\n`page[number]` (search gives the top page only, C3), `q` and `limit` (C1) answer `400`\n`INVALID_QUERY`. The text is trimmed: shorter than `search.query.min-length` (default 3)\nanswers `200` with an empty `data` and runs no search (R3); longer than\n`search.query.max-length` (default 256) is `400` `INVALID_QUERY`, `source.parameter`\n`filter[text]`. Terms are split on every non-alphanumeric character and ORed; the last\nterm is a prefix when it has at least `search.query.min-prefix-length` characters (C9).\nHits come in rank order with a stable tie-break (R2). `503` `DATABASE_BUSY` when the\nindex or the caller's authorization snapshot is unavailable.\n\nAt an org node (kn-dev spec p9/05 R5–R7) each branch keeps only the records in the binding's reach, inside the statement before ranking and the limit, so a record out of reach never takes a hit's place.",
       "parameters": [
         {
           "name": "filter[text]",
@@ -1901,7 +1901,7 @@
         "gate": "none"
       },
       "summary": "Every active collection's definition, with its JSON Schema (spec p2/10 K5).",
-      "description": "The active collections the caller may see (the same set as `GET /api/collections`),\nsorted by `name` unless `sort` asks otherwise, paged (spec p2/40 rule 10). Each resource\ncarries `schema` and `schemaHash` (spec p2/10 K1): `@kn/sdk`'s generator reads this list\nonce, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`\n(`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`\nand `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.",
+      "description": "The active collections the caller may see (the same set as `GET /api/collections`),\nsorted by `name` unless `sort` asks otherwise, paged (spec p2/40 rule 10). Each resource\ncarries `schema` and `schemaHash` (spec p2/10 K1): `@kn/sdk`'s generator reads this list\nonce, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`\n(`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`\nand `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.\n\nAt an org node (kn-dev spec p9/05 R23) the list leaves out the `root` system collections, which a binding below the root never reaches.",
       "parameters": [
         {
           "name": "filter[name]",
@@ -2010,7 +2010,7 @@
         "gate": "none"
       },
       "summary": "A collection's definition and its active fields in field order (spec p1/07 R23).",
-      "description": "No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is\n`400` `INVALID_QUERY`. `fields[collection-definitions]`, `fields[collections]` and\n`fields[fields]` narrow each type's resources (spec p2/40 rule 2). An unknown or inactive\nname answers `404` `COLLECTION_NOT_FOUND`.",
+      "description": "No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is\n`400` `INVALID_QUERY`. `fields[collection-definitions]`, `fields[collections]` and\n`fields[fields]` narrow each type's resources (spec p2/40 rule 2). An unknown or inactive\nname answers `404` `COLLECTION_NOT_FOUND`.\n\nAt an org node (kn-dev spec p9/05 R23) a `root` system collection answers `404 COLLECTION_NOT_FOUND`.",
       "parameters": [
         {
           "name": "name",
@@ -4311,7 +4311,7 @@
         "toolset": "metrics"
       },
       "summary": "The metrics you may query, with their descriptions, synonyms, dimensions and format.",
-      "description": "The active metrics whose collection and named fields the caller may read (R7), sorted by\n`displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,\n`displayName`, `synonyms` and `description`, case-insensitively: search by meaning\n(\"backlog\", \"revenue\") before asking for a result. Each resource's `id` is the metric's\nname. A metric's filters are never served: `measure` comes without its ratio sides'\n`filter`, and the base `filter` is left out.",
+      "description": "The active metrics whose collection and named fields the caller may read (R7), sorted by\n`displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,\n`displayName`, `synonyms` and `description`, case-insensitively: search by meaning\n(\"backlog\", \"revenue\") before asking for a result. Each resource's `id` is the metric's\nname. A metric's filters are never served: `measure` comes without its ratio sides'\n`filter`, and the base `filter` is left out.\n\nAt an org node (kn-dev spec p9/05 R11) the list is decided at the binding: the metrics whose collection that binding may read.",
       "parameters": [
         {
           "name": "filter[q]",
@@ -4365,7 +4365,7 @@
         "toolset": "metrics"
       },
       "summary": "One metric you may query.",
-      "description": "As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable\nmetric is `404` `METRIC_NOT_FOUND`.",
+      "description": "As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable\nmetric is `404` `METRIC_NOT_FOUND`.\n\nAt an org node (kn-dev spec p9/05 R11) the metric is decided at the binding: `404` when its collection is not readable there.",
       "parameters": [
         {
           "name": "name",
@@ -4397,7 +4397,7 @@
         "toolset": "metrics"
       },
       "summary": "What moved a metric between a range and its comparison, per dimension.",
-      "description": "One `metric-drivers` resource (R15): for each declared dimension, up to\n`query.metrics.max-driver-dimensions` in declared order, the values ranked by\n`abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the\ntotal's delta (`null` when the total's delta is 0). Use it to answer \"why did it change?\".\nTakes the results' range, `timeZone`, dimension filters and `compareTo` (default\n`previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;\nany other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.",
+      "description": "One `metric-drivers` resource (R15): for each declared dimension, up to\n`query.metrics.max-driver-dimensions` in declared order, the values ranked by\n`abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the\ntotal's delta (`null` when the total's delta is 0). Use it to answer \"why did it change?\".\nTakes the results' range, `timeZone`, dimension filters and `compareTo` (default\n`previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;\nany other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.\n\nAt an org node (kn-dev spec p9/05 R10) every driver counts only the records in the binding's reach; a dimension label out of reach is the referenced id.",
       "parameters": [
         {
           "name": "name",
@@ -6065,7 +6065,7 @@
           "in": "query",
           "required": false,
           "family": "sort",
-          "description": "Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).\n`id`, the audit fields and reference fields sort like other fields. An authenticated list\nmay also sort by a field on a readable to-one target by naming `relationship.field`.\nAn absent or unreadable target row sorts last in either direction. A name the collection\ndoes not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field\ndoes not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.\n",
+          "description": "Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).\n`id`, the audit fields and reference fields sort like other fields. An authenticated list\nmay also sort by a field on a readable to-one target by naming `relationship.field`.\nAn absent or unreadable target row sorts last in either direction. A name the collection\ndoes not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field\ndoes not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.\n`sort=orgNode` answers `400` `INVALID_QUERY` too (kn-dev spec p9/03 R16).\n",
           "schema": {
             "type": "string"
           }
@@ -6296,7 +6296,7 @@
         "toolset": "records"
       },
       "summary": "A user collection's versions across records, newest first (spec p2/30 C15).",
-      "description": "Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted\nrecord is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and\nno `sort`: any other is `400`. A system or config collection is `404`. When the caller may\nnot read `updatedAt`, the order is by record, then version, and no time is shown.",
+      "description": "Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted\nrecord is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and\nno `sort`: any other is `400`. A system or config collection is `404`. When the caller may\nnot read `updatedAt`, the order is by record, then version, and no time is shown.\n\nRefused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R13): it needs an all-row read.",
       "parameters": [
         {
           "name": "collection",
@@ -6569,7 +6569,7 @@
         "toolset": "records"
       },
       "summary": "The tracked attributes that differ between two versions, in field order.",
-      "description": "Both sides are projected to what the caller may read before they are compared. A key one\nside does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record\nis `404`.",
+      "description": "Both sides are projected to what the caller may read before they are compared. A key one\nside does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record\nis `404`.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its versions; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its diff; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.",
       "parameters": [
         {
           "name": "collection",
@@ -6638,7 +6638,7 @@
         "toolset": "records"
       },
       "summary": "The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).",
-      "description": "Authorized as a read of the record. A `config` collection's versions stay readable after\nthe record is deleted, and so do a user collection's for a caller with an all-row scope; for\nany narrowed caller a deleted record is `404`, like a missing one. A live record of a\ncollection with no tracking answers an empty list. On a user collection fields the\ncaller may not read leave `snapshot` and `changedFields`, and author and time obey spec\np2/30 C10.",
+      "description": "Authorized as a read of the record. A `config` collection's versions stay readable after\nthe record is deleted, and so do a user collection's for a caller with an all-row scope; for\nany narrowed caller a deleted record is `404`, like a missing one. A live record of a\ncollection with no tracking answers an empty list. On a user collection fields the\ncaller may not read leave `snapshot` and `changedFields`, and author and time obey spec\np2/30 C10.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its history; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.",
       "parameters": [
         {
           "name": "collection",
@@ -6755,7 +6755,7 @@
         "destructive": true
       },
       "summary": "Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).",
-      "description": "Authorized as an update of the record. `data.type` must be `metadata-reverts` (`409`\n`TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`. The snapshot's attributes\ngo through the whole write pipeline as the caller, leaving out audit, server-only,\nsystem-maintained and immutable fields and fields the collection no longer has. Reverting\nto the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.\nThe answer is `201` with the `metadata-reverts` resource and the record included, its\n`meta.etag` the record's new `ETag`.",
+      "description": "Authorized as an update of the record. `data.type` must be `metadata-reverts` (`409`\n`TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`. The snapshot's attributes\ngo through the whole write pipeline as the caller, leaving out audit, server-only,\nsystem-maintained and immutable fields and fields the collection no longer has. Reverting\nto the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.\nThe answer is `201` with the `metadata-reverts` resource and the record included, its\n`meta.etag` the record's new `ETag`.\n\nRefused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R14): it reverts system collections only.",
       "parameters": [
         {
           "name": "collection",
@@ -8461,7 +8461,39 @@
     },
     "openapi/core/records.yaml#/components/schemas/write-relationships": {
       "type": "object",
-      "description": "Sets reference fields by name. Each `data` is a resource identifier of the field's target\ntype, or `null` to clear it; an identifier without `type`, or of another type, answers\n`400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference\nfield answers `400` at `/data/relationships/<f>`.\n",
+      "description": "Sets reference fields by name. Each `data` is a resource identifier of the field's target\ntype, or `null` to clear it; an identifier without `type`, or of another type, answers\n`400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference\nfield answers `400` at `/data/relationships/<f>`.\n\n`orgNode` (kn-dev spec p9/03 R24–R29), on a user collection only: where the record sits.\nAbsent on a create, the bound node (the root in a `treeScope: tenant` collection); on an\nupdate, a change is a move. It must name a node of the writer's reach, down only\n(`400` `orgNodeNotInReach` at `/data/relationships/orgNode`; a node that does not exist\nor is in another tenant answers the same, and so does `data: null`, which names no\nnode). A `MASTER_DETAIL` child takes its master's node (`400` `orgNodeFollowsMaster`).\n",
+      "properties": {
+        "orgNode": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "org-nodes"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
       "additionalProperties": {
         "type": "object",
         "required": [
@@ -13083,7 +13115,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json",
       "title": "Collection definition v1 (POST /api/collection-definitions)",
-      "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one.",
+      "description": "The request document of `POST /api/collection-definitions` (spec p2/40 → Non-resource endpoints; spec p1/07 → Wizard API contract, C20, which called it `_define`): a collection and its fields, written with the collection's table in one transaction. The attributes are the package collection document (`package.v1.schema.json`) limited to what a tenant may set; unlike a package, `type` accepts the field-type aliases (spec p1/03 R24). Any other key answers `400` `VALIDATION_FAILED` on its pointer, detail `'<key>' cannot be set by a tenant`. The audit fields (`createdAt`, `createdBy`, `updatedAt`, `updatedBy`) are implicit: they come first, and `displayField` may name one. So is the system relationship `orgNode` (kn-dev spec p9/03 R15, R16): every record of the collection sits at an org node, stored in `org_node_id`, and no field may take its name.",
       "type": "object",
       "required": [
         "data"
@@ -13153,7 +13185,7 @@
                 "array",
                 "null"
               ],
-              "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+              "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
               "items": {
                 "type": "object",
                 "required": [
@@ -13169,9 +13201,38 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "scope": {
+                    "enum": [
+                      "node",
+                      "tenant"
+                    ],
+                    "default": "node",
+                    "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
                   }
                 }
               }
+            },
+            "treeScope": {
+              "enum": [
+                "node",
+                "tenant"
+              ],
+              "default": "node",
+              "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root` or `root-write`, which only system collections have (`400 enum` at `/data/attributes/treeScope`; kn-dev spec p9/05 R26). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+            },
+            "treeReads": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "down",
+                "down-and-up",
+                null
+              ],
+              "default": "down",
+              "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
             }
           }
         },
@@ -13186,7 +13247,7 @@
             "name": {
               "type": "string",
               "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-              "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+              "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
             },
             "type": {
               "type": "string",
@@ -13387,8 +13448,16 @@
                     "account",
                     "code"
                   ]
+                },
+                {
+                  "fields": [
+                    "title"
+                  ],
+                  "scope": "tenant"
                 }
-              ]
+              ],
+              "treeScope": "node",
+              "treeReads": "down"
             }
           }
         }
@@ -13441,7 +13510,7 @@
             "array",
             "null"
           ],
-          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written.",
+          "description": "Composite unique keys (spec p2/05 → Unique constraints contract): each item lists 1 to 31 distinct names of fields of this collection, in index column order; `null` means `[]`. Checked after the fields are written. `scope` (kn-dev spec p9/03 R31, `unique-constraints.v1`): `node` (the default) holds the key per org node, `tenant` tenant-wide; a field that must be unique tenant-wide is a one-field item with `scope: tenant`.",
           "items": {
             "type": "object",
             "required": [
@@ -13457,9 +13526,38 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide. On a `treeScope: tenant` collection every record sits at the root, so the scope changes nothing."
               }
             }
           }
+        },
+        "treeScope": {
+          "enum": [
+            "node",
+            "tenant"
+          ],
+          "default": "node",
+          "description": "Where the collection's records sit in the org tree (kn-dev spec p9/03 R13): `node`, each record at an org node (its `orgNode` relationship), read by that node and its ancestors; `tenant`, shared reference data, every record at the root, read by every binding and written by a root binding only. A user collection never takes `root` or `root-write`, which only system collections have (`400 enum` at `/data/attributes/treeScope`; kn-dev spec p9/05 R26). A change of `node` to `tenant` while records sit off the root is `409 TREE_SCOPE_IN_USE` (R17)."
+        },
+        "treeReads": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "down",
+            "down-and-up",
+            null
+          ],
+          "default": "down",
+          "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
         }
       }
     },
@@ -13474,7 +13572,7 @@
         "name": {
           "type": "string",
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field. Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
+          "description": "Not `id`, `tenantId`, `type`, `attributes`, `relationships`, `links` (spec p2/40 D7) or an audit field, nor `orgNode`, `orgNodeId` or `org_node_id` (`400 reserved`, kn-dev spec p9/03 R16: every record of a user collection has the system relationship `orgNode`, to-one to `org-nodes`, stored in the column `org_node_id`). Its column (the snake case of the name) is at most 63 bytes and differs from every other column of the table (`COLUMN_NAME_CONFLICT`)."
         },
         "type": {
           "type": "string",

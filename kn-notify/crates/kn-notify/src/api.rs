@@ -677,7 +677,7 @@ async fn list(
         let scope = store::scope(caller.tenant_id);
         let mut tx = api
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         let document = email_log::page(&mut tx, &context.links, &query).await?;
@@ -704,7 +704,7 @@ async fn get(
         let scope = store::scope(caller.tenant_id);
         let mut tx = api
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         let document = email_log::one(&mut tx, id, &context.links, &params)
@@ -746,7 +746,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
         let scope = store::scope(caller.tenant_id);
         let mut tx = api
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         store::lock(&mut tx).await.map_err(|_| unavailable())?;
@@ -1174,7 +1174,7 @@ impl Api {
         let scope = store::scope(typed);
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:api"))
             .await
             .map_err(|_| unavailable())?;
         store::lock(&mut tx).await.map_err(|_| unavailable())?;

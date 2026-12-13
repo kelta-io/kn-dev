@@ -192,10 +192,15 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
     let platform_admin = !delegated && admission.platform_admin();
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|_| Failure::Unavailable)?;
     let scope = crate::store::scope(tenant_id);
-    let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
-        .await
-        .map_err(|_| Failure::Unavailable)?
-        .map_err(|_| Failure::Unavailable)?;
+    let mut tx = tokio::time::timeout_at(
+        deadline,
+        state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/work")),
+    )
+    .await
+    .map_err(|_| Failure::Unavailable)?
+    .map_err(|_| Failure::Unavailable)?;
     tx.bound_security_deadline(deadline).map_err(|_| Failure::Unavailable)?;
     fresh_admission(&mut tx, &admission, tenant, resource_id).await?;
     let Some(id) = id else {
@@ -220,10 +225,15 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
             Err(security::Error::NotFound) => None,
             Err(error) => return Err(error.into()),
         };
-        let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
-            .await
-            .map_err(|_| Failure::Unavailable)?
-            .map_err(|_| Failure::Unavailable)?;
+        let mut tx = tokio::time::timeout_at(
+            deadline,
+            state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/work")),
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?
+        .map_err(|_| Failure::Unavailable)?;
         let lock = fence::lock(&mut tx, initial.user, deadline)
             .await
             .map_err(|_| Failure::Unavailable)?;

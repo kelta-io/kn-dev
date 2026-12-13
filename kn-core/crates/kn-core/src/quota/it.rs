@@ -189,7 +189,11 @@ impl Fixture {
         let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(USERS).unwrap();
         let body = json!({"email": format!("user{n}@example.test"), "userType": "INTERNAL", "status": "ACTIVE"});
-        let mut tx = self.db.begin_tenant(tenant).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let written = pipeline
             .create(
                 &mut Tx::Tenant(&mut tx),
@@ -319,7 +323,10 @@ async fn record_adds_per_utc_day(pool: PgPoolOptions, connect: PgConnectOptions)
     let f = Fixture::new(pool, connect).await;
     let tenant = f.tenant("meter", "FREE", "ACTIVE").await;
     let meter = QuotaMeter::new(f.quotas.clone());
-    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     meter.record(&mut tx, API_CALLS, 7).await.unwrap();
     let usage = meter.record(&mut tx, API_CALLS, 20_000).await.unwrap();
     assert_eq!(usage.used, 20_007, "record never refuses");
@@ -342,7 +349,10 @@ async fn record_adds_per_utc_day(pool: PgPoolOptions, connect: PgConnectOptions)
 async fn consume_refuses_past_the_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let tenant = f.tenant("consume", "FREE", "ACTIVE").await;
-    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     sqlx::query(
         "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
          VALUES ($1, $2, 'tenant', $3, '10000', now())",
@@ -355,7 +365,10 @@ async fn consume_refuses_past_the_limit(pool: PgPoolOptions, connect: PgConnectO
     .unwrap();
     tx.commit().await.unwrap();
     let meter = QuotaMeter::new(f.quotas.clone());
-    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert_eq!(meter.consume(&mut tx, API_CALLS, 9_999).await.unwrap().used, 9_999);
     match meter.consume(&mut tx, API_CALLS, 2).await {
         Err(MeterError::Exceeded { limit, used, .. }) => assert_eq!((limit, used), (10_000, 9_999)),
@@ -501,7 +514,10 @@ async fn service_users_count_toward_no_user_quota(pool: PgPoolOptions, connect: 
             module_id: "sample-sync",
             correlation_id: None,
         };
-        let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let done = principals
             .create(&mut tx, &install, "Sample sync", &Grants::default())
             .await

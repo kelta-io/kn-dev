@@ -665,7 +665,10 @@ async fn the_tenant_api_ignores_parent_tenant_id(pool: PgPoolOptions, connect: P
 /// Enqueues a provision run of row `id` with `token` in `tenant`'s transaction, as create does.
 async fn enqueue_provision(h: &Harness, tenant: &T, id: &str, token: &str) {
     let scope = h.scope(tenant).await;
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     kn_jobs::JobQueue::core()
         .enqueue(
             &mut tx,

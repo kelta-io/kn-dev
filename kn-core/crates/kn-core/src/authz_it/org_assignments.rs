@@ -276,7 +276,10 @@ async fn a_root_write_takes_the_identity_guards(pool: PgPoolOptions, connect: Pg
     let root = h.root_of(t, member).await;
     let scope = h.scope(t).await;
     // No guard: refused below every write path.
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let refused = sqlx::query("UPDATE org_assignment SET profile_id = $3 WHERE tenant_id = $1 AND id = $2")
         .bind(t.uuid())
         .bind(root)
@@ -286,7 +289,10 @@ async fn a_root_write_takes_the_identity_guards(pool: PgPoolOptions, connect: Pg
     assert!(refused.is_err(), "a root write without the guard");
     tx.rollback().await.unwrap();
     // With it, the projection follows.
-    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     tx.security_metadata_exclusive(t.id).await.unwrap();
     // A profile change of a user who has one may move an administrator: the users write's
     // early last-admin guard too.
@@ -680,7 +686,9 @@ async fn platform_admin_needs_the_root_binding(pool: PgPoolOptions, connect: PgC
     );
 }
 
-/// R26: the caller's profile is the bound assignment's.
+/// R26: the caller's profile is the bound assignment's. Read through `/api/me`'s permissions,
+/// which a non-root binding may call (kn-dev spec p9/03 R35); `users` is a `root` collection, so
+/// it is refused off the root (R36) whatever the profile.
 #[sqlx::test(migrations = false)]
 async fn profile_comes_from_the_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -691,15 +699,23 @@ async fn profile_comes_from_the_assignment(pool: PgPoolOptions, connect: PgConne
     let (status, body) = h.assign(t, t.admin, member, north, admin_profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
-    let users = api_path(t, "users");
-    let (status, body) = h.get(&users, t, member).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "at the root, Standard User: {body}");
+    let me = format!("{}?include=permissions", api_path(t, "me"));
+    let manages_users =
+        |body: &Value| body["included"][0]["attributes"]["systemPermissions"]["MANAGE_USERS"] == json!(true);
+    let (status, body) = h.get(&me, t, member).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!manages_users(&body), "at the root, Standard User: {body}");
     let binding = Binding {
         node: north,
         assignment: below,
     };
+    let (status, body) = h.call_bound(binding, Method::GET, &me, t, member, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(manages_users(&body), "at North, System Administrator: {body}");
+    let users = api_path(t, "users");
     let (status, body) = h.call_bound(binding, Method::GET, &users, t, member, None).await;
-    assert_eq!(status, StatusCode::OK, "at North, System Administrator: {body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("ORG_NODE_NOT_ENFORCED"), "{body}");
 }
 
 /// R26: a re-created assignment has another id; a token bound to the old one is refused.
@@ -787,7 +803,9 @@ async fn pat_binding(h: &Harness, tenant: &T, id: &str) -> (Option<Uuid>, Option
     .unwrap()
 }
 
-/// R24: a self-service PAT is bound to the assignment that minted it.
+/// R24: a self-service PAT is bound to the assignment that minted it. `POST /api/me/tokens` is
+/// `self` (kn-dev spec p9/04 §5 Q2, R18), so a person bound below the root mints one bound there;
+/// at the root it binds the root assignment.
 #[sqlx::test(migrations = false)]
 async fn a_pat_is_bound_to_the_minting_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;

@@ -52,8 +52,8 @@ impl Source {
     }
 
     /// A source for tests: `table` in `public`, scoped to `tenant`.
-    #[cfg(test)]
-    pub(crate) fn for_test(table: &str, tenant: Uuid) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn for_test(table: &str, tenant: Uuid) -> Self {
         Self {
             table: TableRef::Table(
                 TableName(None, Alias::new(table).into_iden()),
@@ -155,6 +155,40 @@ fn operand(field: &QueryField) -> Expr {
     }
 }
 
+/// Kn-dev spec p9/03 R20: the array form at most K nodes, the closure subquery above.
+fn reach_condition(reach: &crate::grammar::Reach) -> Expr {
+    use sea_query::extension::postgres::PgFunc;
+    match reach {
+        crate::grammar::Reach::Nodes(ids) => column_of(kn_db::ORG_NODE_COLUMN).eq(PgFunc::any(Expr::val(ids.to_vec()))),
+        // `kn_db::policy::reach_expression`'s text, built here from names (C19a).
+        crate::grammar::Reach::Subtree { tenant, node, up } => {
+            let down =
+                column_of(kn_db::ORG_NODE_COLUMN).in_subquery(closure(*tenant, *node, "ancestor_id", "descendant_id"));
+            if *up {
+                down.or(column_of(kn_db::ORG_NODE_COLUMN).in_subquery(closure(
+                    *tenant,
+                    *node,
+                    "descendant_id",
+                    "ancestor_id",
+                )))
+            } else {
+                down
+            }
+        }
+    }
+}
+
+/// `SELECT c.<pick> FROM public.org_node_closure c WHERE c.tenant_id = <tenant> AND c.<at> = <node>`.
+fn closure(tenant: Uuid, node: Uuid, at: &'static str, pick: &'static str) -> sea_query::SelectStatement {
+    let c = Alias::new("c");
+    Query::select()
+        .column((c.clone(), Alias::new(pick)))
+        .from_as((Alias::new("public"), Alias::new("org_node_closure")), c.clone())
+        .and_where(Expr::col((c.clone(), Alias::new("tenant_id"))).eq(tenant))
+        .and_where(Expr::col((c, Alias::new(at))).eq(node))
+        .to_owned()
+}
+
 /// `%`, `_` and `\` match themselves (C10): escaped with PostgreSQL's default `LIKE` escape.
 fn escape_like(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
@@ -190,6 +224,7 @@ fn condition(condition: &Condition) -> Expr {
         Condition::Assigned { tenant, approver } => assigned(*tenant, *approver),
         // A walk needs its table: [`filtered_by`] builds it; anywhere else it matches no row.
         Condition::Hierarchy(_) => Expr::val(false),
+        Condition::Reach(reach) => reach_condition(reach),
         Condition::Array { field, op, values } => {
             let column = column_of(&field.column);
             let values = Expr::val(values.clone());

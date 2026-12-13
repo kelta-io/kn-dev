@@ -105,7 +105,8 @@ fn field_ops() {
             DdlOp::CreateIndex {
                 table: "projects".into(),
                 column: "owner".into(),
-                unique: false
+                unique: false,
+                scope: kn_db::UniqueScope::Tenant,
             },
         ]
     );
@@ -127,12 +128,14 @@ fn field_ops() {
             DdlOp::CreateIndex {
                 table: "tasks".into(),
                 column: "parent_project".into(),
-                unique: false
+                unique: false,
+                scope: kn_db::UniqueScope::Tenant,
             },
             DdlOp::CreateIndex {
                 table: "tasks".into(),
                 column: "parent_project".into(),
-                unique: true
+                unique: true,
+                scope: kn_db::UniqueScope::Node,
             },
         ]
     );
@@ -164,7 +167,7 @@ fn reference_targets() {
 #[test]
 fn table_ops() {
     assert_eq!(
-        create_table("project-tasks"),
+        create_table("project-tasks", core_model::Tree::default()),
         vec![
             DdlOp::CreateSchema,
             DdlOp::CreateTable {
@@ -175,6 +178,16 @@ fn table_ops() {
             },
             DdlOp::CreatePolicy {
                 table: "project-tasks".into()
+            },
+            DdlOp::AddOrgNodeColumn {
+                table: "project-tasks".into()
+            },
+            DdlOp::CreateNodeOrderIndex {
+                table: "project-tasks".into()
+            },
+            DdlOp::ReplaceTreePolicies {
+                table: "project-tasks".into(),
+                scope: kn_db::TreeScope::Node { up: false }
             },
         ]
     );

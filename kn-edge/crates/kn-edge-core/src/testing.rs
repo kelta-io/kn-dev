@@ -281,7 +281,7 @@ pub fn tenant_values_with(platform: &[(&str, Value)], tenant: &[(&str, Value)]) 
 /// A core-like route: tenant, root base, `required`, `API_ACCESS`.
 pub fn route(id: &str, path: &str) -> Route {
     serde_json::from_value(json!({
-        "id": id, "owner": "kn-core", "base": "root", "tenant": true, "path": path,
+        "id": id, "owner": "core", "base": "root", "tenant": true, "path": path,
         "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"
     }))
     .unwrap()
@@ -315,30 +315,30 @@ pub fn route_feed(version: i64) -> Value {
         })
         .collect();
     routes.extend([
-        json!({"id": "core.api", "owner": "kn-core", "base": "root", "tenant": true, "path": "/api/**",
+        json!({"id": "core.api", "owner": "core", "base": "root", "tenant": true, "path": "/api/**",
             "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"}),
-        json!({"id": "core.api.admin", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.admin", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/admin/**", "target": {"service": "kn-core"}, "auth": "required",
             "permission": "API_ACCESS", "tags": ["admin"]}),
-        json!({"id": "core.api.tenants", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.tenants", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/tenants", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
             "auth": "optional", "permission": "API_ACCESS"}),
-        json!({"id": "core.api.tenants.one", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.tenants.one", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/tenants/*", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
             "auth": "optional", "permission": "API_ACCESS"}),
-        json!({"id": "realtime.socket", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "realtime.socket", "owner": "core", "base": "root", "tenant": true,
             "path": "/ws/realtime", "methods": ["GET"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "kind": "ws"}),
-        json!({"id": "core.modules.routes", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.modules.routes", "owner": "core", "base": "root", "tenant": true,
             "path": "/modules/**", "target": {"handler": "module-routes"}, "auth": "public"}),
         json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
             "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
             "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
         // Kn-dev spec p6/09 C2: the bulk job create names the creating credential.
-        json!({"id": "core.bulk-jobs.create", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.bulk-jobs.create", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/bulk-jobs", "methods": ["POST"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "tags": ["credential-source"]}),
-        json!({"id": "core.api.me.tokens.mint", "owner": "kn-core", "base": "root", "tenant": true,
+        json!({"id": "core.api.me.tokens.mint", "owner": "core", "base": "root", "tenant": true,
             "path": "/api/me/tokens", "methods": ["POST"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "tags": ["credential-issuance"]}),
         json!({"id": "identity.claim-links", "owner": "kn-identity", "base": "issuer", "tenant": true,

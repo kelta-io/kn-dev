@@ -111,7 +111,13 @@ pub(crate) async fn catalog(
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("core-authz:ui_messages"),
+        )
+        .await?;
     let read = async {
         let set = message_set(&mut tx, &caller, &state.settings).await?;
         read(&mut tx, &caller, state.pipeline.registry(), set.as_deref())

@@ -682,7 +682,10 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, Option<A
 /// event's charge was taken with its repeats. Answers how long until the next deadline.
 async fn close_tenant(state: &Identity, scope: &kn_db::TenantScope) -> kn_audit::Result<Option<Duration>> {
     let queue = &state.audit;
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:audit/coalesce"))
+        .await?;
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(DUE)
         .bind(tenant)
@@ -857,7 +860,7 @@ mod it {
         let values = state.settings.tenant(s.tenant_id()).await.unwrap();
         let mut tx = state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
         let mut staged = Staged::new();

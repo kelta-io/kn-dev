@@ -53,3 +53,9 @@ pub(crate) fn gadgets() -> Collection {
 pub(crate) fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
 }
+
+/// `gadgets` resolved as a tenant's user collection (kn-dev spec p9/03 R16): it serves `orgNode`
+/// and its `treeScope` is `node`.
+pub(crate) fn user_gadgets() -> Collection {
+    registry().resolve_user(&gadgets().spec).unwrap()
+}

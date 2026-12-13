@@ -263,7 +263,13 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
         return Ok(empty(ctx));
     };
     let started = Instant::now();
-    let mut tx = state.db.begin_tenant_read(&scope).await.map_err(db_error)?;
+    // Kn-dev spec p9/05 R1, R5: the caller's binding; each collection's scope carries its reach
+    // (p9/03 R20), and the live tables' reach policies apply under the bound node.
+    let mut tx = state
+        .db
+        .begin_tenant_read(&scope, state.gate.binding(&identity))
+        .await
+        .map_err(db_error)?;
     let caller = state.gate.caller(&identity, &mut tx).await?;
     let admitted = admitted(state, &mut tx, &caller).await?;
     let catalog = state.indexer.catalog();
@@ -382,11 +388,22 @@ async fn admin<'db, G: Gate>(
     let Some(subject) = state.gate.subject(&identity) else {
         return Err(ApiError::no_credential());
     };
+    if !state.gate.at_root(&identity) {
+        return Err(ApiError::org_node_not_enforced());
+    }
     let scope = state.gate.scope(&identity);
     let mut tx = if write {
-        state.db.begin_tenant(&scope).await.map_err(db_error)?
+        state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-search:api"))
+            .await
+            .map_err(db_error)?
     } else {
-        state.db.begin_tenant_read(&scope).await.map_err(db_error)?
+        state
+            .db
+            .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-search:api"))
+            .await
+            .map_err(db_error)?
     };
     let caller = state.gate.caller(&identity, &mut tx).await?;
     if !state.gate.permission_result(&caller, CUSTOMIZE_APPLICATION)? {

@@ -142,8 +142,16 @@ impl Fixture {
 
     async fn begin(&self, t: &Tenant) -> TenantTx<'_> {
         match t.mode {
-            Mode::Rls => self.db.begin_tenant(&t.scope).await.unwrap(),
-            Mode::PredicateOnly => kn_db::testing::predicate_only_tx(&self.db, &t.scope).await.unwrap(),
+            Mode::Rls => self
+                .db
+                .begin_tenant(&t.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap(),
+            Mode::PredicateOnly => {
+                kn_db::testing::predicate_only_tx(&self.db, &t.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap()
+            }
         }
     }
 
@@ -1109,7 +1117,10 @@ async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: Pg
     let f = Fixture::new(pool, connect).await;
     // A user table in each tenant's data schema, through kn-db's DDL session.
     for t in f.tenants() {
-        let mut tx = f.db.begin_tenant(&t.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&t.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let mut ddl = tx.ddl(Duration::from_secs(5)).await.unwrap();
         for op in [
             kn_db::DdlOp::CreateSchema,

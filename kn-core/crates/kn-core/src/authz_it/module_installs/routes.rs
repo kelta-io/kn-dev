@@ -82,7 +82,12 @@ impl Fixture {
     /// The served set as the store reads it in a `TenantTx` of `tenant`.
     async fn served_in(&self, tenant: &T) -> Vec<Value> {
         let scope = self.h.scope(tenant).await;
-        let mut tx = self.h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let served = core_modules::routes::served(&mut tx).await.unwrap();
         tx.rollback().await.unwrap();
         served
@@ -90,7 +95,12 @@ impl Fixture {
 
     async fn served_of(&self, module_id: &str) -> Option<core_modules::routes::Served> {
         let scope = self.h.scope(&self.h.b).await;
-        let mut tx = self.h.db.begin_tenant(&scope).await.unwrap();
+        let mut tx = self
+            .h
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let served = core_modules::routes::served_of(&mut tx, module_id).await.unwrap();
         tx.rollback().await.unwrap();
         served
@@ -271,7 +281,11 @@ pub(crate) async fn rls_scopes_rows_to_their_tenant(pool: PgPoolOptions, connect
     assert!(f.served_in(&f.h.a).await.is_empty());
 
     let scope = f.h.scope(&f.h.a).await;
-    let mut tx = f.h.db.begin_tenant(&scope).await.unwrap();
+    let mut tx =
+        f.h.db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(core_modules::routes::all(&mut tx).await.unwrap().is_empty());
     assert!(
         core_modules::routes::served_of(&mut tx, "acc-rls")

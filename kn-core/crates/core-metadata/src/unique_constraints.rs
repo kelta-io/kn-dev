@@ -13,8 +13,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use core_catalogs::{FieldTypeCatalog, StorageType};
-use core_model::SystemCollectionRegistry;
 use core_model::spec::audit_fields;
+use core_model::{SystemCollectionRegistry, UniqueItem, UniqueScope};
 use core_storage::engine::{self, StorageError};
 use kn_db::DdlOp;
 use kn_db::ddl::UNIQUE_KEY_MAX_COLUMNS;
@@ -28,21 +28,30 @@ use crate::store::{Record, Tx, on_conn};
 /// The attribute.
 pub const ATTRIBUTE: &str = "uniqueConstraints";
 
-/// The items of `record`'s `uniqueConstraints`, each a list of field names; `None` when the value
-/// is not the contract's shape (the validator reports it).
-pub fn items(record: &Record) -> Option<Vec<Vec<String>>> {
+/// The items of `record`'s `uniqueConstraints`, each its field names and scope (absent is
+/// `node`, kn-dev spec p9/03 R31); `None` when the value is not the contract's shape (the
+/// validator reports it).
+pub fn items(record: &Record) -> Option<Vec<UniqueItem>> {
     match record.get(ATTRIBUTE) {
         None | Some(Value::Null) => Some(Vec::new()),
         Some(Value::Array(items)) => items
             .iter()
             .map(|item| {
-                let object = item.as_object().filter(|o| o.len() == 1)?;
-                object
+                let object = item.as_object()?;
+                if object.keys().any(|k| k != "fields" && k != "scope") {
+                    return None;
+                }
+                let scope = match object.get("scope") {
+                    None | Some(Value::Null) => UniqueScope::default(),
+                    Some(value) => UniqueScope::parse(value.as_str()?)?,
+                };
+                let fields = object
                     .get("fields")?
                     .as_array()?
                     .iter()
                     .map(|f| f.as_str().map(str::to_owned))
-                    .collect::<Option<Vec<_>>>()
+                    .collect::<Option<Vec<_>>>()?;
+                Some(UniqueItem { fields, scope })
             })
             .collect(),
         Some(_) => None,
@@ -139,7 +148,7 @@ pub async fn problems(
     let Some(items) = items(after) else {
         return Ok(vec![invalid(
             ATTRIBUTE,
-            "uniqueConstraints is a list of {\"fields\": [names]}",
+            "uniqueConstraints is a list of {\"fields\": [names], \"scope\": \"node\" or \"tenant\"}",
         )]);
     };
     if items.is_empty() {
@@ -149,6 +158,7 @@ pub async fn problems(
     let mut errors = Vec::new();
     let mut sets: Vec<BTreeSet<&str>> = Vec::new();
     for (i, item) in items.iter().enumerate() {
+        let item = &item.fields;
         if item.is_empty() || item.len() > UNIQUE_KEY_MAX_COLUMNS {
             errors.push(invalid(
                 &format!("{ATTRIBUTE}/{i}/fields"),
@@ -199,15 +209,17 @@ pub async fn apply(
     let old = before.and_then(items).unwrap_or_default();
     let new = items(after).unwrap_or_default();
     // An item kept as it was keeps its index; a new column order is a new index.
-    let added: Vec<(usize, &Vec<String>)> = new.iter().enumerate().filter(|(_, n)| !old.contains(n)).collect();
-    let removed: Vec<&Vec<String>> = old.iter().filter(|o| !new.contains(o)).collect();
+    // An item whose scope changed is a new index too (kn-dev spec p9/03 R31).
+    let added: Vec<(usize, &UniqueItem)> = new.iter().enumerate().filter(|(_, n)| !old.contains(n)).collect();
+    let removed: Vec<&UniqueItem> = old.iter().filter(|o| !new.contains(o)).collect();
     if added.is_empty() && removed.is_empty() {
         return Ok(());
     }
     let catalog = crate::fields::tenant_catalog(registry, tx).await?;
     let fields = fields_of(tx, &catalog, Some(collection)).await?;
-    let columns = |item: &Vec<String>| -> Result<Vec<String>, WriteError> {
-        item.iter()
+    let columns = |item: &UniqueItem| -> Result<Vec<String>, WriteError> {
+        item.fields
+            .iter()
             .map(|f| {
                 fields
                     .get(f)
@@ -221,6 +233,7 @@ pub async fn apply(
         ops.push(DdlOp::DropUniqueKey {
             table: table.to_owned(),
             columns: columns(item)?,
+            scope: core_storage::plan::unique_scope(item.scope),
         });
     }
     let mut created = Vec::new();
@@ -230,6 +243,7 @@ pub async fn apply(
         ops.push(DdlOp::CreateUniqueKey {
             table: table.to_owned(),
             columns,
+            scope: core_storage::plan::unique_scope(item.scope),
         });
     }
     match engine::apply(tenant_tx(tx)?, lock_timeout, &ops).await {
@@ -240,7 +254,7 @@ pub async fn apply(
                 .find(|(_, c)| *c == columns)
                 .map(|(i, _)| (*i, &new[*i]))
                 .ok_or_else(|| WriteError::Internal("a duplicate key no item names".into()))?;
-            let names: Vec<String> = item.iter().map(|f| format!("'{f}'")).collect();
+            let names: Vec<String> = item.fields.iter().map(|f| format!("'{f}'")).collect();
             Err(WriteError::field(FieldError::new(
                 &format!("{ATTRIBUTE}/{i}"),
                 "unique",
@@ -272,12 +286,20 @@ mod tests {
         assert_eq!(items(&record(Value::Null)), Some(vec![]));
         assert_eq!(
             items(&record(json!([{"fields": ["a", "b"]}]))),
-            Some(vec![vec!["a".to_owned(), "b".to_owned()]])
+            Some(vec![UniqueItem {
+                fields: vec!["a".to_owned(), "b".to_owned()],
+                scope: UniqueScope::Node,
+            }])
+        );
+        assert_eq!(
+            items(&record(json!([{"fields": ["a"], "scope": "tenant"}]))).map(|i| i[0].scope),
+            Some(UniqueScope::Tenant)
         );
         for bad in [
             json!({}),
             json!([{"fields": "a"}]),
             json!([{"fields": ["a"], "x": 1}]),
+            json!([{"fields": ["a"], "scope": "branch"}]),
             json!([["a"]]),
         ] {
             assert_eq!(items(&record(bad.clone())), None, "{bad}");

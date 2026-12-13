@@ -202,7 +202,10 @@ async fn end_user_with(
 ) -> Result<Ended, String> {
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant))
+        .begin_tenant(
+            &crate::store::scope(tenant),
+            kn_db::NodeBinding::root("kn-identity:sweeps"),
+        )
         .await
         .map_err(|e| e.to_string())?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
@@ -313,7 +316,11 @@ pub async fn apply_user_rule(
 pub async fn assignment_rule(state: &Identity, tenant: TenantId, user: Uuid) -> Result<usize, String> {
     let scope = crate::store::scope(tenant);
     let bound = {
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+            .await
+            .map_err(|e| e.to_string())?;
         let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
         let bound = sql::bound_assignments(&mut tx, &lock)
             .await
@@ -349,7 +356,11 @@ pub async fn assignment_rule(state: &Identity, tenant: TenantId, user: Uuid) -> 
     if ends.is_empty() {
         return Ok(0);
     }
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+        .await
+        .map_err(|e| e.to_string())?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
     let mut revocations = Revocations::new();
     let mut grants = 0;
@@ -392,14 +403,22 @@ pub async fn node_rule(state: &Identity, tenant: TenantId, node: Uuid) -> Result
     let scope = crate::store::scope(tenant);
     let ids: Vec<Uuid> = cut.iter().map(|(id, _)| *id).collect();
     let users = {
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+            .await
+            .map_err(|e| e.to_string())?;
         let users = sql::users_bound_at(&mut tx, &ids).await.map_err(|e| e.to_string())?;
         tx.commit().await.map_err(|e| e.to_string())?;
         users
     };
     let mut grants = 0;
     for user in users {
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:sweeps"))
+            .await
+            .map_err(|e| e.to_string())?;
         let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
         let mut revocations = Revocations::new();
         grants += revocations
@@ -489,7 +508,10 @@ pub async fn tenant_rule(
     let mut users = {
         let mut tx = state
             .db
-            .begin_tenant(&crate::store::scope(tenant_id))
+            .begin_tenant(
+                &crate::store::scope(tenant_id),
+                kn_db::NodeBinding::root("kn-identity:sweeps"),
+            )
             .await
             .map_err(|e| e.to_string())?;
         let users = sql::grant_holders(&mut tx, holders).await.map_err(|e| e.to_string())?;
@@ -616,7 +638,10 @@ async fn gap_users(state: &Identity, tenant: Uuid) -> Result<Vec<(TenantId, Uuid
     let mut users = {
         let mut tx = state
             .db
-            .begin_tenant(&crate::store::scope(tenant_id))
+            .begin_tenant(
+                &crate::store::scope(tenant_id),
+                kn_db::NodeBinding::root("kn-identity:sweeps"),
+            )
             .await
             .map_err(|e| e.to_string())?;
         let users = sql::grant_holders(&mut tx, Holders::Unexpired)

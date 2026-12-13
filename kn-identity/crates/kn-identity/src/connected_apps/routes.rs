@@ -423,7 +423,11 @@ async fn mint(
         )
     };
     let scope = ctx.scope().ok_or_else(unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+        .await
+        .map_err(storage)?;
     let mut staged = Staged::new();
     let rows = apps::secrets_of_client(&mut tx, &app.client_id)
         .await
@@ -520,7 +524,11 @@ pub async fn list_secrets(
         let (app, _) = app_filter(&params, &[])?;
         let app = app_of(&state, &ctx, app, Some(caller)).await?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+            .await
+            .map_err(storage)?;
         let rows = apps::secrets_of_app(&mut tx, app.app_id).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         let resources = rows.iter().map(|row| secret_resource(&ctx, row)).collect();
@@ -542,7 +550,11 @@ pub async fn get_secret(
         caller(&state, &ctx, Access::Session).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+            .await
+            .map_err(storage)?;
         let row = apps::secret(&mut tx, id)
             .await
             .map_err(storage)?
@@ -571,7 +583,11 @@ pub async fn delete_secret(
         let caller = caller(&state, &ctx, Access::Session).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+            .await
+            .map_err(storage)?;
         let row = apps::delete_secret(&mut tx, id)
             .await
             .map_err(storage)?
@@ -694,7 +710,11 @@ pub async fn list_grants(
         let (after, size) = page_of(&params)?;
         let app = app_of(&state, &ctx, app, Some(caller)).await?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+            .await
+            .map_err(storage)?;
         // One row more than the page tells whether there is a next page.
         let mut rows = apps::app_grants(
             &mut tx,
@@ -746,7 +766,11 @@ pub async fn get_grant(
         caller(&state, &ctx, Access::Read).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+            .await
+            .map_err(storage)?;
         let row = apps::app_grant(&mut tx, id)
             .await
             .map_err(storage)?
@@ -780,7 +804,11 @@ pub async fn delete_grant(
         let caller = caller(&state, &ctx, Access::Session).await?;
         let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
         let scope = ctx.scope().ok_or_else(unavailable)?;
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(storage)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/routes"))
+            .await
+            .map_err(storage)?;
         let row = apps::app_grant(&mut tx, id)
             .await
             .map_err(storage)?

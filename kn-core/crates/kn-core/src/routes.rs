@@ -310,17 +310,32 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
 /// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
 /// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), the realtime socket (spec p2/02) and search (spec p2/32), with core's `405`
 /// envelope (spec p1/08 R3).
-pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
+///
+/// The route layers, innermost first: the plan gate (kn-dev spec p8/06 D10), the per-tenant
+/// concurrency limit, then the tree gate (kn-dev spec p9/04 R14), last so it is the outermost: a
+/// request it refuses takes no concurrency slot, reserves no plan and runs no extractor.
+pub fn routes(state: CoreState, settings: kn_settings::Settings, auth: core_authz::caller::Authenticator) -> Routes {
     // Kn-dev spec p8/06 R8, R12 (D10): the plan gate, over every route the table registers.
     let plans = state.operation_plans.clone();
+    let tree_gate = core_authz::tree_gate::TreeGate::new(&auth, settings.clone());
+    let concurrency = crate::concurrency::Concurrency::new(auth, settings.clone());
+    let not_allowed_settings = settings.clone();
     table(Routes::new())
         .route_layer(axum::middleware::from_fn_with_state(
             plans,
             crate::operation_plans::consume::layer,
         ))
+        .route_layer(axum::middleware::from_fn_with_state(
+            concurrency,
+            crate::concurrency::limit,
+        ))
+        .route_layer(axum::middleware::from_fn_with_state(
+            tree_gate,
+            core_authz::tree_gate::layer,
+        ))
         .method_not_allowed_fallback(
             move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
-                core_api::routes::method_not_allowed(settings.clone(), id, head)
+                core_api::routes::method_not_allowed(not_allowed_settings.clone(), id, head)
             },
         )
         .with_state(state)
@@ -413,6 +428,96 @@ mod tests {
                 route.path
             );
         }
+    }
+
+    /// Whether core's router template `template` (after `/{slug}`) serves the concrete `segments`:
+    /// a literal equals, `{name}` takes one segment, `{*rest}` the non-empty rest.
+    fn serves(template: &str, segments: &[&str]) -> bool {
+        let parts: Vec<&str> = template.trim_start_matches('/').split('/').collect();
+        let mut i = 0;
+        for part in &parts {
+            if part.starts_with("{*") {
+                return i < segments.len();
+            }
+            let Some(segment) = segments.get(i) else {
+                return false;
+            };
+            if !(part.starts_with('{') || part == segment) {
+                return false;
+            }
+            i += 1;
+        }
+        i == segments.len()
+    }
+
+    /// Kn-dev spec p9/04 R16: core's routes and the tree table's `core` entries agree both ways.
+    /// (a) each `/{slug}/…` route has an entry of exactly its method and shape; (b) the two
+    /// catch-alls are named: the module catch-all asks `module:<id>` (R14) and the webhook
+    /// catch-all takes `POST /hooks/{flow}`; (c) each `core` entry, its parameters filled, is
+    /// served by a route of this table (a literal operation may be served by a generic template).
+    #[test]
+    fn routes_and_table_agree() {
+        use kn_routes::Method;
+        let table = core_authz::tree_gate::table().unwrap_or_else(|e| panic!("tree table: {e}"));
+        let routes: Vec<(String, String)> = super::route_table()
+            .iter()
+            .filter_map(|r| {
+                r.path
+                    .strip_prefix("/{slug}")
+                    .filter(|rest| rest.starts_with('/'))
+                    .map(|rest| (r.method.to_owned(), rest.to_owned()))
+            })
+            .collect();
+        assert!(routes.len() > 150, "core's tenant routes: {}", routes.len());
+        let mut missing = Vec::new();
+        for (method, template) in &routes {
+            let parsed = Method::parse(method).unwrap_or_else(|| panic!("{method}"));
+            match template.as_str() {
+                // (b) the module catch-all: a module's own entries answer (R14, R16 (b)).
+                "/modules/{*rest}" => continue,
+                // (b) the webhook catch-all takes `POST /hooks/{flow}`.
+                "/hooks/{*flow}" => {
+                    let entry = table.entry_of_shape("core", Method::Post, "/hooks/{flow}");
+                    assert!(
+                        entry.is_some_and(|e| e.tree.scope == kn_routes::tree::Scope::Public),
+                        "POST /hooks/{{flow}} is a public core entry"
+                    );
+                    assert_eq!(method, "POST", "the webhook catch-all is POST only");
+                    continue;
+                }
+                _ => {}
+            }
+            if template.contains("{*") || table.entry_of_shape("core", parsed, template).is_none() {
+                missing.push(format!("{method} {template}"));
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "routes of core without a `core` entry of their shape (R16 (a)): {missing:#?}"
+        );
+        let mut unserved = Vec::new();
+        for entry in table
+            .entries()
+            .filter(|e| e.owner == "core" && e.tenant && e.base == kn_routes::Base::Root)
+        {
+            let path: Vec<&str> = entry
+                .pattern
+                .trim_start_matches('/')
+                .split('/')
+                .map(|s| if s.starts_with('{') { "x01" } else { s })
+                .collect();
+            let method = match entry.method {
+                Method::Head => "GET".to_owned(),
+                other => other.to_string(),
+            };
+            if !routes.iter().any(|(m, t)| *m == method && serves(t, &path)) {
+                unserved.push(format!("{} {}", entry.method, entry.pattern));
+            }
+        }
+        assert!(
+            unserved.is_empty(),
+            "`core` entries no route of core serves (R16 (c)): {unserved:#?}"
+        );
     }
 
     #[test]

@@ -53,7 +53,10 @@ async fn tenant_run(
     let scope = crate::store::scope(tenant);
     let mut deleted = 0;
     for _ in 0..MAX_BATCHES {
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link/cleanup"))
+            .await?;
         let batch = super::store::delete_spent(&mut tx, retention, BATCH).await?;
         tx.commit().await?;
         deleted += batch;

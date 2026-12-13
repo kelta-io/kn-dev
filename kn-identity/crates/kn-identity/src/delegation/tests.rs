@@ -654,7 +654,7 @@ async fn refuses_a_revoked_or_foreign_access_token_source(pool: PgPoolOptions, c
     let mut tx =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     let lock = sql::lock_user(&mut tx, d.caller).await.unwrap();
@@ -797,7 +797,12 @@ async fn a_mint_racing_a_suspend_of_either_user_never_outlives_it(pool: PgPoolOp
         let before = delegated_tokens(&s).await;
 
         // Order A: the suspend's revoke holds the user's lock; the mint passed (10) and waits.
-        let mut tx = s.h.state.db.begin_tenant(&crate::store::scope(tenant)).await.unwrap();
+        let mut tx =
+            s.h.state
+                .db
+                .begin_tenant(&crate::store::scope(tenant), kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let lock = sql::lock_user(&mut tx, user).await.unwrap();
         let mint = {
             let (state, assertion) = (s.h.state.clone(), d.assertion(source.clone()));
@@ -1368,7 +1373,7 @@ mod revoke {
         let mut tx =
             s.h.state
                 .db
-                .begin_tenant(&crate::store::scope(s.tenant_id()))
+                .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
                 .await
                 .unwrap();
         let lock = sql::lock_user(&mut tx, d.actor).await.unwrap();
@@ -1404,7 +1409,7 @@ mod revoke {
         let mut tx =
             s.h.state
                 .db
-                .begin_tenant(&crate::store::scope(s.tenant_id()))
+                .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
                 .await
                 .unwrap();
         let lock = sql::lock_user(&mut tx, d.caller).await.unwrap();
@@ -1466,7 +1471,7 @@ mod revoke {
             let mut tx =
                 s.h.state
                     .db
-                    .begin_tenant(&crate::store::scope(s.tenant_id()))
+                    .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
                     .await
                     .unwrap();
             let users = sql::grant_holders(&mut tx, sql::Holders::All).await.unwrap();

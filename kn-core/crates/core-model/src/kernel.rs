@@ -168,6 +168,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_only: false,
         module_write: None,
         writable_by: None,
+        tree_scope: None,
         native_write: None,
         field_grants: true,
         tenancy: Tenancy::Tenant,
@@ -467,6 +468,22 @@ fn collections_collection() -> CollectionSpec {
                 field("icon", "STRING").max(50).icon().describe(
                     "The collection's icon, a name of the icon set: drawn beside its records' header, reference \
                      chips, related lists and menu links without an icon of their own.",
+                ),
+                // Kn-dev spec p9/03 R13, R14: where the collection's rows sit in the org tree.
+                field("treeScope", "STRING")
+                    .max(10)
+                    .default_value(json!("node"))
+                    .one_of(&["node", "tenant", "root"])
+                    .describe(
+                        "Where the collection's records sit in the org tree: node (each record belongs to a node and \
+                         a binding reads its reach), tenant (shared data every node reads and only the root writes) \
+                         or root (system collections: only a root binding reaches them).",
+                    ),
+                // Filled by `core_metadata::tree_scope::normalize`: a tree that omits it keeps the
+                // stored value (spec p2/31 R12), so an apply converges.
+                field("treeReads", "STRING").max(20).one_of(&["down", "down-and-up"]).filled().describe(
+                    "On a node collection: down (a node reads its own and its descendants' records) or \
+                     down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.",
                 ),
                 // Platform-set (spec p1/07 C19): the API may send only the stored value, and a
                 // revert leaves it out (spec p1/03 → History contract).

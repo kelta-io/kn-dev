@@ -38,7 +38,7 @@ fi
 
 step "Tenant SQL stays in kn-db (spec p1/02, C6)"
 if git ls-files -- '*.rs' \
-  | xargs grep -HniE 'AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'; then
+  | xargs grep -HniE 'AssertSqlSafe|set_config|app\.current_tenant_id|app\.current_org_node|set[[:space:]]+(local[[:space:]]+)?role'; then
   failed+=("sql guard: use kn_db's TenantTx/PlatformTx")
 fi
 

@@ -352,7 +352,10 @@ pub(crate) async fn get(
             "Sign-in data is unavailable",
         ));
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal/sign_in"))
+        .await?;
     // Kn-dev spec p9/08 R14: the theme, copy and brand name at the node's path; the methods are
     // the tenant's at any node.
     let branding = match template_variants::at(settings, &mut tx, org_node).await {

@@ -24,8 +24,8 @@ use crate::tenant::quote_identifier;
 use crate::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions, predicate_only_tx};
 use crate::tx::connect_options;
 use crate::{
-    ColumnType, Db, DbError, DbOptions, DdlOp, OnDelete, ReferenceTarget, SchemaName, TableTenancy, TenantId,
-    TenantScope, TenantTx, Timeouts, TxTimeouts,
+    ColumnType, Db, DbError, DbOptions, DdlOp, NodeBinding, OnDelete, ReferenceTarget, SchemaName, TableTenancy,
+    TenantId, TenantScope, TenantTx, Timeouts, TreeScope, TxTimeouts,
 };
 
 /// The conventions as a migration writes them: `tenant`, `tenant_db_role` and
@@ -111,6 +111,28 @@ ALTER TABLE platform_note ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY platform_note FORCE ROW LEVEL SECURITY;
 "#;
 
+/// The fixture's tenant tables carry no org tree (kn-dev spec p9/03 R12: convention 8 is waived).
+fn untreed(tables: &[&str]) -> Vec<Exception> {
+    tables
+        .iter()
+        .map(|t| Exception::new(*t, Convention::TreeScoped, "a kn-db fixture table without the org tree"))
+        .collect()
+}
+
+/// [`untreed`] for every table with a `tenant_id` in `schemas`.
+async fn untreed_in(tx: &mut crate::PlatformTx<'_>, schemas: &[&str]) -> Vec<Exception> {
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT CASE WHEN n.nspname = 'public' THEN c.relname::text ELSE n.nspname || '.' || c.relname END \
+         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE a.attname = 'tenant_id' AND NOT a.attisdropped AND c.relkind = 'r' AND n.nspname = ANY($1)",
+    )
+    .bind(schemas.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
+    untreed(&names.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 struct Fixture {
     tdb: TestDatabase,
     db: Db,
@@ -174,7 +196,7 @@ async fn insert_item<'c>(
 
 /// Inserts `count` items for `scope` in its own tenant transaction; returns their ids.
 async fn items(db: &Db, scope: &TenantScope, count: usize) -> Vec<Uuid> {
-    let mut tx = db.begin_tenant(scope).await.unwrap();
+    let mut tx = db.begin_tenant(scope, NodeBinding::root("test")).await.unwrap();
     let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
     let mut ids = Vec::new();
     for i in 0..count {
@@ -256,7 +278,9 @@ async fn connect_as(tdb: &TestDatabase, role: &str, password: &str) -> PgConnect
 async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx, &["public"], &[]).await.unwrap();
+    check_catalog(&mut tx, &["public"], &untreed(&["item", "item_line"]))
+        .await
+        .unwrap();
     tx.rollback().await.unwrap();
 
     f.tdb
@@ -356,7 +380,12 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
     }
     f.tdb.run_as_platform(&data).await;
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    let violations = check_catalog(&mut tx, &[schema], &[]).await.unwrap_err();
+    let waived: Vec<String> = ["good", "with_foreign", "no_check", "other_tenant"]
+        .iter()
+        .map(|t| format!("{schema}.{t}"))
+        .collect();
+    let waived: Vec<&str> = waived.iter().map(String::as_str).collect();
+    let violations = check_catalog(&mut tx, &[schema], &untreed(&waived)).await.unwrap_err();
     tx.rollback().await.unwrap();
     let found: BTreeSet<(String, u8)> = violations
         .0
@@ -378,11 +407,12 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
     }
     f.tdb.run_as_platform(&format!("DROP SCHEMA {schema} CASCADE")).await;
 
-    let exceptions = [
+    let mut exceptions = vec![
         Exception::new("queue_entry", Convention::Ids, "keyed (partition, seq)"),
         Exception::new("varchar_id", Convention::Types, " "),
         Exception::new("gone", Convention::Names, "renamed long ago"),
     ];
+    exceptions.extend(untreed(&["item", "item_line", "no_policy", "loose_line"]));
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
     let violations = check_catalog(&mut tx, &["public"], &exceptions).await.unwrap_err();
     tx.rollback().await.unwrap();
@@ -425,6 +455,154 @@ async fn check_catalog_names_every_violation(pool: PgPoolOptions, connect: PgCon
         !text.contains("character varying(36); use text"),
         "the exception waives varchar_id's types, reason or not:\n{text}"
     );
+
+    // Kn-dev spec p9/03 R12, C11: convention 8 on a data schema's tables, and convention 4
+    // widened to the tree policies beside tenant_isolation (and no other policy). Each `tree_*`
+    // table is made tree-scoped by the DDL ops (`tree_good`, `tree_up` and `tree_shared` pass),
+    // then broken once; `plain` has no tree, `plain_excepted` says why.
+    f.tdb.run_as_platform(reach::CLOSURE).await;
+    for (table, scope) in [
+        ("tree_good", TreeScope::Node { up: false }),
+        ("tree_up", TreeScope::Node { up: true }),
+        ("tree_shared", TreeScope::Tenant),
+        ("tree_default", TreeScope::Node { up: false }),
+        ("tree_no_index", TreeScope::Node { up: true }),
+        ("tree_mixed", TreeScope::Node { up: false }),
+        ("tree_no_root_check", TreeScope::Tenant),
+        ("tree_extra_policy", TreeScope::Node { up: false }),
+    ] {
+        reach::tree_table(&f.db, &f.a, table, scope).await;
+    }
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
+    let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
+    for table in [
+        "plain",
+        "plain_excepted",
+        "root_write_personal",
+        "root_write_shared",
+        "root_write_partial",
+        "root_write_mixed",
+        "root_write_with_node",
+    ] {
+        for op in [
+            DdlOp::CreateTable { table: table.into() },
+            DdlOp::EnableRls { table: table.into() },
+            DdlOp::CreatePolicy { table: table.into() },
+        ] {
+            ddl.apply(&op).await.unwrap();
+        }
+    }
+    ddl.finish().await.unwrap();
+    tx.commit().await.unwrap();
+    let schema = f.a.data_schema().as_str();
+    f.tdb
+        .run_as_platform(&format!(
+            "ALTER TABLE {schema}.tree_default ALTER COLUMN org_node_id SET DEFAULT '{mine}'::uuid; \
+             DROP INDEX {schema}.no_tree_no_index; \
+             CREATE POLICY org_node_tenant_insert ON {schema}.tree_mixed AS RESTRICTIVE FOR INSERT TO SESSION_USER WITH CHECK (false); \
+             ALTER TABLE {schema}.tree_no_root_check DROP CONSTRAINT ck_tree_no_root_check_root; \
+             CREATE POLICY sneaky ON {schema}.tree_extra_policy USING (true)"
+        ))
+        .await;
+    // Kn-dev spec p9/05 R26: a `root-write` table carries no node and the three
+    // `org_root_write_*` policies on its personal column, or `false` with none.
+    let root_write = |table: &str, personal: Option<&str>, keep: &[&str]| {
+        let qualified = format!("{schema}.{table}");
+        let mut sql = format!("ALTER TABLE {qualified} ADD COLUMN owner_id uuid");
+        for policy in crate::policy::root_write_policies(personal)
+            .iter()
+            .filter(|p| keep.is_empty() || keep.contains(&p.name))
+        {
+            sql.push_str("; ");
+            sql.push_str(&policy.create(&qualified));
+        }
+        sql
+    };
+    for sql in [
+        root_write("root_write_personal", Some("owner_id"), &[]),
+        root_write("root_write_shared", None, &[]),
+        root_write(
+            "root_write_partial",
+            Some("owner_id"),
+            &["org_root_write_insert", "org_root_write_update"],
+        ),
+        format!(
+            "{}; {}",
+            root_write(
+                "root_write_mixed",
+                Some("owner_id"),
+                &["org_root_write_insert", "org_root_write_update"]
+            ),
+            crate::policy::root_write_policies(None)[2].create(&format!("{schema}.root_write_mixed"))
+        ),
+        format!(
+            "{}; ALTER TABLE {schema}.root_write_with_node ADD COLUMN org_node_id uuid NOT NULL",
+            root_write("root_write_with_node", Some("owner_id"), &[])
+        ),
+    ] {
+        f.tdb.run_as_platform(&sql).await;
+    }
+    let exceptions = [Exception::new(
+        format!("{schema}.plain_excepted"),
+        Convention::TreeScoped,
+        "a kn-db fixture table without the org tree",
+    )];
+    let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
+    let violations = check_catalog(&mut tx, &[schema], &exceptions).await.unwrap_err();
+    tx.rollback().await.unwrap();
+    let found: BTreeSet<(String, u8)> = violations
+        .0
+        .iter()
+        .map(|v| (v.table.clone(), v.convention.number()))
+        .collect();
+    let expected: BTreeSet<(String, u8)> = [
+        ("tree_default", 8),
+        ("tree_no_index", 8),
+        ("tree_mixed", 8),
+        ("tree_no_root_check", 8),
+        ("tree_extra_policy", 4),
+        ("plain", 8),
+        ("root_write_partial", 8),
+        ("root_write_mixed", 8),
+        ("root_write_with_node", 8),
+    ]
+    .into_iter()
+    .map(|(t, n)| (format!("{schema}.{t}"), n))
+    .collect();
+    assert_eq!(found, expected, "{violations}");
+    let text = violations.to_string();
+    for line in [
+        format!("{schema}.tree_default: org_node_id is uuid (default Some("),
+        format!(
+            "{schema}.tree_no_index: has no node-order index no_tree_no_index on (tenant_id, org_node_id, created_at, id)"
+        ),
+        format!(
+            "{schema}.tree_mixed: its tree policies (org_node_reach, org_node_root_insert, org_node_root_update, org_node_tenant_insert) are not one tree set"
+        ),
+        format!("{schema}.tree_no_root_check: a tenant-scoped table has no ck_tree_no_root_check_root"),
+        format!("{schema}.tree_extra_policy: has policy sneaky; a tenant table has only tenant_isolation"),
+        format!("{schema}.plain: has no org_node_id uuid NOT NULL"),
+        format!("{schema}.plain: has no node-order index no_plain"),
+        format!("{schema}.plain: has no tree policies"),
+        format!(
+            "{schema}.root_write_partial: its root-write policies (org_root_write_insert, org_root_write_update) are not the root-write set"
+        ),
+        format!(
+            "{schema}.root_write_mixed: its root-write policies (org_root_write_delete, org_root_write_insert, org_root_write_update) are not the root-write set"
+        ),
+        format!("{schema}.root_write_with_node: a root-write table has org_node_id"),
+    ] {
+        assert!(text.contains(&line), "missing {line:?} in:\n{text}");
+    }
+    assert_eq!(
+        violations
+            .0
+            .iter()
+            .filter(|v| v.table == format!("{schema}.tree_extra_policy"))
+            .count(),
+        1,
+        "the tree policies themselves pass convention 4:\n{text}"
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -433,7 +611,7 @@ async fn bound_read_returns_only_own_rows(pool: PgPoolOptions, connect: PgConnec
     items(&f.db, &f.a, 3).await;
     items(&f.db, &f.b, 2).await;
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(item_tenants(tx.conn()).await, [f.a.id().as_uuid()]);
     assert_eq!(count(tx.conn(), "item").await, 3);
     let tenants: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tenant")
@@ -443,7 +621,7 @@ async fn bound_read_returns_only_own_rows(pool: PgPoolOptions, connect: PgConnec
     assert_eq!(tenants, [f.a.id().as_uuid()], "tenant is self-scoped");
     tx.commit().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     assert_eq!(item_tenants(tx.conn()).await, [f.b.id().as_uuid()]);
     assert_eq!(count(tx.conn(), "item").await, 2);
     tx.commit().await.unwrap();
@@ -454,7 +632,7 @@ async fn cross_tenant_update_delete_affect_zero_rows(pool: PgPoolOptions, connec
     let f = fixture(pool, connect).await;
     let b_item = items(&f.db, &f.b, 1).await[0];
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let updated = sqlx::query("UPDATE item SET name = 'taken' WHERE id = $1")
         .bind(b_item)
         .execute(tx.conn())
@@ -469,7 +647,7 @@ async fn cross_tenant_update_delete_affect_zero_rows(pool: PgPoolOptions, connec
     assert_eq!(deleted.rows_affected(), 0);
     tx.commit().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     let name: String = sqlx::query_scalar("SELECT name FROM item WHERE id = $1")
         .bind(b_item)
         .fetch_one(tx.conn())
@@ -484,14 +662,14 @@ async fn cross_tenant_insert_fails_42501(pool: PgPoolOptions, connect: PgConnect
     let f = fixture(pool, connect).await;
     let a_item = items(&f.db, &f.a, 1).await[0];
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let error = insert_item(tx.conn(), f.b.id().as_uuid(), "foreign").await.unwrap_err();
     assert!(matches!(error, DbError::PermissionDenied(_)), "{error:?}");
     assert_eq!(sqlstate(&error), "42501");
     tx.rollback().await.unwrap();
 
     // Moving an own row to another tenant is refused by the same WITH CHECK.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let error: DbError = sqlx::query("UPDATE item SET tenant_id = $1 WHERE id = $2")
         .bind(f.b.id().as_uuid())
         .bind(a_item)
@@ -509,7 +687,7 @@ async fn child_of_other_tenants_parent_fails_23503(pool: PgPoolOptions, connect:
     let b_item = items(&f.db, &f.b, 1).await[0];
     let line = "INSERT INTO item_line (id, tenant_id, item_id, quantity) VALUES ($1, $2, $3, 1)";
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let error: DbError = sqlx::query(line)
         .bind(Uuid::now_v7())
         .bind(f.a.id().as_uuid())
@@ -541,7 +719,7 @@ async fn child_of_other_tenants_parent_fails_23503(pool: PgPoolOptions, connect:
 async fn binding_cleared(db: &Db, a: &TenantScope, app_role: &str, direct: bool) {
     let bound = a.id().to_string();
 
-    let mut tx = db.begin_tenant(a).await.unwrap();
+    let mut tx = db.begin_tenant(a, NodeBinding::root("test")).await.unwrap();
     let inside = session(tx.conn()).await;
     assert_eq!(inside.tenant.as_deref(), Some(bound.as_str()));
     assert_eq!(inside.statement_timeout, "30s");
@@ -553,20 +731,20 @@ async fn binding_cleared(db: &Db, a: &TenantScope, app_role: &str, direct: bool)
     }
     assert_clean(&after, app_role);
 
-    let mut tx = db.begin_tenant(a).await.unwrap();
+    let mut tx = db.begin_tenant(a, NodeBinding::root("test")).await.unwrap();
     session(tx.conn()).await;
     tx.rollback().await.unwrap();
     assert_clean(&idle(db).await, app_role);
 
     {
-        let mut tx = db.begin_tenant(a).await.unwrap();
+        let mut tx = db.begin_tenant(a, NodeBinding::root("test")).await.unwrap();
         session(tx.conn()).await;
     }
     assert_clean(&idle(db).await, app_role);
 
     let (db2, a2) = (db.clone(), a.clone());
     let panicked = tokio::spawn(async move {
-        let mut tx = db2.begin_tenant(&a2).await.unwrap();
+        let mut tx = db2.begin_tenant(&a2, NodeBinding::root("test")).await.unwrap();
         session(tx.conn()).await;
         panic!("a request handler panics with the transaction open");
     })
@@ -575,7 +753,7 @@ async fn binding_cleared(db: &Db, a: &TenantScope, app_role: &str, direct: bool)
     assert_clean(&idle(db).await, app_role);
 
     let cancelled = tokio::time::timeout(Duration::from_millis(200), async {
-        let mut tx = db.begin_tenant(a).await.unwrap();
+        let mut tx = db.begin_tenant(a, NodeBinding::root("test")).await.unwrap();
         sqlx::query("SELECT pg_sleep(1)").execute(tx.conn()).await.unwrap();
         tx.commit().await.unwrap();
     })
@@ -583,7 +761,7 @@ async fn binding_cleared(db: &Db, a: &TenantScope, app_role: &str, direct: bool)
     assert!(cancelled.is_err(), "the future is dropped mid-statement");
     assert_clean(&idle(db).await, app_role);
 
-    let mut tx = db.begin_tenant(a).await.unwrap();
+    let mut tx = db.begin_tenant(a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(session(tx.conn()).await.tenant.as_deref(), Some(bound.as_str()));
     tx.commit().await.unwrap();
 }
@@ -606,7 +784,7 @@ async fn unbound_statement_reads_zero_rows_on_recycled_connection(pool: PgPoolOp
     let db = f.single();
     items(&db, &f.a, 2).await;
 
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(count(tx.conn(), "item").await, 2);
     let pid = session(tx.conn()).await.pid;
     tx.commit().await.unwrap();
@@ -661,7 +839,7 @@ async fn platform_tx_sees_every_tenant(pool: PgPoolOptions, connect: PgConnectOp
     tx.commit().await.unwrap();
 
     // Platform tables have no policy: a tenant transaction reads nothing from them.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(count(tx.conn(), "platform_note").await, 0);
     assert_eq!(count(tx.conn(), "tenant_db_role").await, 0);
     tx.commit().await.unwrap();
@@ -717,7 +895,11 @@ async fn pinned_role_sees_only_its_tenant(pool: PgPoolOptions, connect: PgConnec
 
     // Another tenant's binding: the pin wins, for reads and writes.
     let pinned = f.tdb.db_for(&f.tdb.database_as(&role, &password));
-    let mut tx = pinned.begin_tenant(&f.b).await.unwrap();
+    // A pinned login is not a member of kn_org_root (kn-dev spec p9/03 B1): it binds a node.
+    let mut tx = pinned
+        .begin_tenant(&f.b, NodeBinding::node(Uuid::now_v7()))
+        .await
+        .unwrap();
     assert_eq!(item_tenants(tx.conn()).await, only_a);
     let error = insert_item(tx.conn(), f.b.id().as_uuid(), "through the pin")
         .await
@@ -939,12 +1121,33 @@ async fn begin_is_one_message(pool: PgPoolOptions, connect: PgConnectOptions) {
     let mut database = f.tdb.database_via("127.0.0.1", proxy.addr.port());
     database.pool_max = 1;
     let db = f.tdb.db_for(&database);
-    db.begin_tenant(&f.a).await.unwrap().commit().await.unwrap();
+    db.begin_tenant(&f.a, NodeBinding::root("test"))
+        .await
+        .unwrap()
+        .commit()
+        .await
+        .unwrap();
 
     proxy.take();
-    let tx = db.begin_tenant(&f.a).await.unwrap();
+    let tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
+    let expected = format!(
+        "BEGIN; SELECT set_config('app.current_tenant_id', '{t}', true), \
+         set_config('app.current_org_node', '{t}', true), \
+         set_config('statement_timeout', '30000', true), \
+         set_config('idle_in_transaction_session_timeout', '60000', true); \
+         SET LOCAL ROLE kn_org_root",
+        t = f.a.id()
+    );
+    assert_eq!(sent(&proxy), [('Q', expected)]);
+    tx.commit().await.unwrap();
+
+    // Kn-dev spec p9/03 R1, R3: a non-root node, same message, no role.
+    proxy.take();
+    let node = Uuid::now_v7();
+    let tx = db.begin_tenant(&f.a, NodeBinding::node(node)).await.unwrap();
     let expected = format!(
         "BEGIN; SELECT set_config('app.current_tenant_id', '{}', true), \
+         set_config('app.current_org_node', '{node}', true), \
          set_config('statement_timeout', '30000', true), \
          set_config('idle_in_transaction_session_timeout', '60000', true)",
         f.a.id()
@@ -953,13 +1156,15 @@ async fn begin_is_one_message(pool: PgPoolOptions, connect: PgConnectOptions) {
     tx.commit().await.unwrap();
 
     proxy.take();
-    let tx = db.begin_tenant_read(&f.a).await.unwrap();
+    let tx = db.begin_tenant_read(&f.a, NodeBinding::root("test")).await.unwrap();
     let expected = format!(
         "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; \
-         SELECT set_config('app.current_tenant_id', '{}', true), \
+         SELECT set_config('app.current_tenant_id', '{t}', true), \
+         set_config('app.current_org_node', '{t}', true), \
          set_config('statement_timeout', '30000', true), \
-         set_config('idle_in_transaction_session_timeout', '60000', true)",
-        f.a.id()
+         set_config('idle_in_transaction_session_timeout', '60000', true); \
+         SET LOCAL ROLE kn_org_root",
+        t = f.a.id()
     );
     assert_eq!(sent(&proxy), [('Q', expected)]);
     tx.commit().await.unwrap();
@@ -985,13 +1190,18 @@ async fn a_dropped_begin_is_rolled_back(pool: PgPoolOptions, connect: PgConnectO
     let mut database = f.tdb.database_via("127.0.0.1", proxy.addr.port());
     database.pool_max = 1;
     let db = f.tdb.db_for(&database);
-    db.begin_tenant(&f.a).await.unwrap().commit().await.unwrap();
+    db.begin_tenant(&f.a, NodeBinding::root("test"))
+        .await
+        .unwrap()
+        .commit()
+        .await
+        .unwrap();
     proxy.take();
 
     // The BEGIN is on the wire and unanswered when its caller goes away.
     proxy.begun.store(false, Ordering::SeqCst);
     proxy.hold.store(true, Ordering::SeqCst);
-    let mut begin = Box::pin(db.begin_tenant(&f.a));
+    let mut begin = Box::pin(db.begin_tenant(&f.a, NodeBinding::root("test")));
     let mut queries = Vec::new();
     for _ in 0..200 {
         let _ = futures::poll!(begin.as_mut());
@@ -1010,7 +1220,7 @@ async fn a_dropped_begin_is_rolled_back(pool: PgPoolOptions, connect: PgConnectO
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     // The pool's one connection works, in a transaction of its own.
-    let tx = db.begin_tenant(&f.a).await.unwrap();
+    let tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.commit().await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     queries.extend(sent(&proxy).into_iter().filter(|(kind, _)| *kind == 'Q'));
@@ -1032,7 +1242,7 @@ async fn statement_timeout_cancels_and_frees_connection(pool: PgPoolOptions, con
     };
     let db = Db::connect(&database, options).unwrap();
 
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let started = Instant::now();
     let error: DbError = sqlx::query("SELECT pg_sleep(30)")
         .execute(tx.conn())
@@ -1044,7 +1254,7 @@ async fn statement_timeout_cancels_and_frees_connection(pool: PgPoolOptions, con
     drop(tx);
 
     let started = Instant::now();
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert!(
         started.elapsed() < Duration::from_secs(1),
         "the connection is free again"
@@ -1059,8 +1269,8 @@ async fn statement_timeout_cancels_and_frees_connection(pool: PgPoolOptions, con
         ..DbOptions::default()
     };
     let db = Db::connect(&database, options).unwrap();
-    let held = db.begin_tenant(&f.a).await.unwrap();
-    let error = db.begin_tenant(&f.b).await.unwrap_err();
+    let held = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
+    let error = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap_err();
     assert!(matches!(error, DbError::PoolTimeout), "{error:?}");
     drop(held);
 }
@@ -1132,10 +1342,10 @@ async fn timeouts_are_read_at_every_begin(pool: PgPoolOptions, connect: PgConnec
     });
     let db = f.db.clone().with_timeouts(provider.clone());
 
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(settings(tx.conn()).await, ("1500ms".into(), "1501ms".into()));
     tx.rollback().await.unwrap();
-    let mut tx = db.begin_tenant(&f.b).await.unwrap();
+    let mut tx = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     assert_eq!(settings(tx.conn()).await, ("3s".into(), "3001ms".into()), "per tenant");
     tx.rollback().await.unwrap();
     let mut tx = db.begin_platform("test: timeouts").await.unwrap();
@@ -1147,12 +1357,12 @@ async fn timeouts_are_read_at_every_begin(pool: PgPoolOptions, connect: PgConnec
     tx.rollback().await.unwrap();
 
     *provider.statement_ms.lock().unwrap() = 2000;
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(settings(tx.conn()).await, ("2s".into(), "2001ms".into()), "read again");
     tx.rollback().await.unwrap();
 
     // The pool it came from keeps DbOptions' defaults (Q4).
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(settings(tx.conn()).await, ("30s".into(), "1min".into()));
     tx.rollback().await.unwrap();
 }
@@ -1178,12 +1388,12 @@ async fn predicate_gives_index_scan(pool: PgPoolOptions, connect: PgConnectOptio
         plan.lines()
             .any(|line| line.contains("Index Cond") && line.contains("tenant_id = "))
     };
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let with_rls = plan(&mut tx).await;
     tx.rollback().await.unwrap();
     assert!(index_cond(&with_rls), "RLS and the predicate:\n{with_rls}");
 
-    let mut tx = predicate_only_tx(&f.db, &f.a).await.unwrap();
+    let mut tx = predicate_only_tx(&f.db, &f.a, NodeBinding::root("test")).await.unwrap();
     let predicate_only = plan(&mut tx).await;
     tx.rollback().await.unwrap();
     assert!(index_cond(&predicate_only), "the predicate alone:\n{predicate_only}");
@@ -1195,7 +1405,7 @@ async fn predicate_only_tx_isolates_by_the_predicate_alone(pool: PgPoolOptions, 
     items(&f.db, &f.a, 2).await;
     items(&f.db, &f.b, 3).await;
 
-    let mut tx = predicate_only_tx(&f.db, &f.a).await.unwrap();
+    let mut tx = predicate_only_tx(&f.db, &f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(tx.tenant(), f.a.id());
     assert_eq!(count(tx.conn(), "item").await, 5, "RLS does not apply");
     let predicate = tx.tenant_predicate(TableTenancy::Tenant);
@@ -1556,7 +1766,7 @@ async fn schema_exists(f: &Fixture, schema: &SchemaName) -> bool {
 #[sqlx::test(migrations = false)]
 async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let app_role = current_user(&mut tx).await;
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
@@ -1585,6 +1795,7 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
                 table: "orders".into(),
                 column: "customer".into(),
                 unique: false,
+                scope: crate::UniqueScope::Tenant,
             },
             DdlOp::AddColumn {
                 table: "orders".into(),
@@ -1681,7 +1892,7 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
     );
 
     // Row-level security applies to the user table: tenant b reads none of a's rows.
-    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     let rows: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {orders}")))
         .fetch_one(tx.conn())
         .await
@@ -1690,7 +1901,8 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
     tx.rollback().await.unwrap();
 
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx, &["public", f.a.data_schema().as_str()], &[])
+    let waived = untreed_in(&mut tx, &["public", f.a.data_schema().as_str()]).await;
+    check_catalog(&mut tx, &["public", f.a.data_schema().as_str()], &waived)
         .await
         .unwrap();
     tx.rollback().await.unwrap();
@@ -1701,7 +1913,7 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
 #[sqlx::test(migrations = false)]
 async fn ddl_text_array_catalog_and_values(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         let mut ops = vec![DdlOp::CreateSchema];
@@ -1760,7 +1972,7 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
     let f = fixture(pool, connect).await;
     let key = vec!["region".to_owned(), "qty".to_owned()];
     let name = names::unique_key("orders", &key);
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         let mut ops = vec![DdlOp::CreateSchema];
@@ -1779,6 +1991,7 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
             DdlOp::CreateUniqueKey {
                 table: "orders".into(),
                 columns: key.clone(),
+                scope: crate::UniqueScope::Tenant,
             },
         ]);
         for op in &ops {
@@ -1832,12 +2045,13 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
     tx.commit().await.unwrap();
 
     // The key's index drops by its columns.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         ddl.apply(&DdlOp::DropUniqueKey {
             table: "orders".into(),
             columns: key.clone(),
+            scope: crate::UniqueScope::Tenant,
         })
         .await
         .unwrap();
@@ -1855,13 +2069,14 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
 
     // Rows that already repeat a key fail the build with 23505; the session's transaction is
     // left unusable and nothing is written.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         let error = ddl
             .apply(&DdlOp::CreateUniqueKey {
                 table: "orders".into(),
                 columns: key.clone(),
+                scope: crate::UniqueScope::Tenant,
             })
             .await
             .unwrap_err();
@@ -1871,7 +2086,8 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
     assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
 
     let mut tx = f.db.begin_platform("test: catalog").await.unwrap();
-    check_catalog(&mut tx, &["public", f.a.data_schema().as_str()], &[])
+    let waived = untreed_in(&mut tx, &["public", f.a.data_schema().as_str()]).await;
+    check_catalog(&mut tx, &["public", f.a.data_schema().as_str()], &waived)
         .await
         .unwrap();
     tx.rollback().await.unwrap();
@@ -1884,7 +2100,7 @@ async fn ddl_numeric_columns_and_unique_keys(pool: PgPoolOptions, connect: PgCon
 async fn ddl_session_drop_rolls_back(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
     let db = f.single();
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let app_role = current_user(&mut tx).await;
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
@@ -1898,12 +2114,12 @@ async fn ddl_session_drop_rolls_back(pool: PgPoolOptions, connect: PgConnectOpti
     assert!(matches!(tx.commit().await, Err(DbError::DdlUnfinished)));
     assert!(!schema_exists(&f, f.a.data_schema()).await, "the DDL rolled back");
 
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(current_user(&mut tx).await, app_role);
     tx.rollback().await.unwrap();
 
     // A failed statement leaves the session's transaction poisoned too.
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         let error = ddl
@@ -1920,7 +2136,7 @@ async fn ddl_session_drop_rolls_back(pool: PgPoolOptions, connect: PgConnectOpti
 #[sqlx::test(migrations = false)]
 async fn rename_column_keeps_its_values(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
     ddl.apply(&DdlOp::CreateSchema).await.unwrap();
     for op in user_table_ops("lines") {
@@ -1959,7 +2175,7 @@ async fn rename_column_keeps_its_values(pool: PgPoolOptions, connect: PgConnectO
 #[sqlx::test(migrations = false)]
 async fn lock_table_share_is_bounded_by_the_lock_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
     ddl.apply(&DdlOp::CreateSchema).await.unwrap();
     for op in user_table_ops("lines") {
@@ -1977,7 +2193,7 @@ async fn lock_table_share_is_bounded_by_the_lock_timeout(pool: PgPoolOptions, co
     .execute(&mut writer)
     .await
     .unwrap();
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let mut ddl = tx.ddl(Duration::from_millis(200)).await.unwrap();
     let started = Instant::now();
     let error = ddl.apply(&lock).await.unwrap_err();
@@ -1987,7 +2203,7 @@ async fn lock_table_share_is_bounded_by_the_lock_timeout(pool: PgPoolOptions, co
     tx.rollback().await.unwrap();
     sqlx::raw_sql("ROLLBACK").execute(&mut writer).await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
     ddl.apply(&lock).await.unwrap();
     ddl.finish().await.unwrap();
@@ -2005,17 +2221,17 @@ async fn lock_table_share_is_bounded_by_the_lock_timeout(pool: PgPoolOptions, co
 #[sqlx::test(migrations = false)]
 async fn ddl_sessions_of_one_tenant_serialize(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut first = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut first = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let ddl = first.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
 
-    let mut second = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut second = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let started = Instant::now();
     let error = second.ddl(Duration::from_millis(200)).await.unwrap_err();
     assert!(matches!(error, DbError::LockTimeout), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(3));
     assert!(matches!(second.commit().await, Err(DbError::DdlUnfinished)));
 
-    let mut other = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut other = f.db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     other
         .ddl(Duration::from_millis(200))
         .await
@@ -2027,7 +2243,7 @@ async fn ddl_sessions_of_one_tenant_serialize(pool: PgPoolOptions, connect: PgCo
 
     ddl.finish().await.unwrap();
     first.commit().await.unwrap();
-    let mut again = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut again = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     again
         .ddl(Duration::from_millis(200))
         .await
@@ -2046,7 +2262,7 @@ async fn read_snapshot_is_repeatable_and_read_only(pool: PgPoolOptions, connect:
     items(&f.db, &f.a, 2).await;
     items(&f.db, &f.b, 1).await;
 
-    let mut read = f.db.begin_tenant_read(&f.a).await.unwrap();
+    let mut read = f.db.begin_tenant_read(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(count(read.conn(), "item").await, 2, "only the bound tenant's rows");
     // A concurrent commit after the snapshot's first statement is not seen.
     items(&f.db, &f.a, 3).await;
@@ -2056,7 +2272,7 @@ async fn read_snapshot_is_repeatable_and_read_only(pool: PgPoolOptions, connect:
     assert_eq!(sqlstate(&error), "25006", "{error:?}");
     drop(read);
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(count(tx.conn(), "item").await, 5);
     tx.commit().await.unwrap();
 }
@@ -2066,7 +2282,7 @@ async fn read_snapshot_is_repeatable_and_read_only(pool: PgPoolOptions, connect:
 async fn db_error_variants_per_sqlstate(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
     let id = items(&f.db, &f.a, 1).await[0];
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
     let error: DbError = sqlx::query("INSERT INTO item (id, tenant_id, name, updated_at) VALUES ($1, $2, 'x', now())")
         .bind(id)
@@ -2122,7 +2338,7 @@ async fn db_error_variants_per_sqlstate(pool: PgPoolOptions, connect: PgConnectO
         ),
     ];
     for (sql, is_variant, code) in cases {
-        let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+        let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
         let error: DbError = sqlx::query(AssertSqlSafe(sql))
             .execute(tx.conn())
             .await
@@ -2202,7 +2418,7 @@ async fn security_preparation_narrows_one_connection_preserving_identity_locks_a
             .await
             .unwrap();
         assert_eq!(all.len(), 2 + index);
-        let mut tenant = prepared.narrow().await.unwrap();
+        let mut tenant = prepared.narrow(NodeBinding::root("test")).await.unwrap();
         assert_eq!(tenant.id(), tx_id);
         assert_eq!(tenant.tenant(), f.a.id());
         assert!(tenant.has_security_metadata_guard());
@@ -2225,7 +2441,7 @@ async fn security_preparation_narrows_one_connection_preserving_identity_locks_a
             .await
             .unwrap();
         tenant.commit().await.unwrap();
-        let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+        let mut borrower = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
         assert!(!borrower.has_security_metadata_guard());
         let role: String = sqlx::query_scalar("SELECT current_user::text")
             .fetch_one(borrower.conn())
@@ -2255,14 +2471,14 @@ async fn view_write_declares_its_export_footprint(pool: PgPoolOptions, connect: 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let target = ExportWriteTarget::existing(f.a.clone(), ExportGuardMode::RowExclusive);
     let prepared = write.begin_with_export_guards(&f.a, &[target], deadline).await.unwrap();
-    let tx = prepared.narrow().await.unwrap();
+    let tx = prepared.narrow(NodeBinding::root("test")).await.unwrap();
     assert!(tx.has_export_write_guard());
     assert!(tx.has_ui_input_guard());
     assert!(tx.has_security_metadata_guard());
     tx.rollback().await.unwrap();
 
     let prepared = write.begin(&f.a, &[f.a.id()], deadline).await.unwrap();
-    let mut tx = prepared.narrow().await.unwrap();
+    let mut tx = prepared.narrow(NodeBinding::root("test")).await.unwrap();
     assert!(!tx.has_export_write_guard());
     assert!(tx.export_write_guard(ExportGuardMode::RowExclusive).await.is_err());
 }
@@ -2277,7 +2493,7 @@ async fn view_read_sees_a_waited_writer_and_never_writes(pool: PgPoolOptions, co
 
     // Annex G01: the reader waits behind the writer's fence, then its next statement is fresh.
     let writer = write.begin(&f.a, &[f.a.id()], deadline()).await.unwrap();
-    let mut writer = writer.narrow().await.unwrap();
+    let mut writer = writer.narrow(NodeBinding::root("test")).await.unwrap();
     assert!(writer.has_ui_input_guard());
     insert_item(writer.conn(), f.a.id().as_uuid(), "written").await.unwrap();
     let reader = tokio::spawn({
@@ -2290,7 +2506,7 @@ async fn view_read_sees_a_waited_writer_and_never_writes(pool: PgPoolOptions, co
                 .begin(&target, tokio::time::Instant::now() + Duration::from_secs(10))
                 .await
                 .unwrap();
-            let mut tx = prepared.narrow().await.unwrap();
+            let mut tx = prepared.narrow(NodeBinding::root("test")).await.unwrap();
             let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM item")
                 .fetch_one(tx.conn())
                 .await
@@ -2323,7 +2539,7 @@ async fn view_read_sees_a_waited_writer_and_never_writes(pool: PgPoolOptions, co
             .iter()
             .any(|(class, _)| *class == i64::from(crate::SECURITY_METADATA_LOCK_CLASS))
     );
-    let mut tx = prepared.narrow().await.unwrap();
+    let mut tx = prepared.narrow(NodeBinding::root("test")).await.unwrap();
     assert_eq!(tx.id(), id);
     assert!(tx.has_ui_input_guard());
     assert!(tx.has_security_metadata_guard());
@@ -2340,7 +2556,7 @@ async fn ui_input_fence_comes_first_and_excludes_global_writers(pool: PgPoolOpti
     let (read, _) = authority.view_authorities();
 
     // A late fence is refused and poisons the transaction: the caller replans outside its locks.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_shared(f.a.id()).await.unwrap();
     assert!(tx.ui_input_shared().await.is_err());
     assert!(!tx.has_security_metadata_guard());
@@ -2368,7 +2584,7 @@ async fn ui_input_fence_comes_first_and_excludes_global_writers(pool: PgPoolOpti
         .begin(&f.a, tokio::time::Instant::now() + Duration::from_secs(10))
         .await
         .unwrap();
-    let tx = next.narrow().await.unwrap();
+    let tx = next.narrow(NodeBinding::root("test")).await.unwrap();
     tx.rollback().await.unwrap();
     f.tdb.disconnect_others().await;
 }
@@ -2385,13 +2601,13 @@ async fn security_preparation_no_ddl_deadline_and_failed_guard_are_sticky(
         .begin(&f.a, &[f.a.id()], tokio::time::Instant::now() + Duration::from_secs(10))
         .await
         .unwrap()
-        .narrow()
+        .narrow(NodeBinding::root("test"))
         .await
         .unwrap();
     assert!(tx.ddl(Duration::from_secs(1)).await.is_err());
     assert!(sqlx::query("SELECT 1").execute(tx.conn()).await.is_err());
     assert!(tx.commit().await.is_err());
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.security_metadata_shared(f.a.id()).await.unwrap();
     assert!(tx.security_metadata_exclusive(f.a.id()).await.is_err());
     assert!(!tx.has_security_metadata_guard());
@@ -2405,8 +2621,8 @@ async fn security_preparation_no_ddl_deadline_and_failed_guard_are_sticky(
         .await
         .unwrap();
     assert!(sqlx::query("SELECT pg_sleep(2)").execute(tx.conn()).await.is_err());
-    assert!(tx.narrow().await.is_err());
-    let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+    assert!(tx.narrow(NodeBinding::root("test")).await.is_err());
+    let mut borrower = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     let role: String = sqlx::query_scalar("SELECT current_user::text")
         .fetch_one(borrower.conn())
         .await
@@ -2422,7 +2638,7 @@ async fn security_guards_refuse_foreign_scope_order_and_collision_upgrades(
     connect: PgConnectOptions,
 ) {
     let f = fixture(pool, connect).await;
-    let mut tenant = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tenant = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert!(tenant.security_metadata_shared(f.b.id()).await.is_err());
     assert!(tenant.commit().await.is_err());
     let low = TenantId::from_uuid(Uuid::from_u128(1)).unwrap();
@@ -2455,10 +2671,10 @@ async fn cancelled_metadata_lock_poison_prevents_commit_and_releases_pool(
     connect: PgConnectOptions,
 ) {
     let f = fixture(pool, connect).await;
-    let mut held = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut held = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     held.security_metadata_exclusive(f.a.id()).await.unwrap();
     let db = f.single();
-    let mut blocked = db.begin_tenant(&f.a).await.unwrap();
+    let mut blocked = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert!(
         tokio::time::timeout(Duration::from_millis(100), blocked.security_metadata_shared(f.a.id()))
             .await
@@ -2468,7 +2684,7 @@ async fn cancelled_metadata_lock_poison_prevents_commit_and_releases_pool(
     held.rollback().await.unwrap();
     assert!(sqlx::query("SELECT 1").execute(blocked.conn()).await.is_err());
     assert!(blocked.commit().await.is_err());
-    let mut next = db.begin_tenant(&f.a).await.unwrap();
+    let mut next = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     next.security_metadata_shared(f.a.id()).await.unwrap();
     next.rollback().await.unwrap();
 }
@@ -2492,7 +2708,7 @@ async fn security_preparation_refuses_savepoints_and_cancelled_privileged_querie
             .unwrap();
         assert!(sqlx::query(AssertSqlSafe(statement)).execute(tx.conn()).await.is_err());
         assert!(
-            tx.narrow().await.is_err(),
+            tx.narrow(NodeBinding::root("test")).await.is_err(),
             "incomplete/read-phase control cannot narrow"
         );
     }
@@ -2509,10 +2725,10 @@ async fn security_preparation_refuses_savepoints_and_cancelled_privileged_querie
         .is_err()
     );
     assert!(
-        tx.narrow().await.is_err(),
+        tx.narrow(NodeBinding::root("test")).await.is_err(),
         "cancelled preparation cannot claim completed reads"
     );
-    let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+    let mut borrower = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     assert_ne!(
         sqlx::query_scalar::<_, String>("SELECT current_user::text")
             .fetch_one(borrower.conn())
@@ -2538,12 +2754,12 @@ async fn cancelled_narrowing_after_role_reset_rolls_back_before_pool_reuse(
     assert!(
         tokio::time::timeout(
             Duration::from_millis(100),
-            preparing.narrow_after_reset(std::future::pending())
+            preparing.narrow_after_reset(NodeBinding::root("test"), std::future::pending())
         )
         .await
         .is_err()
     );
-    let mut borrower = db.begin_tenant(&f.b).await.unwrap();
+    let mut borrower = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     borrower.security_metadata_shared(f.b.id()).await.unwrap();
     let (role, binding): (String, String) =
         sqlx::query_as("SELECT current_user::text, current_setting('app.current_tenant_id')")
@@ -2648,7 +2864,7 @@ async fn labelled_platform_read_timeout_cancel_and_acquire_leave_clean_borrower(
         assert!(canceled_acquire.is_err());
         held.rollback().await.unwrap();
         assert_clean(&idle(&db).await, f.tdb.app_role());
-        let mut next = db.begin_tenant(&f.a).await.unwrap();
+        let mut next = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
         assert_eq!(session(next.conn()).await.tenant, Some(f.a.id().as_uuid().to_string()));
         next.commit().await.unwrap();
         db.close().await;
@@ -2674,7 +2890,7 @@ async fn export_snapshot_fences_before_first_query_and_retains_readonly_pool_one
     let f = fixture(pool, connect).await;
     export_guards_fixture(&f).await;
     for db in [f.single(), f.single_via_pgbouncer()] {
-        let mut seed = f.db.begin_tenant(&f.a).await.unwrap();
+        let mut seed = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
         sqlx::query("UPDATE tenant SET slug='before-export' WHERE id=$1")
             .bind(f.a.id().as_uuid())
             .execute(seed.conn())
@@ -2682,7 +2898,7 @@ async fn export_snapshot_fences_before_first_query_and_retains_readonly_pool_one
             .unwrap();
         seed.commit().await.unwrap();
         // Existing ordinary RO-RR setup SELECT establishes its snapshot before any fence.
-        let mut negative = f.db.begin_tenant_read(&f.a).await.unwrap();
+        let mut negative = f.db.begin_tenant_read(&f.a, NodeBinding::root("test")).await.unwrap();
         let mut writer = f.db.begin_platform("test: export predecessor").await.unwrap();
         writer
             .export_write_guards(
@@ -2750,7 +2966,7 @@ async fn export_snapshot_fences_before_first_query_and_retains_readonly_pool_one
         assert_eq!(privileged_rows.len(), 2);
         let id = prepared.id();
         prepared.security_metadata_shared().await.unwrap();
-        let mut narrowed = prepared.narrow().await.unwrap();
+        let mut narrowed = prepared.narrow(NodeBinding::root("test")).await.unwrap();
         assert_eq!(narrowed.id(), id);
         let scoped_rows: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant ORDER BY slug")
             .fetch_all(narrowed.conn())
@@ -2765,7 +2981,11 @@ async fn export_snapshot_fences_before_first_query_and_retains_readonly_pool_one
         assert_eq!(pid, after);
         assert_eq!(mode, "repeatable read");
         assert_eq!(readonly, "on");
-        assert_eq!(role, f.tdb.app_role());
+        assert_eq!(
+            role,
+            crate::ROOT_ROLE,
+            "a root binding narrows to kn_org_root (kn-dev spec p9/03 R4)"
+        );
         let error = sqlx::query("UPDATE tenant SET slug=slug")
             .execute(narrowed.conn())
             .await
@@ -2785,9 +3005,15 @@ async fn export_snapshot_fences_before_first_query_and_retains_readonly_pool_one
             .await
             .unwrap();
         success.security_metadata_shared().await.unwrap();
-        success.narrow().await.unwrap().commit().await.unwrap();
+        success
+            .narrow(NodeBinding::root("test"))
+            .await
+            .unwrap()
+            .commit()
+            .await
+            .unwrap();
         assert_clean(&idle(&db).await, f.tdb.app_role());
-        let mut writable = db.begin_tenant(&f.b).await.unwrap();
+        let mut writable = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
         sqlx::query("UPDATE tenant SET slug=slug WHERE id=$1")
             .bind(f.b.id().as_uuid())
             .execute(writable.conn())
@@ -2819,14 +3045,17 @@ async fn export_snapshot_cancellation_and_deadline_leave_clean_pool_one(
             .await
             .is_err()
         );
-        assert!(prepared.narrow().await.is_err(), "cancelled SELECT cannot narrow");
+        assert!(
+            prepared.narrow(NodeBinding::root("test")).await.is_err(),
+            "cancelled SELECT cannot narrow"
+        );
         assert_clean(&idle(&db).await, f.tdb.app_role());
         let mut prepared = authority.begin(&f.a, deadline()).await.unwrap();
         prepared.security_metadata_shared().await.unwrap();
         assert!(
             tokio::time::timeout(
                 Duration::from_millis(30),
-                prepared.narrow_after_reset(std::future::pending())
+                prepared.narrow_after_reset(NodeBinding::root("test"), std::future::pending())
             )
             .await
             .is_err()
@@ -2850,7 +3079,7 @@ async fn export_snapshot_cancellation_and_deadline_leave_clean_pool_one(
                 .await
                 .is_err()
         );
-        assert!(prepared.narrow().await.is_err());
+        assert!(prepared.narrow(NodeBinding::root("test")).await.is_err());
         assert_clean(&idle(&db).await, f.tdb.app_role());
         db.close().await;
     }
@@ -2890,7 +3119,7 @@ async fn export_writer_footprints_precede_metadata_and_never_upgrade(pool: PgPoo
     assert!(!outside.has_export_write_guard(&f.b));
     assert!(outside.security_metadata_exclusive(f.b.id()).await.is_err());
     assert!(outside.commit().await.is_err());
-    let mut foreign = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut foreign = f.db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     foreign.export_write_guard(ExportGuardMode::RowExclusive).await.unwrap();
     foreign.security_metadata_exclusive(f.b.id()).await.unwrap();
     foreign.rollback().await.unwrap();
@@ -2906,7 +3135,7 @@ async fn export_writer_footprints_precede_metadata_and_never_upgrade(pool: PgPoo
         .await
         .unwrap();
     let id = prepared.id();
-    let mut tenant = prepared.narrow().await.unwrap();
+    let mut tenant = prepared.narrow(NodeBinding::root("test")).await.unwrap();
     assert_eq!(tenant.id(), id);
     let locks:(bool,bool)=sqlx::query_as("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation=$1::regclass AND mode='AccessExclusiveLock' AND granted),EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation='public.kn_export_catalog_guard'::regclass AND mode='RowExclusiveLock' AND granted)")
         .bind(format!("{}._kn_export_snapshot_guard",f.a.data_schema().as_str())).fetch_one(tenant.conn()).await.unwrap();
@@ -2971,7 +3200,7 @@ async fn export_destructive_writer_waits_at_prefix_without_holding_metadata(
     };
     let (preparing, ()) = tokio::join!(start, release);
     let preparing = preparing.unwrap();
-    let mut tenant = preparing.narrow().await.unwrap();
+    let mut tenant = preparing.narrow(NodeBinding::root("test")).await.unwrap();
     assert!(tenant.has_security_metadata_guard());
     sqlx::query("UPDATE tenant SET slug=slug WHERE id=$1")
         .bind(f.a.id().as_uuid())
@@ -3031,7 +3260,7 @@ async fn export_cancelled_utility_lock_waits_release_privileged_checkout(
             }
             writer.rollback().await.unwrap();
             assert_clean(&idle(&db).await, f.tdb.app_role());
-            let mut next = db.begin_tenant(&f.b).await.unwrap();
+            let mut next = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
             assert_eq!(session(next.conn()).await.tenant, Some(f.b.id().to_string()));
             next.rollback().await.unwrap();
         }
@@ -3155,7 +3384,7 @@ async fn assert_apply_waits(f: &Fixture, holder: crate::PlatformTx<'_>, waits: &
     let (preparing, ()) = tokio::join!(start, observe);
     preparing
         .unwrap()
-        .narrow_for_apply()
+        .narrow_for_apply(NodeBinding::root("test"))
         .await
         .unwrap()
         .rollback()
@@ -3250,7 +3479,7 @@ async fn share_is_refused_on_a_tenant_guard(pool: PgPoolOptions, connect: PgConn
     assert!(!tx.has_export_write_guard(&f.a));
     assert!(tx.commit().await.is_err());
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let error = tx.export_write_guard(ExportGuardMode::Share).await.unwrap_err();
     assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
     assert!(tx.commit().await.is_err());
@@ -3434,7 +3663,7 @@ async fn narrow_for_apply_keeps_ddl_on_one_connection(pool: PgPoolOptions, conne
             .fetch_one(preparing.conn())
             .await
             .unwrap();
-        let mut tx = preparing.narrow_for_apply().await.unwrap();
+        let mut tx = preparing.narrow_for_apply(NodeBinding::root("test")).await.unwrap();
         assert_eq!(tx.id(), id);
         assert_eq!(tx.tenant(), f.a.id());
         assert!(tx.has_security_metadata_guard());
@@ -3459,7 +3688,7 @@ async fn narrow_for_apply_keeps_ddl_on_one_connection(pool: PgPoolOptions, conne
         tx.commit().await.unwrap();
 
         // The pool's one connection comes back clean.
-        let mut next = db.begin_tenant(&f.b).await.unwrap();
+        let mut next = db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
         assert_ne!(current_user(&mut next).await, "kn_platform");
         assert_eq!(lock_timeout(next.conn()).await, "0");
         next.rollback().await.unwrap();
@@ -3478,14 +3707,14 @@ async fn each_narrowing_refuses_the_other_program(pool: PgPoolOptions, connect: 
         .begin_apply(&f.a, Duration::from_secs(2), soon(Duration::from_secs(10)))
         .await
         .unwrap();
-    let error = preparing.narrow().await.unwrap_err();
+    let error = preparing.narrow(NodeBinding::root("test")).await.unwrap_err();
     assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
 
     let preparing = authority
         .begin(&f.a, &[f.a.id()], soon(Duration::from_secs(10)))
         .await
         .unwrap();
-    let error = preparing.narrow_for_apply().await.unwrap_err();
+    let error = preparing.narrow_for_apply(NodeBinding::root("test")).await.unwrap_err();
     assert!(matches!(error, DbError::SecurityBoundary(_)), "{error:?}");
 
     // Both refusals rolled back: the locks are free, and plain narrow still has no DDL.
@@ -3493,7 +3722,7 @@ async fn each_narrowing_refuses_the_other_program(pool: PgPoolOptions, connect: 
         .begin(&f.a, &[f.a.id()], soon(Duration::from_secs(10)))
         .await
         .unwrap()
-        .narrow()
+        .narrow(NodeBinding::root("test"))
         .await
         .unwrap();
     let error = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap_err();
@@ -3506,7 +3735,7 @@ async fn each_narrowing_refuses_the_other_program(pool: PgPoolOptions, connect: 
 #[sqlx::test(migrations = false)]
 async fn ddl_under_an_elapsed_deadline_fails_and_poisons(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.bound_security_deadline(soon(Duration::from_millis(50))).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let error = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap_err();
@@ -3516,7 +3745,7 @@ async fn ddl_under_an_elapsed_deadline_fails_and_poisons(pool: PgPoolOptions, co
     assert!(tx.commit().await.is_err());
 
     // Inside an open session: apply fails, and nothing clears the poison.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.bound_security_deadline(soon(Duration::from_millis(300))).unwrap();
     let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
     ddl.apply(&DdlOp::CreateSchema).await.unwrap();
@@ -3529,9 +3758,9 @@ async fn ddl_under_an_elapsed_deadline_fails_and_poisons(pool: PgPoolOptions, co
     assert!(tx.commit().await.is_err());
 
     // Waiting for the DDL lock ends at the deadline, not at the longer lock timeout.
-    let mut holder = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut holder = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let held = holder.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.bound_security_deadline(soon(Duration::from_millis(200))).unwrap();
     let started = Instant::now();
     assert!(tx.ddl(Duration::from_secs(60)).await.is_err());
@@ -3551,7 +3780,7 @@ async fn finish_restores_the_lock_budget_in_force(pool: PgPoolOptions, connect: 
         .begin_apply(&f.a, Duration::from_secs(2), soon(Duration::from_secs(20)))
         .await
         .unwrap()
-        .narrow_for_apply()
+        .narrow_for_apply(NodeBinding::root("test"))
         .await
         .unwrap();
     let before = lock_timeout(tx.conn()).await;
@@ -3563,7 +3792,7 @@ async fn finish_restores_the_lock_budget_in_force(pool: PgPoolOptions, connect: 
     tx.rollback().await.unwrap();
 
     // A deadline set on an ordinary transaction finds no budget, and restores that.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     sqlx::query("SET LOCAL lock_timeout = '1234ms'")
         .execute(tx.conn())
         .await
@@ -3579,7 +3808,7 @@ async fn finish_restores_the_lock_budget_in_force(pool: PgPoolOptions, connect: 
     tx.rollback().await.unwrap();
 
     // Without a deadline, the session ends on the default, as it always has.
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     sqlx::query("SET LOCAL lock_timeout = '1234ms'")
         .execute(tx.conn())
         .await
@@ -3615,7 +3844,7 @@ async fn public_target_lock_contends_across_tenants(pool: PgPoolOptions, connect
             .begin_apply(&f.a, timeout, deadline)
             .await
             .unwrap()
-            .narrow_for_apply()
+            .narrow_for_apply(NodeBinding::root("test"))
             .await
             .unwrap();
         let mut ddl = first.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
@@ -3626,7 +3855,7 @@ async fn public_target_lock_contends_across_tenants(pool: PgPoolOptions, connect
             .begin_apply(&f.b, timeout, deadline)
             .await
             .unwrap()
-            .narrow_for_apply()
+            .narrow_for_apply(NodeBinding::root("test"))
             .await
             .unwrap();
         let mut other = second.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
@@ -3641,7 +3870,7 @@ async fn public_target_lock_contends_across_tenants(pool: PgPoolOptions, connect
         first.commit().await.unwrap();
 
         // The commit released it; the rollback left the one connection usable.
-        let mut second = second_db.begin_tenant(&f.b).await.unwrap();
+        let mut second = second_db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
         let mut other = second.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         other.lock_public_targets(timeout).await.unwrap();
         other.finish().await.unwrap();
@@ -3655,7 +3884,7 @@ async fn public_target_lock_contends_across_tenants(pool: PgPoolOptions, connect
 #[sqlx::test(migrations = false)]
 async fn public_target_timeout_governs_later_apply_until_finish(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut setup = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut setup = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let mut ddl = setup.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
     ddl.apply(&DdlOp::CreateSchema).await.unwrap();
     for op in user_table_ops("shared") {
@@ -3670,7 +3899,7 @@ async fn public_target_timeout_governs_later_apply_until_finish(pool: PgPoolOpti
     let lock = format!("LOCK TABLE {}.shared IN ACCESS SHARE MODE", f.a.data_schema().as_str());
     reader.execute(AssertSqlSafe(lock)).await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tx.bound_security_deadline(soon(Duration::from_secs(30))).unwrap();
     let mut ddl = tx.ddl(Duration::from_secs(20)).await.unwrap();
     ddl.lock_public_targets(Duration::from_millis(200)).await.unwrap();
@@ -3764,7 +3993,7 @@ async fn template_copies_are_migrated_isolated_and_keep_the_role_contract(
     for tdb in [&first, &second] {
         let db = tdb.db();
         let a = tenant(&db, "a").await;
-        let mut tx = db.begin_tenant(&a).await.unwrap();
+        let mut tx = db.begin_tenant(&a, NodeBinding::root("test")).await.unwrap();
         let role: String = sqlx::query_scalar("SELECT session_user::text")
             .fetch_one(tx.conn())
             .await
@@ -3892,7 +4121,7 @@ async fn lock_row_within_is_bounded_and_restores(pool: PgPoolOptions, connect: P
     let f = fixture(pool, connect).await;
     let id = items(&f.db, &f.a, 1).await[0];
 
-    let mut holder = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut holder = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     sqlx::query("SELECT 1 FROM item WHERE tenant_id = $1 AND id = $2 FOR SHARE")
         .bind(f.a.id().as_uuid())
         .bind(id)
@@ -3900,7 +4129,7 @@ async fn lock_row_within_is_bounded_and_restores(pool: PgPoolOptions, connect: P
         .await
         .unwrap();
 
-    let mut waiter = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut waiter = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let started = Instant::now();
     let error = waiter
         .lock_row_within(Duration::from_millis(200), LOCK, id)
@@ -3912,7 +4141,7 @@ async fn lock_row_within_is_bounded_and_restores(pool: PgPoolOptions, connect: P
     waiter.rollback().await.unwrap();
     holder.commit().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let before: String = sqlx::query_scalar("SELECT current_setting('lock_timeout')")
         .fetch_one(tx.conn())
         .await
@@ -3951,7 +4180,7 @@ async fn export_write_guard_within_is_bounded_and_restores(pool: PgPoolOptions, 
         )
         .await
         .unwrap();
-    let mut waiter = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut waiter = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let started = Instant::now();
     let error = waiter
         .export_write_guard_within(ExportGuardMode::RowExclusive, Duration::from_millis(200))
@@ -3964,7 +4193,7 @@ async fn export_write_guard_within_is_bounded_and_restores(pool: PgPoolOptions, 
     waiter.rollback().await.unwrap();
     holder.rollback().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let before = lock_timeout(tx.conn()).await;
     tx.export_write_guard_within(ExportGuardMode::RowExclusive, Duration::from_millis(200))
         .await
@@ -3986,7 +4215,7 @@ async fn export_write_guard_within_is_bounded_and_restores(pool: PgPoolOptions, 
 #[sqlx::test(migrations = false)]
 async fn savepoints_undo_their_own_part(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let tenant = tx.tenant_predicate(TableTenancy::Tenant).value();
     insert_item(tx.conn(), tenant, "kept").await.unwrap();
 
@@ -4014,7 +4243,7 @@ async fn savepoints_undo_their_own_part(pool: PgPoolOptions, connect: PgConnectO
     // The outer savepoint was consumed by the refused call; the transaction still commits it.
     tx.commit().await.unwrap();
 
-    let mut read = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut read = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     assert_eq!(count(read.conn(), "item").await, 2, "kept and released");
     read.commit().await.unwrap();
 }
@@ -4033,7 +4262,7 @@ async fn bounded_statements_time_out_in_the_database(pool: PgPoolOptions, connec
         ..DbOptions::default()
     };
     let db = Db::connect(&database, options).unwrap();
-    let mut tx = db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
 
     tx.bound_statements(Some(tokio::time::Instant::now() + Duration::from_millis(300)))
         .await
@@ -4082,7 +4311,7 @@ async fn org_tree_lock_is_its_own_class(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(crate::org_tree_lock_key(f_id()), crate::ddl::ddl_lock_key(f_id()));
     let f = fixture(pool, connect).await;
 
-    let mut holder = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut holder = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     holder.lock_org_tree(Duration::from_secs(1)).await.unwrap();
     // Re-entrant in the same transaction.
     holder.lock_org_tree(Duration::from_secs(1)).await.unwrap();
@@ -4098,18 +4327,18 @@ async fn org_tree_lock_is_its_own_class(pool: PgPoolOptions, connect: PgConnectO
     );
 
     // Another tenant's tree is free.
-    let mut other = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut other = f.db.begin_tenant(&f.b, NodeBinding::root("test")).await.unwrap();
     other.lock_org_tree(Duration::from_millis(200)).await.unwrap();
     other.rollback().await.unwrap();
 
     // The same tenant's DDL lock is another class: a DDL session opens beside the tree lock.
-    let mut ddl = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut ddl = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let session = ddl.ddl(Duration::from_millis(200)).await.unwrap();
     session.finish().await.unwrap();
     ddl.rollback().await.unwrap();
 
     // The same tenant's tree waits, and a wait past the timeout is LockTimeout.
-    let mut waiter = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut waiter = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     let started = Instant::now();
     let error = waiter.lock_org_tree(Duration::from_millis(200)).await.unwrap_err();
     assert!(matches!(error, DbError::LockTimeout), "{error:?}");
@@ -4120,12 +4349,12 @@ async fn org_tree_lock_is_its_own_class(pool: PgPoolOptions, connect: PgConnectO
 
     // Released at commit.
     holder.commit().await.unwrap();
-    let mut next = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut next = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     next.lock_org_tree(Duration::from_millis(200)).await.unwrap();
     next.rollback().await.unwrap();
 
     // A platform writer of tenant A takes the same lock.
-    let mut tenant_holder = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tenant_holder = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     tenant_holder.lock_org_tree(Duration::from_secs(1)).await.unwrap();
     let mut platform = f.db.begin_platform("test: tree lock").await.unwrap();
     let error = platform
@@ -4146,7 +4375,7 @@ fn f_id() -> TenantId {
 #[sqlx::test(migrations = false)]
 async fn org_tree_lock_restores_lock_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     sqlx::query("SET LOCAL lock_timeout = '7s'")
         .execute(tx.conn())
         .await
@@ -4182,7 +4411,7 @@ async fn org_tree_lock_restores_lock_timeout(pool: PgPoolOptions, connect: PgCon
 #[sqlx::test(migrations = false)]
 async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = fixture(pool, connect).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, NodeBinding::root("test")).await.unwrap();
     {
         let mut ddl = tx.ddl(DDL_LOCK_TIMEOUT).await.unwrap();
         let mut ops = vec![DdlOp::CreateSchema];
@@ -4241,3 +4470,7 @@ async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: Pg
     );
     platform.rollback().await.unwrap();
 }
+
+mod binding;
+mod migrate;
+mod reach;

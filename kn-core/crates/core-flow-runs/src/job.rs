@@ -36,7 +36,11 @@ impl FlowRunJob {
         let transient = |e: &dyn std::fmt::Display| TypeFailure::Transient(e.to_string());
         let refused = |code: &'static str, detail: String| TypeFailure::Refused { code, detail };
         let limits = RunLimits::of(&self.settings, run.tenant.id()).await;
-        let mut tx = self.db.begin_tenant(run.tenant).await.map_err(|e| transient(&e))?;
+        let mut tx = self
+            .db
+            .begin_tenant(run.tenant, kn_db::NodeBinding::root("core-flow-runs:job"))
+            .await
+            .map_err(|e| transient(&e))?;
         // A repeated attempt after its commit: the flow run exists.
         if let Some(existing) = store::run_of_job(&mut tx, run.run_id)
             .await

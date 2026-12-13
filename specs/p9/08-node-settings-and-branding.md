@@ -1,6 +1,6 @@
 # P9.08 — Node settings and branding
 
-> **Status:** ✅ Built (2026-12-13; kn-core migration 0131, kn-notify 0011, kn-sdk-rust 0.46.0). Spec reviewed (2026-12-13). Craig decided §5 Q1–Q4 as recommended ("accept all
+> **Status:** ✅ Built (2026-12-13; kn-core migration 0134, kn-notify 0011, kn-sdk-rust 0.46.0). Spec reviewed (2026-12-13). Craig decided §5 Q1–Q4 as recommended ("accept all
 > seven", 2026-12-13, with p9/03's Q1–Q3). The reviewer bot reviewed it at `131177c5d` (1 blocker,
 > 13 should fix, 14 nits); every finding is answered (§9).
 > **Security slice:** it changes what kn-identity's pages and kn-notify's mail show, the settings
@@ -60,9 +60,9 @@ details, only on these four points. If slice 03 decides otherwise, the slice bui
 - **A2.** A bound caller can read its own node path. If slice 03 puts `org_node_reach` on
   `org_node` or `org_node_closure`, which would hide a node's ancestors from it, the path read
   (C4) runs where 02 R26 reads the assignment, before the reach applies.
-- **A3.** Writes of `setting-values`, `ui-themes` and `ui-messages` are `root-only` under slice
-  04's `x-kn-tree`. Until slice 04, 02 R28's edge allow-list already refuses every admin route to
-  a non-root binding.
+- **A3.** Writes of `setting-values` (`/api/admin/setting-values`) are `root-only` under slice
+  04's `x-kn-tree`. Writes of `ui-themes` and `ui-messages` are record operations (`reach`),
+  refused at a node by their collections' `treeScope: root` (03 R13, R36).
 - **A4.** Core's internal routes that take an explicit node (R14, R18, R21) read in a tenant
   transaction that sees the whole tree, as platform infrastructure acting for one tenant, the way
   they read today.
@@ -103,7 +103,7 @@ calls (DC), slices 01 and 02, or the Kelta Next spec whose job it extends.
 
 | # | Rule | Reference |
 |---|---|---|
-| R10 | **The caller's context carries its node path.** Every settings read core makes for a caller, `GET /api/me/settings` and `/{key}` included, resolves with the caller's profile, its user values where they apply today, and the node path of its bound node (`nid`, 02 R26). The manifest's `theme` is the effective `ui.theme.active` at that context. On `/api/me/**`, a value from a node reports `source` `{scope: "org-node"}` without `scopeId`, so a caller never learns an ancestor's id. kn-edge's `NON_ROOT_ROUTES` gains `GET /api/me/settings/*` (p9/08), which reads only the caller's own values, so a non-root binding reaches `/{key}` as it reaches the list. | DC 10, 02 R28 |
+| R10 | **The caller's context carries its node path.** Every settings read core makes for a caller, `GET /api/me/settings` and `/{key}` included, resolves with the caller's profile, its user values where they apply today, and the node path of its bound node (`nid`, 02 R26). The manifest's `theme` is the effective `ui.theme.active` at that context. On `/api/me/**`, a value from a node reports `source` `{scope: "org-node"}` without `scopeId`, so a caller never learns an ancestor's id. `GET /api/me/settings/{key}` reads only the caller's own values and is tagged `self` by slice p9/04 (in the tree table already), so a non-root binding reaches `/{key}` as it reaches the list. | DC 10, 02 R28 |
 | R11 | **Message sets.** A `ui-messages` row gains the optional attribute `messageSet` (null: the base catalog; else `^[a-z][a-z0-9-]*$`, ≤ 100), part of its natural key (`key`, `locale`, `messageSet`). A set row may carry any key the base catalog has, at any locale, or a key the tenant may create (`tenant.`, `label.`), under today's `ui-message-rules` (placeholders kept, the `identity` area for kn-identity only). Resolution: for each key, the most specific locale of the caller's effective `ui.messages.set` that has a row, else the base catalog's as today. A set that has no rows is no set. `GET /api/ui/messages` and the manifest's `messagesVersion` and label overlay use the caller's set. **Every reader of `ui_message` names the set it reads**: a base read adds `message_set IS NULL`, a set read `message_set = $set`. The readers are `core-authz` `ui_messages.rs` (`ROWS`), `core-authz` `internal/sign_in.rs` (`message_rows`), `kn-core` `config_git.rs` (`message`) and `metric_definitions.rs` (through the query engine), and the PR's scan test lists them, so a set's copy never reaches a caller outside its nodes. The unique index keeps today's name and `lower(locale)`: `ui_message_tenant_id_key_locale_key` on `(tenant_id, key, lower(locale), message_set) NULLS NOT DISTINCT`. `messageSet` joins `ui-messages`' `naturalKey` and `immutableFields`. | spec p2/41 → Copy |
 | R12 | **The home route.** The manifest's `home` is the caller's effective `ui.home.route` when that route has no path parameters and is visible, enabled and openable for the caller; else today's rule (`core.app` for `INTERNAL`, `core.portal` for `PORTAL`, spec p5/10 C15). So a node can send its portal users and its internal users to one route, and a route a caller cannot open never strands them. | spec p5/10 C15 |
 | R13 | **The shell brands with the node.** kn-shell's `Brand` uses the effective `ui.brand.name` from `/api/me/settings` for the logo's `alt` and the name shown without a logo, else the workspace name, as today. After every boot it stores the bound node in `localStorage` `kelta_org_node:<slug>`: the node's id for a non-root binding, nothing for a root binding. Every authorization request the shell starts (sign-in, re-authentication, `prompt=select_account`) sends `kn_org_node` with the stored id when there is one. A switch reboots (02 C16), which loads everything at the new node and rewrites the stored node and the first-paint theme (`kelta_theme:<slug>`). Sign-out keeps the stored node (C9). | spec p2/23 → Shell, 02 C16 |
@@ -256,11 +256,11 @@ PR may rename them by updating this table.
 | R3 | `node-settings.spec.ts › a node value names one node of the tenant`, `node-settings.spec.ts › a key without the org-node scope is refused`, `node-settings.spec.ts › a theme a node value names is not deleted`; `kn_core::authz_it::node_settings::a_node_value_names_one_node_below_the_root`, `…::a_second_value_at_the_node_conflicts`, `…::org_node_id_is_immutable`, `…::a_route_a_node_value_names_is_in_use`, `…::a_theme_a_node_value_names_is_in_use`, `core_settings::node_guards::tests::branding_references_restrict` | black-box; kn-core DB tests |
 | R4 | `node-settings.spec.ts › a move changes what the subtree inherits`, `node-settings.spec.ts › a node with values is not deleted`; `kn_core::authz_it::node_settings::a_node_with_values_is_in_use`, `kn_core::schema::tests::a_node_with_values_is_not_deleted_by_sql` | black-box; kn-core DB tests |
 | R5 | `node-settings.spec.ts › the preview lists the node chain`, `node-settings.spec.ts › a node value is inherited by its subtree and not by its siblings` (`filter[orgNodeId]`); `kn_core::authz_it::node_settings::the_preview_lists_the_node_chain` | black-box; kn-core DB test |
-| R6 | `node-settings.spec.ts › a member cannot write a node value` (needs `MEMBER_TOKEN`), `branding.spec.ts › an administrator bound at a node cannot write a node value`; `kn_edge_core::tree_guard::tests::setting_values_are_not_on_the_allow_list` | black-box; kn-edge unit test |
+| R6 | `node-settings.spec.ts › a member cannot write a node value` (needs `MEMBER_TOKEN`), `branding.spec.ts › an administrator bound at a node cannot write a node value`; `kn_edge_core::tree_guard::tests::admits_by_the_contract_tag` (p9/04: the writes are `root-only`) | black-box; kn-edge unit test |
 | R7, C14 | `core_metadata::config::tests::node_rows_are_not_tree_items` (two nodes' values of one key: no tree item, no graph node), `kn_core::authz_it::config_export::export_leaves_node_values_out`; `metadata-contract` round trip leaves them out | kn-core unit and DB tests; `metadata-contract/` |
 | R8 | `kn_settings::cache::tests::node_values_live_in_the_tenant_snapshot`, `…::a_node_value_write_drops_the_snapshot` | kn-sdk-rust unit tests |
 | R9 | `core_settings::seed::tests::branding_keys_take_the_org_node_scope`; kn-notify `settings::tests::from_name_takes_the_org_node_scope` | kn-core and kn-notify unit tests |
-| R10, C4 | `branding.spec.ts › a caller bound at a node loads its node's values` (no `scopeId` in the source), `branding.spec.ts › the manifest's theme and home are the node's`; `kn_core::authz_it::node_settings::a_root_binding_reads_no_path`, `…::the_path_is_nearest_first_without_the_root`, `…::me_hides_the_node_scope_id` (that the path is read once per request is by construction: the manifest reads it once in its transaction, and no outside test can count the reads); `kn_edge_core::tree_guard::tests::me_settings_key_is_on_the_allow_list` | black-box; kn-core DB tests; kn-edge unit test |
+| R10, C4 | `branding.spec.ts › a caller bound at a node loads its node's values` (no `scopeId` in the source), `branding.spec.ts › the manifest's theme and home are the node's`; `kn_core::authz_it::node_settings::a_root_binding_reads_no_path`, `…::the_path_is_nearest_first_without_the_root`, `…::me_hides_the_node_scope_id` (that the path is read once per request is by construction: the manifest reads it once in its transaction, and no outside test can count the reads); `kn_edge_core::tree_guard::tests::admits_by_the_contract_tag` (the operation is `x-kn-tree: self`, slice p9/04) | black-box; kn-core DB tests; kn-edge unit test |
 | R11, C6 | `branding.spec.ts › a node's message set overrides the base copy`; `core_metadata::ui_messages::tests::a_set_row_falls_back_to_the_base_per_key`, `…::set_rows_keep_the_area_rules`, `…::an_empty_set_is_no_set`; `kn_core::scans::ui_message_readers_name_the_set` (every reader listed in R11), `kn_core::schema::tests::ui_message_set_unique_ignores_locale_case` | black-box; kn-core unit, scan and DB tests |
 | R12 | `branding.spec.ts › the manifest's theme and home are the node's`; `core_api::ui_manifest::tests::a_home_the_caller_cannot_open_falls_back`, `…::a_home_with_path_parameters_falls_back` | black-box; kn-core unit test |
 | R13, C9 | `kn-shell src/chrome/parts.test.tsx › Brand uses ui.brand.name`, `src/boot/machine.test.ts › boot stores the bound node, and clears it at the root`, `src/auth/login.test.ts › authorization sends kn_org_node when one is stored`, `…› sign-out keeps the stored node` | kn-shell unit tests (vitest) |
@@ -303,8 +303,8 @@ kn-protocol, in the implementation PR:
 
 kn-core's own package: `metadata/system/platform/setting-definitions.json` (`ui.theme.active`'s
 scopes, the three new keys), `metadata/system/collections/setting-values.json` (`nodeField`) and
-`ui-messages.json` (`messageSet` in `naturalKey` and `immutableFields`). kn-edge's
-`NON_ROOT_ROUTES` gains `GET /api/me/settings/*` (R10).
+`ui-messages.json` (`messageSet` in `naturalKey` and `immutableFields`). Slice p9/04's
+`self` tag on `GET /api/me/settings/{key}` already admits it (R10).
 
 ## 8. Docs to update
 
@@ -356,7 +356,7 @@ Security slice: the reviewer bot reviewed this spec and its cases at `131177c5d`
 | S9 | R6's root-only write has no black-box case | **Accepted.** New case: a System Administrator bound at a customer is refused (`403`) and writes no row. |
 | S10 | The branding cases race settings propagation across core replicas | **Accepted.** Every read after a write polls with `until`, and each case mints its tokens once. |
 | S11 | R4's cascade cannot run in the delete's transaction through the pipeline | **Accepted, the simpler fix.** A node with values is `409 IN_USE` (R4), as assignments and records hold a node; slice 12's purge removes them. The case is `a node with values is not deleted`. |
-| S12 | `GET /api/me/settings/{key}` is not on the non-root allow-list | **Accepted.** `NON_ROOT_ROUTES` gains `GET /api/me/settings/*` (R10, §7), with a kn-edge unit test. |
+| S12 | `GET /api/me/settings/{key}` is not on the non-root allow-list | **Accepted.** The operation is tagged `x-kn-tree: self`; slice p9/04 replaced `NON_ROOT_ROUTES` with that tag (R10, §7), and kn-edge's `admits_by_the_contract_tag` covers it. |
 | S13 | R17 names no read of the default node; the intent's node must be frozen | **Partly accepted.** `user-lookup.v1`'s `assignments` already carry `lastUsedAt` and `createdAt` (since 02), so R17 names that read. `immutable_delivery_identity` freezes `org_node_id` (R17, §3), with a test. |
 | N1 | A1's label differs from 03's draft (`treeScope: root`) | **Accepted.** A1 reworded; its effect is unchanged. |
 | N2 | C1 cites an `x-kn-ref` scope limit that does not exist | **Accepted.** C1 says the two credential checks stay as they are. |

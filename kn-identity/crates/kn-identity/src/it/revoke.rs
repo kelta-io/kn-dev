@@ -434,7 +434,11 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     let state = &s.h.state;
     let scope = crate::store::scope(s.tenant_id());
 
-    let mut tx = state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     let mut revocations = Revocations::new();
     let count = revocations
@@ -453,7 +457,11 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     assert!(s.queued().await.is_empty(), "a rollback leaves no marker");
     assert_eq!(s.live_grants(ada.user_id).await, 1, "and revokes nothing");
 
-    let mut tx = state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     let mut revocations = Revocations::new();
     revocations
@@ -474,7 +482,11 @@ async fn markers_are_enqueued_in_the_revoking_tx(pool: PgPoolOptions, connect: P
     assert_eq!(s.marker_subjects().await, expected);
     assert_eq!(s.revoke_reasons(ada.user_id).await, ["client-revoke"]);
 
-    let mut tx = state.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
     let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();
     let again = Revocations::new()
         .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::SignOut)
@@ -501,7 +513,7 @@ async fn assignment_and_node_selectors(pool: PgPoolOptions, connect: PgConnectOp
             let mut tx =
                 s.h.state
                     .db
-                    .begin_tenant(&crate::store::scope(s.tenant_id()))
+                    .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
                     .await
                     .unwrap();
             let lock = sql::lock_user(&mut tx, ada.user_id).await.unwrap();

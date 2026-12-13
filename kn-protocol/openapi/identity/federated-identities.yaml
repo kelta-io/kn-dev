@@ -28,6 +28,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       description: The user's federated identities, oldest first.
       parameters:
       - $ref: '#/components/parameters/slug'
@@ -81,6 +82,7 @@ paths:
       x-kn-agent: {expose: never, reason: caller-credential}
       x-kn-jsonapi: true
       x-kn-caller: member
+      x-kn-tree: {scope: self}
       description: 'Removes the link. The sessions it opened end (with the edge''s revocation markers),
 
         under the user''s lock, so a federated sign-in racing the delete cannot keep a session of

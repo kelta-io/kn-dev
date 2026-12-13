@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AGENT_OUT, OUT, agentProblems, classifyParameter, lintDocument, lintRepo, outputs, staleOutputs } from './jsonapi-lint.mjs'
+import { AGENT_OUT, OUT, TREE_OUT, agentProblems, classifyParameter, lintDocument, lintRealtime, lintRepo, outputs, staleOutputs, treeProblems, treeState } from './jsonapi-lint.mjs'
 
 const FILE = 'openapi/core/lint-test.yaml'
 const DOC = '../../schemas/jsonapi/document.schema.json#/$defs'
@@ -22,6 +22,7 @@ function document(change = () => {}) {
         get: {
           operationId: 'listWidgets',
           'x-kn-caller': 'member',
+          'x-kn-tree': { scope: 'reach' },
           'x-kn-agent': { expose: 'tool', tier: 'read', gate: 'none' },
           parameters: [
             { name: 'page[number]', in: 'query', schema: { type: 'string' } },
@@ -41,6 +42,7 @@ function document(change = () => {}) {
         post: {
           operationId: 'createWidget',
           'x-kn-caller': 'admin',
+          'x-kn-tree': { scope: 'root-only', until: 'p9/06' },
           'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' },
           requestBody: json({ type: 'object' }),
           responses: {
@@ -58,6 +60,7 @@ function document(change = () => {}) {
         delete: {
           operationId: 'deleteWidget',
           'x-kn-caller': 'platform',
+          'x-kn-tree': { scope: 'root-only' },
           'x-kn-agent': { expose: 'never', reason: 'platform' },
           responses: { 204: { description: 'Deleted.' }, 404: error },
         },
@@ -114,6 +117,7 @@ test('a PUT fails', () => {
     doc.paths['/api/widgets/{id}'].put = {
       operationId: 'putWidget',
       'x-kn-caller': 'member',
+      'x-kn-tree': { scope: 'root-only' },
       'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' },
       requestBody: json({ type: 'object' }),
       responses: { 200: { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) } },
@@ -157,7 +161,8 @@ test('a 204 with content and a missing x-kn-caller fail', () => {
     del.responses[204] = { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) }
     delete del['x-kn-caller']
   })
-  assert.deepEqual(rules(result).sort(), ['caller', 'no-content'])
+  // An operation without x-kn-caller is public or self (kn-dev spec p9/04 R3 (a)), so the tag fails too.
+  assert.deepEqual(rules(result).sort(), ['caller', 'no-content', 'tree'])
 })
 
 test('a 304 is valid only without a body', () => {
@@ -176,11 +181,11 @@ test('a 304 is valid only without a body', () => {
 
 test('a route outside /api is linted only with x-kn-jsonapi', () => {
   const plain = document((doc) => {
-    doc.paths['/{slug}/token'] = { post: { responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
+    doc.paths['/{slug}/token'] = { post: { 'x-kn-tree': { scope: 'public' }, responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
   })
   assert.deepEqual(plain.failures, [])
   const tagged = document((doc) => {
-    doc.paths['/{slug}/token'] = { post: { 'x-kn-jsonapi': true, operationId: 't', 'x-kn-caller': 'member', 'x-kn-agent': { expose: 'never', reason: 'caller-credential' }, responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
+    doc.paths['/{slug}/token'] = { post: { 'x-kn-jsonapi': true, operationId: 't', 'x-kn-caller': 'member', 'x-kn-tree': { scope: 'root-only' }, 'x-kn-agent': { expose: 'never', reason: 'caller-credential' }, responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
   })
   assert.deepEqual(rules(tagged), ['media-type'])
 })
@@ -226,8 +231,8 @@ test('agent › a module route without x-kn-agent fails, and one with it is list
     info: { title: 'module', version: '1.0.0' },
     servers: [{ url: '/{tenantSlug}/modules/kn-widgets' }],
     paths: {
-      '/widgets': { get: { operationId: 'listWidgets', 'x-kn-caller': 'member', responses: { 200: { description: 'x' } } } },
-      '/widgets/{id}': { delete: { operationId: 'deleteWidget', 'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' }, responses: { 204: { description: 'x' } } } },
+      '/widgets': { get: { operationId: 'listWidgets', 'x-kn-caller': 'member', 'x-kn-tree': { scope: 'root-only' }, responses: { 200: { description: 'x' } } } },
+      '/widgets/{id}': { delete: { operationId: 'deleteWidget', 'x-kn-tree': { scope: 'self' }, 'x-kn-agent': { expose: 'tool', tier: 'write', gate: 'none' }, responses: { 204: { description: 'x' } } } },
     },
   }
   const result = lintDocument({ file: 'openapi/modules/kn-widgets.yaml', doc })
@@ -321,8 +326,111 @@ test('the operations list carries agent; a stale generated file fails --check', 
   for (const o of result.agentOperations) assert.ok(o.agent, `${o.method} ${o.path} carries agent`)
   assert.ok(result.agentOperations.some((o) => o.file.startsWith('openapi/modules/')), 'module routes are listed')
   const files = outputs(result)
-  assert.deepEqual([...files.keys()], [OUT, AGENT_OUT])
+  assert.deepEqual([...files.keys()], [OUT, AGENT_OUT, TREE_OUT])
   assert.deepEqual(staleOutputs(result, (p) => files.get(p)), [])
   assert.deepEqual(staleOutputs(result, (p) => (p === AGENT_OUT ? '{}' : files.get(p))), ['generated/agent-operations.json'])
   assert.deepEqual(staleOutputs(result), [], 'the committed files are current: run npm run generate')
+})
+
+// The rule `tree` (kn-dev spec p9/04 → Test map R1–R3, R5, R6).
+const STATE = { enforcingOwners: ['core'], selfVerifying: [], pendingSlices: ['p9/05', 'p9/06'] }
+const tree = (tag, rest = {}, owner = 'core', state = STATE) =>
+  treeProblems({ owner, op: { 'x-kn-caller': 'member', ...rest, ...(tag === undefined ? {} : { 'x-kn-tree': tag }) }, state })
+
+test('jsonapi-lint › tree › an operation without x-kn-tree fails', () => {
+  const jsonapi = document((doc) => {
+    delete doc.paths['/api/widgets'].get['x-kn-tree']
+  })
+  assert.deepEqual(rules(jsonapi), ['tree'])
+  assert.match(jsonapi.failures[0], /^openapi\/core\/lint-test\.yaml GET \/api\/widgets: \[tree\] x-kn-tree is required/)
+  const oidc = lintDocument({
+    file: 'openapi/identity/oidc-test.yaml',
+    doc: { openapi: '3.1.0', info: { title: 'oidc', version: '1' }, servers: [{ url: '{issuer}' }], paths: { '/{slug}/token': { post: { operationId: 'token', responses: { 200: { description: 'x' } } } } } },
+  })
+  assert.deepEqual(rules(oidc), ['tree'])
+  const module = lintDocument({
+    file: 'openapi/modules/kn-widgets.yaml',
+    doc: { openapi: '3.1.0', info: { title: 'm', version: '1' }, servers: [{ url: '/{tenantSlug}/modules/kn-widgets' }], paths: { '/widgets': { get: { operationId: 'listWidgets', 'x-kn-caller': 'member', 'x-kn-agent': { expose: 'never', reason: 'platform' }, responses: { 200: { description: 'x' } } } } } },
+  })
+  assert.deepEqual(rules(module), ['tree'])
+  const realtime = lintRealtime({ doc: { channels: { realtime: { address: '/{slug}/ws/realtime' } } }, state: STATE })
+  assert.equal(realtime.failures.length, 1)
+  assert.match(realtime.failures[0], /channel realtime: \[tree\] x-kn-tree is required/)
+})
+
+test('jsonapi-lint › tree › an unknown scope fails; an extra member fails', () => {
+  assert.equal(tree({ scope: 'everyone' }).length, 1)
+  assert.match(tree({ scope: 'everyone' })[0], /scope must be equal to one of the allowed values/)
+  assert.match(tree({ scope: 'reach', note: 'x' })[0], /additional properties: note/)
+  assert.match(tree({ until: 'p9/05' })[0], /required property 'scope'/)
+  assert.deepEqual(tree({ scope: 'reach', detail: 'Records.' }), [])
+})
+
+test('jsonapi-lint › tree › public with a member caller fails', () => {
+  assert.match(tree({ scope: 'public' })[0], /public needs no caller credential/)
+  assert.match(tree({ scope: 'self' }, { 'x-kn-caller': 'anonymous' })[0], /must be public/)
+  assert.deepEqual(tree({ scope: 'public' }, { 'x-kn-caller': 'public' }), [])
+  assert.deepEqual(tree({ scope: 'self' }, { 'x-kn-caller': undefined }), [])
+  assert.match(tree({ scope: 'root-only' }, { 'x-kn-caller': undefined })[0], /without x-kn-caller is public or self/)
+})
+
+test('jsonapi-lint › tree › a platform operation must be root-only', () => {
+  assert.match(tree({ scope: 'self' }, { 'x-kn-caller': 'platform' })[0], /platform operation must be root-only/)
+  assert.deepEqual(tree({ scope: 'root-only' }, { 'x-kn-caller': 'platform' }), [])
+})
+
+test('jsonapi-lint › tree › a module-principal operation must be root-only', () => {
+  const rest = { 'x-kn-agent': { expose: 'never', reason: 'module-principal' } }
+  assert.match(tree({ scope: 'reach' }, rest)[0], /module-principal operation must be root-only/)
+  assert.deepEqual(tree({ scope: 'root-only' }, rest), [])
+})
+
+test('jsonapi-lint › tree › until on reach fails; until naming a slice not pending fails', () => {
+  assert.match(tree({ scope: 'reach', until: 'p9/05' })[0], /until is only on root-only/)
+  assert.match(tree({ scope: 'root-only', until: 'p9/08' })[0], /until p9\/08 is not a pending slice/)
+  assert.match(tree({ scope: 'root-only', until: 'later' })[0], /until must match pattern/)
+  assert.deepEqual(tree({ scope: 'root-only', until: 'p9/06' }), [])
+})
+
+test('jsonapi-lint › tree › reach on an owner that does not enforce fails', () => {
+  assert.match(tree({ scope: 'reach' }, {}, 'kn-identity')[0], /reach on kn-identity, which does not enforce the reach/)
+  assert.match(tree({ scope: 'subtree-admin' }, {}, 'module:kn-files')[0], /subtree-admin on module:kn-files/)
+  assert.deepEqual(tree({ scope: 'self' }, {}, 'kn-identity'), [])
+  assert.deepEqual(tree({ scope: 'subtree-admin' }), [])
+})
+
+test('jsonapi-lint › tree › tree-state lists parse; removing a pending slice fails its until', () => {
+  const state = treeState()
+  assert.deepEqual(state.enforcingOwners, ['core'])
+  assert.deepEqual(state.pendingSlices, ['p9/06', 'p9/07', 'p9/09'])
+  for (const s of state.selfVerifying) assert.ok(s.owner && s.method && s.pattern && s.reason, JSON.stringify(s))
+  const fewer = { ...state, pendingSlices: state.pendingSlices.filter((s) => s !== 'p9/06') }
+  assert.deepEqual(tree({ scope: 'root-only', until: 'p9/06' }, {}, 'core', state), [])
+  assert.match(tree({ scope: 'root-only', until: 'p9/06' }, {}, 'core', fewer)[0], /until p9\/06 is not a pending slice/)
+  // Kn-dev spec p9/05 R4: slice 05 is built, so an operation still tagged until it fails.
+  assert.match(tree({ scope: 'root-only', until: 'p9/05' }, {}, 'core', state)[0], /until p9\/05 is not a pending slice/)
+})
+
+test('jsonapi-lint › the tree operations carry owner, base, tenant and pattern', () => {
+  const { treeOperations } = document()
+  assert.deepEqual(
+    treeOperations.map((o) => [o.owner, o.base, o.tenant, o.pattern, o.method, o.tree.scope]),
+    [
+      ['core', 'root', true, '/api/widgets', 'GET', 'reach'],
+      ['core', 'root', true, '/api/widgets', 'POST', 'root-only'],
+      ['core', 'root', true, '/api/widgets/{id}', 'DELETE', 'root-only'],
+    ],
+  )
+  const { treeOperations: all } = lintRepo()
+  const find = (owner, method, pattern) => all.find((o) => o.owner === owner && o.method === method && o.pattern === pattern)
+  assert.ok(find('core', 'GET', '/api/{collection}/{id}'), "core's records")
+  assert.ok(find('kn-edge', 'GET', '/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}'), "the edge's metadata")
+  assert.equal(find('kn-edge', 'GET', '/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}').tenant, false)
+  assert.ok(find('module:kn-mcp', 'POST', '/modules/kn-mcp'), "kn-mcp's / has no trailing slash")
+  const identity = find('kn-identity', 'POST', '/claim-links')
+  assert.deepEqual([identity.base, identity.tenant], ['issuer', true])
+  const socket = find('core', 'GET', '/ws/realtime')
+  assert.deepEqual([socket.operationId, socket.file, socket.tenant], ['realtimeSocket', 'asyncapi/realtime.v1.yaml', true])
+  const files = outputs(lintRepo())
+  assert.deepEqual(staleOutputs(lintRepo(), (p) => (p === TREE_OUT ? '{}' : files.get(p))), ['generated/tree-operations.json'])
 })

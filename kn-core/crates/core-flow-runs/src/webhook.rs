@@ -86,7 +86,10 @@ impl WebhookStart {
             Err(_) => self.settings.platform(),
         };
         let max_queued = i64::try_from(view.u64_or(MAX_QUEUED_RUNS, 1000).clamp(1, 100_000)).unwrap_or(1000);
-        let mut tx = self.db.begin_tenant(tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-flow-runs:webhook"))
+            .await?;
         let Some(flow) = store::webhook_flow(&mut tx, delivery.flow).await? else {
             return Ok(Started::NotAWebhookFlow);
         };

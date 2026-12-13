@@ -179,7 +179,12 @@ impl JobCalls {
     async fn load(&self, scope: &TenantScope, module: &str) -> Result<Option<InstallCall>, TypeFailure> {
         let transient =
             |e: &dyn std::fmt::Display| TypeFailure::Transient(format!("the install could not be read: {e}"));
-        let mut tx = self.state.db().begin_tenant(scope).await.map_err(|e| transient(&e))?;
+        let mut tx = self
+            .state
+            .db()
+            .begin_tenant(scope, kn_db::NodeBinding::root("core-modules:jobs"))
+            .await
+            .map_err(|e| transient(&e))?;
         let install = admission::load(&self.state, &mut tx, module)
             .await
             .map_err(|e| transient(&e))?;

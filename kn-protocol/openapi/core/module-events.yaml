@@ -23,6 +23,7 @@ paths:
       operationId: createModuleEvent
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation.
       summary: A module publishes an event of its own `event-types` entry.
       description: |-
@@ -73,6 +74,7 @@ paths:
       operationId: listTenantModuleDeadLetters
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: The installs' dead letters (`VIEW_SETUP`), through the generic record list, oldest first.
       parameters:
       - name: filter[tenantModule]
@@ -130,6 +132,7 @@ paths:
       operationId: getTenantModuleDeadLetter
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: One dead letter (`VIEW_SETUP`), through the generic record read.
       parameters:
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
@@ -162,6 +165,7 @@ paths:
       operationId: deleteTenantModuleDeadLetter
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       summary: Discards one dead letter (`MANAGE_MODULES`); it is never delivered.
       description: |-
         Route `core.tenant-module-dead-letters.discard` (kn-dev spec p4/05 C18): deletes the row, so the delivery is never sent again. A personal access token may. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. Audited `tenant-module.dead-letter-discarded` with the install, the subscription, the event type and the event id.
@@ -184,6 +188,7 @@ paths:
       operationId: createTenantModuleDeadLetterReplay
       x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
       x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted replay; its fresh resource id has no GET, list or retained representation.
       summary: Replays one dead letter to its install (`MANAGE_MODULES`).
       description: |-

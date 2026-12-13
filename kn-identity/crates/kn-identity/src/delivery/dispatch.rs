@@ -31,7 +31,11 @@ pub async fn attempt(
 async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline: Instant) -> Result<(), Unavailable> {
     let scope = crate::store::scope(tenant);
     let controls = state.settings.platform().delivery();
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/dispatch"))
+        .await
+        .map_err(|_| Unavailable)?;
     tx.bound_security_deadline(deadline).map_err(|_| Unavailable)?;
     // ID-only discovery: no ciphertext/recipient is read before metadata/user fencing.
     let user: Option<Uuid> =
@@ -51,7 +55,11 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
             Err(security::Error::NotFound) => None,
             Err(_) => return Err(Unavailable),
         };
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/dispatch"))
+            .await
+            .map_err(|_| Unavailable)?;
         let lock = fence::lock(&mut tx, user, deadline).await.map_err(|_| Unavailable)?;
         let current = if let Some(observed) = observed {
             match fence::target(&mut tx, &lock, &observed, deadline).await {
@@ -151,7 +159,11 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
             .await;
         // A new ordinary transaction records only this already-dispatched result. It never
         // issues/mints or uses a remote observation as authority to reopen terminal work.
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:delivery/dispatch"))
+            .await
+            .map_err(|_| Unavailable)?;
         let lock = fence::lock(&mut tx, user, deadline).await.map_err(|_| Unavailable)?;
         match accepted {
             Ok(message) => store::accepted(&mut tx, &lock, id, message).await?,

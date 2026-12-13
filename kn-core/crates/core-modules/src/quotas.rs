@@ -347,7 +347,10 @@ async fn consume_route(
     if caller.amr != Some(Amr::Service) || caller.principal.user_type != core_identity_data::users::SERVICE {
         return Err(forbidden());
     }
-    let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db()
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-modules:quotas"))
+        .await?;
     let Some(install) = store::by_principal(&mut tx, caller.principal.user_id).await? else {
         return Err(forbidden());
     };

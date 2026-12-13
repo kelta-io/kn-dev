@@ -412,7 +412,10 @@ pub async fn reconcile(state: &Identity, tenant: Uuid) -> Result<Reconciled, cra
     let mut ending: BTreeMap<Uuid, Vec<(Uuid, Uuid, Reason)>> = BTreeMap::new();
     let mut after = Uuid::nil();
     loop {
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+            .await?;
         let page = sql::apps::live_app_grants(&mut tx, after, RECONCILE_PAGE).await?;
         tx.commit().await.map_err(RevokeError::Begin)?;
         let Some(last) = page.last() else { break };
@@ -435,7 +438,10 @@ pub async fn reconcile(state: &Identity, tenant: Uuid) -> Result<Reconciled, cra
     let mut done = Reconciled::default();
     let users: Vec<Uuid> = ending.keys().copied().collect();
     for batch in users.chunks(RECONCILE_USERS_PER_TX) {
-        let mut tx = state.db.begin_tenant(&scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+            .await?;
         let mut revocations = Revocations::new();
         let mut counts: BTreeMap<(Uuid, &'static str), u64> = BTreeMap::new();
         // Sorted user ids: the lock order every multi-lock transaction keeps.
@@ -488,7 +494,10 @@ async fn delete_stale_consents(
         .collect();
     let mut deleted = 0;
     loop {
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+            .await?;
         let done = sql::consent::delete_not_in(&mut tx, &keep, CONSENT_DELETE_BATCH).await?;
         tx.commit().await.map_err(RevokeError::Begin)?;
         deleted += done;
@@ -515,7 +524,10 @@ async fn revoke_link_codes(
     let mut ending = Vec::new();
     let mut after = Uuid::nil();
     loop {
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+            .await?;
         let page = crate::headless::store::open_codes(&mut tx, after, RECONCILE_PAGE).await?;
         tx.commit().await.map_err(RevokeError::Begin)?;
         let Some(last) = page.last() else { break };
@@ -538,7 +550,10 @@ async fn revoke_link_codes(
     let mut revoked = 0;
     for batch in ending.chunk_by(|a, b| a.user_id == b.user_id) {
         let user = batch[0].user_id;
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+            .await?;
         let lock = sql::lock_user(&mut tx, user).await?;
         let mut ids = Vec::new();
         for code in batch {
@@ -578,7 +593,10 @@ async fn delete_orphan_secrets(
 ) -> Result<usize, crate::store::revoke::RevokeError> {
     use crate::store::revoke::RevokeError;
     let known: Vec<Uuid> = state.connected_apps.apps_of(tenant).iter().map(|a| a.app_id).collect();
-    let mut tx = state.db.begin_tenant(scope).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+        .await?;
     let orphans = sql::apps::secret_apps_not_in(&mut tx, &known).await?;
     tx.commit().await.map_err(RevokeError::Begin)?;
     let mut deleted = 0;
@@ -587,7 +605,10 @@ async fn delete_orphan_secrets(
             Err(CoreError::NotFound) => {}
             _ => continue,
         }
-        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut tx = state
+            .db
+            .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:connected_apps/registry"))
+            .await?;
         let rows = sql::apps::delete_app_secrets(&mut tx, app).await?;
         let mut staged = crate::audit::Staged::new();
         for row in &rows {

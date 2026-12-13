@@ -256,7 +256,10 @@ async fn get_message_templates(
             "Template configuration is unavailable",
         )
     })?;
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let variants = core_metadata::message_templates::read(&mut tx, &key, &locales, registry).await?;
     let brand = match (&variants, state.settings.as_ref()) {
         (Some(_), Some(settings)) => {
@@ -320,7 +323,10 @@ async fn get_principal(
         return Err(not_found());
     };
     let platform_admin = principal::grant_held(&state.db, tenant, user).await?;
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     // Kn-dev spec p8/06 R5 (a): with `via`, the two-sided principal a delegated request of this
     // caller through that install holds; a `via` that is no enabled install's principal is 404.
     let read = principal::read_caller(&mut tx, user, platform_admin, via, bound).await?;
@@ -359,7 +365,10 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
     let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     if request.any_status {
         let matched = signin::by_email(&mut tx, &request.login).await?;
         tx.commit().await?;
@@ -393,7 +402,10 @@ async fn record_login(
     let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let recorded = signin::record_login(&mut tx, user).await?;
     tx.commit().await?;
     if recorded {
@@ -439,7 +451,10 @@ async fn pat_lookup(
     let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let token = pats::lookup(&mut tx, &hash).await?;
     tx.commit().await?;
     match token {
@@ -476,7 +491,10 @@ async fn assignment_used(
     let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let used = assignments::mark_used(&mut tx, id).await?;
     tx.commit().await?;
     if used {
@@ -505,7 +523,10 @@ async fn node_subtree(
     let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
-    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+        .await?;
     let nodes = assignments::subtree(&mut tx, id).await?;
     tx.commit().await?;
     let Some(nodes) = nodes else {
@@ -567,7 +588,10 @@ async fn pat_last_used(
         kn_telemetry::tenant::record(&unit, tenant.as_uuid());
         tracing::Instrument::instrument(
             async {
-                let mut tx = state.db.begin_tenant(&found.scope()).await?;
+                let mut tx = state
+                    .db
+                    .begin_tenant(&found.scope(), kn_db::NodeBinding::root("core-authz:internal"))
+                    .await?;
                 pats::stamp_last_used(&mut tx, at, &hashes).await?;
                 tx.commit().await?;
                 Ok::<(), ApiError>(())

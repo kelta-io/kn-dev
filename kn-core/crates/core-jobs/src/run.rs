@@ -183,7 +183,10 @@ impl RunHandler {
             return Ok(Outcome::Done);
         };
         let tenant = job.tenant.id();
-        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-jobs:run"))
+            .await?;
         let Some(run) = load(&mut tx, run_id).await? else {
             // Deleted with its scheduled job.
             job.complete(&mut tx).await?;
@@ -237,7 +240,10 @@ impl RunHandler {
         };
         match result {
             Ok(_) if detached => {
-                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                let mut tx = self
+                    .db
+                    .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-jobs:run"))
+                    .await?;
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 Ok(Outcome::Done)
@@ -245,7 +251,10 @@ impl RunHandler {
             Ok(done) => {
                 let limit = self.output_limit(&job.tenant).await;
                 let output = capped(done.output, limit);
-                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                let mut tx = self
+                    .db
+                    .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-jobs:run"))
+                    .await?;
                 finish(
                     &mut tx,
                     run_id,
@@ -264,21 +273,30 @@ impl RunHandler {
             }
             Err(TypeFailure::Transient(error)) => Ok(Outcome::Retry(error)),
             Err(TypeFailure::Failed(error)) => {
-                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                let mut tx = self
+                    .db
+                    .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-jobs:run"))
+                    .await?;
                 finish(&mut tx, run_id, Finish::failed("HANDLER_FAILED", &error)).await?;
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 Ok(Outcome::Done)
             }
             Err(TypeFailure::Refused { code, detail }) => {
-                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                let mut tx = self
+                    .db
+                    .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-jobs:run"))
+                    .await?;
                 finish(&mut tx, run_id, Finish::failed(code, &detail)).await?;
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 Ok(Outcome::Done)
             }
             Err(TypeFailure::Skipped { reason }) => {
-                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                let mut tx = self
+                    .db
+                    .begin_tenant(&job.tenant, kn_db::NodeBinding::root("core-jobs:run"))
+                    .await?;
                 skip(&mut tx, run_id, reason).await?;
                 job.complete(&mut tx).await?;
                 tx.commit().await?;

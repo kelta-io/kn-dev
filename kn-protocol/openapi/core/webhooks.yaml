@@ -36,6 +36,7 @@ paths:
   /hooks/{flow}:
     post:
       operationId: deliverWebhook
+      x-kn-tree: {scope: public}
       summary: Starts a webhook flow with a signed delivery (Standard Webhooks).
       description: The signature is the authentication; the route takes no credential. See the document's description for the order of the checks.
       parameters:

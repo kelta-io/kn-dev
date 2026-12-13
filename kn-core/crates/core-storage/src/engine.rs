@@ -32,6 +32,10 @@ pub enum StorageError {
         /// The key's columns, in order.
         columns: Vec<String>,
     },
+    /// `23514` while replacing a table's tree policies: a `tenant` set's `ck_<t>_root` found rows
+    /// off the root (kn-dev spec p9/03 R17: `409 TREE_SCOPE_IN_USE`).
+    #[error("records sit below the root")]
+    OffRoot,
     /// `42830`: the target table has no unique `(tenant_id, id)` (Q8).
     #[error("Collection '{0}' cannot be a reference target")]
     NotATarget(String),
@@ -69,6 +73,8 @@ fn map(error: DbError, op: &DdlOp) -> StorageError {
         (Some("23505"), DdlOp::CreateUniqueKey { columns, .. }) => StorageError::DuplicateKey {
             columns: columns.clone(),
         },
+        // Kn-dev spec p9/03 R17: `ck_<t>_root` found a row off the root.
+        (Some("23514"), DdlOp::ReplaceTreePolicies { .. }) => StorageError::OffRoot,
         (Some("42830"), DdlOp::AddReference { target, .. }) => StorageError::NotATarget(match target {
             ReferenceTarget::UserTable(t) | ReferenceTarget::PublicTable(t) => t.clone(),
         }),
@@ -132,6 +138,123 @@ pub async fn existing_ids(tx: &mut TenantTx<'_>, table: &str, ids: &[uuid::Uuid]
     qb.push_bind(ids.to_vec());
     qb.push(")");
     Ok(qb.build_query_scalar().fetch_all(tx.conn()).await?)
+}
+
+/// How many records of user table `table` sit below the tenant's root node (kn-dev spec p9/03
+/// R17: a change to `tenant` is refused while any do). Read at the root binding, which reads
+/// every node.
+pub async fn count_off_root(tx: &mut TenantTx<'_>, table: &str) -> Result<i64, DbError> {
+    let table = tx.user_table(table)?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT count(*) FROM {} AS t WHERE t.\"tenant_id\" = ",
+        table.quoted()
+    ));
+    let root = tx.tenant().as_uuid();
+    qb.push_bind(root);
+    qb.push(" AND t.\"org_node_id\" <> ");
+    qb.push_bind(root);
+    Ok(qb.build_query_scalar().fetch_one(tx.conn()).await?)
+}
+
+/// A reference whose existing values would break kn-dev spec p9/03 R28 under changed tree
+/// settings (R17): the referencing collection, its field, and how many records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrokenReference {
+    /// The referencing collection.
+    pub collection: String,
+    /// Its reference field.
+    pub field: String,
+    /// How many of its records would carry a reference some of their readers cannot read.
+    pub records: i64,
+}
+
+const REFERENCE_PAIRS: &str = "SELECT src.name, f.name, f.column_name, src.tree_scope, src.tree_reads, \
+     tgt.name, tgt.tree_scope, tgt.tree_reads \
+     FROM field f \
+     JOIN collection src ON src.tenant_id = f.tenant_id AND src.id = f.collection_id \
+     JOIN collection tgt ON tgt.tenant_id = f.tenant_id AND tgt.name = f.reference_target \
+     WHERE f.tenant_id = $1 AND coalesce(f.active, true) AND coalesce(src.active, true) \
+       AND f.column_name IS NOT NULL \
+       AND src.system_collection IS NOT TRUE AND tgt.system_collection IS NOT TRUE \
+       AND (src.name = $2 OR tgt.name = $2) \
+     ORDER BY src.name, f.name";
+
+/// Every reference field to or from user collection `collection` whose stored values break R28
+/// once `collection` has the tree settings `tree` (kn-dev spec p9/03 R17, reviewer B2: every org
+/// node that reads a record reads what it references), with its count; empty when none does.
+/// Read at the root.
+pub async fn broken_references(
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    tree: core_model::Tree,
+) -> Result<Vec<BrokenReference>, DbError> {
+    use core_model::{Tree, TreeScope};
+    type Pair = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+        Option<String>,
+    );
+    let tenant = tx.tenant().as_uuid();
+    let pairs: Vec<Pair> = sqlx::query_as(REFERENCE_PAIRS)
+        .bind(tenant)
+        .bind(collection)
+        .fetch_all(tx.conn())
+        .await?;
+    let mut broken = Vec::new();
+    for (src, field, column, src_scope, src_reads, tgt, tgt_scope, tgt_reads) in pairs {
+        let src_tree = if src == collection {
+            tree
+        } else {
+            Tree::stored(src_scope.as_deref(), src_reads.as_deref())
+        };
+        let tgt_tree = if tgt == collection {
+            tree
+        } else {
+            Tree::stored(tgt_scope.as_deref(), tgt_reads.as_deref())
+        };
+        if tgt_tree.scope != TreeScope::Node {
+            continue;
+        }
+        // `x` the record's node, `y` the target's; `k.tenant` the tenant (the root).
+        let anc = |a: &str, b: &str| {
+            format!(
+                "EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = k.tenant \
+                 AND c.ancestor_id = {a} AND c.descendant_id = {b})"
+            )
+        };
+        let (x, y) = ("s.\"org_node_id\"", "t.\"org_node_id\"");
+        let holds = match (src_tree.scope, src_tree.up(), tgt_tree.up()) {
+            (TreeScope::Node, false, false) => anc(x, y),
+            (TreeScope::Node, false, true) => format!("({} OR {})", anc(x, y), anc(y, x)),
+            (TreeScope::Node, true, true) => anc(y, x),
+            (TreeScope::Tenant, _, true) => format!("{y} = k.tenant"),
+            _ => "false".to_owned(),
+        };
+        let source = tx.user_table(&src)?.quoted();
+        let target = tx.user_table(&tgt)?.quoted();
+        let column = column.replace('"', "\"\"");
+        let mut qb = QueryBuilder::<sqlx::Postgres>::new("WITH k(tenant) AS (SELECT ");
+        qb.push_bind(tenant);
+        qb.push(format!(
+            "::uuid) SELECT count(*) FROM k, {source} AS s JOIN {target} AS t \
+             ON t.\"tenant_id\" = s.\"tenant_id\" AND t.\"id\" = s.\"{column}\" \
+             WHERE s.\"tenant_id\" = k.tenant AND NOT {holds}"
+        ));
+        let records: i64 = qb.build_query_scalar().fetch_one(tx.conn()).await?;
+        if records > 0 {
+            broken.push(BrokenReference {
+                collection: src,
+                field,
+                records,
+            });
+        }
+    }
+    Ok(broken)
 }
 
 /// How many records of user table `table` the transaction's tenant has; with `columns`, how many

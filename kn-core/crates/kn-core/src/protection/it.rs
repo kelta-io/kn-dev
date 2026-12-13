@@ -126,7 +126,11 @@ impl Fixture {
         let request = Request::testing(&actor, None, None);
         let attributes = json!({"name": name, "displayName": name, "fields": fields});
         let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": attributes}});
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let mut defined = define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body)
             .await
             .unwrap();
@@ -165,13 +169,20 @@ impl Fixture {
 
     /// A row of `table` holding `values`.
     async fn insert(&self, table: &str, record: Uuid, values: &[(&Column, Vec<u8>)]) {
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let names: String = values.iter().map(|(c, _)| format!(", {}", c.quoted())).collect();
         let mut query = QueryBuilder::<Postgres>::new(format!(
-            "INSERT INTO {} (id, tenant_id, updated_at{names}) VALUES (",
+            "INSERT INTO {} (id, tenant_id, org_node_id, updated_at{names}) VALUES (",
             tx.user_table(table).unwrap().quoted()
         ));
         query.push_bind(record);
+        query.push(", ");
+        query.push_bind(self.tenant);
+        // The tenant's root node, whose id is the tenant's (kn-dev spec p9/01).
         query.push(", ");
         query.push_bind(self.tenant);
         query.push(", '2020-01-02T03:04:05Z'");
@@ -191,7 +202,11 @@ impl Fixture {
     }
 
     async fn stored(&self, column: &Column, record: Uuid) -> Option<Vec<u8>> {
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let mut query = from_table(&tx, format!("SELECT t.{}", column.quoted()), column).unwrap();
         query.push(" AND t.id = ");
         query.push_bind(record);
@@ -208,7 +223,11 @@ impl Fixture {
     }
 
     async fn updated_at(&self, column: &Column, record: Uuid) -> String {
-        let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let mut query = from_table(&tx, "SELECT t.updated_at::text".to_owned(), column).unwrap();
         query.push(" AND t.id = ");
         query.push_bind(record);
@@ -381,13 +400,19 @@ async fn rewrap_resumes_after_a_crash(pool: PgPoolOptions, connect: PgConnectOpt
         f.put(&old, &column, id(n), "kept").await;
     }
     let mut out = Vec::new();
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let next = rewrap_batch(&mut tx, &new, &column, Uuid::nil(), 1, &mut out)
         .await
         .unwrap();
     assert_eq!(next, Some(id(1)));
     tx.commit().await.unwrap();
-    let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     rewrap_batch(&mut tx, &new, &column, id(1), 1, &mut out).await.unwrap();
     tx.rollback().await.unwrap();
 
@@ -412,7 +437,10 @@ async fn a_rerun_takes_a_row_locked_during_rewrap(pool: PgPoolOptions, connect: 
     f.put(&old, &column, id(1), "locked").await;
     f.put(&old, &column, id(2), "free").await;
 
-    let mut lock = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut lock =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let mut query = from_table(&lock, "SELECT t.id".to_owned(), &column).unwrap();
     query.push(" AND t.id = ");
     query.push_bind(id(1));
@@ -440,7 +468,10 @@ async fn rewrap_ends_with_an_unlocked_count(pool: PgPoolOptions, connect: PgConn
     f.put(&old, &column, id(1), "one").await;
     f.put(&old, &column, id(2), "two").await;
 
-    let mut lock = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut lock =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let mut query = from_table(&lock, "SELECT t.id".to_owned(), &column).unwrap();
     query.push(" FOR UPDATE");
     let _: Vec<Uuid> = query.build_query_scalar().fetch_all(lock.conn()).await.unwrap();
@@ -751,7 +782,10 @@ async fn clear_loses_to_a_concurrent_write(pool: PgPoolOptions, connect: PgConne
     f.insert(COLLECTION, id(1), &[(&column, b"short".to_vec())]).await;
     let repaired = f.seal(&keys, &column, id(1), &json!("repaired"));
 
-    let mut repair = f.db.begin_tenant(&f.scope).await.unwrap();
+    let mut repair =
+        f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     write_value(&mut repair, &column, f.tenant, id(1), repaired.clone()).await;
     let (cleared, ()) = tokio::join!(f.clear(&keys, target(&column, id(1))), async {
         f.a_statement_waits().await;
@@ -904,7 +938,10 @@ async fn vault_row(f: &Fixture, keys: &FieldKeys, platform: bool, name: &str, se
                 tenant = f.tenant
             ))
             .await;
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         crate::vault::store::put(&mut Tx::Tenant(&mut tx), f.tenant, credential, &sealed, None)
             .await
             .unwrap();
@@ -926,7 +963,10 @@ async fn vault_stored(f: &Fixture, platform: bool, credential: Uuid) -> Option<(
         tx.commit().await.unwrap();
         row.map(|row| (row.envelope, computed[&credential]["secretUpdatedAt"].clone()))
     } else {
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         let row = crate::vault::store::sealed_one(&mut Tx::Tenant(&mut tx), credential)
             .await
             .unwrap();

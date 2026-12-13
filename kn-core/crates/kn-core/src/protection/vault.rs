@@ -108,7 +108,9 @@ macro_rules! within {
     ($db:expr, $owner:expr, |$tx:ident| $body:expr) => {
         match $owner {
             Owner::Tenant(tenant) => {
-                let mut inner = $db.begin_tenant(&tenant.scope()).await?;
+                let mut inner = $db
+                    .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection/vault"))
+                    .await?;
                 let result = {
                     let $tx = &mut Tx::Tenant(&mut inner);
                     $body
@@ -275,7 +277,9 @@ pub async fn clear(
         |row: &SealedRow, kind: &str| Some(Target::new(kind, row.credential.to_string(), Some(row.name.clone())));
     let cleared = match &owner {
         Owner::Tenant(tenant) => {
-            let mut tx = db.begin_tenant(&tenant.scope()).await?;
+            let mut tx = db
+                .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:protection/vault"))
+                .await?;
             let Some(row) = store::sealed_one(&mut Tx::Tenant(&mut tx), target.credential).await? else {
                 tx.rollback().await?;
                 eprintln!("no secret in that credential");

@@ -1,10 +1,13 @@
 # P9.03 — Data-plane enforcement
 
-> **Status:** 🟡 Spec reviewed. Craig decided §5 Q1–Q3 as recommended ("accept all seven",
-> 2026-12-13): unique keys per node by default, a guest at the root until slice 10, and `409
-> TREE_SCOPE_IN_USE` for a `node` → `tenant` change with records off the root. The reviewer bot
-> reviewed it at `3068523f9` (3 blockers, 11 should fix, 9 nits); every finding is answered (§9).
-> No code, no contract and no passing test exists.
+> **Status:** ✅ Built (2026-12-13, the implementation PR). Craig decided §5 Q1–Q3 as recommended
+> ("accept all seven", 2026-12-13): unique keys per node by default, a guest at the root until
+> slice 10, and `409 TREE_SCOPE_IN_USE` for a `node` → `tenant` change with records off the root.
+> The reviewer bot reviewed it at `3068523f9` (3 blockers, 11 should fix, 9 nits); every finding
+> is answered (§9). Every rule of §6 has its test; one open question the build answered is
+> R39's channel: a native module's route call carries the caller's `org_node` and
+> `org_assignment` in the signed `caller` claim (kn-protocol `module/openapi.yaml`), never on a
+> call to an `http` module.
 > **Security slice:** it changes kn-db's `TenantTx`, the row-level security of every user table,
 > kn-core's read scope and write pipeline, and kn-edge's interim guard, all security paths
 > (§8 lists the new ones). Craig reviews this spec and the implementation PR.
@@ -18,7 +21,7 @@
 > tenant: one RLS policy on `tenant_id`, record visibility by profile, owner and shares. It was read
 > for the jobs next to this slice: record visibility (`CerbosAuthorizationService`: profile and
 > owner), reference and unique checks on write (`DefaultValidationEngine`) and the delete cascade. The mechanism is spike 00's ([`00-closure-rls-spike.md`](00-closure-rls-spike.md),
-> [`RESULT.md`](../../spikes/p9-00-closure-rls/RESULT.md) → "The shape the slices build"); this
+> [`RESULT.md`](https://github.com/kelta-io/kn-dev/blob/f59a0b2768d4be8c6c5d99651c9547eb2da51600/spikes/p9-00-closure-rls/RESULT.md) → "The shape the slices build"); this
 > spec does not re-decide it.
 
 Terms are the README's (→ Terms): provider, org tree, node, assignment, active node, reach. "01
@@ -91,7 +94,7 @@ privileges grant to (p1/02: the role `DATABASE_URL` names).
 
 | # | Rule | Reference |
 |---|---|---|
-| R13 | A collection definition has `treeScope`: `node` (the default for a user collection: rows belong to nodes), `tenant` (shared reference data: every binding reads it, a root binding writes it, every row sits at the root) or `root` (system collections only: only a root binding reaches it through the API). A user collection never takes `root` (`400 enum` at `/data/attributes/treeScope`); a system collection's value comes from its package and cannot be changed through the API (`400 immutable`). Every packaged system collection is `root` in this slice. | — |
+| R13 | A collection definition has `treeScope`: `node` (the default for a user collection: rows belong to nodes), `tenant` (shared reference data: every binding reads it, a root binding writes it, every row sits at the root) or `root` (system collections only: only a root binding reaches it through the API); spec 05 R26 adds `root-write` (system collections only: every binding reads it, a root binding writes its shared rows). A user collection never takes `root` (`400 enum` at `/data/attributes/treeScope`); a system collection's value comes from its package and cannot be changed through the API (`400 immutable`). Every packaged system collection is `root` in this slice. | — |
 | R14 | A collection definition has `treeReads`: `down` (default) or `down-and-up` (descendants also read an ancestor's records, read-only). It applies only to `treeScope: node`: on a `tenant` or `root` collection it is `null`, and a value is `400 notApplicable` at `/data/attributes/treeReads`; a change to `tenant` sets it `null`, a change to `node` sets it `down`. | — |
 | R15 | Every user table has the system column `org_node_id uuid NOT NULL` with no default, and the index `no_<t>` on `(tenant_id, org_node_id, created_at, id)` (00 → node-order index). It has no foreign key (spec p2/12's reason: a key from every data table into `public` makes `public` DDL wait on every tenant's writes); R24 and R25 keep it pointing at a node. | — |
 | R16 | Every record of a user collection serves the to-one relationship `orgNode` (`{type: "org-nodes", id}`), to every caller that can read the record. It is a reserved field name (`400 reserved` on a field named `orgNode`, `orgNodeId` or `org_node_id`). The list route filters on it with `filter[orgNode][eq]`, `[neq]` and `[in]`; any other operator is `400 INVALID_QUERY`, and `sort=orgNode` is `400 INVALID_QUERY`. `include=orgNode` is refused (`400 INVALID_QUERY`): `org-nodes` is a `root` collection (R13). The store's image of a record carries `org_node_id`. | — |
@@ -127,9 +130,9 @@ privileges grant to (p1/02: the role `DATABASE_URL` names).
 
 | # | Rule | Reference |
 |---|---|---|
-| R34 | kn-edge's `NON_ROOT_ROUTES` (02 R28) gains, for `Base::Root` routes whose target is `kn-core` only: `GET /api/*`, `POST /api/*`, `GET /api/*/*`, `PATCH /api/*/*` and `DELETE /api/*/*`, each with `slice: "p9/03"`. A `*` segment never matches a segment that starts with `_` (`_aggregate`, `_search`, …), and an entry with a target matches only a route of that target. | — |
-| R35 | kn-core refuses a non-root binding on every route except the record routes of R34 and 02 R28's core entries (`/api/me`, `/api/me/settings`, the shell's boot loads, `/api/me/org-assignments`): `Authenticator::signed_in` answers `403 ORG_NODE_NOT_ENFORCED` for a non-root binding, and only `Authenticator::signed_in_at_node` admits one. This is new in core (today only the edge refuses); a scan test lists every caller of `signed_in_at_node` (C13). | — |
-| R36 | On the record routes, a non-root binding on a `root` collection (`/api/users`, `/api/profiles`, `/api/org-nodes`, …) answers `403 ORG_NODE_NOT_ENFORCED`, before any read; so do the record routes' subresources and query forms that a later slice scopes: `_aggregate`, `_search`, `_history`, `_diff`, `_revert`, record exports and list views' saved queries. | — |
+| R34 | (Replaced by slice p9/04 R11, R12: the edge decides by the tag table, and the list is deleted.) kn-edge's `NON_ROOT_ROUTES` (02 R28) gains, for `Base::Root` routes whose target is `kn-core` only: `GET /api/*`, `POST /api/*`, `GET /api/*/*`, `PATCH /api/*/*` and `DELETE /api/*/*`, each with `slice: "p9/03"`. A `*` segment never matches a segment that starts with `_` (`_aggregate`, `_search`, …), and an entry with a target matches only a route of that target. | — |
+| R35 | (Replaced by slice p9/04 R14, R15: core's tree gate decides by the tag, `Authenticator::tenant` refuses a non-root binding outside its admission, and `signed_in_at_node` and its scan are deleted.) kn-core refuses a non-root binding on every route except the record routes of R34 and 02 R28's core entries (`/api/me`, `/api/me/settings`, the shell's boot loads, `/api/me/org-assignments`): `Authenticator::signed_in` answers `403 ORG_NODE_NOT_ENFORCED` for a non-root binding, and only `Authenticator::signed_in_at_node` admits one. This is new in core (today only the edge refuses); a scan test lists every caller of `signed_in_at_node` (C13). | — |
+| R36 | On the record routes, a non-root binding on a `root` collection (`/api/users`, `/api/profiles`, `/api/org-nodes`, …) answers `403 ORG_NODE_NOT_ENFORCED`, before any read; so do the record routes' subresources and query forms that a later slice scopes: `_aggregate`, `_search`, `_history`, `_diff`, `_revert`, record exports and list views' saved queries. Spec 05 opens `_aggregate`, `_search`, a record's `_history` and `_diff` (C6) and moves the `root` collection refusal into the access stage (05 A1); the collection's `_history` and `_revert` stay refused. | — |
 | R37 | A root binding is unchanged everywhere: every route, every collection, `platform_admin` (02 R25). Every existing test that runs as a root binding passes unchanged, apart from the new `orgNode` relationship in records. | — |
 
 ### Paths with no caller
@@ -154,7 +157,7 @@ privileges grant to (p1/02: the role `DATABASE_URL` names).
 | C9 | New `DdlOp`s: `AddOrgNodeColumn` (the column, `NOT NULL` with a constant default of the tenant's root, then `DROP DEFAULT`, both in one session: a fast default, no rewrite), `CreateNodeOrderIndex` (`no_<t>`, `names::node_order`), `ReplaceTreePolicies { scope, reads }` (drops the table's tree policies and `ck_<t>_root`, then creates R7–R10's set) and `CreateUniqueKey`/`DropUniqueKey` and `CreateIndex { unique }` with a `scope` (`uc_<t>_<h>` hashes the scope too; `uq_<t>_<c>` with scope `node` includes `org_node_id`). | No | DDL stays the closed set (CLAUDE.md rule 4). |
 | C10 | `reconcile-collection-tables` adds the column, the index and the policies to a table without them (R18), and rebuilds each unique key whose index differs from its scope; it is the step that runs this slice on existing tenants. Its report lines gain the actions `UPDATE` (a policy set or unique key rebuilt) beside `CREATE`, `ORPHANED` and `FAILED` (kn-protocol `reconcile-report-line.v1`). It refuses to finish, naming them, on an existing `MASTER_DETAIL` field R29 refuses (none exist: every existing collection is `node`/`down`, and a `MASTER_DETAIL` to a system collection is not allowed today). | No | One path for new and existing tables. |
 | C11 | `OnePolicyForm` (convention 4) accepts the tree policies; convention 8 `TreeScoped` is new (R12). | No | Definition of done: every new tenant table is tree-scoped or says why. |
-| C12 | The `Condition::Reach` variant in `core-query`'s grammar (`Nodes`, `Subtree { node, up }`), present only for a non-root binding. It is decided in SQL; `eval` treats it as satisfied for an image a reach-scoped statement returned (R21). Realtime, which evaluates events it did not read, gets no such image and stays refused to a non-root binding until slice 05 gives it its own check. | No | One condition type for SQL and memory. |
+| C12 | The `Condition::Reach` variant in `core-query`'s grammar (`Nodes`, `Subtree { node, up }`), present only for a non-root binding. It is decided in SQL; `eval` treats it as satisfied for an image a reach-scoped statement returned (R21). Realtime, which evaluates events it did not read, gets no such image and stays refused to a non-root binding until slice 05 gives it its own check (spec 05 R19: the closure probe per event). | No | One condition type for SQL and memory. |
 | C13 | `Authenticator::signed_in_at_node`, beside `signed_in`, which now refuses a non-root binding (R35). | No | Core is the backstop behind the edge's list: a route a later slice forgets stays closed. |
 | C14 | kn-edge's guard entries gain an optional target (`Option<Service>`), and `*` no longer matches a `_`-prefixed segment (R34). | No | The record route shapes match kn-notify's and kn-files' `/api/…` routes too. |
 | C15 | Unique keys of `node` collections default to per node (R31), and `uniqueConstraints[].scope` is new. Existing keys are rebuilt per node by C10 (every row is at the root, so no existing pair changes meaning). The README said "an optional `perNode` scope" (tenant by default); Craig decided per node by default (§5 Q1, 2026-12-13). | Yes | A tenant-wide `409` tells a writer at A1 that A2 holds the value: an existence leak across siblings. |
@@ -234,52 +237,52 @@ DB tests are `#[sqlx::test]` against the test cluster (`scripts/test-db.sh up`);
 
 | Rule | Test |
 |---|---|
-| R1 | kn-db `tests::binding::node_is_set_in_the_binding_message`, `begin_is_one_message` (updated), `empty_node_matches_no_row`, `unparsable_node_fails_the_statement`, `no_constructor_without_a_node` (trybuild `tests/ui/fail/tenant_tx_without_node.rs`), `preparation_and_export_bind_a_node` |
-| R2 | kn-db `tests::binding::node_and_is_root_answer_the_binding`; kn-core `core_authz::caller::tests::node_binding_comes_from_the_assertion`; `scan::root_bindings` (R38) lists `NodeBinding::node` call sites |
+| R1 | kn-db `tests::binding::node_is_set_in_the_binding_message`, `begin_is_one_message` (updated), `empty_node_matches_no_row`, `unparsable_node_fails_the_statement`, `tests::binding::preparation_and_export_bind_a_node`; the trybuild fixture `tests/ui/fail/tenant_tx_without_node.rs` (no `TenantTx` without a node) |
+| R2 | kn-db `tests::binding::node_and_is_root_answer_the_binding`; kn-core `core_authz::caller::tests::node_binding_comes_from_the_assertion`; `scans::root_bindings` (R38) lists `NodeBinding::node` call sites |
 | R3 | kn-db `tests::binding::root_binding_takes_the_root_role`, `other_binding_keeps_the_app_role`, `role_is_picked_from_the_ids_alone` |
 | R4 | kn-db `tests::binding::ddl_finish_restores_the_root_role`, `narrow_restores_the_bound_role`, `narrow_for_apply_restores_the_bound_role`, `reset_to_tenant_restores_the_bound_role`, `export_narrow_restores_the_bound_role`, `narrow_check_compares_the_bound_role` |
-| R5 | kn-db `migrate::tests::role_contract_refuses_a_missing_root_role`, `…_a_root_role_with_bypassrls`, `…_that_is_a_member_of_the_app_role`, `…_with_another_member`; `serve_refuses_a_bad_root_role`; CI's provisioning (every stack's `kn migrate` passes the contract) |
-| R6 | kn-db `tests::migrate::mirror_app_grants_grants_and_revokes`, `mirror_keeps_a_revoked_write_revoked`, `protect_history_revokes_both_roles`, `role_contract_refuses_unequal_grants`; `tests::ddl::new_data_schema_tables_are_granted_to_the_root_role`; kn-identity, kn-notify and kn-files `migrate` runs (root-bound reads of their tables) |
+| R5 | kn-db `migrate::tests::role_contract_refuses_a_missing_root_role`, `…_a_root_role_with_bypassrls`, `…_that_is_a_member_of_the_app_role`, `…_with_another_member`; `migrate::tests::serve_refuses_a_bad_root_role`; CI's provisioning (every stack's `kn migrate` passes the contract) |
+| R6 | kn-db `tests::migrate::mirror_app_grants_grants_and_revokes`, `mirror_keeps_a_revoked_write_revoked`, `protect_history_revokes_both_roles`; `migrate::tests::role_contract_refuses_a_root_role_with_missing_grants`, `…_with_extra_grants` (unequal grants); `tests::reach::new_data_schema_tables_are_granted_to_the_root_role`; kn-identity, kn-notify and kn-files `migrate` runs (root-bound reads of their tables) |
 | R7 | kn-db `tests::reach::sibling_rows_are_hidden`, `ancestor_rows_are_hidden`, `write_outside_reach_is_refused`, `move_out_of_reach_is_refused`; spike 00 R1–R16 repeated as `tests::reach::spike_r<n>_…` against kn-db's policy texts (each spike case by its number) |
 | R8 | kn-db `tests::reach::root_reads_every_node`, `root_cannot_write_a_node_of_another_tenant`, `root_cannot_write_a_missing_node` |
 | R9 | kn-db `tests::reach::down_and_up_reads_ancestors`, `down_and_up_cannot_update_or_delete_an_ancestors_row`, `down_and_up_writes_down_only`; case `reach.spec.ts` "down-and-up reads the ancestor's record, read-only" |
 | R10 | kn-db `tests::reach::tenant_table_is_read_by_every_node`, `tenant_table_is_written_only_by_root`, `tenant_table_rows_sit_at_the_root` (the `ck_<t>_root` constraint); cases `reach.spec.ts` "a tenant collection is read by every node and written only at the root" |
-| R11 | kn-db `ddl::tests::replace_tree_policies_renders_each_set`; `tests::ddl::replace_tree_policies_swaps_under_the_lock` |
-| R12a | kn-db `migrate::tests::role_contract_refuses_a_policy_for_another_role`; `serve_refuses_a_policy_for_another_role` |
-| R12 | kn-db `testing::tests::check_catalog_names_every_violation` (cases for convention 8 and the widened 4); kn-core `schema::tests::catalog` (every table tree-scoped or excepted), kn-identity, kn-notify, kn-files' catalog tests |
-| R13 | kn-core `core_metadata::tree_scope::tests::user_collection_refuses_root`, `system_scope_is_immutable`; DB `packaged_system_collections_are_root`; case `surface.spec.ts` "a collection's tree settings default to node and down" |
-| R14 | kn-core `core_metadata::tree_scope::tests::tree_reads_needs_node_scope`; case `surface.spec.ts` "a collection's tree settings default to node and down" |
+| R11 | kn-db `ddl::tests::replace_tree_policies_renders_each_set`; `tests::reach::replace_tree_policies_swaps_under_the_lock` |
+| R12a | kn-db `migrate::tests::role_contract_refuses_a_policy_for_another_role`; `migrate::tests::serve_refuses_a_policy_for_another_role` |
+| R12 | kn-db `tests::check_catalog_names_every_violation` (cases for convention 8 and the widened 4); kn-core `schema::tests::catalog_follows_conventions` and `collections::it::user_table_passes_check_catalog` (every table tree-scoped or excepted: `testing::tree_scope_exceptions`), kn-outbox's `testing::catalog_exceptions_in`, kn-identity, kn-notify, kn-files' catalog tests |
+| R13 | kn-core `core_metadata::tree_scope::tests::user_collection_refuses_root`, `system_scope_is_immutable`; DB `records_it::tree_scope::packaged_system_collections_are_root`; case `surface.spec.ts` "a collection's tree settings default to node and down" |
+| R14 | kn-core `core_metadata::tree_scope::tests::tree_reads_needs_node_scope`, `change_to_tenant_clears_kept_reads`; DB `authz_it::config_items::tree_settings_apply_and_converge`; case `surface.spec.ts` "a collection's tree settings default to node and down" |
 | R15 | kn-core DB `records_it::org_node::column_and_index_on_every_user_table`; kn-db `ddl::tests::add_org_node_column_renders` |
-| R16 | case `reach.spec.ts` "the root sees each record's orgNode"; kn-core `core_api::records::tests::org_node_operators`, `include_org_node_is_refused`, `org_node_is_reserved` (all three names) |
-| R17 | case `surface.spec.ts` "treeScope node to tenant is refused while records sit off the root"; kn-core DB `tree_scope::changing_swaps_the_policies`, `tree_scope::concurrent_create_cannot_slip_past_the_change`, `tree_scope::change_that_breaks_a_reference_is_refused` |
-| R18 | kn-core DB `reconcile::existing_tables_get_the_root_node`, `reconcile_is_rerunnable` |
+| R16 | case `reach.spec.ts` "the root sees each record's orgNode"; kn-core `core_query::grammar::tests::org_node_operators`, `org_node_is_reserved` (all three names), `core_query::include::tests::include_org_node_is_refused` |
+| R17 | case `surface.spec.ts` "treeScope node to tenant is refused while records sit off the root"; kn-core DB `records_it::tree_scope::changing_swaps_the_policies`, `change_to_tenant_with_records_off_the_root_is_refused`, `concurrent_create_cannot_slip_past_the_change`, `change_that_breaks_a_reference_is_refused` (`meta.references`) |
+| R18 | kn-core DB `collections::it::existing_tables_get_the_root_node`, `collections::it::reconcile_is_rerunnable` |
 | R19 | cases `reach.spec.ts` "a node reads its subtree", "a sibling subtree is invisible", "a descendant does not read its ancestor", "a get by id outside reach is 404" |
 | R20 | kn-core `core_authz::read_scope::tests::reach_is_intersected_with_owner_scope`, `reach_above_k_is_a_subquery`, `root_adds_no_condition` (`is_all()` stays true); DB `records_it::reach::array_and_subquery_agree` |
 | R21 | kn-core DB `records_it::reach::predicate_alone_isolates` (every record statement and every `store.rs` read of the pipeline under `predicate_only_tx` with a non-root node: list, count, get, update, delete, include, the reference, unique and rollup probes, hooks), `records_it::reach::write_above_k` (K set to 64: a 100-node reach updates and deletes); `core_query::eval::tests::reach_is_satisfied_by_a_scoped_image` |
 | R22 | kn-core DB `records_it::reach::collection_statements_are_unnamed` (no `pg_prepared_statements` row after a list) |
-| R23 | case `reach.spec.ts` "an include leaves out-of-reach records out"; kn-core `includes::tests::root_collection_include_is_refused_off_root` |
+| R23 | case `reach.spec.ts` "an include leaves out-of-reach records out"; kn-core `core_api::records::tests::root_collection_include_is_refused_off_root` |
 | R24 | cases `placement.spec.ts` "a create is stamped with the active node", "a create below the active node", "a create outside reach is refused"; `reach.spec.ts` "a tenant collection is read by every node and written only at the root" |
 | R25 | kn-core DB `records_it::placement::create_waits_for_a_node_delete`, `node_delete_sees_a_concurrent_create`, `create_after_the_node_is_deleted_is_not_in_reach` |
 | R26 | cases `placement.spec.ts` "a move within reach", "a move out of reach is refused", "a sibling's record cannot be changed or deleted", "a sibling's record cannot be pulled into reach"; `reach.spec.ts` "an ancestor's record cannot be changed or deleted" |
 | R27 | cases `reach.spec.ts` "down-and-up reads the ancestor's record, read-only", "a tenant collection is read by every node and written only at the root" |
 | R28 | cases `placement.spec.ts` "a reference outside the writer's reach is a missing record", "a reference the record's node cannot see is refused", "a reference to an ancestor's record"; `reach.spec.ts` "a down-and-up record cannot carry a descendant's reference"; kn-core DB `records_it::placement::fk_does_not_see_rls` (the probe is the check), `reference_rule_per_tree_settings` (every row of R28's table), `derive_lookup_follows_the_rule` |
 | R29 | kn-core DB `records_it::placement::child_takes_the_masters_node`, `child_cannot_move_alone`, `master_move_moves_children`, `master_move_is_bounded`, `master_detail_needs_equal_tree_settings`, `child_errors_in_order` |
-| R30 | case `placement.spec.ts` "a node holding records cannot be deleted"; kn-core DB `org_tree::delete::guard_names_dependants`, `guard_lists_assignments_first` |
-| R31 | case `placement.spec.ts` "unique per node"; kn-core DB `records_it::unique::tenant_scope_is_tenant_wide`, `move_into_a_holding_node_is_refused`, `validator_filters_by_scope`, `race_reaches_the_index`; kn-db `ddl::tests::unique_key_scope_renders`, `unique_index_scope_renders` |
+| R30 | case `placement.spec.ts` "a node holding records cannot be deleted"; kn-core DB `records_it::placement::guard_names_dependants`, `guard_lists_assignments_first` (one guard answers assignments and records, `core_org_tree::assignments::NodeInUse`) |
+| R31 | case `placement.spec.ts` "unique per node"; kn-core DB `records_it::unique::tenant_scope_is_tenant_wide`, `move_into_a_holding_node_is_refused`, `validator_filters_by_scope`, `race_reaches_the_index`; kn-db `ddl::tests::unique_key_scope_renders` (the key and the index forms) |
 | R32 | kn-core DB `records_it::cascade::cascade_stays_in_reach`, `lookup_set_null_crosses_reach` |
-| R33 | kn-core DB `records_it::hooks::hook_reads_see_only_reach`; `core_wasm::tests::records_get_is_scoped`; `records_it::rollups::rollup_reads_its_node` |
+| R33 | kn-core DB `records_it::hooks::hook_reads_see_only_reach`; `authz_it::module_installs::wasm::records_get_is_scoped` (a capability's read runs in the write's transaction); `records_it::rollups::rollup_reads_its_node` |
 | R34 | kn-edge `tree_guard::tests::record_routes_open_for_core_only`, `underscore_segments_stay_closed`; cases `surface.spec.ts` |
-| R35 | kn-core `core_authz::caller::tests::signed_in_refuses_a_non_root_binding`, `scan::signed_in_at_node_callers`; case `surface.spec.ts` "root collections are refused off the root" (`collection-definitions`) |
-| R36 | cases `surface.spec.ts` "root collections are refused off the root", "_aggregate is refused off the root" (the edge answers); kn-core `core_api::records::tests::non_root_refused_on_subresources` (`_aggregate`, `_search`, `_history`, `_diff`, `_revert`, exports, list-view queries; core's own refusal, behind the edge) |
+| R35 | kn-core `core_authz::caller::tests::signed_in_refuses_a_non_root_binding`, `scans::signed_in_at_node_callers`; case `surface.spec.ts` "root collections are refused off the root" (`collection-definitions`) |
+| R36 | cases `surface.spec.ts` "root collections are refused off the root", "_aggregate is refused off the root" (the edge answers); kn-core `core_api::records::tests::non_root_refused_on_subresources` (since spec 05: the collection's `_history` and `_revert`, a system collection's history, `root-write` writes; `system_history_refused_off_root`) |
 | R37 | kn-core's existing suites (unchanged apart from `orgNode`); case `reach.spec.ts` "the root sees each record's orgNode" |
-| R38 | `scan::root_bindings` in kn-core, kn-identity, kn-notify, kn-files, kn-sdk-rust (`kn-jobs`, `kn-audit`) |
-| R39 | `scan::request_handlers_bind_the_caller` in kn-core; `internal::record_access::tests::answers_within_the_users_reach` |
+| R38 | `scans::root_bindings` in kn-core, kn-identity, kn-notify, kn-files, kn-sdk-rust (`kn-jobs`, `kn-audit`) |
+| R39 | `scans::request_handlers_bind_the_caller` in kn-core; DB `authz_it::record_access::answers_within_the_users_reach`; `internal::record_access::tests::a_route_call_names_the_callers_binding`; kn-jose `call::tests::org_binding_only_on_a_native_call` |
 | C3 | review (CLAUDE.md diff in the PR) |
-| C4 | kn-core `core_authz::cedar::tests::bundle_is_unchanged` (schema snapshot) |
+| C4 | kn-core `core_authz::compiler::tests::bundle_is_unchanged` (schema snapshot) |
 | C6 | kn-core `settings::tests::reach_array_max_is_a_platform_setting` |
-| C12 | `core_query::grammar::tests::reach_renders_array_and_subquery`; `core_realtime::tests::non_root_socket_is_refused` |
+| C12 | `core_query::sql::tests::reach_renders_array_and_subquery`; `core_realtime::hub::tests::non_root_socket_is_admitted` (spec 05 R17 replaced the refusal) |
 | C19 | kn-core DB `records_it::reach::a_move_is_seen_by_the_next_request` |
-| C9, C10 | kn-db `ddl::tests::*` per op; kn-core DB `reconcile::*` |
+| C9, C10 | kn-db `ddl::tests::*` per op; kn-core DB `collections::it::existing_tables_get_the_root_node`, `reconcile_is_rerunnable` |
 | C14 | kn-edge `tree_guard::tests::target_limits_an_entry` |
 | C16 | kn-protocol `scripts/org-tree-contract.test.mjs` (the codes and their slices) |
 | C20 | the implementation PR's diff |

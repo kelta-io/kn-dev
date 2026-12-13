@@ -384,7 +384,7 @@ async fn stored_row(
     let scope = ctx.scope().ok_or(StepError::Unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:consent"))
         .await
         .map_err(|_| StepError::Unavailable)?;
     let row = sql::consent::of(&mut tx, user, client_id)
@@ -750,7 +750,11 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
     let request = &checked.read.value;
     let user = request.user_id;
     let scope = ctx.scope().ok_or(Refused::Unavailable)?;
-    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Refused::Unavailable)?;
+    let mut tx = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:consent"))
+        .await
+        .map_err(|_| Refused::Unavailable)?;
     let lock = sql::lock_user(&mut tx, user).await.map_err(|_| Refused::Unavailable)?;
     let principal = match user_check(state, ctx, user, &checked.session).await {
         Ok(UserCheck::Ok(principal)) => principal,
@@ -839,7 +843,11 @@ async fn denied(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Result<
             .await
             .map_err(|_| Refused::Unavailable)?
             .app_audit_window();
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| Refused::Unavailable)?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:consent"))
+            .await
+            .map_err(|_| Refused::Unavailable)?;
         let mut staged = crate::audit::Staged::new();
         let denial = audit::Denied {
             subject,

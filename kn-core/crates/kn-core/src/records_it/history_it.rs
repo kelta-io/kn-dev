@@ -67,7 +67,10 @@ async fn resolved(h: &Harness, tx: &mut TenantTx<'_>, name: &str) -> Resolved {
 
 /// A write through the pipeline as `actor`, committed.
 async fn write_as(h: &Harness, actor: &Actor, name: &str, body: Value) -> Written {
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let collection = resolved(h, &mut tx, name).await.collection;
     let request = Request::testing(actor, None, None);
     let mut written = h
@@ -613,7 +616,10 @@ async fn tenant_isolation(pool: PgPoolOptions, connect: PgConnectOptions) {
     tracked(&h, fields()).await;
     let record = id(&h.create("gadgets", json!({"name": "a"})).await);
     let (other, _) = h.other_tenant("tenant-b").await;
-    let mut tx = h.db.begin_tenant(&other).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&other, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM data_record_version")
         .fetch_one(tx.conn())
         .await
@@ -707,7 +713,10 @@ async fn rollback_leaves_no_version_and_no_event(pool: PgPoolOptions, connect: P
     let h = Harness::new(pool, connect).await;
     let collection = tracked(&h, fields()).await;
     let actor = h.actor();
-    let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = resolved(&h, &mut tx, "gadgets").await.collection;
     let request = Request::testing(&actor, None, None);
     h.pipeline
@@ -824,7 +833,10 @@ async fn a_write_racing_a_collection_delete_leaves_no_version(pool: PgPoolOption
     let collection = tracked(&h, fields()).await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut writer = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = resolved(&h, &mut writer, "gadgets").await.collection;
     let mut written = h
         .pipeline
@@ -902,7 +914,10 @@ async fn a_write_racing_a_field_delete_leaves_no_key(pool: PgPoolOptions, connec
     let note = field_id(&h, collection, "note").await;
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
-    let mut writer = h.db.begin_tenant(&h.scope).await.unwrap();
+    let mut writer =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let gadgets = resolved(&h, &mut writer, "gadgets").await.collection;
     let mut written = h
         .pipeline
@@ -1006,4 +1021,64 @@ fn no_statement_joins_public() {
     ] {
         assert!(!source.contains(needle), "{needle}");
     }
+}
+
+/// Kn-dev spec p9/05 R15: at a node, the readable check and the version read run in one
+/// transaction, so they read one snapshot: a move committed between them is not seen, and the
+/// next transaction at the node no longer finds the record.
+#[sqlx::test(migrations = false)]
+async fn versions_read_in_the_checks_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_query::grammar::Reach;
+    use core_query::pagination::Page;
+    let h = Harness::new(pool, connect).await;
+    let collection = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.system_update(COLLECTIONS, collection, json!({"trackHistory": true}), true)
+        .await;
+    let t = h.tree().await;
+    let g = h.at("gadgets", t.a1, json!({"name": "g"})).await;
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("gadgets/{g}"),
+            Some(document(json!({"size": 3}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = Uuid::try_parse(&g).unwrap();
+    let scope = ReadScope::testing_all().with_reach(Reach::Nodes(vec![t.a, t.a1].into()));
+    let page = Page {
+        number: 1,
+        size: 10,
+        requested: None,
+    };
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    let gadgets = h
+        .engine
+        .resolve(&mut tx, "gadgets", Fresh::Registry)
+        .await
+        .unwrap()
+        .collection;
+    assert!(h.engine.readable(&mut tx, &gadgets, &scope, id).await.unwrap());
+    // Between the check and the read, a root request moves the record to B and commits.
+    let b = t.b.to_string();
+    let doc = linked(json!({}), &[("orgNode", "org-nodes", Some(b.as_str()))]);
+    let (status, body) = h.call(Method::PATCH, &format!("gadgets/{g}"), Some(doc)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let versions = h.engine.history(&mut tx, &gadgets, &g, &page, &scope).await.unwrap();
+    assert_eq!(versions.versions.len(), 2, "the move's version is not in the snapshot");
+    assert!(h.engine.version(&mut tx, &gadgets, &g, 2, &scope).await.is_ok());
+    tx.rollback().await.unwrap();
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::node(t.a))
+            .await
+            .unwrap();
+    assert!(
+        h.engine.history(&mut tx, &gadgets, &g, &page, &scope).await.is_err(),
+        "the next transaction sees the move"
+    );
+    tx.rollback().await.unwrap();
+    h.stop().await;
 }

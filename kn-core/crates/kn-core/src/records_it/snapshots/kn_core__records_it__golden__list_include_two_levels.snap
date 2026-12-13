@@ -39,6 +39,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
               "type": "users"
             }
           },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
+            }
+          },
           "owner": {
             "data": null
           },
@@ -80,6 +86,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
             "data": {
               "id": "admin",
               "type": "users"
+            }
+          },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
             }
           },
           "owner": {
@@ -129,6 +141,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
             "data": {
               "id": "admin",
               "type": "users"
+            }
+          },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
             }
           },
           "owner": {
@@ -192,6 +210,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
               "related": "/tenant-a/api/notes?filter%5Bcontact%5D%5Beq%5D=con-1"
             }
           },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
+            }
+          },
           "region": {
             "data": {
               "id": "reg-2",
@@ -239,6 +263,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
               "related": "/tenant-a/api/notes?filter%5Bcontact%5D%5Beq%5D=con-2"
             }
           },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
+            }
+          },
           "region": {
             "data": null
           },
@@ -281,6 +311,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
             "data": [],
             "links": {
               "related": "/tenant-a/api/notes?filter%5Bcontact%5D%5Beq%5D=con-3"
+            }
+          },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
             }
           },
           "region": {
@@ -330,6 +366,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
               "related": "/tenant-a/api/notes?filter%5Bcontact%5D%5Beq%5D=con-4"
             }
           },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
+            }
+          },
           "region": {
             "data": null
           },
@@ -368,6 +410,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
               "type": "users"
             }
           },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
+            }
+          },
           "updatedBy": {
             "data": {
               "id": "admin",
@@ -401,6 +449,12 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
             "data": {
               "id": "admin",
               "type": "users"
+            }
+          },
+          "orgNode": {
+            "data": {
+              "id": "tenant",
+              "type": "org-nodes"
             }
           },
           "updatedBy": {

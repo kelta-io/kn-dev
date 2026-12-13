@@ -298,7 +298,7 @@ async fn steps(
         .map_err(|e| refusal(&e))?;
     let mut tx = records
         .db()
-        .begin_tenant_read(call.tenant)
+        .begin_tenant_read(call.tenant, kn_db::NodeBinding::root("kn-core:record_tools/documents"))
         .await
         .map_err(|_| FlowError::new(BUSY, "the database is busy"))?;
     // Step 2.

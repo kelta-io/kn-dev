@@ -232,7 +232,11 @@ async fn seed_readable(state: &Identity, ctx: &TenantCtx, user: Uuid, factor: Uu
         return true;
     };
     let read = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/flow"))
+            .await
+            .ok()?;
         let found = store::factor_by_id(&mut tx, factor).await.ok()?;
         tx.commit().await.ok()?;
         found
@@ -546,7 +550,12 @@ async fn lock_user<'a>(p: &'a Proved<'_>) -> Result<Locked<'a>, Stop> {
         .await
         .ok_or(Stop::Unavailable)?;
     let scope = p.ctx.scope().ok_or(Stop::Unavailable)?;
-    let mut tx = p.state.db.begin_tenant(&scope).await.map_err(|_| Stop::Unavailable)?;
+    let mut tx = p
+        .state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/flow"))
+        .await
+        .map_err(|_| Stop::Unavailable)?;
     let lock = fence::lock(&mut tx, value.user_id, p.deadline)
         .await
         .map_err(|_| Stop::Unavailable)?;
@@ -951,7 +960,12 @@ async fn enrol_failed(p: &Proved<'_>, pages: &Pages, mfa: &crate::settings::Mfa)
     let failures = value.failures.saturating_add(1);
     let audited = async {
         let scope = p.ctx.scope()?;
-        let mut tx = p.state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = p
+            .state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:mfa/flow"))
+            .await
+            .ok()?;
         let mut audit = Staged::new();
         stage_failed(p, &mut tx, &mut audit, "mfa-enrol-wrong").await.ok()?;
         audit.commit(&p.state.audit, tx).await.ok()

@@ -290,6 +290,10 @@ fn collection_row(collection: &Collection) -> Record {
     row.insert("active".into(), json!(true));
     row.insert("currentVersion".into(), json!(1));
     row.insert("systemCollection".into(), json!(true));
+    // Kn-dev spec p9/03 R13, p9/05 R26: a packaged system collection is `root` unless its
+    // package says `root-write`.
+    row.insert("treeScope".into(), json!(collection.tree.scope.as_str()));
+    row.insert("treeReads".into(), Value::Null);
     row.insert("flowAccess".into(), json!(spec.flow_access.as_str()));
     // Kn-dev spec p8/14 R10.
     row.insert("icon".into(), json!(spec.icon));

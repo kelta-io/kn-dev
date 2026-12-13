@@ -248,6 +248,8 @@ pub(crate) struct Observed {
 
 /// [`service_on`], and what a test observes of the running service.
 pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) -> Result<(Service, Observed), BoxError> {
+    // Kn-dev spec p9/04 R9: the embedded tree table; a binary that cannot read it never serves.
+    core_authz::tree_gate::table()?;
     let Wiring {
         preparation,
         export,
@@ -899,10 +901,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();
-    let routes = routes::routes(state, settings.clone()).route_layer(axum::middleware::from_fn_with_state(
-        concurrency::Concurrency::new(auth, settings.clone()),
-        concurrency::limit,
-    ));
+    let routes = routes::routes(state, settings.clone(), auth);
     let mut service = Service::new(SERVICE_NAME, routes)
         .trust_trace_context(trace_keys)
         .fallback(

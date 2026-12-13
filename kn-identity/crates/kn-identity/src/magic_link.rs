@@ -366,7 +366,11 @@ impl Request<'_> {
     async fn run(&self, deadline: Instant) -> Result<Requested, Unavailable> {
         let scope = crate::store::scope(self.tenant);
         let found = {
-            let mut tx = self.state.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await?;
             let found = core_identity_data::signin::by_email(&mut tx, self.email).await?;
             tx.commit().await?;
             found
@@ -400,7 +404,11 @@ impl Request<'_> {
             if observation.platform_admin() {
                 return Ok(Requested::Refused(Some(user), Reason::MethodNotOffered));
             }
-            let mut tx = self.state.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await?;
             let lock = fence::lock(&mut tx, user, deadline).await?;
             let current = match fence::target(&mut tx, &lock, &observation, deadline).await {
                 Ok(Some(current)) => current,
@@ -727,7 +735,11 @@ async fn redeem_attempt(
     };
     let deadline = Instant::now() + values.delivery().decision_deadline;
     let found = timeout_at(deadline, async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+            .await
+            .ok()?;
         tx.bound_security_deadline(deadline).ok()?;
         let link = sql::open_link(&mut tx, &hash, false).await.ok()?;
         let columns = match &link {
@@ -929,7 +941,11 @@ impl Redemption<'_> {
                 Err(security::Error::NotFound) => None,
                 Err(_) => return Err(Unavailable),
             };
-            let mut tx = self.state.db.begin_tenant(&scope).await?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await?;
             let lock = fence::lock(&mut tx, user, deadline).await?;
             let current = match &observation {
                 Some(observation) => match fence::target(&mut tx, &lock, observation, deadline).await {
@@ -1112,7 +1128,12 @@ impl Redemption<'_> {
     async fn purge_other(&self, holder: Uuid, key: &str, deadline: Instant) {
         let scope = crate::store::scope(self.tenant);
         let purged = async {
-            let mut tx = self.state.db.begin_tenant(&scope).await.ok()?;
+            let mut tx = self
+                .state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:magic_link"))
+                .await
+                .ok()?;
             let lock = fence::lock(&mut tx, holder, deadline).await.ok()?;
             session::purge(&self.state.kv, &tx, &lock, key).await.ok()?;
             tx.commit().await.ok()

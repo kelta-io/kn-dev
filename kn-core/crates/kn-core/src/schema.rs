@@ -40,6 +40,12 @@ mod tests {
         // Core's audit queue (spec p2/11) is an outbox of its own schema.
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
         exceptions.extend(crate::testing::org_tree_exceptions());
+        exceptions.extend(crate::testing::tree_scope_exceptions());
+        exceptions.push(Exception::new(
+            "kn_data.search_document",
+            Convention::TreeScoped,
+            "a search document: refused to a non-root binding until slice 05 places it (R36)",
+        ));
         // Kn-dev spec p9/01 C6: every schema core owns a `tenant_isolation` policy in.
         if let Err(violations) = check_catalog(&mut tx, &["public", "kn_data", "audit_queue"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
@@ -468,7 +474,7 @@ mod tests {
         .await
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
-        let expected: Vec<(String, String)> = [
+        let mut expected: Vec<(String, String)> = [
             "activity_source",
             "api",
             "api_call_budget",
@@ -595,8 +601,18 @@ mod tests {
         ]
         .iter()
         .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        // Kn-dev spec p9/05 R26: the `root-write` table's three restrictive write policies.
+        .chain(
+            kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                .iter()
+                .map(|name| ("list_view".to_owned(), (*name).to_owned())),
+        )
         .collect();
-        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+        expected.sort();
+        assert_eq!(
+            policies, expected,
+            "tenant_isolation only, on the tenant tables, and the root-write set"
+        );
     }
 
     /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,
@@ -867,7 +883,7 @@ mod tests {
             SchemaName::parse("tenant_b").unwrap(),
         );
         let db = tdb.db();
-        let mut tx = db.begin_tenant(&b).await.unwrap();
+        let mut tx = db.begin_tenant(&b, kn_db::NodeBinding::root("test")).await.unwrap();
         let bound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
             .fetch_all(tx.conn())
             .await

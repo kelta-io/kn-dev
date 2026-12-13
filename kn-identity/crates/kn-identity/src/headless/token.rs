@@ -104,7 +104,7 @@ pub async fn grant(
     let link = {
         let mut tx = state
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless/token"))
             .await
             .map_err(|_| TokenError::Unavailable)?;
         let link = store::link_code(&mut tx, &hash, false).await?;
@@ -203,7 +203,11 @@ pub async fn grant(
 async fn record_completed(state: &Identity, tenant: TenantId, link: &LinkCode) {
     let written = async {
         let scope = crate::store::scope(tenant);
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless/token"))
+            .await
+            .ok()?;
         let event = events::portal_signup_completed(link.user_id, &link.client_id)
             .build()
             .ok()?;
@@ -227,7 +231,7 @@ async fn revoke_ineligible(
     let scope = crate::store::scope(tenant);
     let mut tx = state
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless/token"))
         .await
         .map_err(|_| TokenError::Unavailable)?;
     let lock = fence::lock(&mut tx, link.user_id, deadline)
@@ -297,7 +301,7 @@ async fn redeem(
         };
         let mut tx = state
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:headless/token"))
             .await
             .map_err(|_| TokenError::Unavailable)?;
         let lock = fence::lock(&mut tx, user, deadline)

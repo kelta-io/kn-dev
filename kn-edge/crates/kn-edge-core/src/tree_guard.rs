@@ -1,196 +1,55 @@
-//! The interim org-tree guard (kn-dev spec p9/02 R28, C12).
+//! The org-tree guard (kn-dev spec p9/04 R11–R13; it replaced p9/02 R28's interim list).
 //!
-//! Until slice 04 tags every operation with `x-kn-tree`, every service but core ignores a
-//! credential's org node. So a credential bound to an assignment whose node is not the tenant's
-//! root (`nid != tid`) passes the edge only on [`NON_ROOT_ROUTES`], routes that read or change
-//! only the caller; on any other edge-verified route it answers `403 ORG_NODE_NOT_ENFORCED`,
-//! after the credential and its binding are verified and before the route check. Root bindings
-//! are never refused. Each later slice that scopes a surface widens the list in its PR, naming
-//! itself on the entry.
-//!
-//! It is a mechanism, not configuration (CLAUDE.md rule 1): no tenant or operator wants it
-//! different, and it ends with slice 04.
+//! A credential bound to an assignment whose node is not the tenant's root (`nid != tid`) passes
+//! the edge only where the contract tags the operation `reach`, `self` or `subtree-admin`
+//! (`x-kn-tree`). The table is kn-protocol's `generated/tree-operations.json`, embedded through
+//! this crate's link `tree-operations.json` (R10), so the edge and core read one file at one
+//! commit. The guard runs after the credential and its binding are verified and before the route
+//! check, on every edge-verified route; a `root-only` entry, or no entry at all, answers
+//! `403 ORG_NODE_NOT_ENFORCED`. The entry must be of the matched route's owner (the registry's
+//! own field): `/api/notify/…`, a `kn-notify` route, never takes one of core's entries. A module
+//! whose module ships no operations in kn-protocol has no entry, so a non-root binding is refused
+//! on its routes (R12). Root bindings are never refused.
 
+use std::sync::LazyLock;
+
+use kn_routes::tree::TreeTable;
 use kn_routes::{Base, Method};
 use kn_service::assertion::Binding;
 use uuid::Uuid;
 
-/// One route a non-root binding may call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Entry {
-    /// The base the path starts at.
-    pub base: Base,
-    /// The one method, or `None` for every method.
-    pub method: Option<Method>,
-    /// The path after the base and the slug; a `*` segment matches exactly one segment.
-    pub path: &'static str,
-    /// The slice that added the entry (`p9/02`).
-    pub slice: &'static str,
+/// The embedded table, parsed once. [`table`] is asked when the edge is built, so a table this
+/// build cannot read refuses to start the process.
+static TREE: LazyLock<Result<TreeTable, String>> =
+    LazyLock::new(|| TreeTable::parse(include_str!("../tree-operations.json")).map_err(|e| e.to_string()));
+
+/// The parsed table, or why it does not load.
+pub fn table() -> Result<&'static TreeTable, String> {
+    TREE.as_ref().map_err(Clone::clone)
 }
 
-impl Entry {
-    const fn get(path: &'static str, slice: &'static str) -> Self {
-        Self {
-            base: Base::Root,
-            method: Some(Method::Get),
-            path,
-            slice,
-        }
-    }
-
-    const fn issuer(method: Option<Method>, path: &'static str, slice: &'static str) -> Self {
-        Self {
-            base: Base::Issuer,
-            method,
-            path,
-            slice,
-        }
-    }
-
-    /// Whether a request of `method` to `rest` (the segments after the base and the slug) under
-    /// `base` is this entry's.
-    pub fn matches(&self, base: Base, method: Method, rest: &[&str]) -> bool {
-        if self.base != base || self.method.is_some_and(|only| only != method) {
-            return false;
-        }
-        let mut pattern = self.path.split('/').skip(1);
-        let mut segments = rest.iter();
-        loop {
-            match (pattern.next(), segments.next()) {
-                (None, None) => return true,
-                (Some("*"), Some(segment)) if !segment.is_empty() => {}
-                (Some(literal), Some(segment)) if literal == *segment => {}
-                _ => return false,
-            }
-        }
-    }
-}
-
-/// The routes a non-root binding may call (kn-dev spec p9/02 R28): the shell's boot loads and
-/// their safe-mode forms, the caller's own assignments, and kn-identity's per-user routes.
-pub const NON_ROOT_ROUTES: &[Entry] = &[
-    Entry::get("/api/me", "p9/02"),
-    Entry::get("/api/me/settings", "p9/02"),
-    Entry::get("/api/me/settings/*", "p9/08"),
-    Entry::get("/api/ui/manifest", "p9/02"),
-    Entry::get("/api/ui/messages", "p9/02"),
-    Entry::get("/api/ui/safe/manifest", "p9/02"),
-    Entry::get("/api/ui/safe/messages", "p9/02"),
-    Entry::get("/api/me/org-assignments", "p9/02"),
-    Entry::issuer(None, "/user-sign-outs", "p9/02"),
-    Entry::issuer(None, "/device-sessions", "p9/02"),
-    Entry::issuer(None, "/device-sessions/*", "p9/02"),
-    Entry::issuer(None, "/mfa-factors", "p9/02"),
-    Entry::issuer(None, "/mfa-factors/*", "p9/02"),
-    Entry::issuer(None, "/federated-identities", "p9/02"),
-    Entry::issuer(None, "/federated-identities/*", "p9/02"),
-    Entry::issuer(None, "/app-consents", "p9/02"),
-    Entry::issuer(None, "/app-consents/*", "p9/02"),
-    Entry::issuer(Some(Method::Post), "/device-approvals", "p9/02"),
-];
-
-/// Whether a credential bound to `binding` in `tenant` may make this request: always at the
-/// root, else only on [`NON_ROOT_ROUTES`].
-pub fn admits(binding: Binding, tenant: Uuid, base: Base, method: Method, rest: &[&str]) -> bool {
-    binding.is_root(tenant) || NON_ROOT_ROUTES.iter().any(|entry| entry.matches(base, method, rest))
+/// Whether a credential bound to `binding` in `tenant` may make this request on a route of
+/// `owner`: always at the root, else only where the table's entry admits a non-root binding.
+/// `rest` is the segments after the base and the slug. A table that did not load admits nothing
+/// below the root (the edge does not start without it).
+pub fn admits(binding: Binding, tenant: Uuid, owner: &str, base: Base, method: Method, rest: &[&str]) -> bool {
+    binding.is_root(tenant)
+        || table().is_ok_and(|t| {
+            t.scope_of(owner, base, method, rest)
+                .is_some_and(kn_routes::tree::Scope::admits_non_root)
+        })
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use kn_routes::tree::Scope;
     use serde_json::Value;
 
     use super::*;
     use crate::pipeline::{Decision, Phase};
     use crate::testing::{self, EdgeBuilder};
-
-    /// Each entry, by name, with the slice that added it: a change to the list changes this test.
-    #[test]
-    fn every_entry_names_its_slice() {
-        let named: Vec<(Base, Option<Method>, &str, &str)> = NON_ROOT_ROUTES
-            .iter()
-            .map(|entry| (entry.base, entry.method, entry.path, entry.slice))
-            .collect();
-        let get = Some(Method::Get);
-        assert_eq!(
-            named,
-            [
-                (Base::Root, get, "/api/me", "p9/02"),
-                (Base::Root, get, "/api/me/settings", "p9/02"),
-                (Base::Root, get, "/api/me/settings/*", "p9/08"),
-                (Base::Root, get, "/api/ui/manifest", "p9/02"),
-                (Base::Root, get, "/api/ui/messages", "p9/02"),
-                (Base::Root, get, "/api/ui/safe/manifest", "p9/02"),
-                (Base::Root, get, "/api/ui/safe/messages", "p9/02"),
-                (Base::Root, get, "/api/me/org-assignments", "p9/02"),
-                (Base::Issuer, None, "/user-sign-outs", "p9/02"),
-                (Base::Issuer, None, "/device-sessions", "p9/02"),
-                (Base::Issuer, None, "/device-sessions/*", "p9/02"),
-                (Base::Issuer, None, "/mfa-factors", "p9/02"),
-                (Base::Issuer, None, "/mfa-factors/*", "p9/02"),
-                (Base::Issuer, None, "/federated-identities", "p9/02"),
-                (Base::Issuer, None, "/federated-identities/*", "p9/02"),
-                (Base::Issuer, None, "/app-consents", "p9/02"),
-                (Base::Issuer, None, "/app-consents/*", "p9/02"),
-                (Base::Issuer, Some(Method::Post), "/device-approvals", "p9/02"),
-            ]
-        );
-        for entry in NON_ROOT_ROUTES {
-            let (phase, slice) = entry.slice.split_once('/').unwrap();
-            assert!(
-                phase.strip_prefix('p').is_some_and(|n| n.parse::<u8>().is_ok()) && slice.parse::<u8>().is_ok(),
-                "{entry:?} names no slice"
-            );
-        }
-    }
-
-    /// Kn-dev spec p9/08 R10: a non-root binding reads one of its own settings by key, and
-    /// nothing else under it.
-    #[test]
-    fn me_settings_key_is_on_the_allow_list() {
-        let tenant = Uuid::now_v7();
-        let bound = non_root(tenant);
-        assert!(admits(
-            bound,
-            tenant,
-            Base::Root,
-            Method::Get,
-            &["api", "me", "settings", "ui.brand.name"]
-        ));
-        assert!(!admits(
-            bound,
-            tenant,
-            Base::Root,
-            Method::Patch,
-            &["api", "me", "settings", "ui.brand.name"]
-        ));
-        assert!(!admits(
-            bound,
-            tenant,
-            Base::Root,
-            Method::Get,
-            &["api", "me", "settings", "a", "b"]
-        ));
-    }
-
-    /// Kn-dev spec p9/08 R6: a non-root binding writes and reads no stored setting value (node
-    /// values are written from a root binding only, until slice 07).
-    #[test]
-    fn setting_values_are_not_on_the_allow_list() {
-        let tenant = Uuid::now_v7();
-        let bound = non_root(tenant);
-        for (method, rest) in [
-            (Method::Get, &["api", "admin", "setting-values"][..]),
-            (Method::Post, &["api", "admin", "setting-values"][..]),
-            (Method::Patch, &["api", "admin", "setting-values", "x"][..]),
-            (Method::Delete, &["api", "admin", "setting-values", "x"][..]),
-            (Method::Get, &["api", "admin", "settings", "ui.brand.name"][..]),
-            (Method::Post, &["api", "me", "setting-values"][..]),
-        ] {
-            assert!(!admits(bound, tenant, Base::Root, method, rest), "{method:?} {rest:?}");
-        }
-    }
 
     fn non_root(tenant: Uuid) -> Binding {
         let binding = Binding {
@@ -201,61 +60,255 @@ mod tests {
         binding
     }
 
-    /// R28: the realtime socket, module routes, kn-identity's admin routes and every other API
-    /// path refuse a non-root binding; the list's own routes admit it, by method; a root binding
-    /// passes everywhere.
-    #[test]
-    fn refuses_realtime_and_module_routes() {
-        let tenant = Uuid::now_v7();
-        let bound = non_root(tenant);
-        let root = Binding {
+    fn root(tenant: Uuid) -> Binding {
+        Binding {
             node: tenant,
             assignment: Uuid::now_v7(),
-        };
-        let refused: &[(Base, Method, &[&str])] = &[
-            (Base::Root, Method::Get, &["ws", "realtime"]),
-            (Base::Root, Method::Get, &["modules", "acc-x", "plans"]),
-            (Base::Root, Method::Post, &["modules", "acc-x", "checkout-sessions"]),
-            (Base::Issuer, Method::Post, &["claim-links"]),
-            (Base::Issuer, Method::Post, &["user-invitations"]),
-            (Base::Issuer, Method::Post, &["admin-password-resets"]),
-            (Base::Issuer, Method::Post, &["account-unlocks"]),
-            (Base::Issuer, Method::Get, &["device-approvals"]),
-            (Base::Root, Method::Get, &["api", "users"]),
-            (Base::Root, Method::Get, &["api", "me", "tokens"]),
-            (Base::Root, Method::Post, &["api", "me", "tokens"]),
-            (Base::Root, Method::Patch, &["api", "me"]),
-            (Base::Root, Method::Post, &["api", "ui", "safe", "entries"]),
-            (Base::Issuer, Method::Get, &["api", "me"]),
-            (Base::Root, Method::Get, &["device-sessions"]),
-            (Base::Issuer, Method::Get, &["device-sessions", "a", "b"]),
-            (Base::Issuer, Method::Get, &["device-sessions", ""]),
-        ];
-        for (base, method, rest) in refused {
-            assert!(
-                !admits(bound, tenant, *base, *method, rest),
-                "{base:?} {method:?} {rest:?}"
-            );
-            assert!(admits(root, tenant, *base, *method, rest), "root: {rest:?}");
         }
-        let admitted: &[(Base, Method, &[&str])] = &[
-            (Base::Root, Method::Get, &["api", "me"]),
-            (Base::Root, Method::Get, &["api", "me", "settings"]),
-            (Base::Root, Method::Get, &["api", "ui", "manifest"]),
-            (Base::Root, Method::Get, &["api", "ui", "safe", "messages"]),
-            (Base::Root, Method::Get, &["api", "me", "org-assignments"]),
-            (Base::Issuer, Method::Post, &["user-sign-outs"]),
-            (Base::Issuer, Method::Delete, &["device-sessions", "0190"]),
-            (Base::Issuer, Method::Delete, &["mfa-factors", "f"]),
-            (Base::Issuer, Method::Get, &["app-consents", "c"]),
-            (Base::Issuer, Method::Post, &["device-approvals"]),
+    }
+
+    fn segments(path: &str) -> Vec<&str> {
+        path.trim_start_matches('/').split('/').collect()
+    }
+
+    /// A concrete path for an entry's pattern: each `{name}` becomes a value no literal names.
+    fn concrete(pattern: &str) -> String {
+        pattern
+            .split('/')
+            .map(|s| if s.starts_with('{') { "x01" } else { s })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    /// R11: the tag decides: `reach` and `self` admit a non-root binding, `root-only` refuses it;
+    /// a root binding passes on both.
+    #[test]
+    fn admits_by_the_contract_tag() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let admitted: &[(&str, Base, Method, &str)] = &[
+            ("core", Base::Root, Method::Get, "/api/accounts"),
+            ("core", Base::Root, Method::Post, "/api/accounts"),
+            ("core", Base::Root, Method::Patch, "/api/accounts/0190"),
+            ("core", Base::Root, Method::Get, "/api/me"),
+            ("core", Base::Root, Method::Head, "/api/ui/manifest"),
+            ("core", Base::Root, Method::Post, "/api/me/tokens"),
+            // Spec p9/08 R10: the caller's own setting by key is `self`.
+            ("core", Base::Root, Method::Get, "/api/me/settings/ui.theme.active"),
+            ("kn-identity", Base::Issuer, Method::Delete, "/device-sessions/0190"),
+            ("kn-notify", Base::Root, Method::Post, "/api/notify/push-devices"),
+            // Spec p9/05: the read surfaces answer within the binding's reach.
+            ("core", Base::Root, Method::Get, "/api/accounts/_aggregate"),
+            ("core", Base::Root, Method::Get, "/api/_search"),
+            ("core", Base::Root, Method::Get, "/ws/realtime"),
         ];
-        for (base, method, rest) in admitted {
+        for (owner, base, method, path) in admitted {
             assert!(
-                admits(bound, tenant, *base, *method, rest),
-                "{base:?} {method:?} {rest:?}"
+                admits(bound, tenant, owner, *base, *method, &segments(path)),
+                "{owner} {method} {path}"
             );
         }
+        let refused: &[(&str, Base, Method, &str)] = &[
+            ("core", Base::Root, Method::Get, "/api/credentials"),
+            // Spec p9/05 R13: a collection's history stays root-only.
+            ("core", Base::Root, Method::Get, "/api/accounts/_history"),
+            ("core", Base::Root, Method::Post, "/api/admin/users/u1/tokens"),
+            // Spec p9/08 R6, A3: node values are written only at the root.
+            ("core", Base::Root, Method::Post, "/api/admin/setting-values"),
+            ("kn-identity", Base::Issuer, Method::Post, "/claim-links"),
+            ("kn-notify", Base::Root, Method::Post, "/api/notify/email-messages"),
+        ];
+        for (owner, base, method, path) in refused {
+            let rest = segments(path);
+            assert!(
+                !admits(bound, tenant, owner, *base, *method, &rest),
+                "{owner} {method} {path}"
+            );
+            assert!(
+                admits(root(tenant), tenant, owner, *base, *method, &rest),
+                "root: {path}"
+            );
+        }
+    }
+
+    /// R11: a path with no entry, an `OPTIONS` request and a `_` segment where a parameter stands
+    /// are refused.
+    #[test]
+    fn unmatched_is_refused() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let refused: &[(&str, Base, Method, &str)] = &[
+            ("core", Base::Root, Method::Get, "/nothing/here"),
+            ("core", Base::Root, Method::Put, "/api/accounts/0190"),
+            ("core", Base::Root, Method::Get, "/api/_unknown"),
+            ("core", Base::Root, Method::Get, "/api/accounts/0190/orgNode/x/y"),
+            ("core", Base::Issuer, Method::Get, "/api/me"),
+            ("core", Base::Root, Method::Options, "/api/me"),
+            ("kn-identity", Base::Issuer, Method::Options, "/device-sessions"),
+            ("kn-identity", Base::Issuer, Method::Get, "/device-sessions/_all"),
+            ("kn-shell", Base::Root, Method::Get, "/api/me"),
+        ];
+        for (owner, base, method, path) in refused {
+            assert!(
+                !admits(bound, tenant, owner, *base, *method, &segments(path)),
+                "{owner} {method} {path}"
+            );
+        }
+    }
+
+    /// R11: an entry is asked only for the matched route's owner. kn-notify's `/api/notify/x`
+    /// would match core's `GET /api/{collection}/{id}` (`reach`), but it is a kn-notify route.
+    #[test]
+    fn owner_limits_a_match() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let rest = segments("/api/notify/x");
+        assert_eq!(
+            table().unwrap().scope_of("core", Base::Root, Method::Get, &rest),
+            Some(Scope::Reach)
+        );
+        assert!(!admits(bound, tenant, "kn-notify", Base::Root, Method::Get, &rest));
+        let devices = segments("/api/notify/push-devices/x");
+        assert!(admits(bound, tenant, "kn-notify", Base::Root, Method::Delete, &devices));
+        assert!(!admits(bound, tenant, "core", Base::Root, Method::Delete, &devices));
+    }
+
+    /// R11: the realtime socket and module routes answer by their own entries.
+    #[test]
+    fn realtime_and_module_routes_follow_their_entries() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let t = table().unwrap();
+        let cases: &[(&str, &str)] = &[
+            ("core", "/ws/realtime"),
+            ("module:kn-files", "/modules/kn-files/attachments/x01"),
+            ("module:kn-mcp", "/modules/kn-mcp"),
+            ("module:kn-observability", "/modules/kn-observability/logs"),
+        ];
+        for (owner, path) in cases {
+            let rest = segments(path);
+            let scope = t.scope_of(owner, Base::Root, Method::Get, &rest).unwrap();
+            assert_eq!(
+                admits(bound, tenant, owner, Base::Root, Method::Get, &rest),
+                scope.admits_non_root(),
+                "{owner} {path}"
+            );
+        }
+    }
+
+    /// R11: core's routes are registry owner `core`, and the table's core entries are asked with it.
+    #[test]
+    fn core_routes_use_the_owner_core() {
+        let file: kn_routes::RoutesFile =
+            serde_json::from_str(include_str!("../../../../kn-core/metadata/system/routes.json")).unwrap();
+        assert_eq!(file.owner, "core");
+        let t = table().unwrap();
+        assert!(t.entries().filter(|e| e.owner == "core").count() > 150);
+        assert!(
+            t.entries().all(|e| e.owner != "kn-core"),
+            "the registry's name, never the service's"
+        );
+    }
+
+    /// R12: a module with no operations in kn-protocol has no entry: every route of it is refused
+    /// to a non-root binding.
+    #[test]
+    fn a_module_without_entries_is_refused() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        for (method, path) in [
+            (Method::Get, "/modules/acc-x/plans"),
+            (Method::Post, "/modules/acc-x/checkout-sessions"),
+        ] {
+            assert!(
+                !admits(bound, tenant, "module:acc-x", Base::Root, method, &segments(path)),
+                "{path}"
+            );
+        }
+    }
+
+    /// R13: every route the former lists admitted (p9/02 R28's 17, p9/03 R34's five, p9/08 R10's
+    /// one) is admitted by a `reach` or `self` entry, on a concrete path. An any-method entry is
+    /// tried with `GET`, `POST` and `DELETE`: each the table holds is admitted, and one at least.
+    #[test]
+    fn every_former_entry_is_admitted() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let t = table().unwrap();
+        let any = [Method::Get, Method::Post, Method::Delete];
+        let former: &[(&str, Base, &[Method], &str)] = &[
+            ("core", Base::Root, &[Method::Get], "/api/me"),
+            ("core", Base::Root, &[Method::Get], "/api/me/settings"),
+            ("core", Base::Root, &[Method::Get], "/api/ui/manifest"),
+            ("core", Base::Root, &[Method::Get], "/api/ui/messages"),
+            ("core", Base::Root, &[Method::Get], "/api/ui/safe/manifest"),
+            ("core", Base::Root, &[Method::Get], "/api/ui/safe/messages"),
+            ("core", Base::Root, &[Method::Get], "/api/me/org-assignments"),
+            ("kn-identity", Base::Issuer, &any, "/user-sign-outs"),
+            ("kn-identity", Base::Issuer, &any, "/device-sessions"),
+            ("kn-identity", Base::Issuer, &any, "/device-sessions/x01"),
+            ("kn-identity", Base::Issuer, &any, "/mfa-factors"),
+            ("kn-identity", Base::Issuer, &any, "/mfa-factors/x01"),
+            ("kn-identity", Base::Issuer, &any, "/federated-identities"),
+            ("kn-identity", Base::Issuer, &any, "/federated-identities/x01"),
+            ("kn-identity", Base::Issuer, &any, "/app-consents"),
+            ("kn-identity", Base::Issuer, &any, "/app-consents/x01"),
+            ("kn-identity", Base::Issuer, &[Method::Post], "/device-approvals"),
+            ("core", Base::Root, &[Method::Get], "/api/accounts"),
+            ("core", Base::Root, &[Method::Post], "/api/accounts"),
+            ("core", Base::Root, &[Method::Get], "/api/accounts/x01"),
+            ("core", Base::Root, &[Method::Patch], "/api/accounts/x01"),
+            ("core", Base::Root, &[Method::Delete], "/api/accounts/x01"),
+            ("core", Base::Root, &[Method::Get], "/api/me/settings/x01"),
+        ];
+        assert_eq!(former.len(), 17 + 5 + 1);
+        for (owner, base, methods, path) in former {
+            let rest = segments(path);
+            let held: Vec<_> = methods
+                .iter()
+                .filter(|m| t.scope_of(owner, *base, **m, &rest).is_some())
+                .collect();
+            assert!(!held.is_empty(), "{owner} {path}: no entry");
+            for method in held {
+                assert!(
+                    admits(bound, tenant, owner, *base, *method, &rest),
+                    "{owner} {method} {path}"
+                );
+            }
+        }
+    }
+
+    /// R13: every `root-only` entry of the real table is refused off the root on a concrete path,
+    /// and admitted at the root.
+    #[test]
+    fn every_root_only_entry_is_refused() {
+        let tenant = Uuid::now_v7();
+        let bound = non_root(tenant);
+        let mut seen = 0;
+        for entry in table()
+            .unwrap()
+            .entries()
+            .filter(|e| e.tenant && e.tree.scope == Scope::RootOnly)
+        {
+            let path = concrete(&entry.pattern);
+            let rest = segments(&path);
+            assert!(
+                !admits(bound, tenant, &entry.owner, entry.base, entry.method, &rest),
+                "{} {} {path}",
+                entry.owner,
+                entry.method
+            );
+            assert!(admits(
+                root(tenant),
+                tenant,
+                &entry.owner,
+                entry.base,
+                entry.method,
+                &rest
+            ));
+            seen += 1;
+        }
+        assert!(seen > 200, "{seen}");
     }
 
     fn reply_code(decision: Decision) -> (u16, String) {
@@ -269,11 +322,12 @@ mod tests {
         )
     }
 
-    /// R28 through the pipeline: a non-root token is `403 ORG_NODE_NOT_ENFORCED` on the realtime
-    /// socket, a module route and a claim link, and is forwarded on `GET /api/me` with its
-    /// binding; the same request at the root passes.
+    /// R11 through the pipeline: a non-root token is `403 ORG_NODE_NOT_ENFORCED` on a module
+    /// route, a collection's `_history` and a claim link (each `root-only` or without an entry),
+    /// and is forwarded on `GET /api/me` (`self`), on a record route and on the realtime socket
+    /// (`reach`, kn-dev spec p9/05) with its binding; the same request at the root passes.
     #[tokio::test]
-    async fn the_pipeline_refuses_a_non_root_binding_off_the_list() {
+    async fn the_pipeline_refuses_a_non_root_binding_by_tag() {
         let builder = EdgeBuilder::new();
         builder
             .core
@@ -283,19 +337,9 @@ mod tests {
         let edge = builder.build_loaded().await;
         let bearer = format!("Bearer {}", builder.token_at(Binding { node, assignment }));
         let refused = [
-            testing::head(
-                "GET",
-                "/acme/ws/realtime",
-                &[
-                    ("upgrade", "websocket"),
-                    ("connection", "Upgrade"),
-                    ("sec-websocket-version", "13"),
-                    ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
-                    ("authorization", &bearer),
-                ],
-            ),
             testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]),
-            testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]),
+            testing::head("GET", "/acme/api/users/_history", &[("authorization", &bearer)]),
+            testing::head("GET", "/acme/api/credentials", &[("authorization", &bearer)]),
             testing::head(
                 "POST",
                 "/acme/claim-links",
@@ -309,8 +353,25 @@ mod tests {
                 "{head:?}"
             );
         }
+        let socket = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-version", "13"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("authorization", &bearer),
+            ],
+        );
+        assert!(matches!(edge.decide(&socket, Phase::Ready).await, Decision::Forward(_)));
         let me = testing::head("GET", "/acme/api/me", &[("authorization", &bearer)]);
         assert!(matches!(edge.decide(&me, Phase::Ready).await, Decision::Forward(_)));
+        let records = testing::head("GET", "/acme/api/accounts/0190", &[("authorization", &bearer)]);
+        assert!(matches!(
+            edge.decide(&records, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
         let users = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert!(matches!(edge.decide(&users, Phase::Ready).await, Decision::Forward(_)));
     }

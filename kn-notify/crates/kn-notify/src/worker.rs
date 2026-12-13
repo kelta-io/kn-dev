@@ -224,7 +224,7 @@ impl Worker {
         let scope = store::scope(tenant);
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:worker"))
             .await
             .map_err(|_| Error::Storage)?;
         let claim = store::claim(
@@ -317,7 +317,7 @@ impl Worker {
                 renew.tick().await;
                 loop {
                     tokio::select! {outcome=&mut future=>break outcome,_=renew.tick()=>{
-                        let mut tx=self.db.begin_tenant(&scope).await.map_err(|_|Error::Storage)?;
+                        let mut tx=self.db.begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:worker")).await.map_err(|_|Error::Storage)?;
                         let owns=store::renew(&mut tx,attempt.id,attempt.fence,values.lease()).await.map_err(|_|Error::Storage)?;tx.commit().await.map_err(|_|Error::Storage)?;
                         if !owns{return nak(&message,Duration::from_secs(1)).await;}
                     }}
@@ -328,7 +328,7 @@ impl Worker {
         metrics::duration(started.elapsed().as_secs_f64(), relay.kind());
         let mut tx = self
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:worker"))
             .await
             .map_err(|_| Error::Storage)?;
         match outcome {

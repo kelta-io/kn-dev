@@ -330,7 +330,7 @@ async fn tenant_sweep_goes_user_by_user_under_the_lock(pool: PgPoolOptions, conn
     let mut barrier =
         s.h.state
             .db
-            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
     sql::lock_user(&mut barrier, ada.user.user_id).await.unwrap();

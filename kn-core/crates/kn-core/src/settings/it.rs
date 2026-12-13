@@ -232,12 +232,14 @@ async fn snapshot_never_crosses_tenants(pool: PgPoolOptions, connect: PgConnectO
     assert!(layer.values.is_empty(), "{:?}", layer.values);
     // With RLS off, the explicit predicate alone isolates (spec p1/02 R9).
     for (scope, values) in [(&f.a, 1), (&f.b, 0)] {
-        let tx = kn_db::testing::predicate_only_tx(&f.db, scope).await.unwrap();
+        let tx = kn_db::testing::predicate_only_tx(&f.db, scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let layer = core_settings::layers::read_tenant(tx).await.unwrap();
         assert_eq!(layer.values.len(), values, "predicate only");
         assert_eq!(layer.edition.as_deref(), Some("PROFESSIONAL"));
     }
-    let mut tx = f.db.begin_tenant(&f.b).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.b, kn_db::NodeBinding::root("test")).await.unwrap();
     let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM setting_value")
         .fetch_one(tx.conn())
         .await
@@ -439,7 +441,7 @@ async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOp
         body.insert("edition".into(), json!(code));
         body
     };
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let refused = pipeline
         .update(
             &mut Tx::Tenant(&mut tx),
@@ -458,7 +460,7 @@ async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOp
     }
     tx.rollback().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let written = pipeline
         .update(
             &mut Tx::Tenant(&mut tx),
@@ -508,7 +510,7 @@ async fn maximum_length_tier_code_is_assignable(pool: PgPoolOptions, connect: Pg
     let request = Request::testing(&actor, None, None);
     let mut record = Record::new();
     record.insert("edition".into(), json!(code));
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let written = pipeline
         .update(
             &mut Tx::Tenant(&mut tx),
@@ -523,7 +525,10 @@ async fn maximum_length_tier_code_is_assignable(pool: PgPoolOptions, connect: Pg
     for receipt in &receipts {
         dispatcher(&f.db, &f.settings).echo(receipt).await.unwrap();
     }
-    let mut tx = f.db.begin_tenant_read(&f.a).await.unwrap();
+    let mut tx =
+        f.db.begin_tenant_read(&f.a, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let stored: String = sqlx::query_scalar("SELECT edition FROM tenant WHERE id = $1")
         .bind(f.a.id().as_uuid())
         .fetch_one(tx.conn())
@@ -886,7 +891,7 @@ async fn consumer_ahead_of_core_keeps_the_write(pool: PgPoolOptions, connect: Pg
 async fn tenant_tx_reads_no_platform_setting_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let seen: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM tier), (SELECT count(*) FROM setting_definition), \
                 (SELECT count(*) FROM setting_platform_value)",
@@ -977,7 +982,7 @@ async fn statement_timeout_follows_setting(pool: PgPoolOptions, connect: PgConne
         async move {
             // A transaction reads the cached snapshot; warm it as a request would.
             settings.tenant(scope.id()).await.unwrap();
-            let mut tx = db.begin_tenant(&scope).await.unwrap();
+            let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
             let shown = shown(tx.conn()).await;
             tx.rollback().await.unwrap();
             shown
@@ -1090,7 +1095,10 @@ async fn tenant_and_user_defaults_follow_settings(pool: PgPoolOptions, connect: 
     let user = |tenant: TenantScope, given: Option<&'static str>| {
         let (hooks, actor) = (&hooks, &actor);
         async move {
-            let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+            let mut tx =
+                f.db.begin_tenant(&tenant, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
             let mut record = Record::new();
             if let Some(zone) = given {
                 record.insert("timezone".into(), json!(zone));
@@ -1133,7 +1141,7 @@ async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect:
         body.insert("value".into(), value);
         let (pipeline, request, db, a) = (&pipeline, &request, &f.db, &f.a);
         async move {
-            let mut tx = db.begin_tenant(a).await.unwrap();
+            let mut tx = db.begin_tenant(a, kn_db::NodeBinding::root("test")).await.unwrap();
             let result = pipeline
                 .create(&mut Tx::Tenant(&mut tx), request, collection, body)
                 .await;
@@ -1190,14 +1198,14 @@ async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOp
     };
     let error = |field: &str, code: &str| vec![(field.to_owned(), code.to_owned())];
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let absent = pipeline
         .create(&mut Tx::Tenant(&mut tx), &request, collection, body(LIMIT, None))
         .await;
     assert_eq!(refused(absent), error("value", "nullable"), "absent stays missing");
     tx.rollback().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let forbidden = pipeline
         .create(
             &mut Tx::Tenant(&mut tx),
@@ -1212,7 +1220,7 @@ async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOp
     );
     tx.rollback().await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let written = pipeline
         .create(
             &mut Tx::Tenant(&mut tx),
@@ -1225,7 +1233,7 @@ async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOp
     let id: Uuid = written.record["id"].as_str().unwrap().parse().unwrap();
     pipeline.emitter().outbox().commit(tx, written.pending).await.unwrap();
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let mut patch = Record::new();
     patch.insert("value".into(), Value::Null);
     let updated = pipeline
@@ -1239,7 +1247,7 @@ async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOp
         .await;
     assert_eq!(stored, 1, "an update to null stores JSON null");
 
-    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
     let created = pipeline
         .create(
             &mut Tx::Tenant(&mut tx),

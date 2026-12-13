@@ -182,10 +182,15 @@ pub async fn execute(
             Err(crate::core_client::security::Error::NotFound) => None,
             Err(error) => return Err(error.into()),
         };
-        let mut tx = tokio::time::timeout_at(deadline, state.db.begin_tenant(&scope))
-            .await
-            .map_err(|_| Failure::Unavailable)?
-            .map_err(|_| Failure::Unavailable)?;
+        let mut tx = tokio::time::timeout_at(
+            deadline,
+            state
+                .db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:unlock")),
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?
+        .map_err(|_| Failure::Unavailable)?;
         let lock = fence::lock(&mut tx, target.user, deadline)
             .await
             .map_err(|_| Failure::Unavailable)?;

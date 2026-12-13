@@ -45,6 +45,31 @@ async fn identity_schema_follows_the_conventions(pool: PgPoolOptions, connect: P
     exceptions.extend(kn_outbox::testing::catalog_exceptions_in(
         crate::store::audit_queue_schema(),
     ));
+    // Kn-dev spec p9/03 R12, R38: kn-identity's own tables, read and written root-bound (a grant
+    // records its assignment's node as data, spec p9/02).
+    for table in [
+        "app_consent",
+        "audit_pending",
+        "audit_window",
+        "claim_link",
+        "connected_app_secret",
+        "credential_security",
+        "delivery_intent",
+        "delivery_work",
+        "federated_identity",
+        "grant",
+        "grant_token",
+        "mfa_factor",
+        "mfa_recovery_code",
+        "password_credential",
+        "password_history",
+    ] {
+        exceptions.push(kn_db::testing::Exception::new(
+            format!("{}.{table}", crate::store::SCHEMA),
+            kn_db::testing::Convention::TreeScoped,
+            "kn-identity's own table, root-bound (kn-dev spec p9/03 R12, R38)",
+        ));
+    }
     let schemas = [crate::store::SCHEMA, crate::store::AUDIT_QUEUE_SCHEMA];
     if let Err(violations) = check_catalog(&mut tx, &schemas, &exceptions).await {
         panic!("schema identity breaks the conventions:\n{violations}");
@@ -105,7 +130,10 @@ async fn bucket_failure_stalls_only_the_identity_relay(pool: PgPoolOptions, conn
     let db = &s.h.state.db;
     let core_outbox = Outbox::connect(db).await.unwrap();
     for _ in 0..3 {
-        let mut tx = db.begin_tenant(&crate::store::scope(s.tenant_id())).await.unwrap();
+        let mut tx = db
+            .begin_tenant(&crate::store::scope(s.tenant_id()), kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
         let message = OutboxMessage::new(
             Subject::new(format!("kn.inval.principal.{}", ada.user_id)).unwrap(),
             json!({ "eventId": Uuid::now_v7() }).to_string(),

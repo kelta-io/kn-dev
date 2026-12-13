@@ -494,8 +494,12 @@ mod tests {
         assert_eq!(claims["nid"], node.to_string());
         assert_eq!(claims["aid"], assignment.to_string());
         assert_eq!(builder.core.principal_assignments(), [Some(assignment)]);
-        // Off the list, the non-root PAT is refused before the route check.
-        let (status, body) = reply(edge.decide(&with_pat("/acme/api/users", &token), Phase::Ready).await);
+        // A `root-only` operation (a collection's `_history`, kn-dev spec p9/05 R13), the non-root
+        // PAT is refused before the route check.
+        let (status, body) = reply(
+            edge.decide(&with_pat("/acme/api/users/_history", &token), Phase::Ready)
+                .await,
+        );
         assert_eq!(
             (status, body["errors"][0]["code"].as_str()),
             (403, Some("ORG_NODE_NOT_ENFORCED"))

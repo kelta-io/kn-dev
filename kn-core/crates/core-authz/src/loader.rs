@@ -113,7 +113,10 @@ pub fn all_module_writers(module_profiles: &[(String, Uuid)]) -> BTreeSet<Uuid> 
 /// Authoritative lightweight ordinary-lifecycle observation. Missing rows, invalid
 /// revisions and unavailable SQL fail closed. Full builds use the complete loader below.
 pub(crate) async fn head(db: &Db, scope: &TenantScope) -> Result<(Generation, kn_service::TenantStatus), Refused> {
-    let mut tx = db.begin_tenant_read(scope).await.map_err(refused)?;
+    let mut tx = db
+        .begin_tenant_read(scope, kn_db::NodeBinding::root("core-authz:loader"))
+        .await
+        .map_err(refused)?;
     let (revision, status): (i64, String) = sqlx::query_as(
         "SELECT a.revision, t.status FROM authz_revision a JOIN tenant t ON t.id = a.tenant_id WHERE a.tenant_id = $1",
     )
@@ -145,7 +148,10 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = ()>,
 {
-    let mut tx = db.begin_tenant_read(scope).await.map_err(refused)?;
+    let mut tx = db
+        .begin_tenant_read(scope, kn_db::NodeBinding::root("core-authz:loader"))
+        .await
+        .map_err(refused)?;
     let tenant = scope.id();
     let id = tenant.as_uuid();
     let generation = sqlx::query_scalar::<_, i64>(REVISION)
@@ -594,7 +600,10 @@ mod tests {
         observed.await.unwrap();
         // One committed transaction revokes a grant and changes served field metadata while
         // the compiler is paused after its revision read. No public debug control exists.
-        let mut writer = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut writer =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         writer.security_metadata_exclusive(f.scope.id()).await.unwrap();
         sqlx::query("UPDATE profile_object_permission SET can_read = false WHERE tenant_id = $1 AND profile_id = $2")
             .bind(f.scope.id().as_uuid())
@@ -705,7 +714,10 @@ mod tests {
             .unwrap();
         tx.commit().await.unwrap();
         assert!(!head(&f.db, &f.scope).await.unwrap().1.is_routable());
-        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let mut tx =
+            f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
         sqlx::query("DELETE FROM authz_revision WHERE tenant_id = $1")
             .bind(f.scope.id().as_uuid())
             .execute(tx.conn())

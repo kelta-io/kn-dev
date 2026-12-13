@@ -231,7 +231,7 @@ pub async fn send(
     let scope = store::scope(typed);
     let mut tx = api
         .db
-        .begin_tenant(&scope)
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:ports"))
         .await
         .map_err(|_| crate::api::unavailable())?;
     store::lock(&mut tx)
@@ -333,7 +333,10 @@ pub async fn statuses(
     let typed = TenantId::from_uuid(tenant.id).map_err(|_| crate::api::unavailable())?;
     let mut tx = api
         .db
-        .begin_tenant(&store::scope(typed))
+        .begin_tenant(
+            &store::scope(typed),
+            kn_db::NodeBinding::root("kn-notify:ports"),
+        )
         .await
         .map_err(|_| crate::api::unavailable())?;
     let found = store::module_statuses(&mut tx, module, &ids)

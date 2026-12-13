@@ -199,7 +199,11 @@ async fn authenticate(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) ->
         .map_err(|_| Refused::Unauthorized)?;
     let scope = ctx.scope().ok_or(Refused::Unavailable)?;
     let grant = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:password/change"))
+            .await
+            .ok()?;
         let grant = sql::live_grant_of_access(&mut tx, bearer.jti, bearer.user).await.ok()?;
         tx.commit().await.ok()?;
         Some(grant)
@@ -458,7 +462,7 @@ async fn run_bounded(
     let changed = async {
         let mut tx = state
             .db
-            .begin_tenant(&scope)
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:password/change"))
             .await
             .map_err(|_| Unchanged::Unavailable)?;
         let lock = crate::delivery::fence::lock(&mut tx, caller.user, deadline)

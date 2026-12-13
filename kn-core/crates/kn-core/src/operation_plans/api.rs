@@ -353,7 +353,13 @@ pub(crate) async fn create(
     let digest = digest_of(&draft, tenant_id, operation);
     let user = caller.principal.user_id;
     let audit = state.audit()?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("kn-core:operation_plans/api"),
+        )
+        .await?;
     store::lock_requester(&mut tx, user).await?;
     if store::pending_of(&mut tx, user).await? >= limits.max_pending {
         return Err(ApiError::new(
@@ -448,7 +454,13 @@ pub(crate) async fn list(
     let default = view.u64_or(core_authz::api::PAGE_SIZE_DEFAULT, 20);
     let page = core_authz::api::page(&query, default, max);
     let offset = (page.number - 1).saturating_mul(page.size);
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("kn-core:operation_plans/api"),
+        )
+        .await?;
     let (plans, total) = store::page(
         &mut tx,
         Listing {
@@ -489,7 +501,13 @@ pub(crate) async fn get(
 ) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
     let id = Uuid::parse_str(&id).map_err(|_| plan_not_found())?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("kn-core:operation_plans/api"),
+        )
+        .await?;
     let plan = store::get(&mut tx, id, false).await?;
     tx.commit().await?;
     let plan = plan
@@ -549,7 +567,13 @@ pub(crate) async fn withdraw(
     let id = Uuid::parse_str(&id).map_err(|_| plan_not_found())?;
     let user = caller.principal.user_id;
     let audit = state.audit()?;
-    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let mut tx = state
+        .db
+        .begin_tenant(
+            &caller.tenant.scope(),
+            kn_db::NodeBinding::root("kn-core:operation_plans/api"),
+        )
+        .await?;
     let current = store::get(&mut tx, id, true)
         .await?
         .filter(|plan| plan.requested_by == user)

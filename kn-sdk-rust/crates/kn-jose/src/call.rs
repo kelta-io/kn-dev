@@ -52,6 +52,16 @@ pub struct Caller {
     /// can record "user via module". Information only, no authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<CallerVia>,
+    /// The org node the user's request was bound to (kn-dev spec p9/03 R39), with
+    /// [`Self::org_assignment`]: only on a native module's call (an `http` module's claims never
+    /// carry it, [`CallClaims::bind`]), so core's record-access check answers within the
+    /// caller's reach. Information for the module, no authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_node: Option<String>,
+    /// The live assignment the request was bound by (kn-dev spec p9/02 R26), with
+    /// [`Self::org_node`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_assignment: Option<String>,
 }
 
 /// The acting install of a delegated request (kn-dev spec p5/01 C18): its service principal's
@@ -65,6 +75,16 @@ pub struct CallerVia {
     /// The install's service principal's user id.
     #[serde(rename = "userId")]
     pub user_id: String,
+}
+
+/// `caller` as a call to `base_url` carries it: the org binding only to a native module
+/// (kn-dev spec p9/03 R39), so an `http` module's claims are those of kn-dev spec p4/02.
+fn on_native(mut caller: Caller, base_url: &str) -> Caller {
+    if native_module_id(base_url).is_none() {
+        caller.org_node = None;
+        caller.org_assignment = None;
+    }
+    caller
 }
 
 /// The `type` of a [`CallerVia`].
@@ -330,7 +350,7 @@ impl CallClaims {
             iat,
             exp: iat + lifetime_seconds,
             jti,
-            caller: subject.caller,
+            caller: subject.caller.map(|caller| on_native(caller, call.base_url)),
             route: subject.route,
             scope: None,
         }
@@ -892,6 +912,48 @@ mod tests {
             ("/Routes", false),
         ] {
             assert_eq!(is_route_path(path), is_route, "{path:?}");
+        }
+    }
+
+    /// Kn-dev spec p9/03 R39: the caller's org binding is signed only to a native module.
+    #[test]
+    fn org_binding_only_on_a_native_call() {
+        let caller = Caller {
+            sub: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0901".to_owned(),
+            user_type: "INTERNAL".to_owned(),
+            source: None,
+            via: None,
+            org_node: Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0902".to_owned()),
+            org_assignment: Some("019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0903".to_owned()),
+        };
+        let subject = || CallSubject {
+            issuer: "https://platform.example.com/api/modules",
+            install_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+            tenant_id: "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+            tenant_slug: "acme",
+            caller: Some(caller.clone()),
+            route: None,
+        };
+        let native = super::native_base("kn-files").unwrap();
+        for (base, kept) in [
+            (native.as_str(), true),
+            ("https://modules.example.com/example/api", false),
+        ] {
+            let call = OutgoingCall {
+                method: "GET",
+                base_url: base,
+                path: "/routes/x",
+                query: None,
+                body: b"",
+                content_type: None,
+                idempotency_key: None,
+                access_token: None,
+            };
+            let claims = CallClaims::bind(subject(), &call, 100, 30, "j".to_owned());
+            let json = serde_json::to_value(&claims).unwrap();
+            assert_eq!(json["caller"].get("org_node").is_some(), kept, "{base}");
+            assert_eq!(json["caller"].get("org_assignment").is_some(), kept, "{base}");
+            assert_eq!(json["caller"]["sub"], caller.sub.as_str());
         }
     }
 }

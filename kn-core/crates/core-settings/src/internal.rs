@@ -211,7 +211,11 @@ async fn record(state: &QuotaUsageState, entries: Vec<Entry>) -> Result<(usize, 
             }
             Some((scope, _)) => scope,
         };
-        let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+        let mut tx = state
+            .db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("core-settings:internal"))
+            .await
+            .map_err(|e| e.to_string())?;
         for entry in &entries {
             if let Err(error) = state
                 .meter

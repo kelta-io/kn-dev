@@ -309,7 +309,10 @@ async fn setup_snapshot_requires_matching_evidence_and_durable_rr_revision(
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    let mut tx = h.db.begin_tenant_read(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let revision: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
         .bind(h.scope.id().as_uuid())
         .fetch_one(tx.conn())
@@ -356,7 +359,10 @@ async fn setup_snapshot_requires_matching_evidence_and_durable_rr_revision(
         .await
         .unwrap();
     drop(admin);
-    let mut tx = h.db.begin_tenant_read(&h.scope).await.unwrap();
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     assert!(
         engine.verify_setup_snapshot(&mut tx, Some(&evidence)).await.is_err(),
         "old installed evidence cannot bridge a newer durable snapshot"

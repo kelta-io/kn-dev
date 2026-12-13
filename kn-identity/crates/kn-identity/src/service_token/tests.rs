@@ -668,7 +668,12 @@ async fn a_mint_racing_a_suspend_never_outlives_it(pool: PgPoolOptions, connect:
     let first_jti = jti_of(&token_claims(&s.h, &first));
 
     // Order A: the suspend's revoke holds the user lock; the mint passed (9) and waits.
-    let mut tx = s.h.state.db.begin_tenant(&crate::store::scope(tenant)).await.unwrap();
+    let mut tx =
+        s.h.state
+            .db
+            .begin_tenant(&crate::store::scope(tenant), kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
     let lock = sql::lock_user(&mut tx, g.principal).await.unwrap();
     let mint = {
         let (state, assertion) = (s.h.state.clone(), g.assertion());

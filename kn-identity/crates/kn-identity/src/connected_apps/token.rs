@@ -172,7 +172,11 @@ async fn audit_refusal(state: &Identity, ctx: &TenantCtx, app: &ConnectedApp, re
         reason: refusal.reason(),
     };
     let window = state.settings.platform().app_audit_window();
-    let mut tx = match state.db.begin_tenant(&scope).await {
+    let mut tx = match state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:connected_apps/token"))
+        .await
+    {
         Ok(tx) => tx,
         Err(error) => {
             tracing::warn!(%error, tenant_id = %ctx.id(), "connected app: a refusal's audit entry was not written");
@@ -208,7 +212,10 @@ async fn issue(
     };
     let mut tx = state
         .db
-        .begin_tenant(&tenant_scope)
+        .begin_tenant(
+            &tenant_scope,
+            kn_db::NodeBinding::root("kn-identity:connected_apps/token"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let checked = check(
@@ -285,7 +292,10 @@ async fn mint(
         .map_err(|_| Refusal::Unavailable("settings"))?;
     let mut tx = state
         .db
-        .begin_tenant(&crate::store::scope(tenant_id))
+        .begin_tenant(
+            &crate::store::scope(tenant_id),
+            kn_db::NodeBinding::root("kn-identity:connected_apps/token"),
+        )
         .await
         .map_err(|_| Refusal::Unavailable("storage"))?;
     let lock = sql::lock_user(&mut tx, principal).await.map_err(storage)?;

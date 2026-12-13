@@ -620,7 +620,9 @@ async fn snapshot(
     };
     let frozen = platform_facts(&mut prepared, scope.id().as_uuid(), scope.data_schema().as_str(), user).await?;
     prepared.security_metadata_shared().await?;
-    let mut tx = prepared.narrow().await?;
+    let mut tx = prepared
+        .narrow(kn_db::NodeBinding::root("core-authz:config_export"))
+        .await?;
     let built = build(state, &mut tx, exporter, &frozen, &types, request, deadline).await;
     let tree = match built {
         Ok(tree) => tree,

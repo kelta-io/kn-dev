@@ -123,6 +123,9 @@ pub enum Refusal {
     /// `403 FORBIDDEN`: a delegated request whose install, principal or delegation profile does
     /// not hold (kn-dev spec p5/01 C11): it fails closed.
     Forbidden,
+    /// `403 ORG_NODE_NOT_ENFORCED`: a caller bound to a node other than the tenant's root on a
+    /// route that does not scope to a node yet (kn-dev spec p9/03 R35).
+    OrgNodeNotEnforced,
 }
 
 /// The handlers' state.
@@ -176,7 +179,12 @@ impl ApiState {
         if wanted.is_empty() {
             return found;
         }
-        let mut tx = match self.service.db().begin_tenant(tenant).await {
+        let mut tx = match self
+            .service
+            .db()
+            .begin_tenant(tenant, kn_db::NodeBinding::root("core-settings:api"))
+            .await
+        {
             Ok(tx) => tx,
             Err(error) => {
                 tracing::warn!(%error, "quota usage unreadable");
@@ -475,10 +483,15 @@ pub fn request_id(headers: &HeaderMap) -> String {
         .map_or_else(|| Uuid::now_v7().to_string(), str::to_owned)
 }
 
-/// Check 1: signed in.
+/// Check 1: signed in. A binding below the root comes this far only where core's tree gate
+/// admitted it (kn-dev spec p9/04 R14, R15).
 pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let request = Request::of(head, slug);
-    match state.principals.authenticated(head).await {
+    called(request, state.principals.authenticated(head).await)
+}
+
+fn called(request: Request, authenticated: Result<Authenticated, Refusal>) -> Result<Call, Errors> {
+    match authenticated {
         Ok(authenticated) => Ok(Call {
             request,
             principal: authenticated.principal,
@@ -501,8 +514,20 @@ pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) 
             Err(request.fail(unavailable("The caller could not be read")))
         }
         Err(Refusal::Forbidden) => Err(request.fail(forbidden())),
+        Err(Refusal::OrgNodeNotEnforced) => Err(request.fail(error(
+            StatusCode::FORBIDDEN,
+            ORG_NODE_NOT_ENFORCED,
+            ORG_NODE_NOT_ENFORCED_DETAIL,
+        ))),
     }
 }
+
+/// The code of an operation the contract keeps at the root for a non-root binding (kn-dev spec
+/// p9/04 R14, R17).
+pub const ORG_NODE_NOT_ENFORCED: &str = "ORG_NODE_NOT_ENFORCED";
+
+/// Its detail, the same on every route that refuses a node binding.
+pub const ORG_NODE_NOT_ENFORCED_DETAIL: &str = "This route is not available at the org node your sign-in is bound to";
 
 /// `/api/admin/**`: never a portal user (R13).
 pub(crate) async fn admin(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {

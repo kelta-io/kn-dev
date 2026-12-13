@@ -249,7 +249,7 @@ jobs:
           set -euo pipefail
           # Raw SQL strings, the tenant binding and role switches belong to one crate. Only
           # tracked Rust files count: migrations (*.sql) carry the policies that read the binding.
-          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
+          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|app\.current_org_node|set[[:space:]]+(local[[:space:]]+)?role'
           allow=${ALLOW%/}
           found=0
           while IFS= read -r file; do
@@ -382,9 +382,10 @@ jobs:
           [ "$ready" = 1 ] || { docker logs "$id-pg" >&2; echo "::error::PostgreSQL did not start"; exit 1; }
           # The cluster half of the role contract (spec p1/02, Database and role contract).
           # kn_db::testing provisions each sqlx::test database: owner kn_platform, its own
-          # NOINHERIT app role.
+          # NOINHERIT app role, granted kn_org_root (kn-dev spec p9/03 R5).
           docker exec -i "$id-pg" psql -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -q <<'SQL'
           CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+          CREATE ROLE kn_org_root NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEROLE NOCREATEDB;
           CREATE DATABASE kn_test OWNER kn_platform;
           SQL
           # PgBouncer in transaction mode in front of every database, any role: auth_query
