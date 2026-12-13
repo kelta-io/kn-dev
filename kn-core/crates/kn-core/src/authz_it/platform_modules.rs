@@ -53,7 +53,14 @@ async fn harness(
     } else {
         crate::testing::load_kn_notify();
     }
-    let tdb = migrated(pool, connect).await;
+    // A template of its own per distribution set: never `migrated`'s (see `provisioned`).
+    let sets = [crate::schema::migrations()];
+    let name = format!("\nplatform_modules registered {registered}");
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, &crate::testing::template_extra(&name));
+    let tdb = TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+        crate::testing::migrate(tdb).await;
+    })
+    .await;
     crate::testing::register_kn_notify(&tdb.db()).await;
     if registered {
         crate::testing::register_platform_module(&tdb.db()).await;

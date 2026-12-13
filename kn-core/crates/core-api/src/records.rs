@@ -1405,7 +1405,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             if let Some(rows) = answer.rows.take().filter(|rows| !rows.nodes.is_empty()) {
                 state
                     .gate
-                    .ancestor_read(identity, state.engine.pipeline(), rows)
+                    .ancestor_read(identity, state.engine.pipeline(), *rows)
                     .await?;
             }
             return Ok(answer.respond(ctx));
@@ -1522,7 +1522,7 @@ struct Answer {
     document: Value,
     tag: Option<HeaderValue>,
     /// The rows' nodes, for the ancestor-read audit (kn-dev spec p9/06 R57).
-    rows: Option<NodeRows>,
+    rows: Option<Box<NodeRows>>,
 }
 
 impl Answer {
@@ -1537,7 +1537,7 @@ impl Answer {
 
     /// With the rows' nodes the answer returned.
     fn at(mut self, rows: Option<NodeRows>) -> Self {
-        self.rows = rows;
+        self.rows = rows.map(Box::new);
         self
     }
 
@@ -2236,7 +2236,7 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(Answer {
                 document,
                 tag: etag::header_of(&record),
-                rows,
+                rows: rows.map(Box::new),
             }));
         }
         Op::Aggregate => {
