@@ -107,12 +107,15 @@ test.describe('P9.07 invitations and account actions', forSlice('p9/07'), () => 
   });
 
   test('an invitation is held to the ceiling and below the node', async ({ request }) => {
-    // R20 (1): R6's ceiling and R3's below; nothing is created
+    // R20 (1): R6's ceiling, R3's below and R4's self; nothing is created
     const email = uniqueEmail('ni');
     const standard = await profileIdOf(request, 'Standard User');
     expectError(await invite(request, w().atA, email, w().tree.a1, standard), 403, 'PROFILE_NOT_ASSIGNABLE', '/data/relationships/profile');
     expectError(await invite(request, w().atA, email, w().tree.a1, w().profiles.over.id), 403, 'PROFILE_NOT_ASSIGNABLE', '/data/relationships/profile');
     expectError(await invite(request, w().atA, email, w().tree.a, w().profiles.member.id), 403, 'ORG_NODE_NOT_BELOW', '/data/relationships/orgNode');
+    // R4 (reviewer bot B1): its own email, any case, is never a way to a second assignment
+    expectError(await invite(request, w().atA, w().admin.email.toUpperCase(), w().tree.a1, w().profiles.member.id), 403, 'NODE_ADMIN_SELF');
+    expect((await assignmentsOf(request, w().admin.id)).length, 'the admin still holds one assignment').toBe(1);
     for (const node of [w().tree.b, w().tree.root]) {
       expectError(await invite(request, w().atA, email, node, w().profiles.member.id), 400, 'orgNodeNotInReach', '/data/relationships/orgNode');
     }
@@ -127,6 +130,12 @@ test.describe('P9.07 invitations and account actions', forSlice('p9/07'), () => 
     const reinvite = await command(w().atA, '/user-invitations', 'user-invitations', w().owned.id)(request);
     expect(reinvite.status, `owned: re-invited (${reinvite.code ?? ''})`).toBe(202);
     expect((await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${w().owned.id}`, token)).status).toBe(200);
+    // Reviewer bot N9: the owned user's other actions are admitted (a reset may still answer a
+    // state refusal such as 400 or 409, never a refused or missing target)
+    const ownedReset = await command(w().atA, '/admin-password-resets', 'admin-password-resets', w().owned.id)(request);
+    expect([403, 404], `owned: reset admitted (${ownedReset.status} ${ownedReset.code ?? ''})`).not.toContain(ownedReset.status);
+    const ownedOut = await issuerCall(request, 'POST', '/user-sign-outs', token, { data: { type: 'user-sign-outs', attributes: { userId: w().owned.id } } });
+    expect(ownedOut.status, 'owned: signed out').toBe(201);
     for (const [label, user] of [
       ['shared', w().shared.id],
       ['peer', w().peer.id],
@@ -144,14 +153,21 @@ test.describe('P9.07 invitations and account actions', forSlice('p9/07'), () => 
       const signOut = await issuerCall(request, 'POST', '/user-sign-outs', token, { data: { type: 'user-sign-outs', attributes: { userId: user } } });
       expect(signOut.status, `${label}: sign-out`).toBe(404);
       expect((await issuerCall(request, 'GET', `/device-sessions?filter%5Buser%5D=${user}`, token)).status, `${label}: sessions`).toBe(404);
+      // R25: a list answers as for an unknown user, an empty list. That a refused user's real
+      // factors and links stay out is kn-identity's test (a seeded factor and link, reviewer bot B5)
       const factors = await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${user}`, token);
-      expect([404, 200], `${label}: factors`).toContain(factors.status);
+      expect(factors.status, `${label}: factors`).toBe(200);
+      expect(factors.data, `${label}: no factor is listed`).toEqual([]);
       const links = await issuerCall(request, 'GET', `/federated-identities?filter%5Buser%5D=${user}`, token);
-      expect([404, 200], `${label}: federated identities`).toContain(links.status);
+      expect(links.status, `${label}: federated identities`).toBe(200);
+      expect(links.data, `${label}: no link is listed`).toEqual([]);
     }
-    // The caller's own branch is unchanged (04 R2's `self`)
+    // The caller's own branch is unchanged (04 R2's `self`), its own email verification included
+    // (R24 keeps the `own` branch first, reviewer bot S3)
     expect((await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${w().admin.id}`, token)).status).toBe(200);
     expect((await issuerCall(request, 'GET', '/device-sessions', token)).status).toBe(200);
+    const own = await command(w().atA, '/email-verifications', 'email-verifications', w().admin.id)(request);
+    expect([403, 404], `own verification admitted (${own.status} ${own.code ?? ''})`).not.toContain(own.status);
   });
 
   test('claim links stay root-only', async ({ request }) => {

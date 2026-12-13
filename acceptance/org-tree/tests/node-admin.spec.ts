@@ -151,7 +151,12 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     } finally {
       await revokeSystem(request, grant);
     }
-    const created = await postAssignmentAs(request, w().atA, w().owned.id, w().tree.a2, w().profiles.member.id);
+    // The tenant's authorization converges after the revoke (a 503 meanwhile, reviewer bot N7)
+    let created = await postAssignmentAs(request, w().atA, w().owned.id, w().tree.a2, w().profiles.member.id);
+    for (let attempt = 0; attempt < 20 && (created.status === 503 || created.status === 403); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      created = await postAssignmentAs(request, w().atA, w().owned.id, w().tree.a2, w().profiles.member.id);
+    }
     expectStatus(created, 201);
     expectStatus(await call(request, w().atA, 'DELETE', `/api/org-assignments/${resourceOf(created).id}`), 204);
   });
@@ -213,12 +218,14 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
   });
 
   test('assignableProfiles names profiles by key', async ({ request }) => {
-    // R5: an unknown name and a service-like name are refused; a listed profile cannot be deleted
+    // R5: an unknown name is refused; a listed profile cannot be deleted (the service-profile
+    // refusal is kn-core's DB test)
     const unknown = await setAssignable(request, w().profiles.nodeAdmin.id, [w().profiles.member.name, `Acc p907 nobody ${RUN}`]);
     expect(unknown.status, JSON.stringify(unknown.body)).toBe(400);
     expect(errorsOf(unknown).some((error) => error.source?.pointer?.startsWith('/data/attributes/assignableProfiles') ?? false)).toBe(true);
-    const inUse = await call(request, admin, 'DELETE', `/api/profiles/${w().profiles.member.id}`);
-    expectError(inUse, 409, 'IN_USE');
+    // `over` is listed but held by no assignment, so the 409 is the list's (reviewer bot S11)
+    const inUse = expectError(await call(request, admin, 'DELETE', `/api/profiles/${w().profiles.over.id}`), 409, 'IN_USE');
+    expect(JSON.stringify(inUse.meta ?? {}), 'the dependant is the listing profile').toContain('profiles');
     const kept = await call(request, admin, 'GET', `/api/profiles/${w().profiles.nodeAdmin.id}`);
     expect(resourceOf(kept).attributes.assignableProfiles).toEqual([w().profiles.member.name, w().profiles.over.name].sort());
   });
@@ -268,6 +275,22 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
       'orgNodeNotInReach',
       '/data/relationships/parent',
     );
+    expectError(
+      await call(request, w().atA, 'POST', '/api/org-nodes', nodeBody(`under root ${RUN}`, typeId(w().shape.customer), w().tree.root)),
+      400,
+      'orgNodeNotInReach',
+      '/data/relationships/parent',
+    );
+    for (const parent of [w().tree.b, w().tree.root]) {
+      expectError(
+        await call(request, w().atA, 'PATCH', `/api/org-nodes/${a3}`, {
+          data: { type: 'org-nodes', id: a3, relationships: { parent: { data: { type: 'org-nodes', id: parent } } } },
+        }),
+        400,
+        'orgNodeNotInReach',
+        '/data/relationships/parent',
+      );
+    }
     expectError(
       await call(request, w().atA, 'PATCH', `/api/org-nodes/${a3}`, {
         data: { type: 'org-nodes', id: a3, relationships: { parent: { data: { type: 'org-nodes', id: w().tree.b } } } },
@@ -337,7 +360,7 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
 
   test('a member at a node does not administer', async ({ playwright, request }) => {
     // R1: a member's binding lists no assignments and invites no one
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const person = await newPerson(playwright, request, null);
     extraUsers.push(person.id);
     const at = await assign(request, person.id, w().tree.a1, w().profiles.member.id);
@@ -345,6 +368,13 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     expect((await call(request, member, 'GET', '/api/org-assignments')).status).toBe(403);
     expect((await invite(request, member, uniqueEmail('na'), w().tree.a1, w().profiles.member.id)).status).toBe(403);
     expect((await call(request, member, 'GET', `/api/${ASSIGNABLE}`)).status).toBe(403);
+    // R1: MODIFY_ALL_DATA (the `over` profile) at A is a records permission only (reviewer bot S11)
+    const atOver = await assign(request, person.id, w().tree.a, w().profiles.over.id);
+    const over = await clientFor(playwright, request, person, atOver, 'MODIFY_ALL_DATA at A');
+    expect((await call(request, over, 'GET', '/api/org-assignments')).status).toBe(403);
+    expect((await postAssignmentAs(request, over, w().owned.id, w().tree.a2, w().profiles.member.id)).status).toBe(403);
+    expect((await patchUserAs(request, over, w().owned.id, { firstName: 'Nope' })).status).toBe(403);
+    expect((await invite(request, over, uniqueEmail('na'), w().tree.a1, w().profiles.member.id)).status).toBe(403);
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -370,6 +400,8 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
     expect(await idsSeen(request, w().atA, `/api/admin/users/${w().owned.id}/tokens`)).toContain(below);
     expect(await idsSeen(request, w().atA, `/api/admin/users/${w().shared.id}/tokens`)).not.toContain(elsewhere);
     expectError(await call(request, w().atA, 'DELETE', `/api/admin/users/${w().shared.id}/tokens/${elsewhere}`), 404, 'NOT_FOUND');
+    // A user outside the directory is not found (reviewer bot S11)
+    expectError(await call(request, w().atA, 'GET', `/api/admin/users/${w().outsider.id}/tokens`), 404, 'NOT_FOUND');
     expectStatus(await call(request, w().atA, 'DELETE', `/api/admin/users/${w().owned.id}/tokens/${below}`), 204);
     const minted = await call(request, w().atA, 'POST', `/api/admin/users/${w().owned.id}/tokens`, {
       data: { type: 'personal-access-tokens', attributes: { name: 'nope', expiresAt: new Date(Date.now() + 86_400_000).toISOString() } },
@@ -405,14 +437,24 @@ test.describe('P9.07 node administration', forSlice('p9/07'), () => {
         'orgNodeNotInReach',
         '/data/relationships/orgNodeId',
       );
+      expectError(
+        await call(request, w().atA, 'POST', '/api/admin/setting-values', value('ui.brand.name', w().tree.root, 'x')),
+        400,
+        'orgNodeNotInReach',
+        '/data/relationships/orgNodeId',
+      );
       expect((await call(request, w().atA, 'POST', '/api/admin/setting-values', value('ui.brand.name', null, 'x', 'tenant'))).status).toBe(403);
       expect((await call(request, w().atA, 'POST', '/api/admin/setting-values', value('notify.from.name', w().tree.a1, 'Security team'))).status).toBe(403);
-      // R30: the choices of a reference key are names, readable to a node admin
-      const choices = await call(request, w().atA, 'GET', '/api/setting-choices?filter[key]=ui.theme.active');
+      // R30: the choices of a reference key are names, and only those the provider placed at the
+      // node (none here: no `ui.theme.choices` value at A1 or above it)
+      const choices = await call(request, w().atA, 'GET', `/api/setting-choices?filter[key]=ui.theme.active&filter[orgNode]=${w().tree.a1}`);
       expectStatus(choices, 200);
-      for (const row of resourcesOf(choices)) {
-        expect(Object.keys(row.attributes).sort()).toEqual(['displayName', 'name']);
-      }
+      expect(resourcesOf(choices), 'no theme is offered until the provider places one').toEqual([]);
+      expectError(
+        await call(request, w().atA, 'GET', `/api/setting-choices?filter[key]=ui.theme.active&filter[orgNode]=${w().tree.b}`),
+        400,
+        'orgNodeNotInReach',
+      );
     } finally {
       for (const id of ids) {
         const result = await call(request, admin, 'DELETE', `/api/admin/setting-values/${id}`);
