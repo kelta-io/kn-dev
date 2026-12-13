@@ -270,7 +270,7 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
     const made = await call(request, admin, 'POST', '/api/list-views', {
       data: {
         type: 'list-views',
-        attributes: { name: `acc_p905_${tag}_${RUN}`, displayName: `Acc ${tag}`, columns: ['name'] },
+        attributes: { name: `acc-p905-${tag}-${RUN}`.toLowerCase().replace(/_/g, '-'), displayName: `Acc ${tag}`, columns: ['name'] },
         relationships: { collectionId: { data: { type: 'collections', id: s().nodeCol.id } } },
       },
     });
@@ -293,7 +293,7 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
       const created = await call(request, s().atA, 'POST', '/api/list-views', {
         data: {
           type: 'list-views',
-          attributes: { name: `acc_p905_lvn_${RUN}`, displayName: 'at a node', columns: ['name'] },
+          attributes: { name: `acc-p905-lvn-${RUN}`, displayName: 'at a node', columns: ['name'] },
           relationships: { collectionId: { data: { type: 'collections', id: s().nodeCol.id } } },
         },
       });
@@ -305,25 +305,23 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
   });
 
   test('a shared view of a root collection is not served at a node', async ({ request }) => {
-    // R25 (reviewer bot B2): readThrough's set leaves out root collections at a non-root binding
+    // R25 (reviewer bot B2): no list view of a root collection exists to serve. Only user
+    // collections take list views (p2/28), and a user collection is never `root`; readThrough's
+    // drop of root collections below the root is the unit test
+    // core_authz::read_scope::tests::read_through_drops_root_collections_off_root.
     const users = resourcesOf(await call(request, admin, 'GET', '/api/collections?filter[name]=users'))[0];
     expect(users, 'the users collection').toBeDefined();
     const made = await call(request, admin, 'POST', '/api/list-views', {
       data: {
         type: 'list-views',
-        attributes: { name: `acc_p905_users_${RUN}`, displayName: 'Acc users', columns: ['email'] },
+        attributes: { name: `acc-p905-users-${RUN}`, displayName: 'Acc users', columns: ['email'] },
         relationships: { collectionId: { data: { type: 'collections', id: users.id } } },
       },
     });
-    expect(made.status, JSON.stringify(made.body)).toBe(201);
-    const view = resourceOf(made).id;
-    try {
-      expectStatus(await call(request, admin, 'GET', `/api/list-views/${view}`), 200);
-      expectStatus(await call(request, s().atA, 'GET', `/api/list-views/${view}`), 404);
-      const listed = await call(request, s().atA, 'GET', '/api/list-views?page[size]=200');
-      expect(resourcesOf(listed).map((row) => row.id)).not.toContain(view);
-    } finally {
-      await call(request, admin, 'DELETE', `/api/list-views/${view}`);
+    expect(made.status, JSON.stringify(made.body)).toBe(400);
+    const listed = await call(request, s().atA, 'GET', '/api/list-views?page[size]=200');
+    for (const row of resourcesOf(listed)) {
+      expect(row.relationships, JSON.stringify(row)).not.toMatchObject({ collectionId: { data: { id: users.id } } });
     }
   });
 
@@ -332,15 +330,15 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
     const made = await call(request, s().atA, 'POST', '/api/me/list-views', {
       data: {
         type: 'list-views',
-        attributes: { name: `acc_p905_me_${RUN}`, displayName: 'mine', columns: ['name'] },
+        attributes: { name: `acc-p905-me-${RUN}`, displayName: 'mine', columns: ['name'] },
         relationships: { collectionId: { data: { type: 'collections', id: s().nodeCol.id } } },
       },
     });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const id = resourceOf(made).id;
     try {
-      expect(resourcesOf(await call(request, s().atA, 'GET', '/api/me/list-views?page[size]=200')).map((row) => row.id)).toContain(id);
-      expect(resourcesOf(await call(request, admin, 'GET', '/api/me/list-views?page[size]=200')).map((row) => row.id)).not.toContain(id);
+      expect(resourcesOf(await call(request, s().atA, 'GET', '/api/me/list-views')).map((row) => row.id)).toContain(id);
+      expect(resourcesOf(await call(request, admin, 'GET', '/api/me/list-views')).map((row) => row.id)).not.toContain(id);
     } finally {
       expectStatus(await call(request, s().atA, 'DELETE', `/api/me/list-views/${id}`), 204);
     }
