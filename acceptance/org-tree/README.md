@@ -6,7 +6,7 @@ slice (`forSlice('p9/NN')`, [`support/slices.ts`](support/slices.ts)) and skips 
 under test has built it, so the Phase 1–8 gate lists ignore them (README → Definition of done).
 Phase 9's gate (slice 14) adds this suite to `acceptance/gate/p9.yaml`; no gate list names it yet.
 
-**Status (2026-12-12, slices p9/01 and p9/02 built; p9/03's 22 cases written, not yet run: its slice is not built): 43 cases pass and 8 skip**, twice in a row,
+**Status (2026-12-12, slices p9/01 and p9/02 built; p9/03's 26 cases written, not yet run: its slice is not built): 43 cases pass and 8 skip**, twice in a row,
 with `KN_PHASE=9 KN_SLICES=p9/01,p9/02` against a local all-in-one test stack (`compose.yaml`,
 `compose/overlays/test.yaml`) on tenants above FREE (the default tier, PROFESSIONAL): p9/02's 25
 of 27, p9/01's 18. The skips are the cases that need `MEMBER_TOKEN` or tenant B, which that run
@@ -82,8 +82,8 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/switch.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_ISSUER` and `OIDC_SWITCH_*`; one case needs `OIDC_REFRESH_*` | p9/02 R19–R21, R23, R27, R28, C9, C10, C12 |
 | `tests/revocation.spec.ts` | Playwright `request` spec, slice p9/02; needs `OIDC_*` | p9/02 R29–R31, R34, C1, C7 |
 | `support/reach.ts` | slice p9/03's fixture: root → A → {A1, A2}, and B; three collections (`node`, `node` with `down-and-up`, `tenant`); a person holding System Administrator at A and at A1 | — |
-| `tests/reach.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R9, R10, R16, R19, R23, R24, R27, R37 |
-| `tests/placement.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R24, R26, R28, R30, R31 |
+| `tests/reach.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R9, R10, R16, R19, R23, R24, R26–R28, R37 |
+| `tests/placement.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R24–R26, R28, R30, R31 |
 | `tests/surface.spec.ts` | Playwright `request` spec, slice p9/03; needs `OIDC_*` | p9/03 R13, R14, R17, R34–R37 |
 
 ## Inventory rows

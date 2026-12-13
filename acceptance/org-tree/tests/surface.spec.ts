@@ -36,7 +36,8 @@ test.describe('P9.03 surface', forSlice('p9/03'), () => {
     for (const path of ['/api/users', '/api/profiles', '/api/org-nodes', `/api/org-nodes/${w().tree.a}`]) {
       expectError(await call(request, w().atA, 'GET', path), 403, 'ORG_NODE_NOT_ENFORCED');
     }
-    // R35: and every other core route outside R34's shapes, as before
+    // R35: core's own refusal answers a route that matches R34's shape `GET /api/*/*` but is not a
+    // record route
     expectError(await call(request, w().atA, 'GET', `/api/collection-definitions/${w().nodeCol.name}`), 403, 'ORG_NODE_NOT_ENFORCED');
     // the root binding is unchanged (R37)
     expectStatus(await call(request, admin, 'GET', '/api/users?page[size]=1'), 200);

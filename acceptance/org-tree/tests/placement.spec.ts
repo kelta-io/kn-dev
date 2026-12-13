@@ -1,13 +1,13 @@
 /**
  * P9.03 — placing, moving and referencing records (spec:
- * kn-dev/specs/p9/03-data-plane-enforcement.md → Writing: R24, R26, R28, R30, R31). Kelta Next
+ * kn-dev/specs/p9/03-data-plane-enforcement.md → Writing: R24–R26, R28, R30, R31). Kelta Next
  * suite, black-box: the person of support/reach.ts writes at A and at A1.
  * Environment: support/org-tree.ts and support/sign-in.ts (OIDC_ISSUER, OIDC_CLIENT_ID and
  * OIDC_REDIRECT_URI required).
  */
 import { test, expect } from '@playwright/test';
 
-import { admin, call, checkHeadroom, createNode, deleteNode, expectError, expectStatus, isRecord, resourceOf, RUN } from '../support/org-tree';
+import { admin, call, checkHeadroom, createNode, deleteNode, expectError, expectStatus, isRecord, resourceOf, RUN, type Client } from '../support/org-tree';
 import { buildWorld, nodeOf, patchRecord, postRecord, recordAt, tearDown, toNode, toRecord, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
@@ -85,6 +85,23 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
     expect(resourceOf(read).attributes.name).toBe(`b-owned ${RUN}`);
   });
 
+  test('a sibling\'s record cannot be pulled into reach', async ({ request }) => {
+    // R26: moving B's record to A1 needs the record in reach first: 404, and it stays at B
+    const id = await recordAt(request, w().nodeCol, `b-pulled ${RUN}`, w().tree.b);
+    expectError(await patchRecord(request, w().atA, w().nodeCol, id, {}, toNode(w().tree.a1)), 404, 'NOT_FOUND');
+    const read = await call(request, admin, 'GET', `/api/${w().nodeCol.name}/${id}`);
+    expect(nodeOf(resourceOf(read))).toBe(w().tree.b);
+  });
+
+  test('a reference to an ancestor\'s record', async ({ request }) => {
+    // R28: a down record at A1 may not point at A's down record (A1 cannot read it); a down-and-up
+    // record at A1 may point at A's down-and-up record (every reader of the one reads the other)
+    const down = await recordAt(request, w().nodeCol, `a-down ${RUN}`, w().tree.a);
+    expectError(await postRecord(request, w().atA1, w().nodeCol, `a1-to-a ${RUN}`, toRecord(w().nodeCol, down)), 400, 'reference', '/data/relationships/ref');
+    const up = await recordAt(request, w().upCol, `a-up ${RUN}`, w().tree.a);
+    expectStatus(await postRecord(request, w().atA1, w().upCol, `a1-to-a-up ${RUN}`, toRecord(w().upCol, up)), 201);
+  });
+
   test('a reference outside the writer\'s reach is a missing record', async ({ request }) => {
     // R28: A1 references A2's record: the answer is the one for a record that does not exist
     const target = await recordAt(request, w().nodeCol, `a2-target ${RUN}`, w().tree.a2);
@@ -108,7 +125,9 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
   });
 
   test('unique per node', async ({ request }) => {
-    // R31 (§5 Q1 as recommended): a field's unique key is per node; a move into a holder conflicts
+    // R31 (§5 Q1 as recommended): a field's unique key is per node. The validator answers a
+    // duplicate it sees (400 unique), for the root and for a non-root writer; a move into a node
+    // that holds the value is refused the same way
     const field = await call(request, admin, 'POST', '/api/fields', {
       data: {
         type: 'fields',
@@ -117,16 +136,19 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
       },
     });
     expectStatus(field, 201);
-    const at = async (node: string, code: string) =>
-      call(request, admin, 'POST', `/api/${w().nodeCol.name}`, {
+    const at = async (client: Client, node: string, code: string) =>
+      call(request, client, 'POST', `/api/${w().nodeCol.name}`, {
         data: { type: w().nodeCol.name, attributes: { name: `u ${code} ${node}`, code }, relationships: toNode(node) },
       });
-    expectStatus(await at(w().tree.a1, 'U-1'), 201);
-    const other = await at(w().tree.a2, 'U-1');
+    expectStatus(await at(admin, w().tree.a1, 'U-1'), 201);
+    const other = await at(admin, w().tree.a2, 'U-1');
     expectStatus(other, 201);
-    expectError(await at(w().tree.a1, 'U-1'), 409, 'UNIQUE_VIOLATION');
+    expectError(await at(admin, w().tree.a1, 'U-1'), 400, 'unique', '/data/attributes/code');
+    expectError(await at(w().atA1, w().tree.a1, 'U-1'), 400, 'unique', '/data/attributes/code');
+    // per node: A holds no U-1, so A writes one though A1 and A2 each hold it
+    expectStatus(await at(w().atA, w().tree.a, 'U-1'), 201);
     const moved = await patchRecord(request, admin, w().nodeCol, resourceOf(other).id, {}, toNode(w().tree.a1));
-    expectError(moved, 409, 'UNIQUE_VIOLATION');
+    expectError(moved, 400, 'unique', '/data/attributes/code');
   });
 
   test('a node holding records cannot be deleted', async ({ request }) => {

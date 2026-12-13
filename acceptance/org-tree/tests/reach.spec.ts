@@ -1,6 +1,6 @@
 /**
  * P9.03 — reading by reach (spec: kn-dev/specs/p9/03-data-plane-enforcement.md → Reading: R16,
- * R19, R23, R27, R37). Kelta Next suite, black-box: a person holding System Administrator at A and
+ * R19, R23, R26–R28, R37). Kelta Next suite, black-box: a person holding System Administrator at A and
  * at A1 (support/reach.ts) reads what tenant A's admin (a root binding) placed at every node.
  * Environment: support/org-tree.ts and support/sign-in.ts (OIDC_ISSUER, OIDC_CLIENT_ID and
  * OIDC_REDIRECT_URI required).
@@ -48,6 +48,7 @@ test.describe('P9.03 reading by reach', forSlice('p9/03'), () => {
   test('a sibling subtree is invisible', async ({ request }) => {
     // R19: A1 does not see its sibling A2, nor B; a filter on B's node finds nothing
     expect(await namesSeen(request, w().atA1, w().nodeCol)).toEqual(['at-a1']);
+    expect(await countSeen(request, w().atA1, w().nodeCol)).toBe(1);
     expect(await namesSeen(request, w().atA, w().nodeCol, `&filter[orgNode][eq]=${w().tree.b}`)).toEqual([]);
   });
 
@@ -55,6 +56,14 @@ test.describe('P9.03 reading by reach', forSlice('p9/03'), () => {
     // R19: with treeReads down (the default), A1 does not see A's record
     const got = await call(request, w().atA1, 'GET', `/api/${w().nodeCol.name}/${ids['at-a']}`);
     expectError(got, 404, 'NOT_FOUND');
+  });
+
+  test('an ancestor\'s record cannot be changed or deleted', async ({ request }) => {
+    // R19, R26: with treeReads down, A's record answers as missing to A1's PATCH and DELETE
+    expectError(await patchRecord(request, w().atA1, w().nodeCol, ids['at-a'], { name: 'taken' }), 404, 'NOT_FOUND');
+    expectError(await call(request, w().atA1, 'DELETE', `/api/${w().nodeCol.name}/${ids['at-a']}`), 404, 'NOT_FOUND');
+    const read = await call(request, admin, 'GET', `/api/${w().nodeCol.name}/${ids['at-a']}`);
+    expect(resourceOf(read).attributes.name).toBe('at-a');
   });
 
   test('a get by id outside reach is 404', async ({ request }) => {
@@ -85,23 +94,29 @@ test.describe('P9.03 reading by reach', forSlice('p9/03'), () => {
     expect(await namesSeen(request, w().atA1, w().sharedCol)).toEqual([`shared ${RUN}`]);
     expectError(await postRecord(request, w().atA, w().sharedCol, 'from A'), 403, 'ORG_NODE_READ_ONLY');
     expectError(await patchRecord(request, w().atA, w().sharedCol, row.id, { name: 'x' }), 403, 'ORG_NODE_READ_ONLY');
+    expectError(await call(request, w().atA, 'DELETE', `/api/${w().sharedCol.name}/${row.id}`), 403, 'ORG_NODE_READ_ONLY');
+  });
+
+  test('a down-and-up record cannot carry a descendant\'s reference', async ({ request }) => {
+    // R28 (reviewer bot B2): every reader of A's down-and-up record (A1 among them) must read its
+    // target, so A may not point it at A2's record, though A reads both
+    const target = await recordAt(request, w().upCol, 'up-at-a2', w().tree.a2);
+    const pointing = await postRecord(request, w().atA, w().upCol, 'up-a-to-a2', toRecord(w().upCol, target));
+    expectError(pointing, 400, 'referenceNotInReach', '/data/relationships/ref');
   });
 
   test('an include leaves out-of-reach records out', async ({ request }) => {
-    // R23: A's down-and-up record references A2's record (A sees both). A1 reads A's record, not
-    // A2's: the include leaves it out and the relationship keeps its id
-    const target = await recordAt(request, w().upCol, 'up-at-a2', w().tree.a2);
-    const pointing = await postRecord(request, w().atA, w().upCol, 'up-a-to-a2', toRecord(w().upCol, target));
+    // R23: A's record references A1's (both in A's reach): A includes it. A1 reads its own record
+    // but not A's, so the include cannot carry A's record to it
+    const pointing = await postRecord(request, w().atA, w().nodeCol, 'a-to-a1', toRecord(w().nodeCol, ids['at-a1']));
     expectStatus(pointing, 201);
-    const id = resourceOf(pointing).id;
-    const fromA1 = await call(request, w().atA1, 'GET', `/api/${w().upCol.name}/${id}?include=ref`);
-    expectStatus(fromA1, 200);
-    expect(resourceOf(fromA1).relationships?.ref?.data?.id, 'the id stays').toBe(target);
-    const included = Array.isArray(fromA1.body.included) ? fromA1.body.included : [];
-    expect(included, 'A2\'s record is not included for A1').toEqual([]);
-    const fromA = await call(request, w().atA, 'GET', `/api/${w().upCol.name}/${id}?include=ref`);
+    const fromA = await call(request, w().atA, 'GET', `/api/${w().nodeCol.name}/${resourceOf(pointing).id}?include=ref`);
     expectStatus(fromA, 200);
-    expect(Array.isArray(fromA.body.included) ? fromA.body.included.length : 0, 'A includes it').toBe(1);
+    expect(Array.isArray(fromA.body.included) ? fromA.body.included.length : 0, 'A includes A1\'s record').toBe(1);
+    const listed = await call(request, w().atA1, 'GET', `/api/${w().nodeCol.name}?include=ref&page[size]=200`);
+    expectStatus(listed, 200);
+    expect(resourcesOf(listed).map((row) => row.attributes.name)).not.toContain('a-to-a1');
+    expect(Array.isArray(listed.body.included) ? listed.body.included : []).toEqual([]);
   });
 
   test('the root sees each record\'s orgNode', async ({ request }) => {
