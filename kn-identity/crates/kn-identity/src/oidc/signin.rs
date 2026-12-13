@@ -1,6 +1,7 @@
 //! The sign-in form (spec p1/09a → Sign-in form) and the password check it shares with direct
 //! login (Passwords: equal work, equal timing, lockout, rehash).
 
+use crate::assignments::Verdict;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -22,7 +23,7 @@ use crate::core_client::sign_in::{SignInData, SignInMethod};
 use crate::core_client::{CoreError, LoginMatch};
 use crate::mfa::{Decision, SecondFactorDone};
 use crate::pages::copy::Key;
-use crate::pages::read::{request_locales, sign_in_data_at, tenant_pages, ui_locales_of};
+use crate::pages::read::{request_locales, tenant_pages, ui_locales_of};
 use crate::pages::{SignInForm, restart_location};
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
@@ -148,10 +149,13 @@ pub enum CredentialCheck {
 /// floor (spec p2/11 → One answer for every failure). A match writes nothing: the caller decides
 /// (sign-in resets the count and rehashes; a password change writes the new hash).
 ///
-/// `offered: false` (kn-dev spec p5/02 C12, review finding 4): the user's type is not one the
-/// password method signs in. The credential row is read all the same, but only the dummy hashes
-/// run, never the user's own, so no branch is taken whatever the password: the attempt is a
-/// failure, counted like a wrong password, recorded as `method-not-offered`.
+/// `offered` [`Verdict::NotOffered`] (kn-dev spec p5/02 C12, review finding 4): the user's type
+/// is not one the password method signs in. The credential row is read all the same, but only the
+/// dummy hashes run, never the user's own, so no branch is taken whatever the password: the
+/// attempt is a failure, counted like a wrong password, recorded as `method-not-offered`.
+/// [`Verdict::NotAllowed`] (kn-dev spec p9/09 R26): the method is allowed at none of the user's
+/// live assignments' nodes. The same read and dummy hashes, then the floor, recorded as
+/// `method-not-allowed` and never counted toward lockout: it tells nothing about the password.
 #[allow(clippy::too_many_arguments)]
 pub async fn check_credential(
     attempt: &Attempt,
@@ -161,7 +165,7 @@ pub async fn check_credential(
     values: &Values,
     user: Option<Uuid>,
     password: Secret<String>,
-    offered: bool,
+    offered: Verdict,
 ) -> CredentialCheck {
     let state = attempt.state();
     attempt.set_floor(values.min_failure());
@@ -179,7 +183,7 @@ pub async fn check_credential(
     let Some(credential) = credential else {
         return CredentialCheck::Unavailable;
     };
-    if !offered && user.is_some() {
+    if offered != Verdict::Allowed && user.is_some() {
         let checked = match state
             .hasher
             .check(password, None, values.argon2(), values.hash_queue())
@@ -189,7 +193,10 @@ pub async fn check_credential(
             Err(_) => return CredentialCheck::Busy,
         };
         attempt.add_queue_wait(checked.queue_wait);
-        let failure = Failure::NotOffered(credential.map(Box::new));
+        let failure = match offered {
+            Verdict::NotAllowed => Failure::Other(Reason::MethodNotAllowed),
+            _ => Failure::NotOffered(credential.map(Box::new)),
+        };
         return if outcome::settle(attempt, decided, purpose, failure, values).await {
             CredentialCheck::Failed
         } else {
@@ -284,10 +291,12 @@ pub async fn check_password<'a>(
     };
     // The type and profiles checks run right after the lookup, before every credential branch
     // (kn-dev spec p5/02 C12, p5/06 C15).
-    // Kn-dev spec p9/02 R33: the method allows at least one live assignment's profile.
-    let offered = found
-        .as_ref()
-        .is_none_or(|m| crate::assignments::allows_any(password_method, &m.user_type, &m.assignments));
+    // Kn-dev spec p9/02 R33, p9/09 R26: the method allows at least one live assignment (its
+    // profile, its node on the assignment's path, the node's allowed methods), judged on the
+    // lookup before the password is verified.
+    let offered = found.as_ref().map_or(Verdict::Allowed, |m| {
+        crate::assignments::verdict(password_method, &m.user_type, &m.assignments)
+    });
     let checked = check_credential(
         attempt,
         decided,
@@ -540,10 +549,28 @@ pub(crate) async fn form_data(
     headers: &HeaderMap,
     branding: crate::pages::Branding<'_>,
 ) -> Option<SignInData> {
+    form_data_with(state, ctx, headers, branding, None).await
+}
+
+/// [`form_data`] asking core for an email domain's home realm too (kn-dev spec p9/09 R21, R22:
+/// only the domain is sent). Core answers the methods of every node; the page shows only those
+/// on the discovery path ([`SignInData::page_methods`]), while a start, a discovery or
+/// `idp_hint` may name any enabled one (R20: showing a button grants nothing).
+pub(crate) async fn form_data_with(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    branding: crate::pages::Branding<'_>,
+    home_realm_domain: Option<&str>,
+) -> Option<SignInData> {
     let ui_locales = branding.authorize_url.and_then(ui_locales_of);
     let locales = request_locales(headers, ui_locales.as_deref());
-    let node = crate::pages::branding_node(ctx.id(), branding);
-    sign_in_data_at(state, ctx, node, &locales)
+    let query = crate::core_client::sign_in::Query {
+        org_node: crate::pages::branding_node(ctx.id(), branding),
+        discovery_node: crate::pages::discovery_node(ctx.id(), branding),
+        home_realm_domain,
+    };
+    crate::pages::read::sign_in_data_for(state, ctx, query, &locales)
         .await
         .ok()
         .filter(|data| data.seeded)
@@ -624,9 +651,11 @@ pub async fn page(
         magic_link_action: &magic_link_action,
         magic_link: crate::pages::MagicLinkNotice::None,
         changed: false,
+        home_realm_action: &crate::federation::discover::action(&ctx, &data),
+        home_realm_none: false,
     };
-    let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
-        &data.methods,
+    let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in_data(
+        &data,
         &form,
         &origin_of(&pending.grant.redirect_uri),
     );
@@ -751,8 +780,10 @@ async fn submit_attempt(
             magic_link_action: &magic_link_action,
             magic_link: crate::pages::MagicLinkNotice::None,
             changed: false,
+            home_realm_action: &crate::federation::discover::action(&ctx, &data),
+            home_realm_none: false,
         };
-        pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
+        pages.sign_in_data(&data, &form, &origin_of(&pending.value.grant.redirect_uri))
     };
     let (found, proven, credential_epoch, step) = match checked {
         Checked::Unavailable => return pages.unavailable(),

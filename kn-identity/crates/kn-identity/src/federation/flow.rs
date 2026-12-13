@@ -112,8 +112,10 @@ fn failed_page(
         magic_link_action: &magic_link_action,
         magic_link: crate::pages::MagicLinkNotice::None,
         changed: false,
+        home_realm_action: &crate::federation::discover::action(ctx, &data),
+        home_realm_none: false,
     };
-    pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
+    pages.sign_in_data(&data, &form, &origin_of(&pending.grant.redirect_uri))
 }
 
 /// The redirect URI of `provider` at `ctx`'s issuer.
@@ -123,7 +125,7 @@ pub fn redirect_uri(ctx: &TenantCtx, provider: &str) -> String {
 
 /// Start steps 3–5 for `pending` (`auth_request`) and the offered `method`: the state, the cookie
 /// and the `303` to the provider. `None`: KV could not take the state (the `503` page).
-async fn begin(
+pub(super) async fn begin(
     state: &Identity,
     ctx: &TenantCtx,
     tenant_values: &Values,
@@ -214,7 +216,7 @@ pub async fn hinted(
 }
 
 /// The pending request `auth_request` of this browser (the session cookie's binding, 09a C5).
-enum Found {
+pub(super) enum Found {
     Open(Box<Read<Pending>>),
     /// Unknown, expired or another tenant's: restart.
     Gone,
@@ -223,7 +225,13 @@ enum Found {
     Unavailable,
 }
 
-async fn pending_of(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, spec: &CookieSpec, id: &str) -> Found {
+pub(super) async fn pending_of(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    spec: &CookieSpec,
+    id: &str,
+) -> Found {
     if id.is_empty() {
         return Found::Gone;
     }

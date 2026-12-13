@@ -357,7 +357,17 @@ async fn submit_bounded(
     let user = found.as_ref().map(|f| f.user_id);
     let current = Secret::new(form.current.expose().clone());
     let purpose = Purpose::Change { user: ticket.user_id };
-    let checked = check_credential(&attempt, decided, purpose, &scope, &tenant_values, user, current, true).await;
+    let checked = check_credential(
+        &attempt,
+        decided,
+        purpose,
+        &scope,
+        &tenant_values,
+        user,
+        current,
+        crate::assignments::Verdict::Allowed,
+    )
+    .await;
     let (found, matched) = match (found, checked) {
         (Some(found), CredentialCheck::Matched(matched)) => (found, matched),
         (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => {

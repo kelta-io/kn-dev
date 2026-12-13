@@ -337,8 +337,10 @@ fn render_sign_in(
         forgot_url: forgot,
         password_reset: pending.password_reset,
         changed: false,
+        home_realm_action: &crate::federation::discover::action(ctx, &data),
+        home_realm_none: false,
     };
-    pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
+    pages.sign_in_data(&data, &form, &origin_of(&pending.grant.redirect_uri))
 }
 
 /// One request's step 5.

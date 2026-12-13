@@ -3,6 +3,8 @@
 //!
 //! - [`flow`]: the broker flow, `POST I/federation/start` (and `idp_hint` on authorize), `GET
 //!   I/federation/callback/<provider>` and `POST I/federation/confirm`.
+//! - [`discover`]: home-realm discovery (kn-dev spec p9/09 R21, R22): `POST
+//!   I/federation/discover` and `login_hint` on authorize.
 //! - [`token`]: the token request; [`idtoken`]: the C9 checks; [`jwks`]: the providers' keys.
 //! - [`link`]: link resolution (C10–C13) and the one transaction that signs the user in.
 //! - [`provision`]: just-in-time provisioning (kn-dev spec p5/07): core's create and reapply
@@ -14,6 +16,7 @@
 //! `KN_IDENTITY_PENDING` (`f.<sha256(state)>`, `l.<sha256(id)>`), each taken once.
 
 pub mod api;
+pub mod discover;
 pub mod flow;
 pub mod idtoken;
 pub mod jwks;

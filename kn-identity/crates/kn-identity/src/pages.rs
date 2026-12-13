@@ -11,7 +11,7 @@ pub mod copy;
 pub mod read;
 pub mod theme;
 
-pub use branding::{Branding, branding_node};
+pub use branding::{Branding, branding_node, discovery_node};
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -231,6 +231,11 @@ pub struct SignInForm<'a> {
     /// After an MFA step whose completion found the account changed (kn-dev spec p5/05 C6):
     /// "Your account changed meanwhile. Sign in again."
     pub changed: bool,
+    /// (kn-dev spec p9/09 R21) `<path of I>/federation/discover`: `form#home-realm` is shown when
+    /// it is not `""` (the tenant has a discoverable email domain).
+    pub home_realm_action: &'a str,
+    /// (R21) `#home-realm-none`: a discovery found no method.
+    pub home_realm_none: bool,
 }
 
 /// The forgot-password page's values (kn-dev spec p5/03 → The request).
@@ -330,6 +335,9 @@ pub struct PickerRow {
     pub profile: String,
     /// The sign-in method allows it (R33); else it is shown disabled.
     pub allowed: bool,
+    /// (kn-dev spec p9/09 R28) A disabled row's "Sign in another way to use this" link:
+    /// `I/assignment-picker/other?request=<id>&assignment=<id>`.
+    pub other: String,
 }
 
 /// The consent page's values (kn-dev spec p5/09 C7).
@@ -599,6 +607,34 @@ impl Pages {
     /// The sign-in page (`200`): one section per offered method of `methods` (the sign-in data's),
     /// the password section holding 09a's form; `#no-method` when none is offered.
     pub fn sign_in(&self, methods: &[SignInMethod], form: &SignInForm<'_>, redirect_origin: &str) -> Response {
+        self.sign_in_with(methods, &[], form, redirect_origin)
+    }
+
+    /// [`Self::sign_in`] of a tenant's sign-in data (kn-dev spec p9/09 R20, R21): the methods on
+    /// the discovery path ([`crate::core_client::sign_in::SignInData::page_methods`]). With the
+    /// discovery form, a post may redirect to any enabled `oidc` method's provider, so every
+    /// one's origin joins `form-action`.
+    pub fn sign_in_data(
+        &self,
+        data: &crate::core_client::sign_in::SignInData,
+        form: &SignInForm<'_>,
+        redirect_origin: &str,
+    ) -> Response {
+        let discoverable: &[SignInMethod] = if form.home_realm_action.is_empty() {
+            &[]
+        } else {
+            &data.methods
+        };
+        self.sign_in_with(&data.page_methods(), discoverable, form, redirect_origin)
+    }
+
+    fn sign_in_with(
+        &self,
+        methods: &[SignInMethod],
+        discoverable: &[SignInMethod],
+        form: &SignInForm<'_>,
+        redirect_origin: &str,
+    ) -> Response {
         let federation_failed = form.federation_failed.map(|name| {
             let method = methods
                 .iter()
@@ -627,13 +663,15 @@ impl Pages {
                 magic_link_failed => form.magic_link == MagicLinkNotice::Failed,
                 magic_link_invalid => form.magic_link == MagicLinkNotice::Invalid,
                 changed => form.changed,
+                home_realm_action => (!form.home_realm_action.is_empty()).then_some(form.home_realm_action),
+                home_realm_none => form.home_realm_none,
             },
         );
         self.page(
             StatusCode::OK,
             html,
             false,
-            &FormAction::SelfAnd(form_origins(methods, redirect_origin)),
+            &FormAction::SelfAnd(form_origins(&[methods, discoverable].concat(), redirect_origin)),
         )
     }
 

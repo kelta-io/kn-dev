@@ -395,7 +395,7 @@ async fn run_bounded(
         &values,
         Some(caller.user),
         current,
-        true,
+        crate::assignments::Verdict::Allowed,
     )
     .await;
     let matched = match checked {

@@ -646,9 +646,11 @@ async fn changed(p: &Proved<'_>, pages: &Pages) -> Response {
         forgot_url: &forgot,
         password_reset: false,
         changed: true,
+        home_realm_action: &crate::federation::discover::action(p.ctx, &data),
+        home_realm_none: false,
     };
-    p.state.pages.for_data(&p.ctx.tenant.name, &data).sign_in(
-        &data.methods,
+    p.state.pages.for_data(&p.ctx.tenant.name, &data).sign_in_data(
+        &data,
         &form,
         &origin_of(&pending.grant.redirect_uri),
     )
