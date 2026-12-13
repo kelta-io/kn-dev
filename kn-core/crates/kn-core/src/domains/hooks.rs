@@ -3,7 +3,8 @@
 //! - `org-node-domain-input` (stage 1a): a body carries only `host` and `orgNode`; every other
 //!   attribute is the server's, `400 readOnly` (R5).
 //! - `org-node-domain-host` (normalize): R1's host, folded to lower case, `400 invalidHost` or
-//!   `400 required` at `/data/attributes/host`.
+//!   `400 required` at `/data/attributes/host`; R3's `400 required` at
+//!   `/data/relationships/orgNode`.
 //! - `org-node-domain-add` (defaults, a create): R2's `400 reservedHost`, R3's one row per host
 //!   (`409 CONFLICT`, `meta.id`), R8's daily adds (`409 QUOTA_EXCEEDED`), then the proof (R9).
 //! - `org-node-domain-events` (effect, delete prepare, delete effect): R5's move of a held host
@@ -185,6 +186,19 @@ impl NormalizeHook for Hooks {
         };
         let parsed = host::parse(&raw).map_err(|r| WriteError::field(FieldError::new("host", r.code(), r.detail())))?;
         body.insert("host".to_owned(), Value::String(parsed));
+        // R3: `orgNode` is required, on a create and on a change that clears it.
+        let node_missing = match body.get("orgNode") {
+            Some(Value::Null) => true,
+            Some(_) => false,
+            None => before.is_none(),
+        };
+        if node_missing {
+            return Err(WriteError::field(FieldError::new(
+                "orgNode",
+                host::REQUIRED,
+                "An org node is required",
+            )));
+        }
         Ok(())
     }
 

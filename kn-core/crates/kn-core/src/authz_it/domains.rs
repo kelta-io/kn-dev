@@ -159,9 +159,20 @@ pub(crate) async fn bad_hosts_are_refused(pool: PgPoolOptions, connect: PgConnec
 }
 
 /// R3, C2: one row per host in a tenant (`409 CONFLICT` with the row's id); another tenant's row
-/// never conflicts.
+/// never conflicts. `orgNode` is required (`400 required`).
 pub(crate) async fn one_row_per_host_per_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, DOMAINS),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": DOMAINS, "attributes": {"host": "nonode.example.com"}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(error_of(&body), ("required", "/data/relationships/orgNode"), "{body}");
     let first = added(&h, &h.b, "shop.example.com").await;
     let (status, body) = add(&h, &h.b, "SHOP.example.com", h.b.uuid()).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
