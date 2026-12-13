@@ -31,7 +31,7 @@ use crate::core_client::{CoreError, LiveAssignment, LoginMatch};
 use crate::oidc::authorize::redirect_with;
 use crate::oidc::claims::Subject;
 use crate::oidc::{Grant, PENDING_OVERHEAD_BYTES, Pending, pending_key};
-use crate::pages::read::tenant_pages;
+
 use crate::pages::{PickerForm, PickerRow};
 use crate::session::{self, Session};
 use crate::store::kv::{Bucket, Expires, KvError};
@@ -201,7 +201,7 @@ pub async fn pick(
                 "A second factor is required.",
             );
         }
-        return step_up(state, ctx, grant, &subject, input, chosen.id)
+        return step_up(state, ctx, grant, &subject, input, chosen)
             .await
             .map(Picked::Answer);
     }
@@ -253,7 +253,7 @@ async fn step_up(
     grant: &Grant,
     subject: &Subject,
     input: &StepInput<'_>,
-    assignment: Uuid,
+    assignment: &LiveAssignment,
 ) -> Result<String, StepError> {
     let values = state.settings.platform();
     let ttl = values.pending_ttl();
@@ -267,7 +267,9 @@ async fn step_up(
         expires_at: state.clock.now() + ttl,
         prompt_login: true,
         select_account: false,
-        org_assignment: Some(assignment),
+        org_assignment: Some(assignment.id),
+        // Kn-dev spec p9/08 R15 (a): the picked node brands the sign-in for it.
+        org_node: Some(assignment.org_node_id),
         max_age: input.max_age,
         prompt_consent: input.prompt_consent,
         password_reset: false,
@@ -375,7 +377,11 @@ pub async fn page(
         })
         .collect();
     let action = ctx.path(PAGE);
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    // Kn-dev spec p9/08 R15 (b): the request's `kn_org_node`. It brands the page only: it
+    // preselects no row (R16).
+    let branding = crate::pages::Branding::request(&checked.read.value.authorize_url, None);
+    let node = crate::pages::branding_node(ctx.id(), branding);
+    let pages = crate::pages::read::tenant_pages_at(&state, &ctx, &headers, node).await;
     pages.assignment_picker(&PickerForm {
         action: &action,
         request: id,

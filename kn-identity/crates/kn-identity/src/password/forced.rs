@@ -35,7 +35,7 @@ use crate::oidc::signin::{
 };
 use crate::oidc::{PENDING_OVERHEAD_BYTES, Pending};
 use crate::pages::copy::Message;
-use crate::pages::read::tenant_pages;
+use crate::pages::read::{tenant_pages, tenant_pages_at};
 use crate::pages::{
     CURRENT_PASSWORD_INCORRECT, ChangeForm, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, PASSWORDS_DIFFER,
     TOO_MANY_ATTEMPTS,
@@ -270,15 +270,16 @@ async fn submit_bounded(
 ) -> Response {
     let form = ForcedForm::parse(&body);
     drop(body);
-    // A tenant page: themed when the sign-in data reads, the built-in look otherwise (fail open).
-    let pages = tenant_pages(&state, &ctx, &headers).await;
+    // A tenant page: themed when the sign-in data reads, the built-in look otherwise (fail open);
+    // the root's until the ticket is proven, then its request's (kn-dev spec p9/08 R15).
+    let root = || tenant_pages(&state, &ctx, &headers);
     let values = state.settings.platform();
     let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
-        return pages.unavailable();
+        return root().await.unavailable();
     };
     let tenant_values = match state.settings.tenant(tenant_id).await {
         Ok(v) => v,
-        Err(_) => return pages.unavailable(),
+        Err(_) => return root().await.unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let restart = || restart_sign_in(&state, &ctx, &headers, &spec, &form.authorize_url);
@@ -289,13 +290,14 @@ async fn submit_bounded(
     let read = match state.kv.read::<Ticket>(Bucket::Tickets, &key, state.clock.now()).await {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
         Ok(_) => return restart().await,
-        Err(_) => return pages.unavailable(),
+        Err(_) => return root().await.unavailable(),
     };
     let ticket = read.value;
     let cookie = session::read_cookie(&headers, &spec.name);
     if cookie.as_deref().map(session::binding).as_deref() != Some(ticket.binding.as_str()) {
-        return pages.sign_in_error(OTHER_BROWSER);
+        return root().await.sign_in_error(OTHER_BROWSER);
     }
+    let pages = tenant_pages_at(&state, &ctx, &headers, ticket.pending.branding_node()).await;
     let action = ctx.path("/change-password");
     let origin = origin_of(&ticket.pending.grant.redirect_uri);
     let refuse = |reason: &'static str, error: &[Message]| {

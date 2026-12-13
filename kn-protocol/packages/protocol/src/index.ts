@@ -1362,7 +1362,7 @@ export type ProfileFieldPermission = {
 /**
  * Effective setting v1
  *
- * One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, tenant, tier, platform), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`.
+ * One item of the settings read API (spec p1/04 → Read and write API contract): a JSON:API resource of type `effective-settings` whose `id` is the setting key. `/api/me/settings` items carry `key`, `value` and `source` only. `/api/admin/settings` items add `definition`; `/api/admin/settings/{key}` adds `chain`: the allowed scopes in resolution order (user, profile, org-node, tenant, tier, platform; kn-dev spec p9/08: one `org-node` entry per node of the path, nearest first, without the root), each with its stored value or none, then the default. A scope the request has no id for is left out of the chain. On `/api/admin/settings` reads each resource has the relationship `values` (to-many `setting-values`: the stored values of its chain the caller may see, spec p2/40 → Settings); writes go through `/api/admin/setting-values`. `links.self` is the setting's read URL (`/{slug}/api/me/settings/<key>` or `/{slug}/api/admin/settings/<key>`). Precedence: the lowest scope with a value wins and replaces the whole value below it (objects and arrays never merge); a stored JSON `null` is a value. A quota's resource on an admin read carries `meta.usage` (kn-dev spec p2/06 → Reads with usage); no other resource has `meta`. On `/api/me/**` an `org-node` source has no `scopeId` (kn-dev spec p9/08 R10).
  *
  * Source: `schemas/settings/effective-setting.v1.schema.json`.
  */
@@ -1438,13 +1438,13 @@ export type EffectiveSettingList = JsonApiDocumentCollectionDocument & {
 /**
  * Admin setting value v1
  *
- * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
+ * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `org-node` with its `orgNodeId` relationship (kn-dev spec p9/08), `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant, org-node and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json`.
  */
 export type AdminSettingValue = {
   /** Immutable. A `user` value answers `400` at `/data/attributes/scope` (spec p2/23). */
-  scope: "tenant" | "profile" | "tier" | "platform";
+  scope: "tenant" | "org-node" | "profile" | "tier" | "platform";
   /** Immutable. A defined key whose `allowedScopes` holds `scope`. */
   key: string;
   /** Immutable. The tier code; present exactly when `scope` is `tier`. Trimmed and upper-cased on write; an unknown code answers `400` `enum` at `/data/attributes/tier`. */
@@ -7841,14 +7841,14 @@ export type PrincipalPermissionsDocument = JsonApiDocumentResourceDocument & {
  * Source: `schemas/settings/effective-setting.v1.schema.json#/$defs/source`.
  */
 export type EffectiveSettingSource = {
-  scope: "user" | "profile" | "tenant" | "tier" | "platform" | "default";
-  /** A user, profile or tenant id, a tier code, or `platform`. Absent for `default`. */
+  scope: "user" | "profile" | "org-node" | "tenant" | "tier" | "platform" | "default";
+  /** A user, profile, org node or tenant id, a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`. */
   scopeId?: string;
 };
 
 /** Source: `schemas/settings/effective-setting.v1.schema.json#/$defs/chainEntry`. */
 export type EffectiveSettingChainEntry = {
-  scope: "user" | "profile" | "tenant" | "tier" | "platform" | "default";
+  scope: "user" | "profile" | "org-node" | "tenant" | "tier" | "platform" | "default";
   scopeId?: string;
   /** Whether this scope holds a value; absent on the default entry. */
   set?: boolean;
@@ -7867,7 +7867,7 @@ export type EffectiveSettingDefinition = {
   category: string;
   schema: unknown;
   default: unknown;
-  allowedScopes: ("platform" | "tier" | "tenant" | "profile" | "user")[];
+  allowedScopes: ("platform" | "tier" | "tenant" | "org-node" | "profile" | "user")[];
   exposure: "client" | "admin" | "platform";
   writePermission: string;
   userEditable: boolean;
@@ -7952,9 +7952,10 @@ export type AdminSettingValueResource = {
   type: "setting-values";
   id: string;
   attributes: AdminSettingValue;
-  /** `profileId`, exactly on a `profile` value (spec p2/40 D6). */
+  /** `profileId`, exactly on a `profile` value (spec p2/40 D6); `orgNodeId`, exactly on an `org-node` value (kn-dev spec p9/08 R3). */
   relationships?: {
     profileId?: AdminSettingValueProfileRelationship;
+    orgNodeId?: AdminSettingValueOrgNodeRelationship;
   };
   links: {
     self: string;
@@ -7976,7 +7977,20 @@ export type AdminSettingValueProfileRelationship = {
 };
 
 /**
- * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.
+ * The org node of an `org-node` value (kn-dev spec p9/08 R3): a node of the tenant other than its root. Immutable. Missing on an `org-node` value, or sent with another scope: `400 INVALID_PAYLOAD` at `/data/relationships/orgNodeId`; the root: `400` `orgNodeIsRoot`; no node of the tenant: `400` `enum`, both at the same pointer.
+ *
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/orgNodeRelationship`.
+ */
+export type AdminSettingValueOrgNodeRelationship = {
+  data: {
+    type: "org-nodes";
+    id: string;
+  };
+  [key: string]: unknown;
+};
+
+/**
+ * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier, profile or org node) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`, an `org-node` value its node with `orgNodeId`; any other scope sends neither.
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/create`.
  */
@@ -7985,12 +7999,13 @@ export type AdminSettingValueCreate = {
     type: "setting-values";
     attributes: {
       key: string;
-      scope: "tenant" | "profile" | "tier" | "platform";
+      scope: "tenant" | "org-node" | "profile" | "tier" | "platform";
       tier?: string;
       value: unknown;
     };
     relationships?: {
       profileId?: AdminSettingValueProfileRelationship;
+      orgNodeId?: AdminSettingValueOrgNodeRelationship;
     };
     [key: string]: unknown;
   };
@@ -8021,7 +8036,7 @@ export type AdminSettingValueDocument = JsonApiDocumentResourceDocument & {
 };
 
 /**
- * Not paged: one value per key and scope at most.
+ * Not paged: one value per key and scope (and tier, profile or org node) at most. `filter[orgNodeId]` keeps the values of one node (kn-dev spec p9/08 R5).
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/list`.
  */

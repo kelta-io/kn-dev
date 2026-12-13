@@ -646,11 +646,13 @@ pub trait CoreApi: Send + Sync + 'static {
     }
     /// `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 C7): the tenant's
     /// methods, theme and identity copy, at most [`sign_in::MAX_SIGN_IN_DATA_BYTES`], on the core
-    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). A core without
-    /// it fails closed.
+    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). `org_node`, a
+    /// non-root node only, is sent as `orgNode` (kn-dev spec p9/08 R14): the theme, copy and brand
+    /// name at that node. A core without it fails closed.
     fn sign_in_data<'a>(
         &'a self,
         _tenant: Uuid,
+        _org_node: Option<Uuid>,
         _locales: &'a [String],
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         Box::pin(async { Err(sign_in::SignInDataError::Unavailable("no sign-in data".to_owned())) })
@@ -1014,10 +1016,11 @@ impl CoreApi for HttpCore {
     fn sign_in_data<'a>(
         &'a self,
         tenant: Uuid,
+        org_node: Option<Uuid>,
         locales: &'a [String],
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         // Logged by the caller, once per tenant per minute (`pages::read`).
-        Box::pin(sign_in::read(self, tenant, locales))
+        Box::pin(sign_in::read(self, tenant, org_node, locales))
     }
 
     fn connected_apps<'a>(
@@ -1275,7 +1278,7 @@ mod tests {
         };
         assert!(core.audit_receipts(lookup).await.is_err());
         core.principal_grant_jwks().await.unwrap();
-        core.sign_in_data(t, &["en".to_owned()]).await.unwrap();
+        core.sign_in_data(t, None, &["en".to_owned()]).await.unwrap();
         core.connected_apps(Some(t), Some("a.b")).await.unwrap();
         core.connected_app(t, u, Some(u)).await.unwrap();
         core.module_call_jwks().await.unwrap();
@@ -1403,7 +1406,7 @@ mod tests {
             Err(CoreError::Unavailable(_))
         ));
         assert!(matches!(
-            core.sign_in_data(t, &[]).await,
+            core.sign_in_data(t, None, &[]).await,
             Err(sign_in::SignInDataError::Unavailable(_))
         ));
         assert!(started.elapsed() < Duration::from_secs(3));

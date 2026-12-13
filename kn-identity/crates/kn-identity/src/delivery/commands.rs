@@ -441,6 +441,10 @@ impl Plan<'_> {
         let expires_at = current.now + if portal { self.portal_ttl } else { self.ttl };
         let identity =
             Identity::new(self.tenant, id, self.user, Some(link), purpose).map_err(|_| Failure::Unavailable)?;
+        // Kn-dev spec p9/08 R17: the recipient's node, on the mail and on its link.
+        let node = super::node::of_recipient(&mut tx, &lock)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
         let action = if self.command == Command::Verify {
             crate::recovery::verify_url(&self.issuer, &token.token)
         } else if portal {
@@ -448,6 +452,7 @@ impl Plan<'_> {
         } else {
             crate::claim::url(&self.issuer, &token.token)
         };
+        let action = super::node::link(action, node);
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
@@ -456,8 +461,8 @@ impl Plan<'_> {
         if self.command == Command::Verify {
             variables.insert("email", recipient);
         }
-        let request =
-            FrozenRequest::freeze(identity, recipient, variables, self.limit).map_err(|_| Failure::Unavailable)?;
+        let request = FrozenRequest::freeze(identity, recipient, variables, node, self.limit)
+            .map_err(|_| Failure::Unavailable)?;
         let envelope = self
             .state
             .delivery_key
@@ -498,6 +503,7 @@ impl Plan<'_> {
                 protected: current.protected,
                 envelope: &envelope,
                 expires_at: Some(expires_at),
+                org_node: node,
             },
         )
         .await
@@ -586,7 +592,7 @@ pub async fn execute(
     // A portal invite's offer check (kn-dev spec p5/10), read outside every lock; best effort, so
     // an `INTERNAL` target never waits on it.
     let sign_in = if command == Command::Invite {
-        let data = tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, &[]))
+        let data = tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, None, &[]))
             .await
             .ok()
             .and_then(Result::ok);

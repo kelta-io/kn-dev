@@ -1014,6 +1014,7 @@ mod tests {
                     values: vec![TenantValue {
                         scope: Scope::Tenant,
                         profile_id: None,
+                        org_node_id: None,
                         key: d.key.clone(),
                         value: json!(60),
                     }],

@@ -1,4 +1,4 @@
-//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2) and p9/03 (R35, R38, R39).
+//! Scans of kn-core's sources for kn-dev spec p9/02 (C1, C2), p9/03 (R35, R38, R39) and p9/08 (R11).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -144,6 +144,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "core-authz/src/org_invitations.rs",
         Reads::Holders,
         "kn-dev spec p9/07 R20: the invitation's assignment and its row name the granted profile",
+    ),
+    (
+        "core-metadata/src/flows.rs",
+        Reads::Holders,
+        "kn-dev spec p9/06 R5, R15, R16: runAs reads its assignments' profiles; platform_user only for the email and status",
     ),
     (
         "kn-core/src/migrate/org_tree.rs",
@@ -422,5 +427,39 @@ fn request_handlers_bind_the_caller() {
     assert!(
         ROOT_BINDINGS.iter().filter(|(_, why)| *why == ROUTE).count() > 0,
         "request handlers that refuse below the root are classified"
+    );
+}
+
+/// Kn-dev spec p9/08 R11: every SQL reader of `ui_message` names the set it reads, and the
+/// readers are the ones the spec lists; the metric labels read through the engine and keep the
+/// base catalog.
+#[test]
+fn ui_message_readers_name_the_set() {
+    const READERS: &[&str] = &[
+        "core-authz/src/internal/sign_in.rs",
+        "core-authz/src/ui_messages.rs",
+        "kn-core/src/config_git.rs",
+    ];
+    let mut found: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains("FROM ui_message"))
+        .map(|(relative, text)| {
+            assert!(
+                text.contains("message_set"),
+                "{relative} reads ui_message without naming the set"
+            );
+            relative
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found, READERS,
+        "a new reader of ui_message names its set and joins R11's list"
+    );
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let metrics = std::fs::read_to_string(crates.join("kn-core/src/metric_definitions.rs")).unwrap();
+    assert!(
+        metrics.contains("messageSet"),
+        "the metric labels keep the base catalog"
     );
 }

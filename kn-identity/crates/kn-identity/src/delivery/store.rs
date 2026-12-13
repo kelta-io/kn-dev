@@ -384,6 +384,9 @@ pub struct NewIntent<'a> {
     pub envelope: &'a Envelope,
     /// Captured link expiry for credential purposes; no automatic expiry for linkless notices.
     pub expires_at: Option<Timestamp>,
+    /// The recipient's default node at queueing, `None` for the root (kn-dev spec p9/08 R17):
+    /// the same node the sealed request's `orgNode` names, frozen with the row.
+    pub org_node: Option<Uuid>,
 }
 /// Inserts immutable bytes once; this function never sends a remote request or commits.
 pub async fn insert_intent(tx: &mut TenantTx<'_>, lock: &UserLock, new: NewIntent<'_>) -> Result<(), Error> {
@@ -393,11 +396,12 @@ pub async fn insert_intent(tx: &mut TenantTx<'_>, lock: &UserLock, new: NewInten
         || new.generation.target() != (identity.tenant(), identity.user())
         || new.credential_epoch <= 0
         || identity.purpose().has_link() != new.expires_at.is_some()
+        || new.org_node.is_some_and(|node| node == identity.tenant())
     {
         return Err(Error::Invalid);
     }
-    sqlx::query("INSERT INTO identity.delivery_intent (id,tenant_id,user_id,work_id,link_id,purpose,template_key,source,subject_generation,credential_epoch,protected_at_creation,sealed_request,next_attempt_at,expires_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'kn-identity',$8,$9,$10,$11,clock_timestamp(),$12::text::timestamptz,clock_timestamp())")
-        .bind(identity.intent()).bind(identity.tenant()).bind(identity.user()).bind(new.work).bind(identity.link()).bind(identity.purpose().as_str()).bind(identity.purpose().template()).bind(new.generation.as_str()).bind(new.credential_epoch).bind(new.protected).bind(new.envelope.bytes()).bind(new.expires_at.map(|value|value.to_string())).execute(tx.conn()).await?;
+    sqlx::query("INSERT INTO identity.delivery_intent (id,tenant_id,user_id,work_id,link_id,purpose,template_key,source,subject_generation,credential_epoch,protected_at_creation,sealed_request,next_attempt_at,expires_at,updated_at,org_node_id) VALUES ($1,$2,$3,$4,$5,$6,$7,'kn-identity',$8,$9,$10,$11,clock_timestamp(),$12::text::timestamptz,clock_timestamp(),$13)")
+        .bind(identity.intent()).bind(identity.tenant()).bind(identity.user()).bind(new.work).bind(identity.link()).bind(identity.purpose().as_str()).bind(identity.purpose().template()).bind(new.generation.as_str()).bind(new.credential_epoch).bind(new.protected).bind(new.envelope.bytes()).bind(new.expires_at.map(|value|value.to_string())).bind(new.org_node).execute(tx.conn()).await?;
     Ok(())
 }
 

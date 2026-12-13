@@ -27,6 +27,10 @@ pub struct Principal {
     pub platform_admin: bool,
     /// A portal user: never reaches `/api/admin/**` (R13).
     pub portal: bool,
+    /// The org node the request is bound to when it is below the root (kn-dev spec p9/08 R10):
+    /// its path is read per request for every settings read core makes for the caller. `None`
+    /// for a root binding or an unbound request.
+    pub org_node: Option<Uuid>,
 }
 
 impl Principal {
@@ -43,6 +47,8 @@ pub enum Level {
     Tenant,
     /// A profile of the caller's tenant.
     Profile,
+    /// An org node of the caller's tenant (kn-dev spec p9/08 R6: the tenant value's permission).
+    OrgNode,
     /// A tier.
     Tier,
     /// The platform.
@@ -63,7 +69,7 @@ pub fn may_write(principal: &Principal, definition: &Definition, level: Level) -
 /// platform values need the grant.
 pub fn permits(holds: impl Fn(&str) -> bool, platform_admin: bool, definition: &Definition, level: Level) -> bool {
     match level {
-        Level::Tenant | Level::Profile => {
+        Level::Tenant | Level::Profile | Level::OrgNode => {
             holds(&definition.write_permission) && (!definition.protected || platform_admin)
         }
         Level::Tier | Level::Platform => platform_admin,
@@ -109,6 +115,7 @@ mod tests {
             permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin,
             portal: false,
+            org_node: None,
         }
     }
 

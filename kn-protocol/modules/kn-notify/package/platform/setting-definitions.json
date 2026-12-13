@@ -123,7 +123,7 @@
     {
       "key": "notify.from.name",
       "label": "From name",
-      "description": "The display name of the From address; a tenant may set its own. Null: the address alone.",
+      "description": "The display name of the From address; a tenant may set its own, and an org node its own (kn-dev spec p9/08 R20: read at the message's node at each attempt). Null: the address alone.",
       "category": "email",
       "schema": {
         "type": [
@@ -136,7 +136,8 @@
       "default": null,
       "allowedScopes": [
         "platform",
-        "tenant"
+        "tenant",
+        "org-node"
       ],
       "exposure": "admin"
     },

@@ -22,7 +22,7 @@ use crate::core_client::sign_in::{SignInData, SignInMethod};
 use crate::core_client::{CoreError, LoginMatch};
 use crate::mfa::{Decision, SecondFactorDone};
 use crate::pages::copy::Key;
-use crate::pages::read::{request_locales, sign_in_data, tenant_pages, ui_locales_of};
+use crate::pages::read::{request_locales, sign_in_data_at, tenant_pages, ui_locales_of};
 use crate::pages::{SignInForm, restart_location};
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
@@ -529,14 +529,22 @@ pub(crate) const OTHER_BROWSER: Key = Key("module.kn-identity.sign-in.other-brow
 /// The sign-in data of a sign-in form render or post, read before any password work (kn-dev spec
 /// p5/02 C7): `None` when it cannot be read, or the tenant has no method row at all. The caller
 /// then answers the `503` page: which methods are offered is never guessed (fail closed).
+/// `branding` names the request's authorize URL (its `ui_locales`) and what brands the page
+/// (kn-dev spec p9/08 R15: [`crate::pages::branding_node`]); the methods are the tenant's at any
+/// node (R16).
 pub(crate) async fn form_data(
     state: &Identity,
     ctx: &TenantCtx,
     headers: &HeaderMap,
-    authorize_url: &str,
+    branding: crate::pages::Branding<'_>,
 ) -> Option<SignInData> {
-    let locales = request_locales(headers, ui_locales_of(authorize_url).as_deref());
-    sign_in_data(state, ctx, &locales).await.ok().filter(|data| data.seeded)
+    let ui_locales = branding.authorize_url.and_then(ui_locales_of);
+    let locales = request_locales(headers, ui_locales.as_deref());
+    let node = crate::pages::branding_node(ctx.id(), branding);
+    sign_in_data_at(state, ctx, node, &locales)
+        .await
+        .ok()
+        .filter(|data| data.seeded)
 }
 
 /// The restart of an expired or used form (R9): `303` to the checked `authorize_url` with the
@@ -584,7 +592,7 @@ pub async fn page(
         Ok(_) => return tenant_pages(&state, &ctx, &headers).await.sign_in_error(NO_REQUEST),
         Err(_) => return tenant_pages(&state, &ctx, &headers).await.unavailable(),
     };
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.branding()).await else {
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let spec = cookie_spec(&state, &ctx, &values);
@@ -597,7 +605,7 @@ pub async fn page(
     let Ok(tenant_values) = state.settings.tenant(tenant_id).await else {
         return state.pages.for_data(&ctx.tenant.name, &data).unavailable();
     };
-    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, id);
+    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, id, data.org_node_id);
     let magic_link_action = ctx.path(crate::magic_link::REQUEST);
     let form = SignInForm {
         action: &action,
@@ -707,7 +715,7 @@ async fn submit_attempt(
         return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER);
     }
     // Before any password work: which methods are offered is never guessed (kn-dev spec p5/02 C7).
-    let Some(data) = form_data(&state, &ctx, &headers, &pending.value.authorize_url).await else {
+    let Some(data) = form_data(&state, &ctx, &headers, pending.value.branding()).await else {
         return unavailable();
     };
     let pages = state.pages.for_data(&ctx.tenant.name, &data);
@@ -724,7 +732,7 @@ async fn submit_attempt(
     let render = |failed: bool| {
         let action = ctx.path("/login");
         let start = ctx.path(crate::federation::flow::START);
-        let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request);
+        let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request, data.org_node_id);
         let magic_link_action = ctx.path(crate::magic_link::REQUEST);
         let form = SignInForm {
             action: &action,

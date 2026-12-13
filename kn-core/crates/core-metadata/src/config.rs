@@ -470,6 +470,16 @@ pub fn build(
     rows: BTreeMap<String, Vec<Record>>,
     provenance: &ProvenanceMap,
 ) -> Snapshot {
+    // Kn-dev spec p9/08 C14: an org node's row is data, never an item or a graph node; `load`
+    // never reads one, and rows from any other caller lose theirs here.
+    let mut rows = rows;
+    for (kind, records) in &mut rows {
+        if let Some(collection) = types.collection(kind)
+            && let Some(node) = collection.spec.node_field.as_deref()
+        {
+            records.retain(|r| r.get(node).is_none_or(Value::is_null));
+        }
+    }
     let keys = keys_of(types, &rows);
     let by_id: HashMap<(String, String), Record> = rows
         .iter()
@@ -555,9 +565,12 @@ pub fn build(
                 ((if owned { PLATFORM } else { TENANT }).to_owned(), None, false)
             }
         };
-        let personal = collection
-            .and_then(|c| c.spec.personal_field.as_deref())
-            .is_some_and(|f| record.get(f).is_some_and(|v| !v.is_null()));
+        // kn-dev spec p9/08 C14: an org node's row is never in a tree either.
+        let personal = collection.is_some_and(|c| {
+            c.spec
+                .row_owner_fields()
+                .any(|f| record.get(f).is_some_and(|v| !v.is_null()))
+        });
         items.insert(
             node.clone(),
             Item {

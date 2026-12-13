@@ -7,6 +7,7 @@ GET /actuator/health/liveness
 GET /actuator/health/readiness
 GET /actuator/info
 GET /internal/settings/layers
+GET /internal/settings/effective/{tenantId}
 POST /internal/quota-usage
 POST /internal/rate-admission/contexts
 POST /internal/rate-admission/contexts/renew

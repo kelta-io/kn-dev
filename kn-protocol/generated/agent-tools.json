@@ -1112,7 +1112,7 @@
         },
         "toolset": "admin"
       },
-      "summary": "The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).",
+      "summary": "The stored values the caller may see (tenant, org-node and profile values; tier and platform values for a platform admin).",
       "description": "",
       "parameters": [
         {
@@ -1133,10 +1133,22 @@
           "schema": {
             "enum": [
               "tenant",
+              "org-node",
               "profile",
               "tier",
               "platform"
             ]
+          }
+        },
+        {
+          "name": "filter[orgNodeId]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "The values of one org node (kn-dev spec p9/08 R5).",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       ],
@@ -1159,8 +1171,8 @@
         },
         "toolset": "admin"
       },
-      "summary": "Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).",
-      "description": "A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead.",
+      "summary": "Stores a value at one scope (tenant, org-node or profile; tier and platform in a `PlatformTx`, platform admin only).",
+      "description": "A value already stored for that key and scope (and tier, profile or org node) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead. An `org-node` value (kn-dev spec p9/08\nR2, R3, R6) names its node with the relationship `orgNodeId`: missing, or sent with another\nscope, is `400 INVALID_PAYLOAD`; the root is `400` `orgNodeIsRoot`; no node of the tenant is\n`400` `enum`, each at `/data/relationships/orgNodeId`. Only a caller bound at the root\nwrites one.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -1342,7 +1354,7 @@
         "toolset": "admin"
       },
       "summary": "One setting with its definition, its chain and the relationship `values`.",
-      "description": "`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.",
+      "description": "`profileId` previews the setting for that profile: an id that is no profile of the tenant\nanswers `400`. `orgNodeId` (kn-dev spec p9/08 R5), with or without `profileId`, previews\nit at that node: the chain lists one `org-node` entry per node of the path, nearest first,\neach with its `scopeId` and `set`, between `profile` and `tenant`. The root shows no\n`org-node` entry; an id that is no node of the tenant answers `400 INVALID_QUERY` with\n`source.parameter` `orgNodeId`.",
       "parameters": [
         {
           "name": "key",
@@ -1365,6 +1377,15 @@
         },
         {
           "name": "profileId",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "orgNodeId",
           "in": "query",
           "required": false,
           "schema": {
@@ -4078,8 +4099,8 @@
         "gate": "none",
         "toolset": "me"
       },
-      "summary": "The effective value of every `client` setting for the caller, user and profile values included.",
-      "description": "",
+      "summary": "The effective value of every `client` setting for the caller, user, profile and org-node values included.",
+      "description": "Resolved with the caller's profile, its user values and the node path of its bound node\n(kn-dev spec p9/08 R10). A value from a node reports `source` `{scope: \"org-node\"}`\nwithout `scopeId`, so a caller never learns an ancestor's id.",
       "parameters": [
         {
           "name": "filter[key][in]",
@@ -15831,7 +15852,7 @@
       }
     },
     "schemas/settings/admin-setting-value.v1.schema.json#/$defs/create": {
-      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.",
+      "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier, profile or org node) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`, an `org-node` value its node with `orgNodeId`; any other scope sends neither.",
       "type": "object",
       "required": [
         "data"
@@ -15863,6 +15884,7 @@
                 "scope": {
                   "enum": [
                     "tenant",
+                    "org-node",
                     "profile",
                     "tier",
                     "platform"
@@ -15880,6 +15902,9 @@
               "properties": {
                 "profileId": {
                   "$ref": "schemas/settings/admin-setting-value.v1.schema.json#/$defs/profileRelationship"
+                },
+                "orgNodeId": {
+                  "$ref": "schemas/settings/admin-setting-value.v1.schema.json#/$defs/orgNodeRelationship"
                 }
               }
             }
@@ -15915,8 +15940,52 @@
               }
             }
           }
+        },
+        {
+          "data": {
+            "type": "setting-values",
+            "attributes": {
+              "key": "ui.brand.name",
+              "scope": "org-node",
+              "value": "Northwind Support"
+            },
+            "relationships": {
+              "orgNodeId": {
+                "data": {
+                  "type": "org-nodes",
+                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+                }
+              }
+            }
+          }
         }
       ]
+    },
+    "schemas/settings/admin-setting-value.v1.schema.json#/$defs/orgNodeRelationship": {
+      "description": "The org node of an `org-node` value (kn-dev spec p9/08 R3): a node of the tenant other than its root. Immutable. Missing on an `org-node` value, or sent with another scope: `400 INVALID_PAYLOAD` at `/data/relationships/orgNodeId`; the root: `400` `orgNodeIsRoot`; no node of the tenant: `400` `enum`, both at the same pointer.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "org-nodes"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      }
     },
     "schemas/settings/admin-setting-value.v1.schema.json#/$defs/profileRelationship": {
       "description": "The profile of a `profile` value. Immutable.",

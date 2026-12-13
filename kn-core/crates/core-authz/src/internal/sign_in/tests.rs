@@ -123,3 +123,23 @@ fn the_answer_is_capped() {
     let (answer, _) = super::answer(small, quoted, 80);
     assert!(serde_json::to_vec(&answer).unwrap().len() <= 80);
 }
+
+/// Kn-dev spec p9/08 R14, R18: `orgNode` is an optional UUID beside the list, each once.
+#[test]
+fn the_query_takes_an_optional_org_node() {
+    let node = "019a3d6e-0000-7000-8000-000000000001";
+    let (tags, found) = query_of(Some(&format!("locales=nl&orgNode={node}"))).unwrap();
+    assert_eq!(tags, vec!["nl".to_owned()]);
+    assert_eq!(found.map(|n| n.to_string()).as_deref(), Some(node));
+    assert_eq!(
+        query_of(Some(&format!("orgNode={node}"))).unwrap().0,
+        vec!["en".to_owned()]
+    );
+    assert!(query_of(Some("orgNode=not-a-uuid")).is_none());
+    assert!(query_of(Some(&format!("orgNode={node}&orgNode={node}"))).is_none());
+    assert!(
+        node_query(&format!("orgNode={node}"), "locales", true).is_none(),
+        "locales required"
+    );
+    assert!(node_query("locales=en", "locales", true).is_some());
+}

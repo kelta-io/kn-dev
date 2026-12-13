@@ -734,12 +734,23 @@ fn push_shared(qb: &mut QueryBuilder<Postgres>, collection: &Collection) {
     }
 }
 
+/// [`push_shared`], and an org node's row too (kn-dev spec p9/08 C14): the config snapshot (a
+/// tree, an export, a plan, the graph) holds neither. A lookup by key ([`find_by`]) still finds a
+/// node's row, which the settings service reads to update it.
+fn push_config(qb: &mut QueryBuilder<Postgres>, collection: &Collection) {
+    for name in collection.spec.row_owner_fields() {
+        if let Some(field) = collection.field(name) {
+            qb.push(format!(" AND t.{} IS NULL", quote(&field.column)));
+        }
+    }
+}
+
 fn personal_column(collection: &Collection) -> Option<&str> {
     let name = collection.spec.personal_field.as_deref()?;
     collection.field(name).map(|field| field.column.as_str())
 }
 
-/// [`list`] without personal rows (spec p2/22 P3).
+/// [`list`] without personal rows (spec p2/22 P3) or org nodes' rows (kn-dev spec p9/08 C14).
 pub async fn list_shared(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
@@ -747,7 +758,7 @@ pub async fn list_shared(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
-    push_shared(&mut qb, collection);
+    push_config(&mut qb, collection);
     qb.push(" ORDER BY t.\"id\"");
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
@@ -782,7 +793,8 @@ pub async fn delete_owned(tx: &mut Tx<'_, '_>, collection: &Collection, owner: U
     Ok(done.rows_affected())
 }
 
-/// At most `limit` rows of `collection`, by id (a configuration export's bounded read).
+/// At most `limit` rows of `collection`, by id (a configuration export's bounded read): no personal
+/// rows and no org node's rows (kn-dev spec p9/08 C14), as [`list_shared`].
 pub async fn list_at_most(
     tx: &mut Tx<'_, '_>,
     collection: &Collection,
@@ -794,7 +806,7 @@ pub async fn list_at_most(
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
-    push_shared(&mut qb, collection);
+    push_config(&mut qb, collection);
     qb.push(" ORDER BY t.\"id\" LIMIT ");
     qb.push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;

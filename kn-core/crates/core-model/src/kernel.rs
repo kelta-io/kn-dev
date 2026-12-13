@@ -183,6 +183,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_permission: None,
         write_permission: None,
         personal_field: None,
+        node_field: None,
         grants: false,
         read_through: None,
         flow_access: FlowAccess::None,

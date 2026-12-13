@@ -67,7 +67,8 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   context where HTML escaping protects nothing: `logoUrl` must parse (WHATWG, `url`) as `https`
   with a host and no userinfo, at most 2048 bytes, and the serialized URL is written;
   `primaryColor` must match `^#[0-9a-f]{6}$`. A failing value becomes `null`, never an error.
-- The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
+- The render context has `tenant.brand.logoUrl`, `tenant.brand.primaryColor` and (spec p9/08
+  R18, below) `tenant.brand.name` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - `tenant.appUrl` (spec p6/07 C16) is `template::app_url`: `{platform.ui-base-url, else
   platform.public-base-url}/{slug}`, no trailing slash, empty when both are blank; read per render
@@ -76,13 +77,45 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   `template::tests::{tenant_app_url_from_ui_base_url_else_public, app_url_empty_when_unset,
   app_url_is_reserved}`.
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11), `user.access_granted` (kn-dev spec p9/07 R22: the linkless notice of an invitation to an org node, variables `nodeName`, `signInUrl` and optional `firstName`); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/07 R22: `user.access_granted`), so the crate is 2.13.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11), `user.access_granted` (kn-dev spec p9/07 R22: the linkless notice of an invitation to an org node, variables `nodeName`, `signInUrl` and optional `firstName`); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/07 R22: `user.access_granted`; 2.14.0, spec p9/08 R9: `notify.from.name` at a node), so the crate is 2.14.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.
 - Tests: `template::tests::tenant_brand_is_in_the_context`, `::an_invalid_brand_value_is_dropped`,
   `::recovery_and_verification_templates_render_the_brand`, `::portal_templates_render_the_brand`,
   `core_client::tests::template_answer_carries_the_brand`.
+
+## The message's node (kn-dev spec p9/08 R18–R20, C12)
+
+[Spec p9/08](../specs/p9/08-node-settings-and-branding.md) R18, R19, R20, C12.
+
+- **The node** (`notify.email_message.org_node_id`, migration `0011`, no foreign key; `NULL` the
+  root, as every message before): a public send stores the caller's `nid` (`api::Caller::org_node`,
+  from the assertion's binding; a root binding is `NULL`); a port call from kn-identity's system
+  call (`ports::IDENTITY`) its input `orgNode` (`admission::port_from`; the tenant's own id is
+  the root). Stored as given: core answers an unknown node as the root. Any other port caller
+  naming `orgNode` is `Notify.Invalid`, `unknown at /orgNode`; flow mail has no node.
+- **The brand** (R18): `Api::render` passes `orgNode` on core's template read
+  (`core_client::Client::templates`); `brand.name` (absent from an older core: `null`) is
+  re-checked by `template::Brand::named` (1–100 characters, no control or format character) and
+  is `tenant.brand.name` in the render context; `tenant.name` stays the tenant's name. The
+  unsubscribe pages read the root's brand.
+- **The From name** (R20, C12): at each attempt `worker::Worker::node_from_name` reads
+  `notify.from.name` at a non-root message's node from core's `GET
+  /internal/settings/effective/{tenantId}?orgNode=…&key=notify.from.name`
+  (`core_client::Client::from_name_at`, internal token, `notify.core-call.timeout-ms`); a `null`
+  there is the root's name. A root message reads kn-notify's own view, as before. A failed read
+  fails the attempt `TENANT_UNAVAILABLE` (`delivery::Failure::SettingsUnavailable`), retried
+  with backoff; the relay is not contacted. A port v2 `fromName` wins (no read). The From address
+  is unchanged (a per-node address is spec p9/10's).
+- **Tests**: `settings::tests::from_name_takes_the_org_node_scope`,
+  `template::tests::brand_name_is_in_the_context`,
+  `core_client::tests::{template_answer_carries_the_brand, from_name_at_reads_the_effective_route}`,
+  `api::tests::public_send_takes_the_callers_node`, `ports::it::{identity_port_call_takes_its_node,
+  stores_the_node_as_given, a_module_port_call_cannot_name_a_node}` (the stand-in core's
+  `node.notice` template answers a brand name at a named node), `worker::tests::{
+  from_name_at_the_messages_node, a_failed_read_retries_the_attempt,
+  a_root_message_reads_its_own_view, from_name_header_still_wins}` (a stand-in effective route).
 
 ## SMTP authentication through the vault (spec p3/05, security path)
 

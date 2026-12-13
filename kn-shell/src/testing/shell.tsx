@@ -454,6 +454,7 @@ export function testShell(options: ShellOptions = {}) {
       displayName: 'Ada Admin',
       profileId: null,
       orgAssignmentId: options.orgAssignmentId ?? null,
+      orgNodeId: null,
       timeZone: options.timeZone ?? null,
       locale: options.locale ?? null,
     },

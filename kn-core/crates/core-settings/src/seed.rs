@@ -598,7 +598,11 @@ mod tests {
         ("ui.favorites.max", r#"25"#, "P N", "client", false),
         ("ui.nav.menu", r#"null"#, "N R U", "client", false),
         // Spec p2/23 → User settings.
-        ("ui.theme.active", r#"null"#, "N R", "client", false),
+        ("ui.theme.active", r#"null"#, "N O R", "client", false),
+        // Kn-dev spec p9/08 R9.
+        ("ui.messages.set", r#"null"#, "N O", "client", false),
+        ("ui.home.route", r#"null"#, "N O R", "client", false),
+        ("ui.brand.name", r#"null"#, "N O", "client", false),
         ("ui.theme.mode", r#"null"#, "R U", "client", false),
         ("ui.density", r#"null"#, "R U", "client", false),
         // Spec p2/28 → Settings.
@@ -996,6 +1000,7 @@ mod tests {
                 "P" => Scope::Platform,
                 "T" => Scope::Tier,
                 "N" => Scope::Tenant,
+                "O" => Scope::OrgNode,
                 "R" => Scope::Profile,
                 "U" => Scope::User,
                 other => panic!("scope letter {other}"),
@@ -1013,6 +1018,22 @@ mod tests {
         let mut s = d.allowed_scopes.clone();
         s.sort();
         s
+    }
+
+    /// Kn-dev spec p9/08 R9: the four branding keys take the `org-node` scope, and no other key
+    /// of core's does.
+    #[test]
+    fn branding_keys_take_the_org_node_scope() {
+        let mut keys: Vec<String> = crate::definitions::embedded()
+            .into_iter()
+            .filter(|d| d.allows(Scope::OrgNode))
+            .map(|d| d.key)
+            .collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["ui.brand.name", "ui.home.route", "ui.messages.set", "ui.theme.active"]
+        );
     }
 
     /// R10: every seeded definition has the spec's default, scopes, exposure and protection,

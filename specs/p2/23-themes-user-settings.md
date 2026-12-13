@@ -159,7 +159,7 @@ editor, how an admin block stays out of a non-admin browser, and recovery of a b
 | R5 | A preference survives a change of browser. | `ARC/1-user-preferences.md` §2 |
 | R6 | Concurrent writes of one preference: last write wins, and no error reaches the user. | `ARC/1-user-preferences.md` §8 |
 | R7 | Density choice: compact, normal, comfortable. | `ARC/2-list-power.md` §1 |
-| R8 | Effective precedence is user, profile, tenant, tier, platform, default. | spec p1/04 `RESOLUTION_ORDER`; kn-settings `model.rs:44` |
+| R8 | Effective precedence is user, profile, tenant, tier, platform, default (kn-dev spec [p9/08](../p9/08-node-settings-and-branding.md) adds the caller's org-node path between profile and tenant). | spec p1/04 `RESOLUTION_ORDER`; kn-settings `model.rs:44` |
 | R9 | A setting's value is validated by its schema at every scope. | spec p1/04 write checks 3–6 |
 | R10 | Only a `client`, `userEditable` setting can be written by a user; any other key is not found. | spec p1/04 write check 2; `acceptance/platform/tests/settings-api.spec.ts` |
 | R11 | The header and the setup chrome show the tenant's logo, with the tenant's name as its text alternative. | `UI/components/Header/Header.tsx:9` |

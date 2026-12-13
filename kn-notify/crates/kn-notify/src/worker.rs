@@ -94,6 +94,30 @@ impl Worker {
         .ok_or(Failure::Protocol)?;
         crate::delivery::unsubscribe_link(base.as_deref(), &slug, &token)
     }
+    /// The From name of an attempt at the message's node (kn-dev spec p9/08 R20, C12): `None`
+    /// keeps the relay's, read from kn-notify's own settings view (the root's, as before). A
+    /// message at another node reads `notify.from.name` there from core's effective route, fresh
+    /// for each attempt and within `notify.core-call.timeout-ms`; a `null` there is "as today",
+    /// the root's name. A failed read fails the attempt, retried like a relay timeout, so a
+    /// message never goes out under another node's name. A per-message `fromName` (port v2)
+    /// wins, so no read is made for one.
+    async fn node_from_name(
+        &self,
+        tenant: uuid::Uuid,
+        attempt: &store::Attempt,
+        values: &crate::settings::Values,
+    ) -> Result<Option<String>, crate::delivery::Failure> {
+        let Some(node) = attempt.org_node else {
+            return Ok(None);
+        };
+        if attempt.headers.from_name.is_some() {
+            return Ok(None);
+        }
+        self.core
+            .from_name_at(tenant, node, values.core_timeout())
+            .await
+            .map_err(|_| crate::delivery::Failure::SettingsUnavailable)
+    }
     /// The background task name is part of the service wiring inventory.
     pub fn task(&self) -> kn_service::BackgroundTask {
         let worker = self.clone();
@@ -233,7 +257,7 @@ impl Worker {
         };
         metrics::transition(&attempt.source, "SENDING");
         let relay = values.relay();
-        let settings = relay.settings();
+        let mut settings = relay.settings();
         let started = Instant::now();
         let unsubscribe = if attempt.bulk {
             Some(
@@ -251,24 +275,30 @@ impl Worker {
             .from_address
             .as_deref()
             .is_some_and(|from| !crate::ports::from_address(&relay, from));
-        let prepared = match unsubscribe {
-            _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
+        // No read for an attempt that already failed.
+        let node_name = if from_refused || matches!(unsubscribe, Some(Err(_))) {
+            Ok(None)
+        } else {
+            self.node_from_name(tenant.as_uuid(), &attempt, &values)
+                .await
+        };
+        if let Ok(Some(name)) = &node_name {
+            settings.from_name = Some(name.as_str());
+        }
+        let link = match unsubscribe {
+            Some(Ok(link)) => Ok(Some(link)),
             Some(Err(failure)) => Err(failure),
-            Some(Ok(link)) => smtp::prepare_with(
+            None => Ok(None),
+        };
+        let prepared = match (link, node_name.as_ref().err()) {
+            _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
+            (Err(failure), _) | (Ok(_), Some(&failure)) => Err(failure),
+            (Ok(link), None) => smtp::prepare_with(
                 &settings,
                 &attempt.recipient,
                 &attempt.rendered,
                 attempt.id,
-                Some(&link),
-                &attempt.headers,
-                attempt.message_id.as_deref(),
-            ),
-            None => smtp::prepare_with(
-                &settings,
-                &attempt.recipient,
-                &attempt.rendered,
-                attempt.id,
-                None,
+                link.as_deref(),
                 &attempt.headers,
                 attempt.message_id.as_deref(),
             ),

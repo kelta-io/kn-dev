@@ -400,7 +400,20 @@ pub struct Row {
     pub area: String,
     /// The text as stored.
     pub text: Value,
+    /// Whether the row is of the caller's message set (kn-dev spec p9/08 R11), not the base
+    /// catalog: a key with a set row in the chain takes the set's, whatever the base holds.
+    pub set: bool,
 }
+
+/// The SQL that keeps a reader's rows to the base catalog and the set `$n` names (kn-dev spec
+/// p9/08 R11): every reader of `ui_message` names the set it reads. A `NULL` set reads the base
+/// alone.
+pub fn set_filter(n: usize) -> String {
+    format!("(message_set IS NULL OR message_set = ${n})")
+}
+
+/// The effective `ui.messages.set` key (kn-dev spec p9/08 R11).
+pub const MESSAGE_SET_KEY: &str = "ui.messages.set";
 
 /// A caller's catalog: the locale chosen (the chain's most specific locale that has a row, else
 /// [`FALLBACK_LOCALE`]) and, per key, the text of the most specific locale of `chain`. Rows of a
@@ -421,7 +434,8 @@ pub fn catalog(rows: Vec<Row>, chain: &[String], setup: bool) -> Catalog {
         let locale = locale.to_ascii_lowercase().replace('_', "-");
         chain.iter().position(|l| *l == locale)
     };
-    let mut best: BTreeMap<String, (usize, Value)> = BTreeMap::new();
+    // A set row outranks every base row of its key (kn-dev spec p9/08 R11), then the locale.
+    let mut best: BTreeMap<String, ((bool, usize), Value)> = BTreeMap::new();
     let mut dropped = Vec::new();
     let mut used: Option<usize> = None;
     for row in rows {
@@ -437,10 +451,11 @@ pub fn catalog(rows: Vec<Row>, chain: &[String], setup: bool) -> Catalog {
             continue;
         }
         used = Some(used.map_or(at, |u| u.min(at)));
+        let order = (!row.set, at);
         match best.get(&row.key) {
-            Some((held, _)) if *held <= at => {}
+            Some((held, _)) if *held <= order => {}
             _ => {
-                best.insert(row.key, (at, row.text));
+                best.insert(row.key, (order, row.text));
             }
         }
     }

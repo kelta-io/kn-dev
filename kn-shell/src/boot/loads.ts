@@ -22,6 +22,12 @@ export interface Principal {
    * or null when the server names none.
    */
   readonly orgAssignmentId: string | null;
+  /**
+   * The node that assignment sits at (`/api/me`'s `orgNode`, kn-dev spec p9/02 R27), or null for
+   * the tenant's root (whose id is the tenant's) or when the server names none. Boot stores it for
+   * the next sign-in's `kn_org_node` (kn-dev spec p9/08 R13).
+   */
+  readonly orgNodeId: string | null;
   /** The zone views compute in (kn-dev spec p2/43 Q1): the user's, else the tenant default; null for the device's. */
   readonly timeZone: string | null;
   /**
@@ -406,6 +412,8 @@ export function readMe(document: unknown): {
   const relationships = record(data.relationships);
   const profile = record(record(relationships.profile).data);
   const assignment = record(record(relationships.orgAssignment).data);
+  const node = str(record(record(relationships.orgNode).data).id);
+  const tenant = str(record(record(relationships.tenant).data).id);
   const link = record(record(relationships.permissions).data);
   const type = str(link.type);
   const id = str(link.id);
@@ -421,6 +429,7 @@ export function readMe(document: unknown): {
       displayName: str(a.displayName),
       profileId: str(profile.id),
       orgAssignmentId: str(assignment.id),
+      orgNodeId: node === tenant ? null : node,
       timeZone: str(a.timeZone),
       locale: str(a.locale),
     },

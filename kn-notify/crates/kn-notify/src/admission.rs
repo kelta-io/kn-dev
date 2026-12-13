@@ -26,6 +26,9 @@ pub struct Send {
     pub variables: Secret<Value>,
     /// Optional opaque linkage.
     pub record: Option<Record>,
+    /// The message's org node (kn-dev spec p9/08 R19): the public caller's `nid`, or a
+    /// kn-identity port call's `orgNode`; `None` is the root. Stored as given.
+    pub org_node: Option<Uuid>,
 }
 struct Bytes {
     size: usize,
@@ -208,6 +211,7 @@ fn attributes(
         locale,
         variables: Secret::new(variables),
         record,
+        org_node: None,
     })
 }
 /// Public POST write rules reuse Core's shared JSON:API type/id parser, then validate only the
@@ -279,10 +283,37 @@ pub fn public(bytes: &[u8], max: usize) -> Result<Send, ApiError> {
 /// member (`/to`, `/record/id`, `/references/2`): the send's own members first, then the
 /// headers'.
 pub fn port(input: &Value, max: usize, version: u64) -> Result<(Send, Headers), ApiError> {
+    port_from(input, max, version, false)
+}
+
+/// [`port`] for a caller that may name the message's node (kn-dev spec p9/08 R19): only
+/// kn-identity's system call, which passes the recipient's default node as `orgNode`, a UUID
+/// (`format at /orgNode` otherwise), stored as given. For any other caller `orgNode` is an unknown
+/// member (`unknown at /orgNode`) until slice 06 gives module calls their node.
+pub fn port_from(
+    input: &Value,
+    max: usize,
+    version: u64,
+    names_node: bool,
+) -> Result<(Send, Headers), ApiError> {
     let Some(object) = input.as_object() else {
         return Err(field("_record", "type", "The input must be an object"));
     };
     let mut object = object.clone();
+    let org_node = if names_node {
+        match object.remove("orgNode") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_str()
+                    .filter(|text| text.len() == 36)
+                    .and_then(|text| Uuid::try_parse(text).ok())
+                    .ok_or_else(|| field("orgNode", "format", "The org node must be a UUID"))?,
+            ),
+        }
+    } else {
+        None
+    };
     let headers = if version >= 2 {
         Headers::take(&mut object)
     } else {
@@ -293,7 +324,8 @@ pub fn port(input: &Value, max: usize, version: u64) -> Result<(Send, Headers), 
         .map(|value| record(value, "/record"))
         .transpose()?
         .flatten();
-    let send = attributes(object, record, max)?;
+    let mut send = attributes(object, record, max)?;
+    send.org_node = org_node;
     let headers = headers.map_err(|errors| ApiError::from(WriteError::Validation(errors)))?;
     Ok((send, headers))
 }

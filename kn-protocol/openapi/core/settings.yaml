@@ -8,8 +8,9 @@ info:
   title: Kelta Next settings API
   version: 2.0.0
   description: |
-    Precedence: user → profile → tenant → tier → platform → default, narrowed by each
-    definition's `allowedScopes`; the lowest scope with a value wins and replaces the whole value
+    Precedence: user → profile → org-node → tenant → tier → platform → default, narrowed by each
+    definition's `allowedScopes` (kn-dev spec p9/08: the org-node step walks the caller's node
+    path, nearest first, and the first node with a value wins; a root binding has no path); the lowest scope with a value wins and replaces the whole value
     below it. A tenant request reads platform data (definitions, platform and tier values, the
     tier list) only through core's in-memory registry.
 
@@ -44,7 +45,11 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
       x-kn-tree: {scope: self}
-      summary: The effective value of every `client` setting for the caller, user and profile values included.
+      summary: The effective value of every `client` setting for the caller, user, profile and org-node values included.
+      description: |
+        Resolved with the caller's profile, its user values and the node path of its bound node
+        (kn-dev spec p9/08 R10). A value from a node reports `source` `{scope: "org-node"}`
+        without `scopeId`, so a caller never learns an ancestor's id.
       parameters:
         - $ref: '#/components/parameters/filterKeyIn'
       responses:
@@ -226,10 +231,20 @@ paths:
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: One setting with its definition, its chain and the relationship `values`.
-      description: '`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.'
+      description: |
+        `profileId` previews the setting for that profile: an id that is no profile of the tenant
+        answers `400`. `orgNodeId` (kn-dev spec p9/08 R5), with or without `profileId`, previews
+        it at that node: the chain lists one `org-node` entry per node of the path, nearest first,
+        each with its `scopeId` and `set`, between `profile` and `tenant`. The root shows no
+        `org-node` entry; an id that is no node of the tenant answers `400 INVALID_QUERY` with
+        `source.parameter` `orgNodeId`.
       parameters:
         - $ref: '../common/jsonapi.yaml#/components/parameters/include'
         - name: profileId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: orgNodeId
           in: query
           required: false
           schema: { type: string, format: uuid }
@@ -252,7 +267,7 @@ paths:
       x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
-      summary: The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).
+      summary: The stored values the caller may see (tenant, org-node and profile values; tier and platform values for a platform admin).
       parameters:
         - name: filter[key]
           in: query
@@ -262,10 +277,15 @@ paths:
         - name: filter[scope]
           in: query
           required: false
-          schema: { enum: [tenant, profile, tier, platform] }
+          schema: { enum: [tenant, org-node, profile, tier, platform] }
+        - name: filter[orgNodeId]
+          in: query
+          required: false
+          description: The values of one org node (kn-dev spec p9/08 R5).
+          schema: { type: string, format: uuid }
       responses:
         '200':
-          description: The values, ordered by key, then scope (`profile`, `tenant`, `tier`, `platform`), then profile and tier.
+          description: The values, ordered by key, then scope (`profile`, `org-node`, `tenant`, `tier`, `platform`), then profile, node and tier.
           headers:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
@@ -280,10 +300,14 @@ paths:
       x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
-      summary: Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).
+      summary: Stores a value at one scope (tenant, org-node or profile; tier and platform in a `PlatformTx`, platform admin only).
       description: |
-        A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with
-        `meta.id`, the stored value's id: `PATCH` it instead.
+        A value already stored for that key and scope (and tier, profile or org node) answers `409` `CONFLICT` with
+        `meta.id`, the stored value's id: `PATCH` it instead. An `org-node` value (kn-dev spec p9/08
+        R2, R3, R6) names its node with the relationship `orgNodeId`: missing, or sent with another
+        scope, is `400 INVALID_PAYLOAD`; the root is `400` `orgNodeIsRoot`; no node of the tenant is
+        `400` `enum`, each at `/data/relationships/orgNodeId`. Only a caller bound at the root
+        writes one.
       requestBody:
         required: true
         content:

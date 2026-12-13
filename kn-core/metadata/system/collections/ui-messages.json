@@ -1,18 +1,20 @@
 {
   "name": "ui-messages",
   "displayName": "UI messages",
-  "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.",
+  "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).",
   "table": "ui_message",
   "fieldGrants": false,
   "moduleWrite": "user",
   "naturalKey": [
     "key",
-    "locale"
+    "locale",
+    "messageSet"
   ],
   "displayField": "key",
   "immutableFields": [
     "key",
-    "locale"
+    "locale",
+    "messageSet"
   ],
   "readPermission": [
     "VIEW_SETUP"
@@ -46,6 +48,15 @@
         "pattern": "^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$"
       },
       "description": "The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable."
+    },
+    {
+      "name": "messageSet",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable."
     },
     {
       "name": "area",

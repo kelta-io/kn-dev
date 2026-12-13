@@ -9,6 +9,7 @@ pub mod crypto;
 pub mod dispatch;
 pub mod fence;
 pub mod manual;
+pub mod node;
 pub mod notices;
 pub mod notify;
 pub mod quarantine;

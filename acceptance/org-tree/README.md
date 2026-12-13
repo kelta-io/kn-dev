@@ -106,11 +106,15 @@ sockets with Node's global `WebSocket`; its switch case needs `OIDC_SWITCH_*`, a
 them with `KN_SLICES=p9/01,p9/02,p9/03,p9/04,p9/05`; `surface.spec.ts`'s `_aggregate` case and
 `tagging.spec.ts`'s open-set case then expect 05's operations open (p9/05 C7).
 
-Slice p9/08's cases (specified, not built yet) need nothing new: `node-settings.spec.ts` runs on
+Slice p9/08's cases (built) need nothing new: `node-settings.spec.ts` runs on
 `ADMIN_TOKEN` alone (plus `MEMBER_TOKEN` and tenant B for one case each), and `branding.spec.ts`
 on the `OIDC_*` variables p9/02 uses. They write node values, `ui-themes` rows and `ui-messages`
-rows of a per-run message set, and delete them before the nodes. Add `p9/08` to `KN_SLICES` once
-the slice is built.
+rows of a per-run message set, and delete them before the nodes. Run them with `p9/08` in
+`KN_SLICES` (`KN_SLICES=p9/01,p9/02,p9/08`). Its first run (2026-12-13), against a local all-in-one test stack with tenant B and
+`PLATFORM_TOKEN` set and no `MEMBER_TOKEN`, passed 19 of its 20 cases (the member case skips),
+and the suite passed 66 with none failing, twice in a row, with `KN_SLICES=p9/01,p9/02,p9/08`.
+Before that run, the slice's kn-core DB tests had found two server faults, both fixed in its PR:
+the preview route refused `?orgNodeId=`, and an export failed once any node value existed.
 
 Slice p9/07's cases (built) need nothing new: `node-admin.spec.ts` and
 `node-invitations.spec.ts` build their own fixture (`support/node-admin.ts`: p9/03's tree, three

@@ -64,6 +64,17 @@ pub(crate) async fn add(
     source: &str,
     key: Option<&str>,
 ) -> Uuid {
+    add_with(stack, scope, source, key, None, None).await
+}
+/// [`add`] with the message's org node (kn-dev spec p9/08 R19) and the caller's headers.
+pub(crate) async fn add_with(
+    stack: &Stack,
+    scope: &TenantScope,
+    source: &str,
+    key: Option<&str>,
+    org_node: Option<Uuid>,
+    headers: Option<&crate::admission::Headers>,
+) -> Uuid {
     let id = Uuid::now_v7();
     let rendered = rendered();
     let recipient = Secret::new("ada@example.com".to_owned());
@@ -91,8 +102,9 @@ pub(crate) async fn add(
             module: None,
             bulk: false,
             suppressed: None,
-            headers: None,
+            headers,
             message_id: None,
+            org_node,
         },
         &EventContext::default(),
     )
@@ -197,6 +209,7 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
             suppressed: None,
             headers: None,
             message_id: None,
+            org_node: None,
         },
         &EventContext::default(),
     )
@@ -496,6 +509,7 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
                 suppressed: None,
                 headers: None,
                 message_id: None,
+                org_node: None,
             },
             &EventContext::default(),
         )
@@ -614,6 +628,7 @@ async fn events_name_the_actors_node(pool: PgPoolOptions, connect: PgConnectOpti
                 suppressed: None,
                 headers: None,
                 message_id: None,
+                org_node: None,
             },
             &context,
         )

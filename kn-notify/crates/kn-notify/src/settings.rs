@@ -102,6 +102,7 @@ impl Values {
                     .map(|(key, value)| TenantValue {
                         scope: Scope::Tenant,
                         profile_id: None,
+                        org_node_id: None,
                         key: (*key).to_owned(),
                         value: value.clone(),
                     })
@@ -610,6 +611,7 @@ mod tests {
                 .map(|host| TenantValue {
                     scope: Scope::Tenant,
                     profile_id: None,
+                    org_node_id: None,
                     key: "notify.relay.host".to_owned(),
                     value: host.into(),
                 })
@@ -671,12 +673,14 @@ mod tests {
                     TenantValue {
                         scope: Scope::Tenant,
                         profile_id: None,
+                        org_node_id: None,
                         key: "notify.api.max-sends-per-hour".to_owned(),
                         value: tenant.into(),
                     },
                     TenantValue {
                         scope: Scope::Tenant,
                         profile_id: None,
+                        org_node_id: None,
                         key: "notify.from.name".to_owned(),
                         value: name,
                     },
@@ -730,6 +734,26 @@ mod tests {
         assert_eq!(values.feedback_cert_timeout(), Duration::from_secs(5));
         assert_eq!(values.feedback_cert_cache(), Duration::from_secs(3600));
         assert_eq!(values.feedback_max_age(), Duration::from_secs(3600));
+    }
+    /// Kn-dev spec p9/08 R9: `notify.from.name` takes the `org-node` scope in the package's
+    /// definitions (data, not code), beside the platform and the tenant; no other notify key
+    /// does in this slice.
+    #[test]
+    fn from_name_takes_the_org_node_scope() {
+        use kn_settings::Scope;
+        let definitions = definitions();
+        let name = definitions
+            .iter()
+            .find(|definition| definition.key == "notify.from.name")
+            .unwrap();
+        assert!(name.allows(Scope::Platform) && name.allows(Scope::Tenant));
+        assert!(name.allows(Scope::OrgNode));
+        let others: Vec<&str> = definitions
+            .iter()
+            .filter(|definition| definition.allows(Scope::OrgNode))
+            .map(|definition| definition.key.as_str())
+            .collect();
+        assert_eq!(others, ["notify.from.name"]);
     }
     #[test]
     fn tenant_can_only_lower_hourly_cap_even_for_legacy_stored_values() {
