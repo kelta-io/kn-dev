@@ -238,10 +238,6 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
     if state.gate.subject(&identity).is_none() {
         return Err(ApiError::no_credential());
     }
-    // Kn-dev spec p9/03 R36: search does not read within a node's reach yet.
-    if !state.gate.at_root(&identity) {
-        return Err(ApiError::org_node_not_enforced());
-    }
     let params = params(head);
     let asked = asked(&params)?;
     let scope = state.gate.scope(&identity);
@@ -267,9 +263,11 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
         return Ok(empty(ctx));
     };
     let started = Instant::now();
+    // Kn-dev spec p9/05 R1, R5: the caller's binding; each collection's scope carries its reach
+    // (p9/03 R20), and the live tables' reach policies apply under the bound node.
     let mut tx = state
         .db
-        .begin_tenant_read(&scope, kn_db::NodeBinding::root("core-search:api"))
+        .begin_tenant_read(&scope, state.gate.binding(&identity))
         .await
         .map_err(db_error)?;
     let caller = state.gate.caller(&identity, &mut tx).await?;

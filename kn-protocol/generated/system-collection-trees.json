@@ -163,7 +163,7 @@
     {
       "name": "list-views",
       "treeReads": null,
-      "treeScope": "root"
+      "treeScope": "root-write"
     },
     {
       "name": "member-quotas",

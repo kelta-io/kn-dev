@@ -236,7 +236,7 @@ pub async fn place(
     };
     let root = Value::String(bound.tenant.hyphenated().to_string());
     match collection.tree.scope {
-        TreeScope::Root => Ok(()),
+        TreeScope::Root | TreeScope::RootWrite => Ok(()),
         TreeScope::Tenant => {
             if !bound.is_root() {
                 return Err(read_only());

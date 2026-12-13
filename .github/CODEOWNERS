@@ -455,3 +455,21 @@
 /kn-ui-core/crates/kn-ui-core/src/read_only.rs @cklinker
 # spec p2/46: the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)
 /kn-sdk-web/packages/ui-core/src/host/ @cklinker
+# spec p9/05: search binds the caller's node and runs each branch with the reach in its scope (kn-dev spec p9/05 R5, R6).
+/kn-core/crates/core-search/src/api.rs @cklinker
+# spec p9/05: the branch statement holds the reach inside it, before ranking and the limit (kn-dev spec p9/05 R6).
+/kn-core/crates/core-search/src/backend.rs @cklinker
+# spec p9/05: the metric routes bind the caller's node: their decision and every number are the binding's (kn-dev spec p9/05 R10, R11).
+/kn-core/crates/kn-core/src/metric_definitions.rs @cklinker
+# spec p9/05: a metric's results, drivers and dimension labels read through the caller's scope (kn-dev spec p9/05 R10).
+/kn-core/crates/core-query/src/metrics.rs @cklinker
+# spec p9/05: the _aggregate statement and its time buckets read through the scope that holds the reach (kn-dev spec p9/05 R9).
+/kn-core/crates/core-query/src/aggregate.rs @cklinker
+# spec p9/05: the hierarchy walk an aggregate or list runs is bound to the caller's scope (kn-dev spec p9/05 R9).
+/kn-core/crates/core-query/src/hierarchy.rs @cklinker
+# spec p9/05: the system collections' history path a node binding is refused, and the version reads (kn-dev spec p9/05 R15, R16).
+/kn-core/crates/core-metadata/src/history.rs @cklinker
+# spec p9/05: a user record's version reads, after the check in the same transaction (kn-dev spec p9/05 R15).
+/kn-core/crates/core-metadata/src/history/ @cklinker
+# spec p9/05: its treeScope root-write decides who reads and writes shared list views (kn-dev spec p9/05 R25, R26).
+/kn-core/metadata/system/collections/list-views.json @cklinker

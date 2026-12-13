@@ -1595,7 +1595,12 @@
       rule tree and generated/tree-operations.json, the tree parity report; the edge's guard and
       core's tree gate read that one table (a non-root binding reaches only reach, self and
       subtree-admin operations); cases tagged @p9-04 in tagging and switch
-    planned: slice p9/05 (read surfaces)
+    p9/05 built (2026-12-13): read surfaces (search with the reach inside its statement and no
+      node column, _aggregate, metric results and drivers, a record's history, version and diff
+      in reach; realtime at a node binding, decided per event and binding from one closure
+      probe; collection definitions, metric definitions and view renders self; collection
+      history and _revert root-only; list-views treeScope root-write with its DB policies);
+      cases tagged @p9-05 in read-surfaces and realtime
     planned: slice p9/06 (async and module surfaces)
 
 - id: core.authz.delegated-node-admin

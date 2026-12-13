@@ -1588,6 +1588,7 @@ dependencies = [
  "core-events",
  "core-metadata",
  "core-model",
+ "core-org-tree",
  "core-query",
  "core-settings",
  "futures",
